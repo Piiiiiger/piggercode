@@ -2,7 +2,6 @@ import axios from 'axios';
 
 import {
   SessionSystemRecordLatestResponseSchema,
-  SessionSystemRecordLookupResponseSchema,
   SessionSystemRecordPageResponseSchema,
   SessionSystemRecordUpsertResponseSchema,
   type SessionSystemRecord,
@@ -156,24 +155,4 @@ export async function fetchLatestSessionSystemRecord(params: Readonly<{
 
   handleCommonStatus(response.status, response.data, route);
   return parseOrThrow(SessionSystemRecordLatestResponseSchema, response.data, `Unexpected ${route} response shape`).record;
-}
-
-export async function fetchSessionSystemRecord(params: Readonly<{
-  token: string;
-  sessionId: string;
-  namespace: SessionSystemRecordNamespace;
-  localId: string;
-}>): Promise<SessionSystemRecord | null> {
-  const serverUrl = resolveServerHttpBaseUrl();
-  const encodedSessionId = encodeSessionIdPathSegment(params.sessionId);
-  const route = `/v2/sessions/${params.sessionId}/system-records/record`;
-  const response = await axios.get(`${serverUrl}/v2/sessions/${encodedSessionId}/system-records/record`, {
-    headers: buildHeaders(params.token),
-    params: { namespace: params.namespace, localId: params.localId },
-    timeout: configuration.sessionControlHttpTimeoutMs,
-    validateStatus: () => true,
-  });
-
-  handleCommonStatus(response.status, response.data, route);
-  return parseOrThrow(SessionSystemRecordLookupResponseSchema, response.data, `Unexpected ${route} response shape`).record;
 }

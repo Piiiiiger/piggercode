@@ -17,6 +17,7 @@ type ReachableCandidate = Readonly<{
 
 let mockedPreparedPayloadRoot = '';
 let mockedRelayUrl = 'http://127.0.0.1:3005';
+let mockedRelayBeforeInstall = { installed: false, baseUrl: 'http://127.0.0.1:3005' };
 let mockedCandidates: readonly ReachableCandidate[] = [];
 let mockedInteractive = false;
 let collectCandidatesCalls = 0;
@@ -44,10 +45,9 @@ vi.mock('@piggercode/cli-common/relayHost', async (importOriginal) => {
         ...actual,
         createRelayHostEngine: () => ({
             readStatus: async () => ({
-                installed: true,
-                version: 'preview-release-0.2.1',
+                ...mockedRelayBeforeInstall,
+                version: mockedRelayBeforeInstall.installed ? 'preview-release-0.2.0' : null,
                 service: { active: true, enabled: true },
-                baseUrl: mockedRelayUrl,
                 healthy: true,
             }),
             installOrUpdate: async () => ({ relayUrl: mockedRelayUrl, mode: 'user' }),
@@ -139,6 +139,7 @@ describe('piggercode relay host install reachable relay URL selection', () => {
     beforeEach(async () => {
         vi.resetModules();
         mockedRelayUrl = 'http://127.0.0.1:3005';
+        mockedRelayBeforeInstall = { installed: false, baseUrl: 'http://127.0.0.1:3005' };
         mockedCandidates = [];
         mockedInteractive = false;
         collectCandidatesCalls = 0;
@@ -210,6 +211,46 @@ describe('piggercode relay host install reachable relay URL selection', () => {
         expect(active.serverUrl).toBe('http://192.168.1.20:3005');
         expect(active.localServerUrl).toBeFalsy();
         expect(promptedQuestions).toEqual([]);
+    });
+
+    /** What `piggercode server add --server-url <address> --use` leaves behind. */
+    async function connectThisComputerTo(serverUrl: string): Promise<void> {
+        const { upsertServerProfileByUrl } = await import('../../server/serverProfiles');
+        await upsertServerProfileByUrl({ name: 'relay', serverUrl, webappUrl: serverUrl, use: true });
+        (await import('../../configuration')).reloadConfiguration();
+    }
+
+    async function readConnectionOfThisComputer(): Promise<string> {
+        const { getActiveServerProfile } = await import('../../server/serverProfiles');
+        return (await getActiveServerProfile()).serverUrl;
+    }
+
+    it('updates the relay without moving a computer that uses another address', { timeout: 120_000 }, async () => {
+        await connectThisComputerTo('https://relay.example.test');
+        mockedRelayBeforeInstall = { installed: true, baseUrl: 'http://127.0.0.1:3005' };
+        mockedCandidates = [LAN_CANDIDATE];
+        mockedInteractive = true;
+
+        const logs = await runInstall();
+
+        expect(await readConnectionOfThisComputer()).toBe('https://relay.example.test');
+        expect(logs.join('\n')).toContain('https://relay.example.test');
+        // Which address other devices reach the relay at is only asked for a computer that is about to use it.
+        expect(promptedQuestions).toEqual([]);
+
+        await runInstall(['--use']);
+
+        expect(await readConnectionOfThisComputer()).toBe(LAN_CANDIDATE.url);
+    });
+
+    it('takes this computer along when its relay moves to another port', { timeout: 120_000 }, async () => {
+        await connectThisComputerTo('http://127.0.0.1:3005');
+        mockedRelayBeforeInstall = { installed: true, baseUrl: 'http://127.0.0.1:3005' };
+        mockedRelayUrl = 'http://127.0.0.1:4005';
+
+        await runInstall();
+
+        expect(await readConnectionOfThisComputer()).toBe('http://127.0.0.1:4005');
     });
 
     it('leaves --json installs alone, including the one the SSH installer drives', { timeout: 120_000 }, async () => {

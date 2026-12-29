@@ -16,7 +16,6 @@ import {
     buildTerminalResponseV3,
     buildTerminalResponseV3TokenOnly,
     resolveTerminalProvisioningContentPrivateKey,
-    decideTerminalProvisioningMode,
 } from './terminalProvisioning';
 import { encodeBase64 } from '@/encryption/base64';
 
@@ -33,14 +32,6 @@ describe('terminalProvisioning', () => {
             payload, recipientSecretKeyOrSeed: secretKey, terminalEphemeralPublicKey: publicKey,
             pairingSecret, createdAtMs: 1_000, expiresAtMs: 61_000, nowMs: 2_000,
         })).toEqual({ type: 'tokenOnly' });
-    });
-    it('decides v2 when supported', () => {
-        expect(decideTerminalProvisioningMode({ supportsV2: true, allowLegacyFallback: false })).toBe('v2');
-    });
-
-    it('decides v1 only when v2 unsupported and fallback enabled', () => {
-        expect(decideTerminalProvisioningMode({ supportsV2: false, allowLegacyFallback: true })).toBe('v1');
-        expect(decideTerminalProvisioningMode({ supportsV2: false, allowLegacyFallback: false })).toBe('block');
     });
 
     it('buildTerminalResponseV2 seals version + content private key', () => {

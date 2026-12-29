@@ -34,12 +34,6 @@ export function resolveScmSourceControllerWorkspaceCheckoutCreationKind(
     return input.kind;
 }
 
-export function resolveScmSourceControllerWorkspaceCheckoutCreationSourcePath(
-    input: ScmSourceControllerWorkspaceCheckoutCreationRequest,
-): string {
-    return input.sourcePath;
-}
-
 export function resolveScmSourceControllerWorkspaceCheckoutCreationDisplayName(
     input: ScmSourceControllerWorkspaceCheckoutCreationRequest,
 ): string {

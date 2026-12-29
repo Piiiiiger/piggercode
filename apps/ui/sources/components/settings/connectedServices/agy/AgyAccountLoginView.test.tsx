@@ -121,6 +121,14 @@ describe('AgyAccountLoginView', () => {
     expect(steps()).toHaveLength(2);
   });
 
+  it('says that the computer keeps no second login apart, before anyone signs in to Google', async () => {
+    machineAnswers({ start: { ok: false, errorCode: 'namespace_unavailable' } });
+    const tree = await openScreen();
+
+    expect(byTestId(tree, 'connectedServices.agyLogin.status')?.props.children)
+      .toBe('connectedServices.agyLogin.errors.namespaceUnavailable');
+  });
+
   it('says what the machine refused, and starts over on request', async () => {
     machineAnswers({ start: { ok: false, errorCode: 'agy_account_login_requires_encryption' } });
     const tree = await openScreen();

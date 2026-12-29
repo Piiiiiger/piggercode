@@ -11,8 +11,9 @@ const fixedNow = 1_700_000_000_000;
 
 const {
     modalSpies,
+    refreshCapabilitiesSpy,
+    refreshMachinesSpy,
     routerPushSpy,
-    runRefreshDiagnosticActionSpy,
     stopSessionSpy,
 } = vi.hoisted(() => ({
     modalSpies: {
@@ -21,8 +22,9 @@ const {
         prompt: vi.fn(),
         show: vi.fn(),
     },
+    refreshCapabilitiesSpy: vi.fn(),
+    refreshMachinesSpy: vi.fn(async () => {}),
     routerPushSpy: vi.fn(),
-    runRefreshDiagnosticActionSpy: vi.fn(async (_context: unknown, action: () => Promise<unknown>) => action()),
     stopSessionSpy: vi.fn<(..._args: any[]) => Promise<any>>(async (..._args: any[]) => ({ ok: true })),
 }));
 
@@ -47,7 +49,7 @@ installMachineDetailsCommonModuleMocks({
             useMachine: () => ({
                 id: 'machine-1',
                 activeAt: fixedNow,
-                metadata: { platform: 'darwin', windowsRemoteSessionConsole: 'visible' },
+                metadata: { platform: 'darwin' },
                 metadataVersion: 1,
                 daemonStateVersion: 1,
             }),
@@ -99,7 +101,6 @@ vi.mock('@/components/machines/InstallableDepInstaller', () => ({ InstallableDep
 vi.mock('@/sync/ops', () => ({
     machineSpawnNewSession: vi.fn(async () => ({ type: 'error', errorCode: 'unexpected', errorMessage: 'noop' })),
     machineStopDaemon: vi.fn(async () => ({ message: 'noop' })),
-    machineStopSession: (...args: any[]) => stopSessionSpy(...args),
     machineUpdateMetadata: vi.fn(async () => ({})),
 }));
 
@@ -107,7 +108,7 @@ vi.mock('@/hooks/session/useNavigateToSession', () => ({ useNavigateToSession: (
 vi.mock('@/hooks/ui/useMountedShouldContinue', () => ({
     useMountedShouldContinue: () => () => true,
 }));
-vi.mock('@/hooks/server/useMachineCapabilitiesCache', () => ({ useMachineCapabilitiesCache: () => ({ state: { status: 'idle' }, refresh: vi.fn() }) }));
+vi.mock('@/hooks/server/useMachineCapabilitiesCache', () => ({ useMachineCapabilitiesCache: () => ({ state: { status: 'idle' }, refresh: refreshCapabilitiesSpy }) }));
 
 vi.mock('@/sync/domains/server/serverProfiles', () => ({
     getActiveServerId: () => 'server-a',
@@ -116,7 +117,7 @@ vi.mock('@/sync/domains/server/serverProfiles', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(),
-        refreshMachines: vi.fn(),
+        refreshMachines: refreshMachinesSpy,
         retryNow: vi.fn(),
     },
 }));
@@ -129,21 +130,11 @@ vi.mock('@/utils/system/fireAndForget', () => ({
 }));
 vi.mock('@/utils/errors/daemonUnavailableAlert', () => ({
     tryShowDaemonUnavailableAlertForRpcError: () => false,
-    tryShowDaemonUnavailableAlertForRpcFailure: () => false,
-}));
-vi.mock('@/utils/system/userInteractionDiagnostics', () => ({
-    runRefreshDiagnosticAction: (context: unknown, action: () => Promise<unknown>) =>
-        runRefreshDiagnosticActionSpy(context, action),
 }));
 
 vi.mock('@/utils/sessions/machineUtils', () => ({ isMachineOnline: () => true }));
 vi.mock('@/utils/sessions/sessionUtils', () => ({ formatPathRelativeToHome: () => '', getSessionName: () => '', getSessionSubtitle: () => '' }));
 vi.mock('@/utils/path/pathUtils', () => ({ resolveAbsolutePath: () => '' }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionConsole', () => ({ resolveWindowsRemoteSessionConsoleFromMachineMetadata: () => 'visible' }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode', () => ({
-    readMachineWindowsRemoteSessionLaunchMode: () => undefined,
-    resolveEffectiveWindowsRemoteSessionLaunchMode: () => ({ mode: 'visible' }),
-}));
 vi.mock('@/capabilities/installablesRegistry', () => ({ getInstallablesRegistryEntries: () => [] }));
 vi.mock('@/sync/domains/server/activeServerSwitch', () => ({
     setActiveServerAndSwitch: vi.fn(async () => true),
@@ -157,9 +148,6 @@ vi.mock('@/agents/catalog/catalog', () => ({
 vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
     DropdownMenu: () => null,
 }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions', () => ({
-    WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS: [],
-}));
 vi.mock('@/sync/ops/sessionMachineTarget', () => ({
     readMachineTargetForSession: () => null,
 }));
@@ -167,12 +155,13 @@ vi.mock('@/sync/ops/sessionMachineTarget', () => ({
 describe('MachineDetailScreen', () => {
     beforeEach(() => {
         routerPushSpy.mockClear();
-        runRefreshDiagnosticActionSpy.mockClear();
+        refreshCapabilitiesSpy.mockClear();
+        refreshMachinesSpy.mockClear();
         stopSessionSpy.mockClear();
         modalSpies.confirm.mockClear();
     });
 
-    it('wraps pull-to-refresh in refresh diagnostics', async () => {
+    it('reads the machine and what it can do again on pull-to-refresh', async () => {
         const { default: MachineDetailScreen } = await import('@/app/(app)/machine/[id]');
 
         const screen = await renderScreen(React.createElement(MachineDetailScreen));
@@ -180,15 +169,15 @@ describe('MachineDetailScreen', () => {
         const scrollView = screen.tree.root.findAll((node) => Boolean(node.props.refreshControl))[0];
         expect(scrollView).toBeTruthy();
         const refreshControl = scrollView.props.refreshControl;
+        refreshCapabilitiesSpy.mockClear();
+        refreshMachinesSpy.mockClear();
 
         await act(async () => {
             await refreshControl.props.onRefresh();
         });
 
-        expect(runRefreshDiagnosticActionSpy).toHaveBeenCalledWith({
-            action: 'pull_to_refresh',
-            screen: 'machine_detail',
-        }, expect.any(Function));
+        expect(refreshMachinesSpy).toHaveBeenCalledTimes(1);
+        expect(refreshCapabilitiesSpy).toHaveBeenCalledWith({ bypassCache: true });
     });
 
     it('includes an Installables navigation item', async () => {

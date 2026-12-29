@@ -111,7 +111,6 @@ export interface ModalContextValue {
     state: ModalState;
     showModal: (config: Omit<ModalConfig, 'id'>) => string;
     hideModal: (id: string) => void;
-    hideAllModals: () => void;
     updateCustomModalProps: (id: string, props: Record<string, unknown>) => void;
 }
 
@@ -136,5 +135,4 @@ export interface IModal {
         props: Partial<Omit<P, keyof CustomModalInjectedProps>>,
     ): void;
     hide(id: string): void;
-    hideAll(): void;
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Contract + behavior test for the local patch-package fix on @shopify/flash-list
- * (viewability stale-index guard, 2026-07-11, Sentry HAPPIER-UI-5S / HAPPIER-UI-2F).
+ * (viewability stale-index guard, 2026-07-11).
  *
  * FlashList 2.3.2's ViewabilityHelper caches `possiblyViewableIndices` between passes.
  * When the dataset shrinks, `RVLayoutManager.modifyLayout` truncates `layouts`, but nothing

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildSshCommand,
-  redactRemoteBootstrapPayload,
-  SshKnownHostsStore,
 } from './sshTransport';
 
 describe('buildSshCommand', () => {
@@ -49,60 +47,5 @@ describe('buildSshCommand', () => {
       serverAliveIntervalSec: 20,
       serverAliveCountMax: 2,
     }).args).toContain('/Users/alex/.ssh/id_ed25519');
-  });
-});
-
-describe('redactRemoteBootstrapPayload', () => {
-  it('removes auth secrets and state file paths before any prompt/event payload is surfaced', () => {
-    expect(redactRemoteBootstrapPayload({
-      publicKey: 'pub-key',
-      claimSecret: 'top-secret',
-      stateFile: '/tmp/happier/state.json',
-      webappUrl: 'https://relay.example.test',
-      supportsV2: true,
-    })).toEqual({
-      publicKey: 'pub-key',
-      webappUrl: 'https://relay.example.test',
-      supportsV2: true,
-    });
-  });
-});
-
-describe('SshKnownHostsStore', () => {
-  it('records trusted keys, detects mismatches, and forgets hosts deterministically', () => {
-    const store = new SshKnownHostsStore({
-      initialText: '',
-    });
-
-    expect(store.remember({
-      host: 'example.test',
-      keyType: 'ssh-ed25519',
-      key: 'AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-    })).toEqual({
-      status: 'added',
-      fingerprint: expect.stringMatching(/^SHA256:/),
-    });
-
-    expect(store.remember({
-      host: 'example.test',
-      keyType: 'ssh-ed25519',
-      key: 'AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-    })).toEqual({
-      status: 'unchanged',
-      fingerprint: expect.stringMatching(/^SHA256:/),
-    });
-
-    expect(store.remember({
-      host: 'example.test',
-      keyType: 'ssh-ed25519',
-      key: 'AAAAC3NzaC1lZDI1NTE5AAAAICCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
-    })).toEqual({
-      status: 'mismatch',
-      fingerprint: expect.stringMatching(/^SHA256:/),
-      existingFingerprint: expect.stringMatching(/^SHA256:/),
-    });
-
-    store.forget('example.test');
-    expect(store.toString()).toBe('');
   });
 });

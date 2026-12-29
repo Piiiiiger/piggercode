@@ -17,20 +17,14 @@ process.stdout.write(`Runtime ${input.phase}: constructing session client\n`);
 const client = new ApiSessionClient(input.token, input.session);
 if (input.phase === 'admit') {
   const requests = new AgentStateRequestStore({ session: client, logPrefix: '[Settlement recovery test]' });
-  // Both an already executed native tool (PostToolUse) and a retired waiter
-  // must survive offline delivery independently of a pre-effect approval.
-  await requests.completeRequest({
-    requestId: input.requestId,
-    ...(input.credentialMode === 'tokenOnly'
-      ? { status: 'canceled', reason: 'runtime ended' }
-      : { status: 'approved', decision: 'approved', observedCompletion: true }),
-  });
+  // A request whose waiter has ended is settled even while the relay cannot be reached.
+  await requests.completeRequest({ requestId: input.requestId, status: 'canceled', reason: 'runtime ended' });
   // Model the runtime ending immediately after durable admission, without a graceful flush.
   process.exit(0);
 }
 await waitFor(() => {
   const state = client.getAgentStateSnapshot();
-  return state?.completedRequests?.[input.requestId]?.status === (input.credentialMode === 'tokenOnly' ? 'canceled' : 'approved')
+  return state?.completedRequests?.[input.requestId]?.status === 'canceled'
     && state.requests?.[input.requestId] === undefined;
 }, { timeoutMs: 60_000, context: 'recovered request settlement acknowledgement' });
 await client.close();

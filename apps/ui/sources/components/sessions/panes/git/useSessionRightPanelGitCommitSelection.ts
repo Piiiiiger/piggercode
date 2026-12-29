@@ -65,7 +65,6 @@ export function useSessionRightPanelGitCommitSelection(
                 scmWriteEnabled: input.scmWriteEnabled,
                 commitStrategy: input.scmCommitStrategy,
                 stage: !isSelectedForCommit(file),
-                surface: 'files',
             }),
             { tag: 'useSessionRightPanelGitCommitSelection.toggleCommitSelectionForFile' }
         );
@@ -87,7 +86,6 @@ export function useSessionRightPanelGitCommitSelection(
                 commitStrategy: input.scmCommitStrategy,
                 stage: true,
                 paths,
-                surface: 'files',
             }),
             { tag }
         );
@@ -121,7 +119,6 @@ export function useSessionRightPanelGitCommitSelection(
                 commitStrategy: input.scmCommitStrategy,
                 stage: false,
                 paths: allChangedPaths,
-                surface: 'files',
             }),
             { tag: 'useSessionRightPanelGitCommitSelection.bulkSelectNone' }
         );

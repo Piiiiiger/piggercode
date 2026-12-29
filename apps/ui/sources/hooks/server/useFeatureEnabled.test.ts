@@ -37,11 +37,11 @@ describe('useFeatureEnabled', () => {
         const { getStorage } = await import('@/sync/domains/state/storage');
         getStorage().getState().applySettingsLocal({
             experiments: true,
-            featureToggles: { 'zen.navigation': true },
+            featureToggles: { 'files.reviewComments': true },
         });
 
         const { useFeatureEnabled } = await import('./useFeatureEnabled');
-        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('zen.navigation'));
+        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('files.reviewComments'));
 
         expect(seen.at(-1)).toBe(true);
         expect(fetchMock).not.toHaveBeenCalled();

@@ -3,45 +3,31 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { startCliAuthLoginForTerminalConnect, type StartedCliTerminalConnect } from '../../src/testkit/uiE2e/cliTerminalConnect';
+import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
 import { resolveCliTestLaunchSpec } from '../../src/testkit/process/cliLaunchSpec';
 import { repoRootDir } from '../../src/testkit/paths';
-import { acknowledgeTerminalConnectSuccessIfPresent } from '../../src/testkit/uiE2e/acknowledgeTerminalConnectSuccessIfPresent';
-import {
-    createSessionFromNewSessionComposer,
-    reloadCreatedSessionFromNewSessionComposer,
-} from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
-import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
-import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
+import { createSessionFromNewSessionComposer } from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
+import { normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { parseTestTerminalAttachmentInfo, type TestTerminalAttachmentInfo } from '../../src/testkit/uiE2e/terminalAttachmentInfo';
 import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/daemonMachineId';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
 import { readCliAccessKey } from '../../src/testkit/cliAccessKey';
-import { waitForSessionActive } from '../../src/testkit/providers/scenarios/sessionRuntime';
+import { waitForSessionActive } from '../../src/testkit/sessions';
+import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
+import { readSignedInAccount, storeClaudeSubscription } from '../../src/testkit/connectedAccounts';
+import { hasCommand, skipWithout } from '../../../../apps/cli/src/testkit/machineNeeds';
 
 // The UI package is CommonJS; use its real lifecycle budget from this ESM test.
 const { readSpawnSessionRpcTimeoutMsFromEnv }: typeof import('../../../../apps/ui/sources/sync/domains/session/spawn/spawnSessionRpcTimeout') =
     createRequire(import.meta.url)('../../../../apps/ui/sources/sync/domains/session/spawn/spawnSessionRpcTimeout.ts');
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
-
-function tmuxAvailable(): boolean {
-    if (process.platform === 'win32') return false;
-    const res = spawnSync('tmux', ['-V'], { stdio: 'ignore' });
-    return res.status === 0;
-}
-
-function canReadProcessUid(): boolean {
-    return typeof process.getuid === 'function';
-}
 
 function attachmentInfoPath(happyHomeDir: string, sessionId: string): string {
     return join(happyHomeDir, 'terminal', 'sessions', `${encodeURIComponent(sessionId)}.json`);
@@ -117,8 +103,8 @@ async function ensureTmuxSettingsInUi(params: {
 
 test.describe('ui e2e: tmux spawn → attach', () => {
     test.describe.configure({ mode: 'serial' });
-    test.skip(!tmuxAvailable(), 'tmux is not available on this machine');
-    test.skip(!canReadProcessUid(), 'process.getuid is not available');
+    test.skip(process.platform === 'win32', 'Windows has no tmux');
+    test.skip(skipWithout({ tmux: hasCommand('tmux') }), 'tmux is not installed');
 
     const suiteDir = run.testDir('session-tmux-spawn-attach-suite');
     const cliHomeDir = resolve(join(suiteDir, 'cli-home'));
@@ -142,7 +128,7 @@ test.describe('ui e2e: tmux spawn → attach', () => {
             testDir: suiteDir,
             dbProvider: 'sqlite',
             extraEnv: {
-                PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys,providers.claude.unifiedTerminal',
+                PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys',
                 PIGGERCODE_FEATURE_AUTH_LOGIN__KEY_CHALLENGE_ENABLED: '1',
             },
         });
@@ -166,7 +152,7 @@ test.describe('ui e2e: tmux spawn → attach', () => {
         await ui?.stop().catch(() => {});
         await server?.stop().catch(() => {});
 
-        if (tmuxTmpDir && tmuxSessionName && tmuxAvailable()) {
+        if (tmuxTmpDir && tmuxSessionName) {
             spawnSync('tmux', ['kill-session', '-t', tmuxSessionName], { env: { ...process.env, TMUX_TMPDIR: tmuxTmpDir } });
         }
         if (tmuxTmpDir) {
@@ -182,72 +168,26 @@ test.describe('ui e2e: tmux spawn → attach', () => {
         const diagnostics = collectBrowserDiagnostics({ page });
         try {
             await page.setViewportSize({ width: 1440, height: 900 });
-            await gotoDomContentLoadedWithRetries(page, uiBaseUrl);
-
-            await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
-
             const testDir = resolve(join(suiteDir, 't1-tmux-spawn-attach'));
             await mkdir(testDir, { recursive: true });
 
             tmuxSessionName = `happy-ui-e2e-${run.runId.slice(0, 8)}`;
-            const shortTmpBase = process.platform === 'win32' ? tmpdir() : '/tmp';
-            tmuxTmpDir = await mkdtemp(join(shortTmpBase, 'happy-ui-e2e-tmux-'));
-
-            await ensureTmuxSettingsInUi({ page, uiBaseUrl, tmuxSessionName, tmuxTmpDir });
-
-            const cliLogin: StartedCliTerminalConnect = await startCliAuthLoginForTerminalConnect({
+            tmuxTmpDir = await mkdtemp(join('/tmp', 'happy-ui-e2e-tmux-'));
+            const ownTmux = { tmuxSessionName, tmuxTmpDir };
+            daemon = await authenticateAndStartDaemon({
+                page,
                 testDir,
                 cliHomeDir,
                 serverUrl: server.baseUrl,
-                webappUrl: uiBaseUrl,
-                env: {
-                    ...process.env,
-                    HOME: cliHomeDir,
-                    CI: '1',
-                    PIGGERCODE_DISABLE_CAFFEINATE: '1',
-                    PIGGERCODE_VARIANT: 'dev',
-                },
-            });
-
-            await page.goto(cliLogin.connectUrl, { waitUntil: 'domcontentloaded' });
-            await expect(page.getByTestId('terminal-connect-approve')).toHaveCount(1, { timeout: 60_000 });
-            await page.getByTestId('terminal-connect-approve').click();
-            await cliLogin.waitForSuccess();
-            await cliLogin.stop().catch(() => {});
-
-            await acknowledgeTerminalConnectSuccessIfPresent(page);
-
-            const fakeClaudePath = fakeClaudeFixturePath();
-            daemon = await startTestDaemon({
-                testDir,
-                happyHomeDir: cliHomeDir,
-                env: {
-                    ...process.env,
-                    HOME: cliHomeDir,
-                    CI: '1',
-                    PIGGERCODE_HOME_DIR: cliHomeDir,
-                    PIGGERCODE_SERVER_URL: server.baseUrl,
-                    PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-                    PIGGERCODE_DISABLE_CAFFEINATE: '1',
-                    PIGGERCODE_VARIANT: 'dev',
-                    PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-                    PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID: `fake-claude-session-${run.runId}`,
-                    PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID: `fake-claude-invocation-${run.runId}`,
-                },
-            });
-
-            const machineId = await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
-
-            const session = await createSessionFromNewSessionComposer({
-                page,
                 uiBaseUrl,
-                machineId,
-                prompt: `hello ${run.runId}`,
-                readiness: 'first-turn-reload-safe',
+                beforeTerminalConnect: (signedInPage) => ensureTmuxSettingsInUi({ page: signedInPage, uiBaseUrl: uiBaseUrl!, ...ownTmux }),
+                extraEnv: { PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath() },
             });
-            const { sessionId } = session;
-            await reloadCreatedSessionFromNewSessionComposer({ page, session });
-            await expect.poll(async () => page.locator('[data-testid^="transcript-message-"]').count(), { timeout: 180_000 }).toBeGreaterThan(1);
+            await storeClaudeSubscription({
+                ...await readSignedInAccount({ serverBaseUrl: server.baseUrl, cliHomeDir }),
+                machineId: await waitForDaemonMachineIdFromCliSettings({ cliHomeDir }),
+            });
+            const sessionId = await createSessionFromNewSessionComposer({ page, uiBaseUrl, prompt: `hello ${run.runId}` });
 
             const info = await waitForAttachmentInfo(cliHomeDir, sessionId);
             expect(info.terminal.mode).toBe('tmux');

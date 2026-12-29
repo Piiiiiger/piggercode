@@ -199,6 +199,6 @@ test('buildTypeScriptPackageDist promotes live dist under the canonical package 
     },
   });
 
-  assert.match(observedLockOptions?.lockPath ?? '', /\.dist-build-happier-dev-build-ts-package-lock\.lock$/);
+  assert.match(observedLockOptions?.lockPath ?? '', /\.dist-build-piggercode-build-ts-package-lock\.lock$/);
   assert.equal(compilerLockValue, 'test-package-lock-lease');
 });

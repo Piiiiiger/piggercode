@@ -2,8 +2,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { curateToolTraceFixturesFromJsonlLines } from '../src/agent/tools/trace/curateToolTraceFixtures';
-import { resolveStackToolTraceDir } from '../src/agent/tools/trace/resolveStackToolTraceDir';
 import { mergeToolTraceFixturesV1 } from '../src/agent/tools/trace/mergeToolTraceFixtures';
+import { resolveToolTraceDir } from '../src/agent/tools/trace/toolTrace';
 
 function parseArgs(argv: string[]) {
     const out: Record<string, string | boolean> = {};
@@ -39,8 +39,8 @@ function readJsonlFiles(filePaths: string[]): string[] {
     return all;
 }
 
-function resolveDefaultTracePaths(stack: string): string[] {
-    const dir = resolveStackToolTraceDir({ stack });
+function resolveDefaultTracePaths(): string[] {
+    const dir = resolveToolTraceDir();
     const files = readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
     return files.map((f) => path.join(dir, f));
 }
@@ -56,7 +56,6 @@ function readAllowlistKeys(filePath: string): Set<string> {
 
 function main() {
     const args = parseArgs(process.argv.slice(2));
-    const stack = (args.stack as string | undefined) ?? 'leeroy-wip';
     const limitPerKeyRaw = args['limit-per-key'] as string | undefined;
     const limitPerKey =
         typeof limitPerKeyRaw === 'string' && limitPerKeyRaw.trim().length > 0
@@ -83,7 +82,7 @@ function main() {
         if (typeof inPath === 'string' && inPath.trim().length > 0) {
             return [inPath];
         }
-        return resolveDefaultTracePaths(stack);
+        return resolveDefaultTracePaths();
     })();
 
     const lines = readJsonlFiles(inputs);

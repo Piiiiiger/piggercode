@@ -3,7 +3,6 @@ import { probeAcpAgentCapabilities } from '@/capabilities/probes/acpProbe';
 import { normalizeCapabilityProbeError } from '@/capabilities/utils/normalizeCapabilityProbeError';
 import { resolveAcpProbeTimeoutMs } from '@/capabilities/utils/acpProbeTimeout';
 import { resolveCodexAcpSpawn } from './resolveCommand';
-import { buildCodexAcpEnvOverrides } from './env';
 
 export type CodexAcpLoadSessionProbeResult =
   | Readonly<{
@@ -40,12 +39,7 @@ export async function probeCodexAcpLoadSessionSupport(opts?: { signal?: AbortSig
         command: spawn.command,
         args: spawn.args,
         cwd: process.cwd(),
-        env: buildCodexAcpEnvOverrides({
-          baseEnv: {
-          NODE_ENV: 'production',
-          DEBUG: '',
-          },
-        }),
+        env: { NODE_ENV: 'production', DEBUG: '' },
         transport: new DefaultTransport('codex'),
         timeoutMs: resolveAcpProbeTimeoutMs('codex'),
       });

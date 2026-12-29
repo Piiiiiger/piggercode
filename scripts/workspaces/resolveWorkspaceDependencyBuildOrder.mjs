@@ -1,6 +1,8 @@
 import { existsSync as defaultExistsSync, readFileSync as defaultReadFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { collectInternalDependencyNames } from './monorepoPackages.mjs';
+
 function normalizeWorkspacePackageName(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return '';
@@ -12,22 +14,6 @@ function normalizeWorkspacePackageName(raw) {
 
 function readJson(path, { readFileSync = defaultReadFileSync } = {}) {
   return JSON.parse(String(readFileSync(path, 'utf8')));
-}
-
-function collectInternalDependencyNames(pkgJson, currentPackageName) {
-  const dependencies = new Set();
-  for (const field of [pkgJson?.dependencies, pkgJson?.optionalDependencies, pkgJson?.devDependencies]) {
-    if (!field || typeof field !== 'object') continue;
-    for (const dependencyName of Object.keys(field)) {
-      if (!dependencyName.startsWith('@piggercode/')) continue;
-      if (dependencyName === currentPackageName) continue;
-      const normalized = normalizeWorkspacePackageName(dependencyName);
-      if (normalized) {
-        dependencies.add(normalized);
-      }
-    }
-  }
-  return [...dependencies];
 }
 
 export function resolveWorkspaceDependencyBuildOrder({

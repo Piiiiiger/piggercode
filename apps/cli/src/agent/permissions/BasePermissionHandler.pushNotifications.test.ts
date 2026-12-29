@@ -7,7 +7,6 @@ import {
 } from '@piggercode/protocol';
 
 import { BasePermissionHandler, type PermissionResult } from './BasePermissionHandler';
-import { SessionPermissionRpcRouter } from './sessionPermissionRpcRouter';
 
 class FakeRpcHandlerManager {
   handlers = new Map<string, (payload: any) => any>();
@@ -136,51 +135,6 @@ describe('BasePermissionHandler push notifications', () => {
     await expect(Promise.all([p1, p2])).resolves.toEqual([
       { decision: 'denied' }, { decision: 'denied' },
     ]);
-  });
-
-  it('keeps a reconnected permission answerable with its original occurrence and retries its push', async () => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
-    const sendToAllDevicesAsync = vi
-      .fn(async () => {})
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(undefined);
-
-    const session1 = new FakeSession();
-    const session2 = new FakeSession();
-    session2.sessionId = 'session-two';
-    const router1 = new SessionPermissionRpcRouter(session1.rpcHandlerManager);
-    const router2 = new SessionPermissionRpcRouter(session2.rpcHandlerManager);
-    Object.assign(session1, { getOrCreatePermissionRpcRouter: () => router1 });
-    Object.assign(session2, { getOrCreatePermissionRpcRouter: () => router2 });
-
-    const settings = accountSettingsParse({
-      notificationsSettingsV1: { v: 1, pushEnabled: true, ready: true, permissionRequest: true },
-    });
-    const handler = new TestPermissionHandler(session1 as any, {
-      pushSender: { sendToAllDevicesAsync },
-      getAccountSettings: () => settings,
-    } as any);
-
-    const promise = handler.request('perm-1', 'Write', { path: '/tmp/x', content: 'hi' });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(sendToAllDevicesAsync).toHaveBeenCalledTimes(1);
-
-    const originalRequest = { ...session1.agentState.requests['perm-1'] };
-    clock.mockReturnValue(2_000);
-    handler.updateSession(session2 as any);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(sendToAllDevicesAsync).toHaveBeenCalledTimes(2);
-    expect(session2.agentState.requests['perm-1']).toEqual(originalRequest);
-
-    const rpc = session2.rpcHandlerManager.handlers.get('permission');
-    await rpc?.({ id: 'perm-1', approved: false, decision: 'denied' });
-    await expect(promise).resolves.toMatchObject({ decision: 'denied' });
-    expect(session2.agentState.requests['perm-1']).toBeUndefined();
-    expect(session2.agentState.completedRequests['perm-1']).toMatchObject({
-      createdAt: 1_000, status: 'denied',
-    });
   });
 
   it('signs webhook notifications when account settings secrets read keys are provided', async () => {

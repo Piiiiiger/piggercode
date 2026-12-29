@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 import { configuration } from '@/configuration';
@@ -475,11 +475,35 @@ export async function installDaemonService(options: Readonly<{
     && !preview.exactTargetRuntimeReplacement && options.restartRunningDaemon !== true) {
     return;
   }
+  const definitionPath = previewPlanFileForTarget({ plan: preview.plan })?.path ?? null;
+  const isFirstInstall = definitionPath !== null && !existsSync(definitionPath);
   await options.beforeApply?.();
-  await applyDaemonServiceInstallPlan(preview.plan, {
-    runCommands: options.runCommands,
-    commandFailureMode: options.commandFailureMode,
-  });
+  try {
+    await applyDaemonServiceInstallPlan(preview.plan, {
+      runCommands: options.runCommands,
+      commandFailureMode: options.commandFailureMode,
+    });
+  } catch (error) {
+    // The definition is what tells setup and every other command that this computer has a background
+    // service. One the service manager never accepted must not say so, or nothing would install it again.
+    if (isFirstInstall && existsSync(definitionPath)) {
+      await uninstallDaemonService({
+        platform,
+        uid,
+        userHomeDir,
+        happierHomeDir,
+        mode: options.mode,
+        channel: options.channel,
+        targetMode: options.targetMode,
+        instanceId: options.instanceId,
+        installedPath: definitionPath,
+        exactTargetOnly: true,
+        runCommands: options.runCommands,
+        commandFailureMode: 'best-effort',
+      });
+    }
+    throw error;
+  }
 }
 
 function resolveDaemonServiceInstallerStrategyFromEnv(processEnv: NodeJS.ProcessEnv): DaemonServiceInstallStrategy {
@@ -507,6 +531,7 @@ export async function uninstallDaemonService(options: Readonly<{
   targetMode?: DaemonServiceTargetMode;
   instanceId?: string;
   installedPath?: string;
+  exactTargetOnly?: boolean;
   runCommands?: boolean;
   commandFailureMode?: DaemonServiceCommandFailureMode;
 }> = {}): Promise<void> {
@@ -534,6 +559,7 @@ export async function uninstallDaemonService(options: Readonly<{
     userHomeDir,
     happierHomeDir,
     installedPath: options.installedPath,
+    exactTargetOnly: options.exactTargetOnly,
   });
   await applyDaemonServiceUninstallPlan(plan, {
     runCommands: options.runCommands,

@@ -1,9 +1,8 @@
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
-import { StyleSheet as RNStyleSheet } from 'react-native';
 import { ToolbarButton } from '@/components/ui/buttons/ToolbarButton';
 
 export type SourceControlUpdateTheme = Readonly<{
@@ -40,11 +39,6 @@ export type SourceControlUpdateTheme = Readonly<{
         }>;
     }>;
 }>;
-
-function resolveCanvasBackgroundColor(background: SourceControlUpdateTheme['colors']['background']): string | undefined {
-    if (typeof background === 'string') return background;
-    return background?.canvas;
-}
 
 export function SourceControlUpdateSection(props: Readonly<{
     theme: SourceControlUpdateTheme;

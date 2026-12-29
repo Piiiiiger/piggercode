@@ -1,5 +1,5 @@
 import React from 'react';
-import renderer, { act } from 'react-test-renderer';
+import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderScreen } from '@/dev/testkit';
@@ -79,7 +79,6 @@ installAgentInputCommonModuleMocks({
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 if (key === 'agentInputHistoryScope') return 'perSession';
                 return null;
             },
@@ -88,14 +87,12 @@ installAgentInputCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
                 agentInputHistoryScope: 'perSession',
             }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
             useSessionMessagesById: () => ({}),
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionMessagesVersion: () => 0,
-            useSessionMessagesReducerState: () => null,
         });
     },
     storageStore: async () => ({
@@ -146,12 +143,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex', 'claude'],
     DEFAULT_AGENT_ID: 'codex',
     resolveAgentIdFromFlavor: () => null,
-    getAgentCore: () => ({ displayNameKey: 'agents.codex', toolRendering: { hideUnknownToolsByDefault: false } }),
-    getAgentBehavior: () => ({
-        sessionUsage: {
-            contextUsageBadge: 'hidden',
-        },
-    }),
+    getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
 }));
 
 vi.mock('@/sync/domains/models/modelOptions', () => ({
@@ -233,11 +225,6 @@ vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsError: () => {},
 }));
 
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
-}));
-
 vi.mock('@/components/ui/status/StatusDot', () => ({
     StatusDot: () => null,
 }));
@@ -313,7 +300,6 @@ describe('AgentInput structured input persistence', () => {
             sessionId: 'session-a',
             metadata: null,
             disabled: false,
-            showAbortButton: false,
             structuredInputMentions: [reviewMention, staleMention],
             onStructuredInputMentionsChange,
         }));
@@ -329,7 +315,6 @@ describe('AgentInput structured input persistence', () => {
                 sessionId: 'session-a',
                 metadata: null,
                 disabled: false,
-                showAbortButton: false,
                 structuredInputMentions: [reviewMention, staleMention],
                 onStructuredInputMentionsChange,
             }));
@@ -366,7 +351,6 @@ describe('AgentInput structured input persistence', () => {
             sessionId: 'session-a',
             metadata: null,
             disabled: false,
-            showAbortButton: false,
             structuredInputMentions: [],
             onStructuredInputMentionsChange,
         }));
@@ -427,7 +411,6 @@ describe('AgentInput structured input persistence', () => {
             sessionId: 'session-a',
             metadata: null,
             disabled: false,
-            showAbortButton: false,
         }));
 
         const input = findMultiTextInput(screen);
@@ -472,7 +455,6 @@ describe('AgentInput structured input persistence', () => {
             sessionId: 'session-a',
             metadata: null,
             disabled: false,
-            showAbortButton: false,
         }));
 
         const input = findMultiTextInput(screen);
@@ -506,7 +488,6 @@ describe('AgentInput structured input persistence', () => {
             autocompleteSuggestions: async () => [],
             metadata: null,
             disabled: false,
-            showAbortButton: false,
         }));
 
         const input = findMultiTextInput(screen);
@@ -539,7 +520,6 @@ describe('AgentInput structured input persistence', () => {
             sessionId,
             metadata: null,
             disabled: false,
-            showAbortButton: false,
         });
         const screen = await renderScreen(render('session-a'));
         multiTextInputMockState.liveText = liveText;

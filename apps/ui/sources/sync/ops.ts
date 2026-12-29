@@ -10,7 +10,6 @@ export * from './ops/sessionReadState';
 export * from './ops/sessionScm';
 export * from './ops/sessionFileSystem';
 export * from './domains/transfers/ops/uploadSessionAttachment';
-export * from './ops/machineExecutionRuns';
 export * from './ops/machineDirectSessions';
 export * from './ops/machineFileBrowser';
 

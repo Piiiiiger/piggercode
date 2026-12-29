@@ -35,8 +35,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
     onPathClick?: () => void;
     onResumeClick?: () => void;
     onFileViewerPress?: () => void;
-    canStop?: boolean;
-    onStop?: () => void;
 }>): ReadonlyArray<ActionListItem> {
     return React.useMemo(() => {
         const extraControlActions = buildCollapsedExtraControlActions({
@@ -71,8 +69,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
             onPathClick: params.onPathClick,
             onResumeClick: params.onResumeClick,
             onFileViewerPress: params.onFileViewerPress,
-            canStop: params.canStop,
-            onStop: params.onStop,
             extraControlActions,
             dismiss: params.dismissActionMenu,
             blurInput: params.blurInput,
@@ -82,7 +78,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
         params.agentId,
         params.agentType,
         params.blurInput,
-        params.canStop,
         params.currentPath,
         params.dismissActionMenu,
         params.envVarsCount,
@@ -98,7 +93,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
         params.onProfileClick,
         params.onResumeClick,
         params.onSessionModeClick,
-        params.onStop,
         params.openCollapsedOptionsPopover,
         params.profileIcon,
         params.profileLabel,

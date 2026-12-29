@@ -82,10 +82,3 @@ export function findToolNameFromInputFields(
   return null;
 }
 
-export function findEmptyInputDefaultToolName(
-  patterns: readonly ToolPatternWithInputFields[],
-): string | null {
-  const found = patterns.find((p) => p.emptyInputDefault === true);
-  return found?.name ?? null;
-}
-

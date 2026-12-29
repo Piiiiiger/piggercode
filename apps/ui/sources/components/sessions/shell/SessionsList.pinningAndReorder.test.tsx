@@ -125,7 +125,6 @@ installSessionShellCommonModuleMocks({
                     return null;
                 },
                 useSessionOrganizationProjection: () => sessionOrganizationProjection,
-                useHasUnreadMessages: () => false,
                 useSession: () => null,
                 useProfile: () => ({
                     id: 'profile-1',
@@ -317,10 +316,6 @@ let mockVisibleSessionListViewData: any[] = [
 
 vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
     useVisibleSessionListViewData: () => mockVisibleSessionListViewData,
-}));
-
-vi.mock('@/utils/system/requestReview', () => ({
-    requestReview: vi.fn(),
 }));
 
 vi.mock('@/sync/domains/server/selection/serverSelectionResolution', () => ({

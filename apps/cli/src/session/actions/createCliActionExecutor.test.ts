@@ -127,7 +127,6 @@ import {
   deriveBoxPublicKeyFromSeed,
   encodeBase64,
   getActionSpec,
-  readMentionRefOpaqueForKindV1,
   sealEncryptedDataKeyEnvelopeV1,
 } from '@piggercode/protocol';
 import { createPendingFirstInput } from '@/daemon/spawn/pendingFirstInput';
@@ -1750,11 +1749,8 @@ describe('createCliActionExecutor', () => {
     // tool is product QA, not this: a model may validly decline. What must be provable is that
     // the id the reference carries is reachable and lands on that session, under the policy the
     // reference block tells the agent about.
-    const referencedSessionId = readMentionRefOpaqueForKindV1(
-      MENTION_KIND_V1.session,
-      buildMentionRefForKindV1(MENTION_KIND_V1.session, 'sess-referenced'),
-    );
-    expect(referencedSessionId).toBe('sess-referenced');
+    const referencedSessionId = 'sess-referenced';
+    expect(buildMentionRefForKindV1(MENTION_KIND_V1.session, referencedSessionId)).toContain(referencedSessionId);
 
     const spec = getActionSpec('session.message.send');
     expect(spec.surfaces.session_agent).toBe(true);

@@ -7,7 +7,3 @@ export function encodeUTF8(value: string): Bytes {
 export function decodeUTF8(value: Bytes) {
     return new TextDecoder().decode(value);
 }
-
-export function normalizeNFKD(value: string) {
-    return value.normalize('NFKD');
-}

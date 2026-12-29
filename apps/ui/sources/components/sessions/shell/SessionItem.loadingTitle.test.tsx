@@ -36,7 +36,6 @@ installSessionShellCommonModuleMocks({
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
-            useHasUnreadMessages: () => false,
             useProfile: useProfileSpy,
             useSetting: () => false,
         });
@@ -214,7 +213,6 @@ function createMetadataPendingRowModel(id: string): SessionListRowModel {
         hasUnreadMessages: false,
         pendingCount: 0,
         draft: null,
-        agentActivityLabel: null,
         pendingBlockedCount: 0,
         tags: [],
         allKnownTags: [],

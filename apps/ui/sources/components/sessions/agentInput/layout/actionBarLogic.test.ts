@@ -48,7 +48,6 @@ describe('agentInput/actionBarLogic', () => {
             hasPath: false,
             hasResume: true,
             hasFiles: false,
-            hasStop: false,
         })).toBe(true);
     });
 
@@ -65,7 +64,6 @@ describe('agentInput/actionBarLogic', () => {
             hasPath: false,
             hasResume: false,
             hasFiles: false,
-            hasStop: false,
         })).toBe(false);
     });
 
@@ -82,7 +80,6 @@ describe('agentInput/actionBarLogic', () => {
             hasPath: false,
             hasResume: false,
             hasFiles: false,
-            hasStop: false,
         })).toBe(true);
     });
 
@@ -99,7 +96,6 @@ describe('agentInput/actionBarLogic', () => {
             hasPath: false,
             hasResume: false,
             hasFiles: false,
-            hasStop: false,
         })).toBe(true);
     });
 });

@@ -25,11 +25,9 @@ const MOBILE_WORDMARK_INSET_PX = 24;
 const MOBILE_WORDMARK_HEIGHT_PX = 30;
 
 /**
- * Matches the legacy WizardCardLayout card-width hint (`size: 'md'`, `width: 500`).
  * The effective content max width is `min(useModalCardDimensions(...).width,
  * layout.maxWidth)`, which resolves to ~500px on desktop and scales down
- * gracefully on narrow viewports — identical to the cap the pre-redesign
- * wizard used.
+ * gracefully on narrow viewports.
  */
 const WORKFLOW_CARD_WIDTH_HINT = 500;
 const WORKFLOW_MOBILE_TOP_PADDING = 28;
@@ -84,7 +82,7 @@ export const WorkflowPanel = React.memo(function WorkflowPanel(props: WorkflowPa
     const styles = stylesheet;
     const isMobile = props.variant === 'mobile';
     const isFullBleed = props.presentation === 'fullBleed';
-    // Match the legacy WizardCardLayout card-width derivation so the workflow
+    // The workflow
     // pane caps at ~500px on desktop and scales down gracefully on narrow
     // viewports. The maxWidth is applied to the pane root itself (not a child),
     // so the canvas-background card visibly sits at the wizard's card size and

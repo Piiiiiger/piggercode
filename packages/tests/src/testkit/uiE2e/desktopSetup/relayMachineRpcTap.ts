@@ -5,7 +5,7 @@ import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 /**
  * The page's side of the relay's machine RPC route, observed at the network boundary: every
  * `rpc-call` the app sends over its relay WebSocket and the relay's acknowledgement. This is how a
- * test reads the production readiness proof (INV10: the coordinator's one read-only
+ * test reads the production readiness proof (the coordinator's one read-only
  * `capabilities.describe`, through `machineRpcWithServerScope`) instead of inferring readiness
  * from a panel leaving the screen.
  *

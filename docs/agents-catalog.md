@@ -1,6 +1,6 @@
 # Agents catalog (CLI + app + `@piggercode/agents`)
 
-This doc explains how the **Agents catalog** works end-to-end in Happier, and how to add a new agent/provider.
+This doc explains how the **Agents catalog** works end-to-end in PiggerCode, and how to add a new agent/provider.
 
 The goal is that both surfaces:
 - stay **catalog-driven** (no screen-level `if (agentId === ...)`),
@@ -33,22 +33,18 @@ The goal is that both surfaces:
 
 Where:
 - `packages/agents/src/manifest.ts`
-- `packages/agents/src/localCli.ts`
-- `packages/agents/src/auth.ts`
 - `packages/agents/src/acp.ts`
 - `packages/agents/src/sessionModes.ts`
 
 What belongs here:
 - canonical ids/types (`AgentId`, `AGENT_IDS`)
 - CLI identity contract (`detectKey`, `cliSubcommand`, `flavorAliases`)
-- local CLI UX metadata (`machineLoginKey`, login support, docs URL, login launch defaults)
-- declarative auth probe metadata
 - built-in generic ACP launcher/runtime metadata
 - resume contract (`resume.vendorResume`, `resume.vendorResumeIdField`)
 - bounded `ExecutionRun` support (`executionRuns.supported` and `executionRuns.readOnly`, queried via `isAgentExecutionRunsSupported` and `isAgentTaskRunsSupported`)
 - cloud-connect mapping (when applicable): `cloudConnect`
 
-`claude`, `codex`, and `agy` all have execution-run backends, but the runs of `agy` may only read (`executionRuns: { supported: true, readOnly: true }`). What offers `execution.runs` for a task (review, plan, delegation, an LLM task of the app) asks `isAgentTaskRunsSupported`, which leaves `agy` out; session audit discussions, which only read, ask `isAgentExecutionRunsSupported` (`apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` enforces `permissionMode === 'read-only'` and runs `agy acp --stdio --sandbox --process-per-session --add-dir=<workspaceRoot>` from an isolated empty `cwd` so `--continue` workspace history is untouched). Over ACP agy answers a turn refused for a used-up quota like any other, with only its notice as the text; the backend turns such an answer into a `usage_limit` failure.
+`claude`, `codex`, and `agy` all have execution-run backends, but the runs of `agy` may only read (`executionRuns: { supported: true, readOnly: true }`). What offers `execution.runs` for a task (review, plan, delegation, an LLM task of the app) asks `isAgentTaskRunsSupported`, which leaves `agy` out; session audit discussions, which only read, ask `isAgentExecutionRunsSupported`. `apps/cli/src/backends/agy/executionRuns/executionRunBackendFactory.ts` refuses every other permission mode and runs `agy acp` from an empty folder of the run, so `--continue` in the project is untouched; what holds it to reading is in [CLI architecture](cli-architecture.md#runs-that-only-look). Over ACP agy answers a turn refused for a used-up quota like any other, with only its notice as the text; the backend turns such an answer into a `usage_limit` failure.
 
 What does **not** belong here:
 - app-only visual assets (images/icons)
@@ -142,12 +138,9 @@ There are three layers inside `apps/ui/sources/agents/`:
 
 3) **Behavior registry** (`registry/registryUiBehavior.ts`)
    - provider-specific hooks for:
-     - experimental resume switches,
-     - runtime resume gating/prefetch,
-     - preflight checks/prefetch + issues,
+     - optional programs installed in the background when the agent is chosen for a new session,
      - spawn/resume payload extras,
-     - spawn env var transforms,
-     - new-session UI chips + options.
+     - browsing the agent's own conversations.
 
 ---
 
@@ -156,34 +149,30 @@ There are three layers inside `apps/ui/sources/agents/`:
 ### Capability id conventions (CLI)
 
 Defined/used in the CLI capability system:
-- `cli.<agentId>`: base “agent detected + login status + (optional) ACP capability surface” probe
+- `cli.<agentId>`: base “agent detected + (optional) ACP capability surface” probe, with the login status for released apps that ask for it
 - `tool.<name>`: tool capability (e.g. `tool.tmux`)
 - `dep.<name>`: dependency capability (e.g. `dep.codex-acp`)
 
-### Provider login (`authLaunches`, login status)
+### Login status (for released apps)
 
-`packages/agents/src/localCli.ts` declares each provider's login launch. A launch with `signIn: 'link_then_code'`
-prints a sign-in link and then reads the code the sign-in page shows (Claude: `claude auth login`, which has no
-folder-trust question). The app (Settings › Providers › <provider> › Authentication, and the provider setup flow) shows
-such a login as that link and a box for the code wherever it runs (`ProviderAuthenticationLinkLogin`: the login runs
-in a machine terminal nobody sees, the daemon's URL detection finds the link, the code is typed into it, and the shell
-exits when the login ends either way); any other launch needs a terminal, which only the desktop app shows. One owner
-decides which (`resolveProviderAuthLaunchSurface`, through `useProviderAuthenticationState`).
+Accounts are signed in under **Settings › Accounts & usage**, and Claude Code and Codex never run on the sign-in of a
+computer's own CLI (`docs/cli-architecture.md`, "No machine CLI login"), so the app neither shows that sign-in nor asks
+for it. Apps up to 0.4.4 still ask: the daemon answers `includeLoginStatus` of `cli.<agentId>` from
+`apps/cli/src/backends/<agent>/cli/auth/`.
 
-The `cli.<agentId>` login status (`includeLoginStatus`) carries `expiresAt` when the CLI says when the login ends
-(PiggerCode CLI 0.3.34+); the app shows the time left. Claude Code keeps it in its credentials file as
-`claudeAiOauth.refreshTokenExpiresAt` (about 30 days; the access token's `expiresAt` lasts hours and is renewed with the
-refresh token, so it no longer decides whether Claude is logged in). Without that file (Claude Code on macOS keeps its
-login in the Keychain) the daemon asks `claude auth status --json` (`loggedIn`, `email`, `loginExpiresAt`), which
-takes a second or two.
+The answer carries `expiresAt` when the CLI says when the login ends (PiggerCode CLI 0.3.34+). Claude Code keeps it in
+its credentials file as `claudeAiOauth.refreshTokenExpiresAt` (about 30 days; the access token's `expiresAt` lasts hours
+and is renewed with the refresh token, so it no longer decides whether Claude is logged in). Without that file (Claude
+Code on macOS keeps its login in the Keychain) the daemon asks `claude auth status --json` (`loggedIn`, `email`,
+`loginExpiresAt`), which takes a second or two.
 
 ### Agent CLI updates (`cli.<agentId>`)
 
 Every `cli.<agentId>` capability is wrapped by `apps/cli/src/capabilities/cliUpdate/providerCliUpdates.ts`, so update behavior is provider-agnostic and driven by catalog facts in `packages/agents/src/providers/providerCliRuntime.ts` (`managedInstall`, `npmPackageName`, `nativeUpdate`):
 
 - Detect, when the CLI is available, adds `installSource` (`managed | native | npm | pnpm | bun | brew | other`), `updateSupported` and `updateCommand`. The single classifier is `classifyProviderCliInstall` (`packages/cli-common/src/providers/update.ts`): it attributes the exact executable the capability reports, using its real path. `native` requires the path to lie under a catalog `nativeUpdate.installPaths` entry. `npm`/`pnpm`/`bun` require the vendor npm package in the path (or a Windows npm shim next to `node_modules/<pkg>`). `brew` requires a `Cellar`/`Caskroom` keg. Anything unproven is `other`, with no command.
-- `includeLatestVersion: true` adds `latestVersion: string | null`: the newest version this install's owner would install now. The source is the managed owner's source (GitHub latest release for `github_release_binary`, npm for `managed_package`), else the vendor npm package. For a Happier-managed `managed_package` install, it follows the managed pnpm's release-age rule (`readManagedPnpmMinimumReleaseAgeMs`: the configured `minimumReleaseAge`, else that pnpm's built-in default, 1 day from pnpm 11). That makes it the newest stable version up to npm `latest` that is at least that old. npm, native and other installs report the registry's own `latest`. `null` means there is no source or the lookup failed. The cache is keyed by that policy. Successes are cached per daemon for the installables update-check interval (`PIGGERCODE_INSTALLABLES_AUTO_UPDATE_CHECK_INTERVAL_MS`). Failures are not cached, and `bypassCache` refetches.
-- Update action: `install` with `{ intent: 'update', allowVendorRecipeExecution? }`. A `managed` install is reinstalled through the managed install owner. A `native` install runs the vendor updater (`claude update`, `codex update`) on the resolved executable, and only with `allowVendorRecipeExecution: true` (the UI's confirmation). Every other owner returns `update-not-available`, and its message includes the owner's command. Happier never spawns a package manager. The action succeeds only when a fresh detect reports a different version. That re-read uses the snapshot's slow-probe budget (`verifyVersion`), so a slow `--version` is not mistaken for "no version". If the version is unchanged because the managed installer's release-age rule still holds the newer version, the error is `update-held-by-release-age` (for example "0.24.6 is less than a day old; Happier installs it once it's a day old."). Otherwise it fails with `update-not-verified`.
+- `includeLatestVersion: true` adds `latestVersion: string | null`: the newest version this install's owner would install now. The source is the managed owner's source (GitHub latest release for `github_release_binary`, npm for `managed_package`), else the vendor npm package. For a PiggerCode-managed `managed_package` install, it follows the managed pnpm's release-age rule (`readManagedPnpmMinimumReleaseAgeMs`: the configured `minimumReleaseAge`, else that pnpm's built-in default, 1 day from pnpm 11). That makes it the newest stable version up to npm `latest` that is at least that old. npm, native and other installs report the registry's own `latest`. `null` means there is no source or the lookup failed. The cache is keyed by that policy. Successes are cached per daemon for the installables update-check interval (`PIGGERCODE_INSTALLABLES_AUTO_UPDATE_CHECK_INTERVAL_MS`). Failures are not cached, and `bypassCache` refetches.
+- Update action: `install` with `{ intent: 'update', allowVendorRecipeExecution? }`. A `managed` install is reinstalled through the managed install owner. A `native` install runs the vendor updater (`claude update`, `codex update`) on the resolved executable, and only with `allowVendorRecipeExecution: true` (the UI's confirmation). Every other owner returns `update-not-available`, and its message includes the owner's command. PiggerCode never spawns a package manager. The action succeeds only when a fresh detect reports a different version. That re-read uses the snapshot's slow-probe budget (`verifyVersion`), so a slow `--version` is not mistaken for "no version". If the version is unchanged because the managed installer's release-age rule still holds the newer version, the error is `update-held-by-release-age` (for example "0.24.6 is less than a day old; PiggerCode installs it once it's a day old."). Otherwise it fails with `update-not-verified`.
 - Old daemons do not report these fields. Clients must offer the update action only when `updateSupported === true` is present, because an old daemon ignores `intent` and runs a plain install.
 
 ### Checklist id conventions
@@ -236,10 +225,7 @@ choices or the curated fallback. A stale catalog's omission is not rejection of 
 or applied model.
 
 No runner publishes a session's model list: a terminal gets its model when it starts and has its own picker.
-`sessionModelsV1` comes from chats that CLI versions up to 0.3.83 started and from the app, which fills it from the
-new-session screen's own probe when it starts a session of an agent without a curated list
-(`sync.publishSessionModelsSeedToMetadata`, wired in `useCreateNewSession`); a fork takes its parent's over. The app's write
-is seed-only: it does nothing when the session has a list already.
+`sessionModelsV1` comes from chats that CLI versions up to 0.3.83 started; a fork takes its parent's over.
 
 When an agent provides a raw preflight models hook, that hook owns discovery and its fallbacks;
 failure retains the last good result instead of starting another generic backend probe. Agents
@@ -296,8 +282,7 @@ Provider-owned probing:
 - Implement the probe in `apps/cli/src/backends/<provider>/preflight/**` and register it through
   `getPreflightSessionControlsProbeAdapter`. Type it as `PreflightSessionControlsProbeAdapter` —
   that is the shape the caller invokes, and its params carry `connectedServices` and
-  `accountSettings`. Typing it as the narrower `PreflightModelsProbeAdapter` compiles but silently
-  drops those inputs.
+  `accountSettings`.
 - Set `resolveModelsProbeVariant` on the catalog entry whenever the probe result depends on
   something other than the agent id — runtime flavor, auth method, or the bound connected account.
   The returned string partitions the probe cache; without it, results computed for one account or
@@ -324,7 +309,12 @@ awaits cleanup of native resources and authentication materialization already ac
 request can start a new ephemeral launch while an aborted launch finishes cleanup. Malformed
 connected-account bindings fail at catalog ingress rather than falling back to ambient credentials.
 A selected connected account also fails before native discovery when its adapter cannot materialize
-that scope; explicit native-only bindings continue to use native authentication.
+that scope; a request without an account reads the one an automatic launch would get.
+
+A look-up has a login, or the address the login goes to, only from what its request names (the profile's variables or
+the request's own; each adapter lists the names in `loginEnvKeys`), never from this computer's environment. Reading the
+commands of a folder runs nothing of it: Claude Code starts without hooks and MCP servers, and reads the folder's own
+settings, commands and skills only once the user [trusts the folder](cli-architecture.md#folders-nobody-has-trusted-yet).
 
 The new-session composer demands discovery only for `/` or `$` suggestions and scopes that snapshot to the selected machine,
 server/account, backend, project, profile, and authentication context. Local slash rows remain

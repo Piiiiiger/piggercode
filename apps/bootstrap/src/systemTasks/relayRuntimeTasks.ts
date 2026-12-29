@@ -22,12 +22,6 @@ import { normalizeBootstrapChannel, parseFirstJsonObject, runCommandCapture, typ
 
 export type SshConnectionConfig = SystemTaskSshConnectionConfig;
 
-function shellQuote(value: string): string {
-  const raw = String(value ?? '');
-  if (!raw) return "''";
-  return `'${raw.replaceAll("'", `'\"'\"'`)}'`;
-}
-
 export async function readRelayRuntimeStatusDefault(
   params: RelayRuntimeTaskParams,
 ): Promise<RelayRuntimeStatusSnapshot> {

@@ -10,12 +10,6 @@ export type WindowPointer = Readonly<{
     y: number;
 }>;
 
-export type TreeContainerScope = Readonly<{
-    id: string;
-    parentId: string | null;
-    depth: number;
-}>;
-
 export type TreeContainerDropZoneRole =
     | 'container-body'
     | 'sibling-before'

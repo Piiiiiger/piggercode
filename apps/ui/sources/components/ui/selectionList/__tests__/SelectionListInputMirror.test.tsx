@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderScreen } from '@/dev/testkit';
@@ -20,7 +19,7 @@ vi.mock('react-native', async () => {
  *
  * Contract:
  *   - renders nothing when `ghostSuffix` is empty (no host node carries the
- *     testID, mirroring SelectionListInputGhost's behaviour),
+ *     testID),
  *   - on web the mirror is `pointerEvents="none"` so it never intercepts
  *     clicks intended for the TextInput overlay,
  *   - the typed text and ghost text are siblings inside a single `<Text>`

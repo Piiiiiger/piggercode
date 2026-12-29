@@ -46,12 +46,12 @@ function setup(options: Readonly<{ mayServe?: boolean }> = {}) {
   const processes: Array<ReturnType<typeof fakeProcess>> = [];
   const events = { onReady: vi.fn(), onInUse: vi.fn(), onClosed: vi.fn() } satisfies ShellLinkEvents;
   const target: ShellLinkTarget = {
-    server: { user: 'pigger', host: 'server.example.test', port: 2222 },
+    server: { user: 'alex', host: 'server.example.test', port: 2222 },
     keyPath: join(dir, 'id_ed25519'),
     knownHostsPath: join(dir, 'known_hosts'),
     ssh: 'ssh',
     sshd: '/usr/sbin/sshd',
-    user: 'pigger',
+    user: 'alex',
     shell: { configPath: join(dir, 'sshd_config'), hostPublicKey: HOST_KEY },
     authorizedKeysPath: join(dir, 'authorized_keys.server'),
   };
@@ -71,7 +71,7 @@ describe('a computer\'s spare shell connection to its server', () => {
     const { target, events, processes } = setup();
     const [ssh] = processes;
     expect(ssh!.args.at(-1)).toBe('shell');
-    expect(ssh!.written()).toBe(`pigger ${HOST_KEY}\n`);
+    expect(ssh!.written()).toBe(`alex ${HOST_KEY}\n`);
 
     ssh!.stdout.write(`${CLIENT_KEY}\n`);
     await vi.waitFor(() => expect(events.onReady).toHaveBeenCalled());
@@ -87,7 +87,7 @@ describe('a computer\'s spare shell connection to its server', () => {
     await vi.waitFor(() => expect(sshd.written()).toBe('SSH-2.0-client\r\n'));
 
     sshd.stdout.write('SSH-2.0-OpenSSH\r\n');
-    await vi.waitFor(() => expect(ssh!.written()).toBe(`pigger ${HOST_KEY}\nSSH-2.0-OpenSSH\r\n`));
+    await vi.waitFor(() => expect(ssh!.written()).toBe(`alex ${HOST_KEY}\nSSH-2.0-OpenSSH\r\n`));
 
     sshd.child.emit('close', 0, null);
     expect(events.onClosed).toHaveBeenCalledWith(expect.any(String), 'in_use');

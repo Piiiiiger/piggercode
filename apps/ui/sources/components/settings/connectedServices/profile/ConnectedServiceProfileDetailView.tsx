@@ -14,7 +14,6 @@ import { buildConnectedServiceAccountRowActions, CONNECTED_SERVICE_RECONNECT_ICO
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { useAuth } from '@/auth/context/AuthContext';
-import { sync } from '@/sync/sync';
 import { useProfile, useSettings } from '@/sync/store/hooks';
 import { useApplySettings } from '@/sync/store/settingsWriters';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
@@ -200,7 +199,6 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
     providerEmail,
   });
   const title = identityDisplay.primaryLabel;
-  const profileConfirmationLabel = identityDisplay.diagnosticLabel;
 
   const isDefault = (settings.connectedServicesDefaultProfileByServiceId[serviceId] ?? '') === profileId;
   const isUsable = isConnectedServiceCredentialHealthStatusUsable(status);

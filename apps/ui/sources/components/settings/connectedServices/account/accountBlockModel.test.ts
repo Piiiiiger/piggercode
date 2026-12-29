@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { lightTheme } from '@/theme';
 import type { ConnectedServiceQuotaGaugeMeterRow, ConnectedServiceQuotaGaugeLabelFormatter } from '@/sync/domains/connectedServices/connectedServiceQuotaGauge';
 
 import {
-    resolveAccountHealthVariant,
-    resolveAccountHealthDotColor,
     resolveAccountUsageRows,
     resolveAccountCapacityRings,
     resolveAccountCapacityView,
@@ -34,8 +31,6 @@ describe('accountBlockModel', () => {
             remaining: () => '', remainingWithReset: () => '', used: () => '',
             durationNow: () => '', durationOutdated: () => '', durationDaysHours: () => '',
             durationHoursMinutes: () => '', durationHours: () => '', durationMinutes: () => '',
-            subscriptionEnds: () => '', subscriptionEndsInDays: () => '',
-            subscriptionRenews: () => '', subscriptionRenewsInDays: () => '',
         };
         const capacity = resolveAccountCapacityView([
             { meterId: 'weekly', label: 'Weekly', used: 82, limit: 100, unit: 'count', utilizationPct: null, resetsAt: null, status: 'ok', details: {} },
@@ -90,19 +85,4 @@ describe('accountBlockModel', () => {
         });
     });
 
-    describe('resolveAccountHealthVariant', () => {
-        it('maps health to the corresponding status variant', () => {
-            expect(resolveAccountHealthVariant('healthy')).toBe('success');
-            expect(resolveAccountHealthVariant('attention')).toBe('warning');
-            expect(resolveAccountHealthVariant('error')).toBe('danger');
-        });
-    });
-
-    describe('resolveAccountHealthDotColor', () => {
-        it('resolves the themed state foreground for the health variant', () => {
-            expect(resolveAccountHealthDotColor(lightTheme, 'error')).toBe(lightTheme.colors.state.danger.foreground);
-            expect(resolveAccountHealthDotColor(lightTheme, 'attention')).toBe(lightTheme.colors.state.warning.foreground);
-            expect(resolveAccountHealthDotColor(lightTheme, 'healthy')).toBe(lightTheme.colors.state.success.foreground);
-        });
-    });
 });

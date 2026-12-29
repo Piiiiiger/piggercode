@@ -27,6 +27,7 @@ export const claudeDirectSessionProviderOps: DirectSessionProviderOps = {
       isRunning: false,
     };
   },
+  getWorkingDirectory: getClaudeDirectSessionWorkingDirectory,
   pageTranscript: async ({ source, remoteSessionId, direction, cursor, maxBytes, maxItems }) => {
     const res = await pageClaudeTranscript({ source, remoteSessionId, direction, cursor, maxBytes, maxItems });
     return {

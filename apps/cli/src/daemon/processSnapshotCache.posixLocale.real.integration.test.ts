@@ -12,12 +12,12 @@ import { resolveSessionRunnerRuntimeState } from './sessionRunnerRuntime/resolve
 describe.skipIf(process.platform !== 'darwin')('Darwin process discovery with a service locale', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('preserves Unicode commands and current snapshot identity across runner replacement without leaking locale', async () => {
+  it('preserves Unicode commands and the current runner identity across runner replacement without leaking locale', async () => {
     vi.stubEnv('LANG', 'C');
     vi.stubEnv('LC_ALL', 'C');
     const root = await mkdtemp(join(tmpdir(), 'happier-ps-locale-'));
-    const fingerprint = 'bee5314ededb46bd';
-    const directory = join(root, '项目 with spaces', '.runner-snapshots', fingerprint);
+    const version = '0.3.85';
+    const directory = join(root, '项目 with spaces', 'versions', version, 'package-dist');
     const script = join(directory, 'index.mjs');
     try {
       await mkdir(directory, { recursive: true });
@@ -40,7 +40,7 @@ describe.skipIf(process.platform !== 'darwin')('Darwin process discovery with a 
             sessionId: 'unicode-probe',
             tracked: { pid: child.pid, startedBy: 'daemon', processCommand: info?.cmd },
             currentIdentity: {
-              status: 'known', source: 'launch_spec', comparableId: `snapshot:${fingerprint}`, entrypointVersion: null,
+              status: 'known', source: 'launch_spec', comparableId: `version:${version}`, entrypointVersion: version,
             },
           });
           expect(runtime.versionState).toBe('current');

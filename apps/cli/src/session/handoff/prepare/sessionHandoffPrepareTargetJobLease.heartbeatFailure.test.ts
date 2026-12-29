@@ -54,7 +54,7 @@ describe('sessionHandoffPrepareTargetJobLease heartbeat failure', () => {
           error: expect.objectContaining({ code: 'EIO' }),
         });
       });
-      await expect(heartbeat.proof.validate()).resolves.toBe(false);
+      await expect(heartbeat.proof.runIfValid(async () => 'ran')).resolves.toEqual({ valid: false });
       await expect(heartbeat.stop()).resolves.toMatchObject({ status: 'error' });
     } finally {
       await rm(activeServerDir, { recursive: true, force: true });

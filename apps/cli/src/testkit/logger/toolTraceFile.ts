@@ -5,9 +5,9 @@ import { createEnvKeyScope } from '@/testkit/env/envScope'
 import { createTempDir, removeTempDir } from '@/testkit/fs/tempDir'
 
 const TOOL_TRACE_ENV_KEYS = [
-  'PIGGERCODE_STACK_TOOL_TRACE',
-  'PIGGERCODE_STACK_TOOL_TRACE_FILE',
-  'PIGGERCODE_STACK_TOOL_TRACE_DIR',
+  'PIGGERCODE_TOOL_TRACE',
+  'PIGGERCODE_TOOL_TRACE_FILE',
+  'PIGGERCODE_TOOL_TRACE_DIR',
   'PIGGERCODE_E2E_ACP_TRACE_MARKERS',
 ] as const
 
@@ -27,9 +27,9 @@ export async function withToolTraceFile(
   const envScope = createEnvKeyScope(TOOL_TRACE_ENV_KEYS)
 
   envScope.patch({
-    PIGGERCODE_STACK_TOOL_TRACE: '1',
-    PIGGERCODE_STACK_TOOL_TRACE_FILE: filePath,
-    PIGGERCODE_STACK_TOOL_TRACE_DIR: undefined,
+    PIGGERCODE_TOOL_TRACE: '1',
+    PIGGERCODE_TOOL_TRACE_FILE: filePath,
+    PIGGERCODE_TOOL_TRACE_DIR: undefined,
     ...options.env,
   })
   __resetToolTraceForTests()

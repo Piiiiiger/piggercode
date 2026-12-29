@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, normalize, win32 as win32Path } from 'node:path';
 
+import { assertServerPackageSupportsDatabase } from './serverRuntimeArtifactLayout.js';
+
 export const DEFAULT_PRISMA_SQLITE_BUSY_TIMEOUT_MS = 30_000;
 export const DEFAULT_SERVER_LIGHT_SQLITE_CONNECTION_LIMIT = 1;
 const PRISMA_SQLITE_BUSY_TIMEOUT_MS_MAX = 600_000;
@@ -16,9 +18,7 @@ function isFalseEnvValue(value: unknown): boolean {
 }
 
 export function resolveServerMigrationsEnabled(env: Readonly<Record<string, unknown>>): boolean {
-    if (isFalseEnvValue(env.RUN_MIGRATIONS)) return false;
-    if (isFalseEnvValue(env.PIGGERCODE_STACK_PRISMA_MIGRATE)) return false;
-    return true;
+    return !isFalseEnvValue(env.RUN_MIGRATIONS);
 }
 
 export function resolveSelfHostServerMigrationPlan(params: Readonly<{
@@ -26,13 +26,16 @@ export function resolveSelfHostServerMigrationPlan(params: Readonly<{
     env: Readonly<Record<string, unknown>>;
     platform?: NodeJS.Platform;
 }>): SelfHostServerMigrationPlan | null {
-    if (!resolveServerMigrationsEnabled(params.env)) return null;
     const platform = params.platform ?? process.platform;
     const rawProvider = String(params.env.PIGGERCODE_DB_PROVIDER ?? params.env.HAPPY_DB_PROVIDER ?? 'sqlite').trim().toLowerCase();
     const provider = rawProvider === 'postgresql' ? 'postgres' : rawProvider;
     if (!['postgres', 'mysql', 'pglite', 'sqlite'].includes(provider)) {
         throw new Error(`[self-host] unsupported database provider: ${rawProvider || '<empty>'}`);
     }
+    if (provider !== 'sqlite') {
+        assertServerPackageSupportsDatabase({ serverBinaryPath: params.serverBinaryPath, provider, platform });
+    }
+    if (!resolveServerMigrationsEnabled(params.env)) return null;
     if (provider === 'sqlite') {
         const rawAutoMigrate = String(
             params.env.PIGGERCODE_SQLITE_AUTO_MIGRATE ?? params.env.HAPPY_SQLITE_AUTO_MIGRATE ?? '1',

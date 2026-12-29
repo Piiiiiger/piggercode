@@ -22,7 +22,6 @@ export type MachineTransferRouteCache = Readonly<{
     readDirectPeerRoute: (input: DirectPeerRouteInput) => TransferRouteViabilityRecord;
     recordDirectPeerRouteViable: (input: DirectPeerRouteInput) => void;
     recordDirectPeerRouteUnavailable: (input: DirectPeerRouteInput, failureReason: string) => void;
-    invalidateDirectPeerRoutesForMachine: (remoteMachineId: string) => void;
     readMachineRpcDirectRoute: (input: MachineRpcDirectRouteInput) => TransferRouteViabilityRecord;
     recordMachineRpcDirectRouteViable: (input: MachineRpcDirectRouteInput) => void;
     recordMachineRpcDirectRouteUnavailable: (input: MachineRpcDirectRouteInput, failureReason: string) => void;
@@ -67,13 +66,6 @@ export function createMachineTransferRouteCache(params: Readonly<{
         },
         recordDirectPeerRouteUnavailable(input, failureReason) {
             cache.recordUnavailable(buildDirectPeerCacheKey(input), failureReason);
-        },
-        invalidateDirectPeerRoutesForMachine(remoteMachineId) {
-            cache.invalidate({
-                serverId: params.serverId,
-                targetMachineId: remoteMachineId,
-                routeKind: 'direct_peer',
-            });
         },
         readMachineRpcDirectRoute(input) {
             return cache.read(buildMachineRpcDirectCacheKey(input));

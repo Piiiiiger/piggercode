@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushHookEffects, renderHook } from '@/dev/testkit';
 
-import { invalidateMachineEnvPresence, useMachineEnvPresence } from './useMachineEnvPresence';
+import { useMachineEnvPresence } from './useMachineEnvPresence';
 
 const machinePreviewEnvSpy = vi.hoisted(() => vi.fn());
 const REQUIRED_KEYS = ['OPENAI_API_KEY'];
@@ -12,7 +12,6 @@ vi.mock('@/sync/ops', () => ({
 
 describe('useMachineEnvPresence', () => {
     beforeEach(() => {
-        invalidateMachineEnvPresence();
         machinePreviewEnvSpy.mockReset();
         machinePreviewEnvSpy.mockResolvedValue({
             supported: true,
@@ -28,61 +27,25 @@ describe('useMachineEnvPresence', () => {
         vi.restoreAllMocks();
     });
 
-    it('invalidates server-scoped cache entries when clearing by machine id', async () => {
-        const first = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-a' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await first.unmount();
+    it('asks a machine once and keeps the same machine id of another server apart', async () => {
+        const visit = async (serverId: string) => {
+            const hook = await renderHook(
+                () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId }),
+                { flushOptions: { cycles: 0 } },
+            );
+            await flushHookEffects();
+            const { meta } = hook.getCurrent();
+            await hook.unmount();
+            return meta;
+        };
 
-        expect(machinePreviewEnvSpy).toHaveBeenCalledTimes(1);
+        await expect(visit('server-a')).resolves.toEqual({ OPENAI_API_KEY: { isSet: true, display: 'set' } });
+        await visit('server-b');
+        await expect(visit('server-a')).resolves.toEqual({ OPENAI_API_KEY: { isSet: true, display: 'set' } });
 
-        invalidateMachineEnvPresence({ machineId: 'm1' });
-
-        const second = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-a' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await second.unmount();
-
-        expect(machinePreviewEnvSpy).toHaveBeenCalledTimes(2);
-    });
-
-    it('can invalidate only one server-scoped machine cache entry', async () => {
-        const first = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-a' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await first.unmount();
-
-        const second = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-b' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await second.unmount();
-
-        expect(machinePreviewEnvSpy).toHaveBeenCalledTimes(2);
-
-        invalidateMachineEnvPresence({ machineId: 'm1', serverId: 'server-a' });
-
-        const third = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-b' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await third.unmount();
-
-        const fourth = await renderHook(
-            () => useMachineEnvPresence('m1', REQUIRED_KEYS, { ttlMs: 60_000, serverId: 'server-a' }),
-            { flushOptions: { cycles: 0 } },
-        );
-        await flushHookEffects();
-        await fourth.unmount();
-
-        expect(machinePreviewEnvSpy).toHaveBeenCalledTimes(3);
+        expect(machinePreviewEnvSpy.mock.calls.map(([, , options]) => options)).toEqual([
+            { serverId: 'server-a' },
+            { serverId: 'server-b' },
+        ]);
     });
 });

@@ -16,7 +16,6 @@ vi.mock("@/app/events/eventRouter", async () => {
 
 import { db } from "@/storage/db";
 import { connectRoutes } from "./connectRoutes";
-import { auth } from "@/app/auth/auth";
 import { createAppCloseTracker } from "../../testkit/appLifecycle";
 import tweetnacl from "tweetnacl";
 import { openBoxBundle } from "@piggercode/protocol";

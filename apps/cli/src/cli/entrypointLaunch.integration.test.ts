@@ -22,7 +22,6 @@ describe('starting the program', () => {
     envScope.patch({
       PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
       PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '1',
-      PIGGERCODE_CLI_SUBPROCESS_RUNTIME_BACKED: undefined,
       PIGGERCODE_VARIANT: 'dev',
     });
     const { argv, env } = buildHappyCliSubprocessInvocation(['--version']);

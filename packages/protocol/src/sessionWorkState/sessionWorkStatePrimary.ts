@@ -10,9 +10,8 @@ import type { SessionWorkStateWriteItemV1 } from './sessionWorkStateV1.js';
  * wins"). Instead there is ONE rule, applied over the MERGED item set at the
  * merge chokepoint, so the primary is deterministic and source-order-independent.
  *
- * The priority mirrors the UI's `resolvePrimarySessionWorkStateItem`
- * (active task > active todo > active goal > blocked > paused > pending > first)
- * so the CLI write and the UI read agree on what "primary" means.
+ * The priority is active task > active todo > active goal > blocked > paused >
+ * pending > first.
  *
  * Stability: when the previously-resolved primary is still present, is a
  * task/todo, AND is still tied for the WINNING priority rank, it is preserved so

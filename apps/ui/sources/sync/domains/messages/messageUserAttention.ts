@@ -44,13 +44,6 @@ export function storedSessionMessageContentAttentionImpactOrNull(
     return SESSION_MESSAGE_USER_ATTENTION_IMPACT;
 }
 
-export function storedSessionMessageContentAttentionImpact(
-    content: unknown,
-    localId: unknown,
-): SessionMessageAttentionImpact {
-    return storedSessionMessageContentAttentionImpactOrNull(content, localId) ?? SESSION_MESSAGE_USER_ATTENTION_IMPACT;
-}
-
 export function storedSessionMessageAttentionImpactOrNull(message: Readonly<{
     attentionImpact?: unknown;
     content?: unknown;

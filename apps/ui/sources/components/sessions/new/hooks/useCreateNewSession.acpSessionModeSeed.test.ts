@@ -4,7 +4,6 @@ import { act } from 'react-test-renderer';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
 import { localSettingsDefaults } from '@/sync/domains/settings/localSettings';
-import { purchasesDefaults } from '@/sync/domains/purchases/purchases';
 import { profileDefaults } from '@/sync/domains/profiles/profile';
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { createMachineFixture, createSessionFixture, renderScreen } from '@/dev/testkit';
@@ -83,18 +82,15 @@ async function setupHarness(options?: Readonly<{
   vi.doMock('@/sync/sync', () => ({
     sync: {
       applySettings: vi.fn(),
-      encryption: { encryptRaw: vi.fn(), encryptAutomationTemplateRaw: vi.fn() },
+      encryption: { encryptRaw: vi.fn(), },
       decryptSecretValue: vi.fn(),
-      refreshAutomations: vi.fn(async () => {}),
       refreshSessions: vi.fn(async () => {}),
       ensureSessionVisibleForMessageRoute: vi.fn(async (sessionId: string) => {
         storageState.sessions[sessionId] = createSessionFixture({ id: sessionId });
       }),
       refreshMachines: vi.fn(async () => {}),
-      sendMessage: sendMessageSpy,
       acquireUserRequestLease: () => () => {},
       fetchArtifactWithBody: vi.fn(async () => options?.fetchArtifactWithBodyResult ?? null),
-      publishSessionAcpSessionModeOverrideToMetadata: publishModeSpy,
     },
   }));
   vi.doMock('@/sync/store/settingsWriters', () => ({
@@ -113,9 +109,6 @@ async function setupHarness(options?: Readonly<{
         savePendingSettings: vi.fn(),
         loadLocalSettings: () => ({ ...localSettingsDefaults }),
         saveLocalSettings: vi.fn(),
-        loadThemePreference: () => 'adaptive',
-        loadPurchases: () => ({ ...purchasesDefaults }),
-        savePurchases: vi.fn(),
         loadSessionDrafts: () => ({}),
         saveSessionDrafts: vi.fn(),
         loadSessionReviewCommentsDrafts: () => ({}),
@@ -170,10 +163,6 @@ async function setupHarness(options?: Readonly<{
     switchConnectionToActiveServer: vi.fn(async () => ({ token: 'next-token', secret: 'next-secret' })),
   }));
   vi.doMock('@/sync/domains/settings/terminalSettings', () => ({ resolveTerminalSpawnOptions: vi.fn(() => null) }));
-  vi.doMock('@/hooks/server/useMachineCapabilitiesCache', () => ({
-    getMachineCapabilitiesSnapshot: vi.fn(() => ({ supported: true, response: { protocolVersion: 1, results: {} } })),
-    prefetchMachineCapabilities: vi.fn(async () => {}),
-  }));
   vi.doMock('@/agents/catalog/catalog', async () => {
     const actual = await vi.importActual<typeof import('@/agents/catalog/catalog')>('@/agents/catalog/catalog');
     return {
@@ -182,15 +171,8 @@ async function setupHarness(options?: Readonly<{
         sessionModes: { kind: agentId === 'codex' ? 'acpPolicyPresets' : 'acpAgentModes' },
         model: { supportsSelection: false },
       })),
-      buildSpawnEnvironmentVariablesFromUiState: vi.fn((opts: { environmentVariables?: Record<string, string> }) => opts.environmentVariables),
-      buildSpawnSessionExtrasFromUiState: vi.fn(() => ({})),
-      getAgentResumeExperimentsFromSettings: vi.fn(() => ({})),
-      getNewSessionPreflightIssues: vi.fn(() => []),
-      buildResumeCapabilityOptionsFromUiState: vi.fn(() => ({})),
     };
   });
-  vi.doMock('@/agents/runtime/resumeCapabilities', () => ({ canAgentResume: vi.fn(() => false) }));
-  vi.doMock('@/components/sessions/new/modules/formatResumeSupportDetailCode', () => ({ formatResumeSupportDetailCode: vi.fn(() => '') }));
   vi.doMock('@/sync/ops', () => ({
     machineSpawnNewSession: machineSpawnNewSessionSpy,
     completeMachineSpawnAttemptCustody: vi.fn(async () => true),
@@ -198,7 +180,6 @@ async function setupHarness(options?: Readonly<{
   }));
   vi.doMock('@/sync/runtime/orchestration/serverScopedRpc/followUpSpawnedSession', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/sync/runtime/orchestration/serverScopedRpc/followUpSpawnedSession')>()),
-    followUpSpawnedSessionWithServerScope: followUpSpawnedSessionWithServerScopeSpy,
   }));
   vi.doMock('@/utils/sessions/tempDataStore', () => ({
     storeTempData: vi.fn(() => 'temp-data-key'),
@@ -247,7 +228,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedPath: '/tmp',
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -265,7 +245,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: null,
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);
@@ -311,7 +290,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedPath: '/tmp',
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -336,7 +314,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: null,
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);
@@ -367,12 +344,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
   it('prefers an explicit codex backend-mode override when spawning a seeded Codex session', async () => {
     const { useCreateNewSession, machineSpawnNewSessionSpy } = await setupHarness();
 
-    const { buildSpawnSessionExtrasFromUiState } = await import('@/agents/catalog/catalog');
-    (buildSpawnSessionExtrasFromUiState as any).mockImplementation(({ settings }: { settings: { codexBackendMode?: string } }) => ({
-      codexBackendMode: settings.codexBackendMode,
-      experimentalCodexAcp: settings.codexBackendMode === 'acp',
-    }));
-
     let handleCreateSession: null | (() => Promise<void>) = null;
     const settings = { codexBackendMode: 'acp' } as unknown as Settings;
     const machineEnvPresence: UseMachineEnvPresenceResult = {
@@ -392,7 +363,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedPath: '/tmp',
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -410,7 +380,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: null,
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);
@@ -427,7 +396,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
 
     expect(machineSpawnNewSessionSpy).toHaveBeenCalledWith(expect.objectContaining({
       codexBackendMode: 'acp',
-      experimentalCodexAcp: true,
     }));
   });
 

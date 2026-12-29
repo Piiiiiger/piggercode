@@ -4,6 +4,7 @@ import { readBackgroundServiceHealth } from '@/daemon/service/readBackgroundServ
 import type {
   AutomaticStartupEntry,
   BackgroundServiceCrashLooping,
+  BackgroundServiceNotConnected,
   BackgroundServiceNotRunning,
   OrphanDaemonOnOtherChannel,
   RepairFinding,
@@ -100,6 +101,18 @@ export function classifyCurrentlyRunning(params: Readonly<{
       daemons,
     };
     findings.push(dup);
+  }
+
+  for (const daemon of params.running) {
+    if (daemon.relayConnection?.connected !== false) continue;
+    const notConnected: BackgroundServiceNotConnected = {
+      kind: 'background_service_not_connected',
+      severity: 'warning',
+      autoApplyWithoutPrompt: false,
+      daemon,
+      problem: daemon.relayConnection.problem,
+    };
+    findings.push(notConnected);
   }
 
   // CLI mismatch / cross-channel / orphan: the branching depends on whether

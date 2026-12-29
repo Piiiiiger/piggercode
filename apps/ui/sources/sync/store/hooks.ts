@@ -1,71 +1,38 @@
 import React from 'react';
-import type { SessionMessagesTailBoundary } from '@/sync/runtime/sessionMessagesTailDiscontinuity';
-import type { SessionTranscriptReadFailure } from '@/sync/store/domains/transcriptLoading';
 import { useShallow } from 'zustand/react/shallow';
 
 import type {
-  Automation,
-  AutomationRun,
-} from '../domains/automations/automationTypes';
-import type {
-  DiscardedPendingMessage,
-  ScmStatus,
   ScmWorkingSnapshot,
   ScmCommitSelectionPatch,
   Machine,
-  PendingMessage,
   Session,
 } from '../domains/state/storageTypes';
 import type { DecryptedArtifact } from '../domains/artifacts/artifactTypes';
 import {
   collectOpenApprovalSessionIds,
-  listOpenApprovalArtifactsForSession,
-  type OpenApprovalArtifactForSession,
 } from '../domains/artifacts/approvalArtifacts';
-import { isAutomationLinkedToSession } from '../domains/automations/automationSessionLink';
 import { sumModelCallOutputTokensSince } from '@/sync/reducer/reducer';
 import type { LocalSettings } from '../domains/settings/localSettings';
-import type { AgentTextMessage, Message } from '../domains/messages/messageTypes';
+import type { Message } from '../domains/messages/messageTypes';
 import type { Settings } from '../domains/settings/settings';
 import { settingsDefaults } from '../domains/settings/settings';
 import type { SessionListViewItem } from '../domains/session/listing/sessionListViewData';
 import { didSessionListPlacementProjectionDiverge } from '../domains/session/listing/placement/sessionListPlacementProjection';
 import {
-  deriveSessionListRenderableHasUnreadMessagesFromReadableSeq,
   type SessionListRenderableSession,
 } from '../domains/session/listing/sessionListRenderable';
 import { resolveSessionListCacheServerId } from '../domains/session/listing/sessionListPresentation';
-import {
-  resolveSessionReadableSeq,
-} from '../domains/session/readCursor/resolveSessionReadableSeq';
 import { resolveSessionWorkspacePath } from '../domains/session/resolveSessionWorkspacePath';
-import { resolveSessionMachineId } from '../domains/session/directSessions/resolveSessionMachineId';
-import { buildSessionMetadataStabilitySignature } from '../domains/session/metadata/sessionMetadataStability';
 import {
   buildSessionOrganizationProjection,
   type SessionOrganizationProjection,
 } from '../domains/session/organization';
 import type { ReviewCommentDraft } from '../domains/input/reviewComments/reviewCommentTypes';
-import type { SessionActionDraft } from '../domains/sessionActions/sessionActionDraftTypes';
-import { buildSessionMessageRouteId, resolveSessionMessageRouteId } from '../domains/messages/messageRouteIds';
-import {
-  buildMessageLegacySignature,
-  buildMessageRefsSelectionKey,
-  createMessagesByRefsSelector,
-  type MessageStoreRef,
-} from './messageSelection';
 import { useApplyLocalSettings, useApplySettings } from './settingsWriters';
-import type { PrimaryTurnStatusV1 } from '@piggercode/protocol';
 import type { StorageState } from './types';
 import { createFriendRequestCountSelector } from './friendRequestCount';
 
 import { getStorage } from '../domains/state/storageStore';
-import type { KnownEntitlements } from '../domains/state/storageStore';
-import type { ForkedTranscriptSnapshot } from '../domains/sessionFork/forkedTranscriptSnapshot';
-import { getForkedTranscriptSnapshotCached } from '../domains/sessionFork/forkedTranscriptSnapshot';
-import type { SessionForkSupportSource } from '../domains/sessionFork/forkUiSupport';
-import { getPermissionsInUiWhileLocal } from '../domains/state/agentStateCapabilities';
-import { getSessionLocalControlState, type SessionLocalControlState } from '../domains/session/control/sessionLocalControl';
 import { resolveVisibleMachinesForActiveServerFromState } from './domains/machines/resolveMachinesForActiveServerFromState';
 import { isMachineVisibleForLaunchSelection } from '../domains/machines/identity/filterVisibleMachines';
 import { isMachineAgentHost } from '../domains/machines/identity/machineAgentHost';
@@ -83,24 +50,13 @@ import {
   subscribeMountedSessionRealtimeScmConsumerScopeResets,
 } from '@/sync/runtime/sessionRealtimeScmConsumers';
 import {
-  agentTextLooksLikeExecutionRunSignal,
-  shouldIncludeSubagentSourceMessage,
-} from '../domains/session/subagents/subagentSourceMessageDetection';
-import { readExecutionRunResultStatus } from '../domains/session/subagents/executionRuns/executionRunSubagentStatus';
-import {
   compareTranscriptMessagesOldestFirst,
-  normalizeTranscriptSeq,
 } from '../domains/messages/transcriptOrdering';
-import { readStoredSessionMessagesReadProjectionFromStateLike } from '../domains/messages/readStoredSessionMessages';
 import { registerSessionTranscriptDerivedCacheClear } from '../runtime/sessionTranscriptDerivedCaches';
 import type { MachineDisplayRenderable } from '../domains/machines/machineDisplayRenderable';
 import type { AgentEvent } from '../typesRaw';
 
-export type { MessageStoreRef } from './messageSelection';
-
 const EMPTY_OPEN_APPROVAL_SESSION_IDS: ReadonlyArray<string> = Object.freeze([]);
-const EMPTY_OPEN_APPROVAL_ARTIFACTS_FOR_SESSION: ReadonlyArray<OpenApprovalArtifactForSession> = Object.freeze([]);
-const EMPTY_SESSION_AGENT_EVENTS: ReadonlyArray<SessionAgentEventSource> = Object.freeze([]);
 
 export type SessionAgentEventSource = Readonly<{
   event: AgentEvent;
@@ -114,27 +70,6 @@ type SessionAgentEventSourceCacheEntry = Readonly<{
 }>;
 
 const sessionAgentEventSourceCache = new Map<string, SessionAgentEventSourceCacheEntry>();
-
-function trimSessionAgentEventSourceCache(): void {
-  while (sessionAgentEventSourceCache.size > SESSION_MESSAGES_ARRAY_CACHE_MAX) {
-    const oldestKey = sessionAgentEventSourceCache.keys().next().value;
-    if (typeof oldestKey !== 'string') break;
-    sessionAgentEventSourceCache.delete(oldestKey);
-  }
-}
-
-function buildConnectedServiceAccountSwitchEventSignature(
-  message: Extract<Message, { kind: 'agent-event' }>,
-): string {
-  const event = message.event;
-  if (event.type !== 'connected-service-account-switch') return '';
-  return [
-    message.id,
-    message.createdAt,
-    event.mode,
-    event.reason,
-  ].join(':');
-}
 
 export function useSessions() {
   const snapshot = getStorage()(
@@ -189,145 +124,6 @@ export function useSession(id: string): Session | null {
   return getStorage()(useShallow((state) => state.sessions[id] ?? null));
 }
 
-export type SessionReferenceTarget = Readonly<{
-  /**
-   * `true` only when this viewer has positive evidence the session is gone. A cache miss is not
-   * evidence: see the note below.
-   */
-  deleted: boolean;
-  metadata: SessionListRenderableSession['metadata'] | Session['metadata'] | null;
-}>;
-
-/**
- * The exact projection a transcript session reference consumes. A reference's identity is the
- * session id, so only two things can change what it renders: whether that session is still
- * present for this viewer, and the metadata its title is derived from. Turn-lifecycle churn
- * (thinking, agentState, seq, presence, updatedAt) changes neither, so a reference chip must
- * not re-render for it.
- *
- * **A cache miss is not evidence that the session is gone**, which is the whole content of this
- * hook. Both session maps are list-scoped caches, and neither is a record of what exists:
- *
- * - `sessionListRenderables` holds one entry per row the session list currently covers. A
- *   replace-mode `/v2/sessions` page evicts every previously-known row it omits inside its
- *   removal window (`replaceSessionListRenderables` → `planSessionListRenderableReplacement`),
- *   and that endpoint filters `archivedAt: null` **server-side**, so archiving a session is by
- *   itself enough to empty this map of it.
- * - `sessions` holds only the full records this run hydrated, which is a deliberately small set
- *   (`sessionListEagerHydrationCount: 4`, `sessionListBackgroundHydrationMaxRows: 0` in
- *   `sync/runtime/syncTuning.ts`). Measured on the running app at the moment an archived
- *   reference broke: `sessions \ sessionListRenderables` was **empty** and
- *   `sessionListRenderables \ sessions` held 97 rows — `sessions` is in practice a *subset*, so
- *   it can never rescue a row the renderable eviction removed. That is why answering presence
- *   from either map, or from their union, produced the same false "Unavailable session" for an
- *   archived target twice over.
- *
- * An archived session is fully readable: opening `/session/<id>` from exactly that
- * both-maps-empty state loads and renders it. So an uncached reference stays pressable, and the
- * session route — which already answers a genuinely missing id with its own explicit
- * "Session isn't available" screen — owns the failure the client cannot predict.
- *
- * `deleted` therefore comes from `deletedSessionIds`, written only by `deleteSession` — reached
- * on a `delete-session` update, a `session-share-revoked` update, or an exact session fetch
- * answering `not_found`, which is the server telling this viewer it cannot have the session at
- * all. That is the same ground the route states. `metadata` is whichever cached copy exists so
- * a known session still shows its live title; it is always a *stored* object, never a projection,
- * so the selection stays referentially stable.
- */
-export function useSessionReferenceTarget(sessionId: string): SessionReferenceTarget {
-  return getStorage()(
-    useShallow((state) => ({
-      deleted: state.deletedSessionIds[sessionId] === true,
-      metadata: state.sessionListRenderables[sessionId]?.metadata
-        ?? state.sessions[sessionId]?.metadata
-        ?? null,
-    })),
-  );
-}
-
-const sessionForkSupportSourceCache = new Map<string, Readonly<{
-  signature: string;
-  value: SessionForkSupportSource;
-}>>();
-
-export function useSessionForkSupportSource(sessionId: string | null): SessionForkSupportSource | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = sessionId ? state.sessions[sessionId] ?? null : null;
-      if (!session || !sessionId) return null;
-
-      const signature = buildSessionMetadataStabilitySignature(session.metadata);
-      const cached = sessionForkSupportSourceCache.get(sessionId);
-      if (cached?.signature === signature) return cached.value;
-
-      const value: SessionForkSupportSource = { metadata: session.metadata };
-      sessionForkSupportSourceCache.set(sessionId, { signature, value });
-      return value;
-    })
-  );
-}
-
-export type SessionChatFooterState = Readonly<{
-  controlledByUser: boolean;
-  localControl: SessionLocalControlState | null;
-  permissionsInUiWhileLocal: boolean;
-}>;
-
-const sessionChatFooterStateCache = new Map<string, Readonly<{
-  signature: string;
-  value: SessionChatFooterState;
-}>>();
-
-function buildSessionChatFooterStateSignature(value: SessionChatFooterState): string {
-  const localControl = value.localControl;
-  return [
-    value.controlledByUser ? '1' : '0',
-    value.permissionsInUiWhileLocal ? '1' : '0',
-    localControl ? '1' : '0',
-    localControl?.attached ? '1' : '0',
-    localControl?.topology ?? '',
-    localControl?.remoteWritable ? '1' : '0',
-    localControl?.canAttach ? '1' : '0',
-    localControl?.canDetach ? '1' : '0',
-  ].join('|');
-}
-
-export function useSessionChatFooterState(sessionId: string | null): SessionChatFooterState | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = sessionId ? state.sessions[sessionId] ?? null : null;
-      if (!session) return null;
-
-      const localControl = getSessionLocalControlState(session);
-      const value: SessionChatFooterState = {
-        controlledByUser: localControl?.attached === true && localControl.topology === 'exclusive',
-        localControl,
-        permissionsInUiWhileLocal: getPermissionsInUiWhileLocal(session.agentState?.capabilities),
-      };
-      const signature = buildSessionChatFooterStateSignature(value);
-      const cached = sessionChatFooterStateCache.get(session.id);
-      if (cached?.signature === signature) return cached.value;
-
-      sessionChatFooterStateCache.set(session.id, { signature, value });
-      return value;
-    })
-  );
-}
-
-export function useSessionListRenderable(id: string): SessionListRenderableSession | null {
-  return getStorage()(useShallow((state) => state.sessionListRenderables[id] ?? null));
-}
-
-export function useSessionFolderAssignment(serverId: string | null | undefined, sessionId: string): string | null {
-  return getStorage()(useShallow((state) => (
-    state.sessionFolderAssignmentsBySessionKey[buildSessionFolderAssignmentKey(serverId, sessionId)] ?? null
-  )));
-}
-
-export function useSessionFolderAssignmentsBySessionKey(): Record<string, string | null> {
-  return getStorage()(useShallow((state) => state.sessionFolderAssignmentsBySessionKey));
-}
-
 export function useSessionOrganizationProjection(serverId: string | null | undefined): SessionOrganizationProjection | null {
   const normalizedServerId = typeof serverId === 'string' && serverId.trim().length > 0 ? serverId.trim() : null;
   const snapshot = getStorage()(
@@ -357,19 +153,6 @@ export function useSessionOrganizationPinnedSessionKeys(): readonly string[] {
   );
 }
 
-export function useSessionOrganizationSnapshotVersions(serverId: string | null | undefined): Readonly<{
-  schemaVersion: number | null;
-  version: number | null;
-}> {
-  const normalizedServerId = typeof serverId === 'string' && serverId.trim().length > 0 ? serverId.trim() : null;
-  return getStorage()(
-    useShallow((state) => ({
-      schemaVersion: normalizedServerId ? state.sessionOrganizationSchemaVersionByServerId[normalizedServerId] ?? null : null,
-      version: normalizedServerId ? state.sessionOrganizationSnapshotVersionByServerId[normalizedServerId] ?? null : null,
-    })),
-  );
-}
-
 export function useSessionServerId(sessionId: string): string | null {
   return getStorage()((state) => resolveServerIdForSessionIdFromLocalState({
     sessions: state.sessions as Record<string, { serverId?: unknown } | null>,
@@ -380,7 +163,6 @@ export function useSessionServerId(sessionId: string): string | null {
 const emptyArray: unknown[] = [];
 const emptyRecord: Record<string, any> = {};
 const emptyReviewCommentDrafts: ReviewCommentDraft[] = [];
-const emptyActionDrafts: SessionActionDraft[] = [];
 
 type SessionMessagesArrayCacheEntry = Readonly<{
   idsRef: readonly string[];
@@ -391,7 +173,6 @@ type SessionMessagesArrayCacheEntry = Readonly<{
 
 const SESSION_MESSAGES_ARRAY_CACHE_MAX = 16;
 const sessionMessagesArrayCache = new Map<string, SessionMessagesArrayCacheEntry>();
-const latestCommittedMessageSeqBySessionMessagesRef = new WeakMap<object, number | null>();
 
 type UseSessionMessagesOptions = Readonly<{
   enabled?: boolean;
@@ -404,7 +185,6 @@ type SessionSubagentSourceMessagesCacheEntry = Readonly<{
 }>;
 
 const sessionSubagentSourceMessagesCache = new Map<string, SessionSubagentSourceMessagesCacheEntry>();
-const sessionSubagentSourceMessageSignatureCache = new WeakMap<Message, string>();
 
 // These module-scoped caches can root a session's materialized Message objects
 // outside the store. Register them with the canonical transcript-memory release
@@ -415,130 +195,6 @@ registerSessionTranscriptDerivedCacheClear((sessionId) => {
   sessionMessagesArrayCache.delete(sessionId);
   sessionSubagentSourceMessagesCache.delete(sessionId);
 });
-
-function stringifySignatureValue(value: unknown): string {
-  try {
-    return JSON.stringify(value ?? null) ?? 'null';
-  } catch {
-    return String(value);
-  }
-}
-
-function buildExecutionRunSignalTextSignature(text: string): string {
-  const runIds = Array.from(new Set(text.match(/run_[0-9a-z-]{8,}/gi) ?? []))
-    .map((value) => value.trim().toLowerCase())
-    .sort();
-  return JSON.stringify({
-    signal: agentTextLooksLikeExecutionRunSignal(text),
-    runIds,
-  });
-}
-
-function appendSubagentSourceMessageSignature(parts: string[], message: Message): void {
-  const cached = sessionSubagentSourceMessageSignatureCache.get(message);
-  if (cached !== undefined) {
-    parts.push(cached);
-    return;
-  }
-
-  const messageParts: string[] = [];
-  const seq = normalizeTranscriptSeq((message as any).seq) ?? '';
-  messageParts.push(`${message.id}:${message.kind}:${seq}:${message.createdAt ?? ''}`);
-  if (message.kind === 'agent-text') {
-    messageParts.push(buildExecutionRunSignalTextSignature(
-      typeof (message as any).text === 'string' ? String((message as any).text) : '',
-    ));
-    const signature = messageParts.join('\u0001');
-    sessionSubagentSourceMessageSignatureCache.set(message, signature);
-    parts.push(signature);
-    return;
-  }
-  if (message.kind !== 'tool-call') {
-    const signature = messageParts.join('\u0001');
-    sessionSubagentSourceMessageSignatureCache.set(message, signature);
-    parts.push(signature);
-    return;
-  }
-  const tool = (message as any).tool;
-  messageParts.push(stringifySignatureValue({
-    id: tool?.id ?? null,
-    name: tool?.name ?? null,
-    state: tool?.state ?? null,
-    createdAt: tool?.createdAt ?? null,
-    startedAt: tool?.startedAt ?? null,
-    completedAt: tool?.completedAt ?? null,
-    description: tool?.description ?? null,
-    permissionStatus: tool?.permission?.status ?? null,
-    input: tool?.input ?? null,
-    // A still-running run streams its result, so the signature carries only the field the roster
-    // derivation actually reads — the structured status the execution-run manager wrote — through
-    // that derivation's own owner. Reading it any other way (a regex over the payload's prose, a
-    // walk for any nested key named `status`) is D-3: a subagent that *writes about* a status
-    // would change the signature and hand every consumer a fresh array to re-derive.
-    result: tool?.state === 'running'
-      ? { status: readExecutionRunResultStatus(tool?.result) }
-      : tool?.result ?? null,
-  }));
-  const signature = messageParts.join('\u0001');
-  sessionSubagentSourceMessageSignatureCache.set(message, signature);
-  parts.push(signature);
-}
-
-function trimSessionSubagentSourceMessagesCache(): void {
-  while (sessionSubagentSourceMessagesCache.size > SESSION_MESSAGES_ARRAY_CACHE_MAX) {
-    const oldestKey = sessionSubagentSourceMessagesCache.keys().next().value;
-    if (typeof oldestKey !== 'string') break;
-    sessionSubagentSourceMessagesCache.delete(oldestKey);
-  }
-}
-
-export function useSessionSubagentSourceMessages(sessionId: string): readonly Message[] {
-  return getStorage()((state) => {
-    const session = state.sessionMessages[sessionId];
-    if (!session) return emptyArray as any as readonly Message[];
-
-    const sourceVersion = typeof session.subagentSourceVersion === 'number' && Number.isFinite(session.subagentSourceVersion)
-      ? Math.trunc(session.subagentSourceVersion)
-      : session.messagesVersion;
-    const cached = sessionSubagentSourceMessagesCache.get(sessionId);
-    if (cached && cached.sourceVersion === sourceVersion) {
-      sessionSubagentSourceMessagesCache.delete(sessionId);
-      sessionSubagentSourceMessagesCache.set(sessionId, cached);
-      return cached.messages;
-    }
-
-    const sourceMessages: Message[] = [];
-    const signatureParts: string[] = [];
-    const ids = session.messageIdsOldestFirst;
-    const orderedMessages = Array.isArray(ids) && ids.length > 0
-      ? ids.map((id) => session.messagesById[id]).filter((message): message is Message => message != null)
-      : Object.values(session.messagesById ?? {}).sort(compareTranscriptMessagesOldestFirst);
-
-    for (const message of orderedMessages) {
-      if (!shouldIncludeSubagentSourceMessage(message)) continue;
-      sourceMessages.push(message);
-      appendSubagentSourceMessageSignature(signatureParts, message);
-    }
-
-    const signature = signatureParts.join('\u0000');
-    if (cached && cached.signature === signature) {
-      sessionSubagentSourceMessagesCache.delete(sessionId);
-      const nextCached = { ...cached, sourceVersion };
-      sessionSubagentSourceMessagesCache.set(sessionId, nextCached);
-      return cached.messages;
-    }
-
-    const next = {
-      sourceVersion,
-      signature,
-      messages: sourceMessages.length > 0 ? sourceMessages : (emptyArray as any as readonly Message[]),
-    } satisfies SessionSubagentSourceMessagesCacheEntry;
-    sessionSubagentSourceMessagesCache.delete(sessionId);
-    sessionSubagentSourceMessagesCache.set(sessionId, next);
-    trimSessionSubagentSourceMessagesCache();
-    return next.messages;
-  });
-}
 
 export function useSessionMessages(
   sessionId: string,
@@ -643,81 +299,6 @@ export function useSessionMessages(
   return React.useMemo(() => ({ messages, isLoaded }), [isLoaded, messages]);
 }
 
-export function useSessionConnectedServiceAccountSwitchEvents(
-  sessionId: string,
-  enabled: boolean = true,
-): ReadonlyArray<SessionAgentEventSource> {
-  return getStorage()(
-    useShallow((state) => {
-      if (!enabled) return EMPTY_SESSION_AGENT_EVENTS;
-      const sessionMessages = state.sessionMessages[sessionId];
-      const cached = sessionAgentEventSourceCache.get(sessionId);
-      const sourceVersion = sessionMessages?.agentEventSourceVersion ?? sessionMessages?.messagesVersion ?? 0;
-      if (sessionMessages && cached && cached.sourceVersion === sourceVersion) {
-        sessionAgentEventSourceCache.delete(sessionId);
-        sessionAgentEventSourceCache.set(sessionId, cached);
-        return cached.events;
-      }
-      if (!sessionMessages || sessionMessages.messageIdsOldestFirst.length === 0) {
-        if (sessionMessages) {
-          sessionAgentEventSourceCache.set(sessionId, {
-            sourceVersion,
-            signature: 'empty',
-            events: EMPTY_SESSION_AGENT_EVENTS,
-          });
-          trimSessionAgentEventSourceCache();
-        } else {
-          sessionAgentEventSourceCache.delete(sessionId);
-        }
-        return EMPTY_SESSION_AGENT_EVENTS;
-      }
-
-      const events: SessionAgentEventSource[] = [];
-      const signatureParts: string[] = [];
-      for (const messageId of sessionMessages.messageIdsOldestFirst) {
-        const message = sessionMessages.messagesById[messageId];
-        if (!message || message.kind !== 'agent-event') continue;
-        if (message.event.type !== 'connected-service-account-switch') continue;
-        signatureParts.push(buildConnectedServiceAccountSwitchEventSignature(message));
-        events.push({
-          event: message.event,
-          createdAtMs: message.createdAt,
-        });
-      }
-
-      if (events.length === 0) {
-        sessionAgentEventSourceCache.set(sessionId, {
-          sourceVersion,
-          signature: 'none',
-          events: EMPTY_SESSION_AGENT_EVENTS,
-        });
-        trimSessionAgentEventSourceCache();
-        return EMPTY_SESSION_AGENT_EVENTS;
-      }
-
-      const signature = signatureParts.join('|');
-      if (cached?.signature === signature) {
-        sessionAgentEventSourceCache.set(sessionId, {
-          sourceVersion,
-          signature,
-          events: cached.events,
-        });
-        trimSessionAgentEventSourceCache();
-        return cached.events;
-      }
-
-      const next = events;
-      sessionAgentEventSourceCache.set(sessionId, {
-        sourceVersion,
-        signature,
-        events: next,
-      });
-      trimSessionAgentEventSourceCache();
-      return next;
-    })
-  );
-}
-
 export function useSessionTranscriptIds(
   sessionId: string,
   enabled: boolean = true,
@@ -752,42 +333,6 @@ export function useSessionTranscriptIds(
     }),
     [snapshot],
   );
-}
-
-export function useForkedTranscriptSnapshot(sessionId: string): ForkedTranscriptSnapshot | null {
-  return getStorage()(
-    useShallow((state) => getForkedTranscriptSnapshotCached(state, sessionId))
-  );
-}
-
-/**
- * UI-observable per-session "newer catch-up in flight" signal. True while sync is
- * silently catching the transcript up to newer activity (e.g. after reopening a
- * background-working session). Drives the bottom-anchored
- * {@link '@/components/sessions/transcript/CatchUpProgressOverlay'.CatchUpProgressOverlay}.
- * Fail-closed: unknown session reads false.
- */
-export function useSessionCatchingUpNewer(sessionId: string, enabled: boolean = true): boolean {
-  return getStorage()((state) => {
-    if (!enabled) return false;
-    return (state.sessionCatchUpNewerInFlight[sessionId] ?? 0) > 0;
-  });
-}
-
-/**
- * The session's last failed Direct transcript read (the machine answered that it cannot read
- * the history), until a read succeeds. Null when nothing failed.
- */
-export function useSessionTranscriptReadFailure(sessionId: string): SessionTranscriptReadFailure | null {
-  return getStorage()((state) => state.sessionTranscriptReadFailure[sessionId] ?? null);
-}
-
-/**
- * Tail-contiguity floor for the session's MAIN chain (tail-reset discontinuity walk).
- * Null when the full loaded set is contiguous with the live tail.
- */
-export function useSessionTailContiguousBoundary(sessionId: string): SessionMessagesTailBoundary | null {
-  return getStorage()((state) => state.sessionTailContiguousBoundary[sessionId] ?? null);
 }
 
 export function useSessionMessagesById(sessionId: string, enabled: boolean = true): Record<string, Message> {
@@ -825,243 +370,6 @@ export function useSessionMetadata(sessionId: string): Session['metadata'] | nul
   return getStorage()((state) => state.sessions[sessionId]?.metadata ?? null);
 }
 
-/**
- * The session's machine id, as a PRIMITIVE.
- *
- * Same reason as {@link useSessionInteractionSource}: a caller that only needs "which machine does
- * this session live on" must not subscribe to the whole `Session` record — nor to `metadata`, which
- * is an object the sync layer replaces wholesale on a push and so re-renders a `useShallow` /
- * reference-compared subscriber for every unrelated field it carries. A string compares by value, so
- * the subscription fires exactly when the answer changes.
- *
- * `resolveSessionMachineId` stays the one place that decides where the id lives — including the
- * linked direct-session fallback, which a hand-rolled `metadata.machineId` read silently misses.
- *
- * V-1 (2026-08-18): the agent-transition divider row held `useSession(id)` purely to read this one
- * string. It is a transcript row, so a live turn rewrote the record under it — MEASURED at 1 render
- * per unrelated session write, and 0 once it reads this instead.
- */
-export function useSessionMachineId(sessionId: string): string | null {
-  return getStorage()((state) => resolveSessionMachineId(state.sessions[sessionId]?.metadata ?? null));
-}
-
-export type SessionInteractionSource = Readonly<{
-  accessLevel: Session['accessLevel'];
-  canApprovePermissions: Session['canApprovePermissions'];
-  active: Session['active'];
-}>;
-
-/**
- * The exact projection `deriveTranscriptInteractionFromSession` consumes. Transcript rows
- * subscribe to this instead of the whole `Session` record: turn-lifecycle churn (thinking,
- * agentState, agentStateVersion, updatedAt, seq, presence) cannot change interaction rights,
- * so a row must not re-render for it.
- */
-export function useSessionInteractionSource(sessionId: string): SessionInteractionSource | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessions[sessionId];
-      if (!session) return null;
-      return {
-        accessLevel: session.accessLevel,
-        canApprovePermissions: session.canApprovePermissions,
-        active: session.active,
-      };
-    })
-  );
-}
-
-/**
- * The session's reducer state together with the revision counter that is its only change signal.
- *
- * `sessionMessages[sessionId].reducerState` is mutated in place for streaming performance: every
- * commit re-publishes the same object and bumps `reducerVersion`
- * (`sync/store/domains/messages.ts`). Its identity therefore never changes, and a `useMemo` keyed
- * on the state alone can never recompute — which is exactly how the Agents pane's activity preview
- * became unrefreshable. Derivations must list `reducerVersion` in their dependencies;
- * `useResolvedSessionMessageRouteId` below shows the same shape over `messagesVersion`.
- *
- * Both values come from one subscription so the reducer state never has to be cloned to signal a
- * change: cloning would break the referential stability transcript rows memoize on.
- */
-export function useSessionMessagesReducerSnapshot(sessionId: string) {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessionMessages[sessionId];
-      return {
-        reducerState: session?.reducerState ?? null,
-        reducerVersion: session?.reducerVersion ?? 0,
-      };
-    })
-  );
-}
-
-/**
- * Reducer state only, for consumers that read it during render and so need no change signal.
- * A consumer that memoizes over it must also key on one: {@link useSessionMessagesReducerSnapshot}
- * when the derivation depends on reducer-only state such as sidechains or permissions,
- * {@link useSessionMessagesVersion} when it only follows committed transcript messages.
- */
-export function useSessionMessagesReducerState(sessionId: string) {
-  return useSessionMessagesReducerSnapshot(sessionId).reducerState;
-}
-
-export function useSessionLatestThinkingMessageId(sessionId: string): string | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessionMessages[sessionId];
-      return session?.latestThinkingMessageId ?? null;
-    })
-  );
-}
-
-export function useSessionLatestThinkingMessageActivityAtMs(sessionId: string): number | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessionMessages[sessionId];
-      return session?.latestThinkingMessageActivityAtMs ?? null;
-    })
-  );
-}
-
-export function useHasUnreadMessages(sessionId: string): boolean {
-  return getStorage()((state) => {
-    const session = state.sessions[sessionId];
-    if (!session) {
-      return state.sessionListRenderables[sessionId]?.hasUnreadMessages === true;
-    }
-    return resolveSessionHasUnreadForHooks(
-      session,
-      state.sessionMessages[sessionId],
-      state.sessionListRenderables[sessionId],
-    );
-  });
-}
-
-export function useSessionReadyActivity(sessionId: string): {
-  latestReadyEventSeq: number | null;
-  latestReadyEventAt: number | null;
-} {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessions[sessionId];
-      const sessionMessages = state.sessionMessages[sessionId];
-      const renderable = state.sessionListRenderables[sessionId];
-      return {
-        latestReadyEventSeq:
-          sessionMessages?.latestReadyEventSeq
-          ?? session?.latestReadyEventSeq
-          ?? renderable?.latestReadyEventSeq
-          ?? null,
-        latestReadyEventAt:
-          sessionMessages?.latestReadyEventAt
-          ?? session?.latestReadyEventAt
-          ?? renderable?.latestReadyEventAt
-          ?? null,
-      };
-    })
-  );
-}
-
-/**
- * Subscribes to the *visible read sequence* number for a session transcript and nothing else.
- *
- * `resolveSessionReadableSeq` only reads `message.seq`, so a streaming token update that mutates
- * message content (and bumps `messagesVersion`) without adding a new message or changing any seq
- * does not change the result. Computing the number inside the Zustand selector means the consumer
- * re-renders only when the derived number actually changes, instead of every streaming token (as
- * a broad `useSessionMessagesById` subscription would).
- */
-export function useSessionVisibleReadSeq(
-  sessionId: string,
-  params: Readonly<{
-    sessionSeq: number | null;
-    latestTurnStatus: PrimaryTurnStatusV1 | null | undefined;
-  }>,
-): number | null {
-  const { sessionSeq, latestTurnStatus } = params;
-  return getStorage()((state) => {
-    const sessionMessages = state.sessionMessages[sessionId];
-    if (!sessionMessages || sessionMessages.isLoaded !== true) {
-      return null;
-    }
-    const session = state.sessions[sessionId];
-    const renderable = state.sessionListRenderables[sessionId];
-    return resolveSessionReadableSeq({
-      latestMessageSeq: resolveLatestUnreadAffectingCommittedMessageSeqForHooksCached(sessionMessages),
-      sessionSeq,
-      latestReadyEventSeq:
-        sessionMessages.latestReadyEventSeq
-        ?? session?.latestReadyEventSeq
-        ?? renderable?.latestReadyEventSeq
-        ?? null,
-      latestTurnStatus,
-      includeTerminalSessionSeq: true,
-    });
-  });
-}
-
-function resolveLatestUnreadAffectingCommittedMessageSeqForHooks(
-  sessionMessages: StorageState['sessionMessages'][string],
-): number | null {
-  return readStoredSessionMessagesReadProjectionFromStateLike(sessionMessages).latestUnreadAffectingMessageSeq;
-}
-
-function resolveLatestUnreadAffectingCommittedMessageSeqForHooksCached(
-  sessionMessages: StorageState['sessionMessages'][string],
-): number | null {
-  if (latestCommittedMessageSeqBySessionMessagesRef.has(sessionMessages)) {
-    return latestCommittedMessageSeqBySessionMessagesRef.get(sessionMessages) ?? null;
-  }
-
-  const latestSeq = resolveLatestUnreadAffectingCommittedMessageSeqForHooks(sessionMessages);
-  latestCommittedMessageSeqBySessionMessagesRef.set(sessionMessages, latestSeq);
-  return latestSeq;
-}
-
-function resolveSessionHasUnreadForHooks(
-  session: Session,
-  sessionMessages: StorageState['sessionMessages'][string] | undefined,
-  renderable: SessionListRenderableSession | undefined,
-): boolean {
-  const readableMessageSeq = sessionMessages
-    ? resolveLatestUnreadAffectingCommittedMessageSeqForHooksCached(sessionMessages)
-    : null;
-  const readableSeq = resolveSessionReadableSeq({
-    latestMessageSeq: readableMessageSeq,
-    sessionSeq: session.seq,
-    latestReadyEventSeq: sessionMessages?.latestReadyEventSeq ?? session.latestReadyEventSeq,
-    latestTurnStatus: session.latestTurnStatus,
-    includeTerminalSessionSeq: true,
-  }) ?? 0;
-  const hasUnread = deriveSessionListRenderableHasUnreadMessagesFromReadableSeq(session, readableSeq);
-  if (hasUnread) return true;
-  if (readableSeq > 0) return false;
-  if (readableMessageSeq !== null) return false;
-  return renderable?.hasUnreadMessages === true;
-}
-
-export function useSessionPendingMessages(
-  sessionId: string
-): { messages: PendingMessage[]; discarded: DiscardedPendingMessage[]; isLoaded: boolean } {
-  return getStorage()(
-    useShallow((state) => {
-      const pending = state.sessionPending[sessionId];
-      return {
-        messages: pending?.messages ?? emptyArray,
-        discarded: pending?.discarded ?? emptyArray,
-        isLoaded: pending?.isLoaded ?? false,
-      };
-    })
-  );
-}
-
-export function useSessionReviewCommentsDrafts(sessionId: string): ReviewCommentDraft[] {
-  return getStorage()(
-    useShallow((state) => state.reviewCommentsDraftsBySessionId[sessionId] ?? emptyReviewCommentDrafts)
-  );
-}
-
 export function useWorkspaceReviewCommentsDrafts(scope: WorkspaceScopeBase | null): ReviewCommentDraft[] {
   const cacheKey = React.useMemo(() => {
     if (!scope) return null;
@@ -1074,89 +382,6 @@ export function useWorkspaceReviewCommentsDrafts(scope: WorkspaceScopeBase | nul
 
   return getStorage()(
     useShallow((state) => (cacheKey ? (state.reviewCommentsDraftsByWorkspaceCacheKey?.[cacheKey] ?? emptyReviewCommentDrafts) : emptyReviewCommentDrafts))
-  );
-}
-
-export function useSessionActionDrafts(sessionId: string): SessionActionDraft[] {
-  return getStorage()(
-    useShallow((state) => (state.actionDraftsBySessionId ? (state.actionDraftsBySessionId[sessionId] ?? emptyActionDrafts) : emptyActionDrafts))
-  );
-}
-
-export function useMessage(sessionId: string, messageId: string): Message | null {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessionMessages[sessionId];
-      const message = session?.messagesById?.[messageId] ?? null;
-      const revision = session?.messageRevisionsById?.[messageId] ?? null;
-      const legacyMessagesVersion = revision === null ? session?.messagesVersion ?? 0 : 0;
-      return {
-        message,
-        revision,
-        legacySignature: revision === null ? buildMessageLegacySignature(message, legacyMessagesVersion) : null,
-      };
-    })
-  ).message;
-}
-
-export function useMessagesByRefs(messageRefs: readonly MessageStoreRef[]): readonly (Message | null)[] {
-  const selectionKey = React.useMemo(
-    () => buildMessageRefsSelectionKey(messageRefs),
-    [messageRefs],
-  );
-  const selector = React.useMemo(
-    () => createMessagesByRefsSelector(messageRefs.slice()),
-    [selectionKey],
-  );
-  return getStorage()(selector).messages;
-}
-
-export function useResolvedSessionMessageRouteId(sessionId: string, routeMessageId: string): string | null {
-  const messagesById = useSessionMessagesById(sessionId);
-  const version = useSessionMessagesVersion(sessionId, true);
-  const reducerState = useSessionMessagesReducerState(sessionId);
-
-  return React.useMemo(() => {
-    return resolveSessionMessageRouteId({
-      routeMessageId,
-      messagesById,
-      reducerState,
-    });
-  }, [messagesById, reducerState, routeMessageId, version]);
-}
-
-export function useSessionMessageRouteId(sessionId: string, messageId: string): string | null {
-  const messagesById = useSessionMessagesById(sessionId);
-  const version = useSessionMessagesVersion(sessionId, true);
-  const reducerState = useSessionMessagesReducerState(sessionId);
-
-  return React.useMemo(() => {
-    return buildSessionMessageRouteId({
-      messageId,
-      messagesById,
-      reducerState,
-    });
-  }, [messageId, messagesById, reducerState, version]);
-}
-
-export function useMessagesByIds(sessionId: string, messageIds: readonly string[]): Message[] {
-  const messageRefs = React.useMemo(
-    () => (Array.isArray(messageIds) ? messageIds : []).map((messageId) => ({ sessionId, messageId })),
-    [messageIds, sessionId],
-  );
-  const selectedMessages = useMessagesByRefs(messageRefs);
-  return React.useMemo(() => {
-    const messages = selectedMessages.filter((message): message is Message => message !== null);
-    return messages.length > 0 ? messages : (emptyArray as Message[]);
-  }, [selectedMessages]);
-}
-
-export function useSessionUsage(sessionId: string) {
-  return getStorage()(
-    useShallow((state) => {
-      const session = state.sessionMessages[sessionId];
-      return session?.reducerState?.latestUsage ?? null;
-    })
   );
 }
 
@@ -1342,15 +567,6 @@ export function useLaunchSelectionMachines(): Machine[] {
         : [];
     return getStableLaunchSelectionMachines(visibleMachines.filter(isMachineAgentHost));
   });
-}
-
-export function useMachineRecordValues(): Machine[] {
-  return getStorage()(
-    useShallow((state) => {
-      if (!state.isDataReady) return [];
-      return Object.values(state.machines);
-    })
-  );
 }
 
 const EMPTY_MACHINE_DISPLAY_BY_ID: Record<string, MachineDisplayRenderable> = {};
@@ -1842,24 +1058,12 @@ export function useAllSessions(): Session[] {
   );
 }
 
-export function useAllSessionsForAttention(): Session[] {
-  return getStorage()(
-    useShallow((state) => sortValuesByUpdatedAtDescending(state.sessions))
-  );
-}
-
 export function useAllSessionListRenderables(): SessionListRenderableSession[] {
   return getStorage()(
     useShallow((state) => {
       if (!state.isDataReady) return [];
       return sortValuesByUpdatedAtDescending(state.sessionListRenderables);
     })
-  );
-}
-
-export function useAllSessionListRenderablesForAttention(): SessionListRenderableSession[] {
-  return getStorage()(
-    useShallow((state) => sortValuesByUpdatedAtDescending(state.sessionListRenderables))
   );
 }
 
@@ -1875,15 +1079,6 @@ export function useLocalSettingMutable<K extends keyof LocalSettings>(
   );
   const value = useLocalSetting(name);
   return [value, setValue];
-}
-
-// Project management hooks
-export function useProjects() {
-  return getStorage()(useShallow((state) => state.getProjects()));
-}
-
-export function useProject(projectId: string | null) {
-  return getStorage()(useShallow((state) => (projectId ? state.getProject(projectId) : null)));
 }
 
 export function useProjectForSession(sessionId: string | null) {
@@ -1943,19 +1138,9 @@ export function useProjectSessions(projectId: string | null) {
   return getStorage()(useShallow((state) => (projectId ? state.getProjectSessions(projectId) : [])));
 }
 
-export function useProjectScmStatus(projectId: string | null) {
-  return getStorage()(useShallow((state) => (projectId ? state.getProjectScmStatus(projectId) : null)));
-}
-
 export function useSessionProjectScmStatus(sessionId: string | null) {
   return getStorage()(
     useShallow((state) => (sessionId ? state.getSessionProjectScmStatus(sessionId) : null))
-  );
-}
-
-export function useProjectScmSnapshot(projectId: string | null): ScmWorkingSnapshot | null {
-  return getStorage()(
-    useShallow((state) => (projectId ? state.getProjectScmSnapshot(projectId) : null))
   );
 }
 
@@ -2161,10 +1346,6 @@ export function useArtifacts(): DecryptedArtifact[] {
   );
 }
 
-export function useArtifactsLoaded(): boolean {
-  return getStorage()((state) => state.isDataReady && state.artifactsLoaded);
-}
-
 function collectOpenApprovalSessionIdListFromArtifacts(
   artifacts: Readonly<Record<string, DecryptedArtifact>>,
 ): ReadonlyArray<string> {
@@ -2203,178 +1384,8 @@ export function useOpenApprovalSessionIds(): ReadonlyArray<string> {
   return getStorage()(useShallow(selectorRef.current));
 }
 
-function buildOpenApprovalArtifactsForSessionSignature(
-  entries: ReadonlyArray<OpenApprovalArtifactForSession>,
-): string {
-  if (entries.length === 0) return '';
-  return entries.map((entry) => [
-    entry.artifact.id,
-    entry.artifact.headerVersion,
-    entry.artifact.bodyVersion ?? '',
-    entry.artifact.seq,
-    entry.artifact.updatedAt,
-    JSON.stringify(entry.approval),
-  ].join(':')).join('\u0000');
-}
-
-function collectVisibleArtifacts(artifacts: Readonly<Record<string, DecryptedArtifact>>): DecryptedArtifact[] {
-  const visibleArtifacts: DecryptedArtifact[] = [];
-  for (const artifact of Object.values(artifacts)) {
-    if (artifact.draft === true) continue;
-    visibleArtifacts.push(artifact);
-  }
-  return visibleArtifacts;
-}
-
-export function useOpenApprovalArtifactsForSession(
-  sessionId: string,
-  enabled: boolean = true,
-): ReadonlyArray<OpenApprovalArtifactForSession> {
-  const selector = React.useMemo(() => {
-    let previousIsDataReady: boolean | null = null;
-    let previousArtifacts: StorageState['artifacts'] | null = null;
-    let previousSignature = '';
-    let previousResult: ReadonlyArray<OpenApprovalArtifactForSession> = EMPTY_OPEN_APPROVAL_ARTIFACTS_FOR_SESSION;
-
-    return (state: StorageState): ReadonlyArray<OpenApprovalArtifactForSession> => {
-      const normalizedSessionId = sessionId.trim();
-      if (!enabled || !normalizedSessionId || !state.isDataReady) {
-        previousIsDataReady = state.isDataReady;
-        previousArtifacts = state.artifacts;
-        previousSignature = '';
-        previousResult = EMPTY_OPEN_APPROVAL_ARTIFACTS_FOR_SESSION;
-        return previousResult;
-      }
-
-      if (state.isDataReady === previousIsDataReady && state.artifacts === previousArtifacts) {
-        return previousResult;
-      }
-
-      previousIsDataReady = state.isDataReady;
-      previousArtifacts = state.artifacts;
-
-      const visibleArtifacts = collectVisibleArtifacts(state.artifacts);
-      visibleArtifacts.sort((a, b) => b.updatedAt - a.updatedAt);
-
-      const next = listOpenApprovalArtifactsForSession(visibleArtifacts, normalizedSessionId);
-      const nextSignature = buildOpenApprovalArtifactsForSessionSignature(next);
-      if (nextSignature === previousSignature) {
-        return previousResult;
-      }
-
-      previousSignature = nextSignature;
-      previousResult = next.length > 0 ? next : EMPTY_OPEN_APPROVAL_ARTIFACTS_FOR_SESSION;
-      return previousResult;
-    };
-  }, [enabled, sessionId]);
-
-  return getStorage()(useShallow(selector));
-}
-
-export function useAllArtifacts(): DecryptedArtifact[] {
-  return getStorage()(
-    useShallow((state) => {
-      if (!state.isDataReady) return [];
-      // Return all artifacts including drafts
-      return Object.values(state.artifacts).sort((a, b) => b.updatedAt - a.updatedAt);
-    })
-  );
-}
-
-export function useAutomations(): Automation[] {
-  return getStorage()(
-    useShallow((state) => {
-      if (!state.isDataReady) return [];
-      return Object.values(state.automations).sort((a, b) => b.updatedAt - a.updatedAt);
-    })
-  );
-}
-
-export function useSessionAutomationsEnabledCount(
-  sessionId: string,
-  enabled: boolean = true,
-): number {
-  const selector = React.useMemo(() => {
-    let previousIsDataReady: boolean | null = null;
-    let previousAutomations: StorageState['automations'] | null = null;
-    let previousCount = 0;
-
-    return (state: StorageState): number => {
-      const normalizedSessionId = sessionId.trim();
-      if (!enabled || !normalizedSessionId || !state.isDataReady) {
-        previousIsDataReady = state.isDataReady;
-        previousAutomations = state.automations;
-        previousCount = 0;
-        return previousCount;
-      }
-
-      if (state.isDataReady === previousIsDataReady && state.automations === previousAutomations) {
-        return previousCount;
-      }
-
-      previousIsDataReady = state.isDataReady;
-      previousAutomations = state.automations;
-
-      let count = 0;
-      for (const automation of Object.values(state.automations)) {
-        if (!automation.enabled) continue;
-        if (isAutomationLinkedToSession(automation, normalizedSessionId)) {
-          count += 1;
-        }
-      }
-      previousCount = count;
-      return previousCount;
-    };
-  }, [enabled, sessionId]);
-
-  return getStorage()(selector);
-}
-
-export function useAutomation(automationId: string): Automation | null {
-  return getStorage()(useShallow((state) => state.automations[automationId] ?? null));
-}
-
-export function useAutomationRuns(automationId: string): AutomationRun[] {
-  return getStorage()(
-    useShallow((state) => state.automationRunsByAutomationId[automationId] ?? emptyArray)
-  ) as AutomationRun[];
-}
-
-export function useDraftArtifacts(): DecryptedArtifact[] {
-  return getStorage()(
-    useShallow((state) => {
-      if (!state.isDataReady) return [];
-      // Return only draft artifacts
-      return Object.values(state.artifacts)
-        .filter((artifact) => artifact.draft === true)
-        .sort((a, b) => b.updatedAt - a.updatedAt);
-    })
-  );
-}
-
 export function useArtifact(artifactId: string): DecryptedArtifact | null {
   return getStorage()(useShallow((state) => state.artifacts[artifactId] ?? null));
-}
-
-export function useArtifactsCount(): number {
-  return getStorage()(
-    useShallow((state) => {
-      // Count only non-draft artifacts
-      return Object.values(state.artifacts).filter((a) => !a.draft).length;
-    })
-  );
-}
-
-export function useEntitlement(id: KnownEntitlements): boolean {
-  return getStorage()(useShallow((state) => state.purchases.entitlements[id] ?? false));
-}
-
-export function useRealtimeStatus(): 'disconnected' | 'connecting' | 'connected' | 'error' {
-  return getStorage()(useShallow((state) => state.realtimeStatus));
-}
-
-export function useRealtimeMode(): 'idle' | 'speaking' {
-  return getStorage()(useShallow((state) => state.realtimeMode));
 }
 
 export function useSocketStatus() {
@@ -2415,10 +1426,6 @@ export function useLastSyncAt() {
   return getStorage()(useShallow((state) => state.lastSyncAt));
 }
 
-export function useSessionScmStatus(sessionId: string): ScmStatus | null {
-  return getStorage()(useShallow((state) => state.sessionScmStatus[sessionId] ?? null));
-}
-
 export function useIsDataReady(): boolean {
   return getStorage()(useShallow((state) => state.isDataReady));
 }
@@ -2429,10 +1436,6 @@ export function useProfile() {
 
 export function useActiveServerAccountScope() {
   return getStorage()(useShallow((state) => state.profileScope ?? null));
-}
-
-export function useFriends() {
-  return getStorage()(useShallow((state) => state.friends));
 }
 
 export function useFriendRequests() {
@@ -2466,10 +1469,6 @@ export function useFeedLoaded() {
 }
 export function useFriendsLoaded() {
   return getStorage()((state) => state.friendsLoaded);
-}
-
-export function useFriend(userId: string | undefined) {
-  return getStorage()(useShallow((state) => (userId ? state.friends[userId] : undefined)));
 }
 
 export function useUser(userId: string | undefined) {

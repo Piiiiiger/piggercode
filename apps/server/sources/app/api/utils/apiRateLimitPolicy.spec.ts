@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
     createApiRateLimitKeyGenerator,
-    gateRateLimitConfig,
     resolveApiRateLimitPluginOptions,
     resolveApiTrustProxy,
     resolveRouteRateLimit,
@@ -150,12 +149,4 @@ describe("apiRateLimitPolicy", () => {
         expect(key).toBe("ip:203.0.113.9");
     });
 
-    it("gates fixed route rate limits behind PIGGERCODE_API_RATE_LIMITS_ENABLED", () => {
-        const enabledEnv = { PIGGERCODE_API_RATE_LIMITS_ENABLED: "1" } as const;
-        const disabledEnv = { PIGGERCODE_API_RATE_LIMITS_ENABLED: "0" } as const;
-        const config = { max: 10, timeWindow: "1 minute" } as const;
-
-        expect(gateRateLimitConfig(enabledEnv, config)).toEqual(config);
-        expect(gateRateLimitConfig(disabledEnv, config)).toBe(false);
-    });
 });

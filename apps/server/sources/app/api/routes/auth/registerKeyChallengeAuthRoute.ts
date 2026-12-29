@@ -2,8 +2,9 @@ import { verifyAccountContentPublicKeyBinding } from "@piggercode/protocol";
 import { z } from "zod";
 import * as privacyKit from "privacy-kit";
 import { db } from "@/storage/db";
+import { inTx, type Tx } from "@/storage/inTx";
 import { auth } from "@/app/auth/auth";
-import { resolveAuthPolicyFromEnv } from "@/app/auth/authPolicy";
+import { isAnonymousSignupOpen } from "@/app/auth/authPolicy";
 import { enforceLoginEligibility } from "@/app/auth/enforceLoginEligibility";
 import { type Fastify } from "../../types";
 import { readEncryptionFeatureEnv } from "@/app/features/catalog/readFeatureEnv";
@@ -71,8 +72,6 @@ export function registerKeyChallengeAuthRoute(app: Fastify): void {
         // Ensure auth is initialized before issuing tokens.
         await auth.init();
 
-        const authPolicy = resolveAuthPolicyFromEnv(process.env);
-
         let contentPublicKey: Uint8Array | null = null;
         let contentPublicKeySig: Uint8Array | null = null;
         if (request.body.contentPublicKey && request.body.contentPublicKeySig) {
@@ -99,62 +98,54 @@ export function registerKeyChallengeAuthRoute(app: Fastify): void {
             }
         }
 
-        // Create or update user in database
         const publicKeyHex = privacyKit.encodeHex(publicKey);
-
-        const encryptionFeatureEnv = readEncryptionFeatureEnv(process.env);
-        const effectiveDefaultEncryptionMode = resolveEffectiveDefaultAccountEncryptionMode(
-            encryptionFeatureEnv.storagePolicy,
-            encryptionFeatureEnv.defaultAccountMode,
-        );
-
-        const existingAccount = await db.account.findUnique({
+        const contentKey = contentPublicKey && contentPublicKeySig
+            ? { contentPublicKey: new Uint8Array(contentPublicKey), contentPublicKeySig: new Uint8Array(contentPublicKeySig) }
+            : null;
+        const findAccount = async (client: Pick<Tx, "account">) => await client.account.findUnique({
             where: { publicKey: publicKeyHex },
-            select: {
-                id: true,
-            },
+            select: { id: true },
         });
-        if (!existingAccount && !authPolicy.anonymousSignupEnabled) {
-            return reply.code(403).send({ error: "signup-disabled" });
+
+        let account = await findAccount(db);
+        if (!account) {
+            const signUp = await inTx(async (tx) => {
+                const madeMeanwhile = await findAccount(tx);
+                if (madeMeanwhile) return { account: madeMeanwhile, isNew: false };
+                if (!await isAnonymousSignupOpen(process.env, tx)) return null;
+                const encryption = readEncryptionFeatureEnv(process.env);
+                const made = await tx.account.create({
+                    data: {
+                        publicKey: publicKeyHex,
+                        encryptionMode: resolveEffectiveDefaultAccountEncryptionMode(encryption.storagePolicy, encryption.defaultAccountMode),
+                        ...contentKey,
+                    },
+                    select: { id: true },
+                });
+                return { account: made, isNew: true };
+            });
+            if (!signUp) return reply.code(403).send({ error: "signup-disabled" });
+            if (signUp.isNew) return reply.send({ success: true, token: await auth.createToken(signUp.account.id) });
+            account = signUp.account;
         }
 
-        if (existingAccount) {
-            const eligibility = await enforceLoginEligibility({ accountId: existingAccount.id, env: process.env });
-            if (!eligibility.ok) {
-                // Eligibility can fail closed with 401 (invalid-token) when the account cannot be validated.
-                // We intentionally surface a generic auth-style error for 401 to avoid leaking internal details.
-                if (eligibility.statusCode === 401) return reply.code(401).send({ error: "Invalid token" });
-                if (eligibility.statusCode === 403 && eligibility.error === "provider-required") {
-                    return reply.code(403).send({ error: "provider-required", provider: eligibility.provider });
-                }
-                return reply.code(eligibility.statusCode).send({ error: eligibility.error });
+        const eligibility = await enforceLoginEligibility({ accountId: account.id, env: process.env });
+        if (!eligibility.ok) {
+            // Eligibility can fail closed with 401 (invalid-token) when the account cannot be validated.
+            // We intentionally surface a generic auth-style error for 401 to avoid leaking internal details.
+            if (eligibility.statusCode === 401) return reply.code(401).send({ error: "Invalid token" });
+            if (eligibility.statusCode === 403 && eligibility.error === "provider-required") {
+                return reply.code(403).send({ error: "provider-required", provider: eligibility.provider });
             }
+            return reply.code(eligibility.statusCode).send({ error: eligibility.error });
         }
 
         // Important: avoid unnecessary writes during authentication. This route is hit on token refresh and during
         // reconnect flows; a write here can amplify SQLite lock contention and wedge the UI.
-        const wantsContentKeyUpdate = Boolean(contentPublicKey && contentPublicKeySig);
-        const user =
-            existingAccount && !wantsContentKeyUpdate
-                ? existingAccount
-                : await db.account.upsert({
-                      where: { publicKey: publicKeyHex },
-                      update: {
-                          ...(wantsContentKeyUpdate ? { updatedAt: new Date() } : {}),
-                          ...(contentPublicKey ? { contentPublicKey: new Uint8Array(contentPublicKey) } : {}),
-                          ...(contentPublicKeySig ? { contentPublicKeySig: new Uint8Array(contentPublicKeySig) } : {}),
-                      },
-                      create: {
-                          publicKey: publicKeyHex,
-                          encryptionMode: effectiveDefaultEncryptionMode,
-                          ...(contentPublicKey ? { contentPublicKey: new Uint8Array(contentPublicKey) } : {}),
-                          ...(contentPublicKeySig ? { contentPublicKeySig: new Uint8Array(contentPublicKeySig) } : {}),
-                      },
-                  });
+        if (contentKey) {
+            await db.account.update({ where: { id: account.id }, data: { updatedAt: new Date(), ...contentKey } });
+        }
 
-        return reply.send({
-            success: true,
-            token: await auth.createToken(user.id)
-        });
+        return reply.send({ success: true, token: await auth.createToken(account.id) });
     });
 }

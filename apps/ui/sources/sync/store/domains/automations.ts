@@ -9,10 +9,7 @@ export type AutomationsDomain = {
     automations: Record<string, Automation>;
     automationRunsByAutomationId: Record<string, AutomationRun[]>;
     applyAutomations: (automations: Automation[]) => void;
-    upsertAutomation: (automation: Automation) => void;
-    removeAutomation: (automationId: string) => void;
     setAutomationRuns: (automationId: string, runs: AutomationRun[]) => void;
-    upsertAutomationRun: (run: AutomationRun) => void;
 };
 
 function sortRunsNewestFirst(runs: AutomationRun[]): AutomationRun[] {
@@ -47,26 +44,6 @@ export function createAutomationsDomain<S extends AutomationsDomain>({
                     automations: next,
                 };
             }),
-        upsertAutomation: (automation) =>
-            set((state) => ({
-                ...state,
-                automations: {
-                    ...state.automations,
-                    [automation.id]: automation,
-                },
-            })),
-        removeAutomation: (automationId) =>
-            set((state) => {
-                const nextAutomations = { ...state.automations };
-                const nextRunsByAutomationId = { ...state.automationRunsByAutomationId };
-                delete nextAutomations[automationId];
-                delete nextRunsByAutomationId[automationId];
-                return {
-                    ...state,
-                    automations: nextAutomations,
-                    automationRunsByAutomationId: nextRunsByAutomationId,
-                };
-            }),
         setAutomationRuns: (automationId, runs) =>
             set((state) => ({
                 ...state,
@@ -75,18 +52,5 @@ export function createAutomationsDomain<S extends AutomationsDomain>({
                     [automationId]: sortRunsNewestFirst(runs),
                 },
             })),
-        upsertAutomationRun: (run) =>
-            set((state) => {
-                const existing = state.automationRunsByAutomationId[run.automationId] ?? [];
-                const filtered = existing.filter((entry) => entry.id !== run.id);
-                const next = sortRunsNewestFirst([run, ...filtered]);
-                return {
-                    ...state,
-                    automationRunsByAutomationId: {
-                        ...state.automationRunsByAutomationId,
-                        [run.automationId]: next,
-                    },
-                };
-            }),
     };
 }

@@ -1,4 +1,4 @@
-import type { ActionOperationSnapshotV1, ActionOperationStateV1 } from '@piggercode/protocol';
+import type { ActionOperationSnapshotV1 } from '@piggercode/protocol';
 
 import {
     actionOperationScopeKey,
@@ -6,12 +6,6 @@ import {
     type ActionOperationScope,
     type ActionOperationStoreState,
 } from './actionOperationStore';
-
-type ActionOperationSelectorScope = ActionOperationScope & Readonly<{
-    sessionId?: string;
-    actionId?: string;
-    states?: readonly ActionOperationStateV1[];
-}>;
 
 export type InboxActionOperationReason = 'failed' | 'status_unavailable' | 'setup_needs_attention';
 
@@ -38,32 +32,6 @@ const NO_LOCAL_PRESENTATION: ResolveActionOperationLocalPresentation = () => nul
 
 export function isActionOperationCancellationRequested(operation: ActionOperationSnapshotV1 | null | undefined): boolean {
     return operation?.state === 'running' && operation.progress?.kind === 'phase' && operation.progress.phase === 'cancelling';
-}
-
-function sameReferences(
-    previous: readonly ActionOperationSnapshotV1[],
-    next: readonly ActionOperationSnapshotV1[],
-): boolean {
-    return previous.length === next.length && previous.every((item, index) => item === next[index]);
-}
-
-export function createActionOperationSelector(scope: ActionOperationSelectorScope) {
-    const states = scope.states ? new Set(scope.states) : null;
-    let previous: readonly ActionOperationSnapshotV1[] = [];
-
-    return (state: ActionOperationStoreState): readonly ActionOperationSnapshotV1[] => {
-        const next = Array.from(state.operationsById.values()).filter((operation) => (
-            operation.scope.accountId === scope.accountId
-            && operation.scope.machineId === scope.machineId
-            && !state.dismissedOperationIds.has(operation.operationId)
-            && (scope.sessionId === undefined || operation.scope.sessionId === scope.sessionId)
-            && (scope.actionId === undefined || operation.actionId === scope.actionId)
-            && (states === null || states.has(operation.state))
-        ));
-        if (sameReferences(previous, next)) return previous;
-        previous = next;
-        return previous;
-    };
 }
 
 export function selectActionOperationObservation(

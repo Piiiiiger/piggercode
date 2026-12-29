@@ -8,7 +8,6 @@ import { SPAWN_SESSION_ERROR_CODES, type SpawnSessionErrorDetail } from '@pigger
 import { flushHookEffects, renderHook } from '@/dev/testkit';
 import { createStorageModuleStub } from '@/dev/testkit/mocks/storage';
 import { createTextModuleMock } from '@/dev/testkit/mocks/text';
-import { createSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
 
 import { installNewSessionScreenModelCommonModuleMocks } from './newSessionScreenModelTestHelpers';
 import { createNewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
@@ -132,12 +131,10 @@ async function createHarness() {
   vi.doMock('@/sync/sync', () => ({
     sync: {
       applySettings: vi.fn(),
-      encryption: { encryptRaw: vi.fn(), encryptAutomationTemplateRaw: vi.fn() },
+      encryption: { encryptRaw: vi.fn(), },
       decryptSecretValue: vi.fn(),
-      refreshAutomations: vi.fn(async () => {}),
       refreshSessions: vi.fn(async () => {}),
       refreshMachines: vi.fn(async () => {}),
-      sendMessage: vi.fn(async () => {}),
       ensureSessionVisibleForMessageRoute: vi.fn(async (sessionId: string) => {
         storageState.sessions[sessionId] = { id: sessionId };
       }),
@@ -157,9 +154,6 @@ async function createHarness() {
     savePendingSettings: vi.fn(),
     loadLocalSettings: () => ({}),
     saveLocalSettings: vi.fn(),
-    loadThemePreference: () => 'adaptive',
-    loadPurchases: () => ({}),
-    savePurchases: vi.fn(),
     loadSessionDrafts: () => ({}),
     saveSessionDrafts: vi.fn(),
     loadSessionReviewCommentsDrafts: () => ({}),
@@ -219,27 +213,9 @@ async function createHarness() {
     );
     return {
       ...actual,
-      followUpSpawnedSessionWithServerScope: followUpSpawnedSessionWithServerScopeSpy,
-      readRecoverableFollowUpPayload: (error: unknown) => {
-      if (!(error instanceof Error)) return null;
-      const payload = (error as Error & { recoverableFollowUpPayload?: unknown }).recoverableFollowUpPayload;
-      if (
-        typeof payload === 'object'
-        && payload !== null
-        && 'draftText' in payload
-        && typeof (payload as { draftText?: unknown }).draftText === 'string'
-      ) {
-        return payload;
-      }
-      return null;
-      },
     };
   });
   vi.doMock('@/sync/domains/settings/terminalSettings', () => ({ resolveTerminalSpawnOptions: vi.fn(() => null) }));
-  vi.doMock('@/hooks/server/useMachineCapabilitiesCache', () => ({
-    getMachineCapabilitiesSnapshot: vi.fn(() => ({ supported: true, response: { protocolVersion: 1, results: {} } })),
-    prefetchMachineCapabilities: vi.fn(async () => {}),
-  }));
   vi.doMock('@/utils/sessions/tempDataStore', () => ({
     storeTempData: vi.fn(() => 'temp-data-key'),
   }));
@@ -248,15 +224,9 @@ async function createHarness() {
     return {
       ...actual,
       getAgentCore: vi.fn(() => ({ model: { supportsSelection: false } })),
-      buildSpawnEnvironmentVariablesFromUiState: vi.fn((opts: { environmentVariables?: Record<string, string> }) => opts.environmentVariables),
       buildSpawnSessionExtrasFromUiState: vi.fn(() => ({})),
-      getAgentResumeExperimentsFromSettings: vi.fn(() => ({})),
-      getNewSessionPreflightIssues: vi.fn(() => []),
-      buildResumeCapabilityOptionsFromUiState: vi.fn(() => ({})),
     };
   });
-  vi.doMock('@/agents/runtime/resumeCapabilities', () => ({ canAgentResume: vi.fn(() => false) }));
-  vi.doMock('@/components/sessions/new/modules/formatResumeSupportDetailCode', () => ({ formatResumeSupportDetailCode: vi.fn(() => '') }));
   vi.doMock('@/sync/ops', () => ({
     machineBash: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
     machineSpawnNewSession: machineSpawnNewSessionSpy,
@@ -403,7 +373,7 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['daemon', 'terminal_host', 'reason'] as const)('preserves the draft with actionable %s startup recovery', async (failure) => {
+  it.each(['daemon', 'reason'] as const)('preserves the draft with actionable %s startup recovery', async (failure) => {
     const {
       useCreateNewSession,
       modalAlertSpy,
@@ -413,12 +383,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
     } = await setupHarness();
 
-    if (failure === 'terminal_host') {
-      machineSpawnNewSessionSpy.mockResolvedValue({
-        type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED, errorMessage: 'Host launch failed',
-        errorDetail: { kind: 'terminal_host_unavailable', host: 'herdr', reason: 'installation_unavailable' },
-      });
-    }
     if (failure === 'reason') {
       machineSpawnNewSessionSpy.mockResolvedValue({
         type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.SPAWN_FAILED, errorMessage: 'Terminal sessions need tmux on this machine.',
@@ -446,7 +410,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: false, activeAt: Date.now() - 5 * 60_000, metadata: { host: 'devbox' } },
         setIsCreating,
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -463,7 +426,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         draftScope: { serverId: 'server-a', accountId: 'account-a' },
@@ -481,15 +443,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     expect(modalAlertSpy).toHaveBeenCalled();
     const args = modalAlertSpy.mock.calls[0] ?? [];
-    if (failure === 'terminal_host') {
-      expect(args[0]).toBe('newSession.terminalHostUnavailableTitle');
-      expect(args[1]).toBe('newSession.terminalHostUnavailableBody');
-      expect(persistDraftForLaunch).toHaveBeenCalledTimes(1);
-      expect(clearSessionDraftCurrentnessSpy).not.toHaveBeenCalled();
-      expect(clearSessionDraftLaunchCurrentnessSpy).not.toHaveBeenCalled();
-      expect(setIsCreating).toHaveBeenLastCalledWith(false);
-      return;
-    }
     if (failure === 'reason') {
       expect(args).toEqual(['common.error', 'newSession.startFailed\n\nfailureReasons.tmux_missing']);
       expect(clearSessionDraftCurrentnessSpy).not.toHaveBeenCalled();
@@ -539,7 +492,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
             ? { id: selectedMachineId, active: true, activeAt: Date.now(), metadata: { host: 'devbox' } }
             : null,
           setIsCreating,
-          setIsResumeSupportChecking: vi.fn(),
           settings,
           useProfiles: false,
           selectedProfileId: null,
@@ -556,7 +508,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           secretBindingsByProfileId: {},
           selectedSecretIdByProfileIdByEnvVarName: {},
           sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          selectedMachineCapabilities: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         }),
@@ -603,7 +554,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedPath,
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating,
-          setIsResumeSupportChecking: vi.fn(),
           settings,
           useProfiles: false,
           selectedProfileId: null,
@@ -620,7 +570,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           secretBindingsByProfileId: {},
           selectedSecretIdByProfileIdByEnvVarName: {},
           sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          selectedMachineCapabilities: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         });
@@ -674,7 +623,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         getRequestedPath: () => requestedPathRef.current,
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating,
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -691,7 +639,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -733,7 +680,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: false, activeAt: Date.now() - 5 * 60_000, metadata: { host: 'devbox' } },
         setIsCreating,
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -750,7 +696,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -805,7 +750,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -822,7 +766,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -844,7 +787,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
       machineResolveSpawnSessionByNonceUntilSettledSpy,
       storageState,
-      followUpSpawnedSessionWithServerScopeSpy,
     } = await setupHarness();
 
     storageState.sessions['session-created-from-nonce'] = { id: 'session-created-from-nonce' };
@@ -878,7 +820,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -895,7 +836,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         launchUserAttemptId: 'persisted-attempt-a',
@@ -952,7 +892,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       selectedPath: '/tmp',
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
       setIsCreating: vi.fn(),
-      setIsResumeSupportChecking: vi.fn(),
       settings: { experiments: false } as unknown as Settings,
       useProfiles: false,
       selectedProfileId: null,
@@ -969,7 +908,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       secretBindingsByProfileId: {},
       selectedSecretIdByProfileIdByEnvVarName: {},
       sessionOnlySecretValueByProfileIdByEnvVarName: {},
-      selectedMachineCapabilities: {},
       targetServerId: null,
       allowedTargetServerIds: undefined,
       disableDraftPersistence,
@@ -1019,7 +957,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm-mounted-prompt', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1036,7 +973,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         launchUserAttemptId: 'persisted-attempt-a',
@@ -1073,7 +1009,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
       machineResolveSpawnSessionByNonceUntilSettledSpy,
       storageState,
-      followUpSpawnedSessionWithServerScopeSpy,
     } = await setupHarness();
 
     storageState.sessions['session-created-after-ack'] = { id: 'session-created-after-ack' };
@@ -1101,7 +1036,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1118,7 +1052,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1130,7 +1063,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     await flushHookEffects({ runAllTimers: true });
 
     expect(machineSpawnNewSessionSpy).toHaveBeenCalledTimes(1);
-    const spawnOptions = machineSpawnNewSessionSpy.mock.calls[0]?.[0] as { spawnNonce?: string };
     expect(machineResolveSpawnSessionByNonceUntilSettledSpy).not.toHaveBeenCalled();
     // The first prompt went to the terminal with the spawn; nothing is sent after it.
     expect(machineSpawnNewSessionSpy).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1150,7 +1082,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
       machineResolveSpawnSessionByNonceUntilSettledSpy,
       storageState,
-      followUpSpawnedSessionWithServerScopeSpy,
     } = await setupHarness();
 
     storageState.sessions['session-created-after-pending'] = { id: 'session-created-after-pending' };
@@ -1178,7 +1109,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1195,7 +1125,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1207,7 +1136,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     await flushHookEffects({ runAllTimers: true });
 
     expect(machineSpawnNewSessionSpy).toHaveBeenCalledTimes(1);
-    const spawnOptions = machineSpawnNewSessionSpy.mock.calls[0]?.[0] as { spawnNonce?: string };
     expect(machineResolveSpawnSessionByNonceUntilSettledSpy).not.toHaveBeenCalled();
     // The first prompt went to the terminal with the spawn; nothing is sent after it.
     expect(machineSpawnNewSessionSpy).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1228,7 +1156,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
       machineResolveSpawnSessionByNonceUntilSettledSpy,
       storageState,
-      followUpSpawnedSessionWithServerScopeSpy,
     } = await setupHarness();
 
     storageState.sessions['session-after-retry'] = { id: 'session-after-retry' };
@@ -1265,7 +1192,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1282,7 +1208,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1336,7 +1261,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       machineSpawnNewSessionSpy,
       machineResolveSpawnSessionByNonceUntilSettledSpy,
       storageState,
-      followUpSpawnedSessionWithServerScopeSpy,
     } = await setupHarness();
 
     storageState.sessions[`session-after-${resolveStatus}-retry`] = { id: `session-after-${resolveStatus}-retry` };
@@ -1373,7 +1297,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1390,7 +1313,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1461,7 +1383,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedPath: '/tmp',
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating: vi.fn(),
-          setIsResumeSupportChecking: vi.fn(),
           settings,
           useProfiles: false,
           selectedProfileId: null,
@@ -1478,7 +1399,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           secretBindingsByProfileId: {},
           selectedSecretIdByProfileIdByEnvVarName: {},
           sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          selectedMachineCapabilities: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         });
@@ -1509,7 +1429,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       useCreateNewSession,
       machineSpawnNewSessionSpy,
       reconcileSpawnAttemptCustodyFromOperationSpy,
-      followUpSpawnedSessionWithServerScopeSpy,
       markActionOperationSeenSpy,
       captureSessionDraftLaunchCurrentnessSpy,
       clearSessionDraftCurrentnessSpy,
@@ -1559,7 +1478,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       selectedPath: '/tmp',
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
       setIsCreating: vi.fn(),
-      setIsResumeSupportChecking: vi.fn(),
       settings: { experiments: false } as unknown as Settings,
       useProfiles: false,
       selectedProfileId: null,
@@ -1576,7 +1494,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       secretBindingsByProfileId: {},
       selectedSecretIdByProfileIdByEnvVarName: {},
       sessionOnlySecretValueByProfileIdByEnvVarName: {},
-      selectedMachineCapabilities: {},
       targetServerId: 'server-a',
       draftScope: custody.scope,
     }));
@@ -1638,14 +1555,14 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       },
       router: { push: vi.fn(), replace: vi.fn() }, selectedMachineId: 'm1', selectedPath: '/tmp',
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
-      setIsCreating: vi.fn(), setIsResumeSupportChecking: vi.fn(),
+      setIsCreating: vi.fn(),
       settings: { experiments: false } as unknown as Settings, useProfiles: false,
       selectedProfileId: null, profileMap: new Map(), recentMachinePaths: [], agentType: 'codex' as any,
       permissionMode: 'default' as PermissionMode, modelMode: 'default' as ModelMode,
       promptStore: createNewSessionPromptStore(''), resumeSessionId: '', agentNewSessionOptions: null,
       machineEnvPresence: { isPreviewEnvSupported: false, isLoading: false, meta: {}, refreshedAt: null, refresh: () => {} },
       secrets: [], secretBindingsByProfileId: {}, selectedSecretIdByProfileIdByEnvVarName: {},
-      sessionOnlySecretValueByProfileIdByEnvVarName: {}, selectedMachineCapabilities: {}, targetServerId: 'server-a',
+      sessionOnlySecretValueByProfileIdByEnvVarName: {}, targetServerId: 'server-a',
       draftScope: custody.scope,
     }));
 
@@ -1687,7 +1604,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedPath: '/tmp',
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
-        setIsResumeSupportChecking: vi.fn(),
         settings,
         useProfiles: false,
         selectedProfileId: null,
@@ -1704,7 +1620,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         secretBindingsByProfileId: {},
         selectedSecretIdByProfileIdByEnvVarName: {},
         sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        selectedMachineCapabilities: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1766,7 +1681,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedPath: '/tmp',
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating,
-          setIsResumeSupportChecking: vi.fn(),
           settings,
           useProfiles: false,
           selectedProfileId: null,
@@ -1783,7 +1697,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           secretBindingsByProfileId: {},
           selectedSecretIdByProfileIdByEnvVarName: {},
           sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          selectedMachineCapabilities: {},
           targetServerId,
           allowedTargetServerIds: ['server-a', 'server-b'],
         }),
@@ -1839,7 +1752,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedPath: '/tmp',
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating: vi.fn(),
-          setIsResumeSupportChecking: vi.fn(),
           settings,
           useProfiles,
           selectedProfileId: null,
@@ -1856,7 +1768,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           secretBindingsByProfileId: {},
           selectedSecretIdByProfileIdByEnvVarName: {},
           sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          selectedMachineCapabilities: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         }),

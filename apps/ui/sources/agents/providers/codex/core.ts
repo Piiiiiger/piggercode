@@ -1,7 +1,6 @@
 import type { AgentCoreConfig } from '@/agents/registry/registryCore';
 import { buildCatalogProviderCliUiConfig } from '@/agents/providers/shared/buildCatalogProviderCliUiConfig';
 import { buildAgentConnectedServicesUiConfig } from '@/agents/registry/buildAgentConnectedServicesUiConfig';
-import { buildAgentLocalControlUiConfig } from '@/agents/registry/buildAgentLocalControlUiConfig';
 import { buildAgentResumeUiConfig } from '@/agents/registry/buildAgentResumeUiConfig';
 import { buildAgentSessionStorageUiConfig } from '@/agents/registry/buildAgentSessionStorageUiConfig';
 import { buildAgentToolsUiConfig } from '@/agents/registry/buildAgentToolsUiConfig';
@@ -21,7 +20,6 @@ export const CODEX_CORE: AgentCoreConfig = {
     cli: buildCatalogProviderCliUiConfig('codex'),
     permissions: {
         modeGroup: 'codexLike',
-        promptProtocol: 'codexDecision',
     },
     sessionModes: {
         kind: getAgentSessionModesKind('codex'),
@@ -32,15 +30,10 @@ export const CODEX_CORE: AgentCoreConfig = {
         uiVendorResumeIdLabelKey: 'sessionInfo.codexSessionId',
         uiVendorResumeIdCopiedKey: 'sessionInfo.codexSessionIdCopied',
     }),
-    localControl: buildAgentLocalControlUiConfig({ agentId: 'codex' }),
-    toolRendering: {
-        hideUnknownToolsByDefault: false,
-    },
     tools: buildAgentToolsUiConfig({ agentId: 'codex' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'codex' }),
     ui: {
         agentPickerIconName: 'terminal-outline',
-        cliGlyphScale: 0.92,
         profileCompatibilityGlyphScale: 0.82,
     },
 };

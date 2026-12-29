@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -403,6 +403,125 @@ test('withWorkspaceBundleLock heartbeat does not overwrite a successor lock file
 
     assert.equal(existsSync(lockPath), true);
     assert.deepEqual(JSON.parse(readFileSync(lockPath, 'utf8')), successorOwner);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('withWorkspaceBundleLock waits instead of trusting a handoff that is not the current owner\'s', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'happier-workspace-bundle-lock-handoff-'));
+  try {
+    const lockPath = join(tempRoot, 'workspace-bundling.lock');
+    const lockOptions = { lockPath, timeoutMs: 2_000, pollIntervalMs: 10, staleAfterMs: 1_000 };
+    const expiredLease = await withWorkspaceBundleLock(async ({ heldLockValue }) => heldLockValue, lockOptions);
+
+    await withWorkspaceBundleLock(async () => {
+      for (const heldLockValue of [
+        lockPath,
+        JSON.stringify({ v: 1, path: lockPath, token: 'foreign-owner-token' }),
+        expiredLease,
+      ]) {
+        await assert.rejects(
+          withWorkspaceBundleLock(async () => 'nested', { ...lockOptions, heldLockValue, timeoutMs: 60 }),
+          /Timed out waiting for workspace bundle lock/,
+        );
+      }
+    }, lockOptions);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+function runWithPatchedFs(script) {
+  // The patches must be in place before the lock module binds its fs functions, hence the own process.
+  const moduleUrl = new URL('./workspaceBundleLock.mjs', import.meta.url).href;
+  const result = spawnSync(
+    process.execPath,
+    ['--input-type=module', '--eval', `const lockModuleUrl = ${JSON.stringify(moduleUrl)};\n${script}`],
+    { encoding: 'utf8', timeout: 10_000 },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
+test('withWorkspaceBundleLock does not delete a successor that appears while a stale lock is reclaimed', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'happier-workspace-bundle-lock-reclaim-race-'));
+  try {
+    runWithPatchedFs(`
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+
+const lockPath = ${JSON.stringify(join(tempRoot, 'workspace-bundling.lock'))};
+const staleOwner = { pid: 999_999_999, createdAtMs: Date.now() - 60_000, updatedAtMs: Date.now() - 60_000 };
+const successorOwner = { pid: process.pid, createdAtMs: Date.now() + 1, updatedAtMs: Date.now() + 1 };
+fs.writeFileSync(lockPath, JSON.stringify(staleOwner), 'utf8');
+
+let replaced = false;
+const installSuccessor = (path) => {
+  if (String(path) !== lockPath || replaced) return;
+  replaced = true;
+  fs.writeFileSync(lockPath, JSON.stringify(successorOwner), 'utf8');
+};
+for (const name of ['renameSync', 'rmSync', 'unlinkSync']) {
+  const original = fs[name];
+  fs[name] = function patched(path, ...rest) {
+    installSuccessor(path);
+    return original.call(this, path, ...rest);
+  };
+}
+syncBuiltinESMExports();
+
+const { withWorkspaceBundleLock } = await import(lockModuleUrl);
+let entered = false;
+await assert.rejects(
+  withWorkspaceBundleLock(async () => { entered = true; }, { lockPath, timeoutMs: 80, pollIntervalMs: 10, staleAfterMs: 1 }),
+  /Timed out waiting for workspace bundle lock/,
+);
+assert.equal(replaced, true);
+assert.equal(entered, false);
+assert.deepEqual(JSON.parse(fs.readFileSync(lockPath, 'utf8')), successorOwner);
+`);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('withWorkspaceBundleLock closes its lock file before it removes it, as Windows requires', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'happier-workspace-bundle-lock-cleanup-'));
+  try {
+    runWithPatchedFs(`
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+
+const openFdByPath = new Map();
+const { openSync, closeSync, unlinkSync } = fs;
+fs.openSync = function patchedOpenSync(path, ...rest) {
+  const fd = openSync.call(this, path, ...rest);
+  openFdByPath.set(String(path), fd);
+  return fd;
+};
+fs.closeSync = function patchedCloseSync(fd) {
+  for (const [path, openFd] of openFdByPath) if (openFd === fd) openFdByPath.delete(path);
+  return closeSync.call(this, fd);
+};
+fs.unlinkSync = function patchedUnlinkSync(path) {
+  if (openFdByPath.has(String(path))) {
+    throw Object.assign(new Error('EPERM: file is in use'), { code: 'EPERM' });
+  }
+  return unlinkSync.call(this, path);
+};
+syncBuiltinESMExports();
+
+const { withWorkspaceBundleLock } = await import(lockModuleUrl);
+const options = {
+  lockPath: ${JSON.stringify(join(tempRoot, 'locks', 'workspace-bundling.lock'))},
+  timeoutMs: 50,
+  pollIntervalMs: 5,
+  staleAfterMs: 50,
+};
+await withWorkspaceBundleLock(async () => {}, options);
+await withWorkspaceBundleLock(async () => {}, options);
+`);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

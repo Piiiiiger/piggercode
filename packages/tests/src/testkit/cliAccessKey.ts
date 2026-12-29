@@ -12,6 +12,11 @@ export type CliAccessKey =
         publicKey: string;
         machineKey: string;
       }>;
+    }>
+  /** A sign-in to an account without a key. */
+  | Readonly<{
+      token: string;
+      encryption: null;
     }>;
 
 function parseAccessKey(raw: string): CliAccessKey | null {
@@ -27,6 +32,7 @@ function parseAccessKey(raw: string): CliAccessKey | null {
     const secret = typeof parsed?.secret === 'string' ? parsed.secret.trim() : '';
     if (secret) return { token, secret };
 
+    if (parsed?.encryption === null) return { token, encryption: null };
     if (parsed?.encryption && typeof parsed.encryption === 'object') {
       const enc = parsed.encryption as Record<string, unknown>;
       const publicKey = typeof enc.publicKey === 'string' ? enc.publicKey.trim() : '';

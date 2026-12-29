@@ -18,9 +18,7 @@ export {
 export {
   appendCanonicalPetSpritesheetMediaTypeIssueV1,
   getCanonicalPetSpritesheetMediaTypeV1,
-  isCanonicalPetSpritesheetMediaTypePairV1,
   PET_CANONICAL_SPRITESHEET_ASSET_FORMATS_V1,
-  PET_CANONICAL_SPRITESHEET_EXTENSIONS_V1,
   PET_CANONICAL_SPRITESHEET_MEDIA_TYPES_V1,
   PET_CANONICAL_SPRITESHEET_PATHS_V1,
   PetCanonicalSpritesheetAssetV1Schema,

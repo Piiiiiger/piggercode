@@ -1,17 +1,15 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { useMachineCliDetectionTarget } from '@/sync/domains/state/storage';
 import { useDaemonScopedMachineCapabilitiesCache } from '@/hooks/server/useDaemonScopedMachineCapabilitiesCache';
-import type { CapabilitiesDetectRequest, CapabilityDetectResult, CliAuthStatusData, CliCapabilityData, TmuxCapabilityData } from '@/sync/api/capabilities/capabilitiesProtocol';
+import type { CapabilitiesDetectRequest, CapabilityDetectResult, CliCapabilityData, TmuxCapabilityData } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { AGENT_IDS, type AgentId } from '@/agents/catalog/catalog';
-import { isAgentAuthProbeSafeForBackgroundChecks } from '@piggercode/agents';
 import { CHECKLIST_IDS } from '@piggercode/protocol/checklists';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 import { buildAgentCliCapabilityId } from '@/capabilities/agentCliCapabilityId';
+import { CAPABILITIES_NEW_SESSION_STALE_MS } from '@/capabilities/requests';
 
 export type CLIAvailability = Readonly<{
     available: Readonly<Record<AgentId, boolean | null>>; // null = unknown/loading, true = installed, false = not installed
-    login: Readonly<Record<AgentId, boolean | null>>; // null = unknown/not yet loaded
-    authStatus: Readonly<Record<AgentId, CliAuthStatusData | null>>;
     resolvedPath: Readonly<Record<AgentId, string | null>>; // null = unknown/not available
     resolvedCommand?: Readonly<Record<AgentId, string | null>>; // null = unknown/not available
     resolutionSource: Readonly<Record<AgentId, 'override' | 'system' | 'managed' | null>>;
@@ -19,7 +17,7 @@ export type CLIAvailability = Readonly<{
     isDetecting: boolean; // Explicit loading state
     timestamp: number; // When detection completed
     error?: string; // Detection error message (for debugging)
-    refresh: (next?: { bypassCache?: boolean; includeLoginStatusForAgentIds?: readonly AgentId[] }) => void;
+    refresh: (next?: { bypassCache?: boolean }) => void;
 }>;
 
 export interface UseCLIDetectionOptions {
@@ -28,19 +26,10 @@ export interface UseCLIDetectionOptions {
      */
     autoDetect?: boolean;
     /**
-     * When true, requests login status detection (best-effort; may return null).
-     */
-    includeLoginStatus?: boolean;
-    /**
      * Optional explicit agent ids to scope the CLI capability request.
      * When omitted, the hook falls back to the canonical new-session checklist.
      */
     agentIds?: readonly AgentId[];
-    /**
-     * Optional explicit agent ids for automatic login-status probing.
-     * When omitted and includeLoginStatus=true, only background-safe agents are probed.
-     */
-    includeLoginStatusForAgentIds?: readonly AgentId[];
     /**
      * Optional explicit server scope for machine capability cache entries.
      */
@@ -51,23 +40,6 @@ function readCliAvailable(result: CapabilityDetectResult | undefined): boolean |
     if (!result || !result.ok) return null;
     const data = result.data as Partial<CliCapabilityData> | undefined;
     return typeof data?.available === 'boolean' ? data.available : null;
-}
-
-function readCliLogin(result: CapabilityDetectResult | undefined): boolean | null {
-    if (!result || !result.ok) return null;
-    const data = result.data as Partial<CliCapabilityData> | undefined;
-    const v = data?.isLoggedIn;
-    return typeof v === 'boolean' ? v : null;
-}
-
-function readCliAuthStatus(result: CapabilityDetectResult | undefined): CliAuthStatusData | null {
-    if (!result || !result.ok) return null;
-    const data = result.data as Partial<CliCapabilityData> | undefined;
-    const value = data?.authStatus;
-    if (!value || typeof value !== 'object') return null;
-    if (value.state !== 'logged_in' && value.state !== 'logged_out' && value.state !== 'unknown') return null;
-    if (typeof value.checkedAt !== 'number') return null;
-    return value as CliAuthStatusData;
 }
 
 function readCliResolvedPath(result: CapabilityDetectResult | undefined): string | null {
@@ -102,54 +74,18 @@ function normalizeRequestedAgentIds(agentIds: readonly AgentId[] | null | undefi
     return normalized;
 }
 
-function resolveAutomaticLoginStatusAgentIds(includeLoginStatus: boolean, explicitAgentIds?: readonly AgentId[]): AgentId[] {
-    if (!includeLoginStatus) return [];
-    const normalizedExplicit = normalizeRequestedAgentIds(explicitAgentIds);
-    if (normalizedExplicit.length > 0) return normalizedExplicit;
-    return AGENT_IDS.filter((agentId) => isAgentAuthProbeSafeForBackgroundChecks(agentId));
-}
-
 function buildCliDetectionRequest(params: Readonly<{
-    agentIds?: readonly AgentId[];
-    loginStatusAgentIds?: readonly AgentId[];
+    agentIds: readonly AgentId[];
     bypassCache?: boolean;
-}>) {
-    const requestedAgentIds = normalizeRequestedAgentIds(params.agentIds);
-    const loginStatusAgentIds = normalizeRequestedAgentIds(params.loginStatusAgentIds);
-    const targetAgentIds = requestedAgentIds.length > 0 ? requestedAgentIds : AGENT_IDS;
-    const scopedLoginStatusAgentIds = loginStatusAgentIds.filter((agentId) => targetAgentIds.includes(agentId));
-    const bypassCache = params.bypassCache === true;
-    if (requestedAgentIds.length === 0 && scopedLoginStatusAgentIds.length === 0 && !bypassCache) {
-        return { checklistId: CHECKLIST_IDS.NEW_SESSION };
+}>): CapabilitiesDetectRequest {
+    const probe = params.bypassCache === true ? { params: { bypassCache: true } } : {};
+    if (params.agentIds.length > 0) {
+        return { requests: params.agentIds.map((agentId) => ({ id: buildAgentCliCapabilityId(agentId), ...probe })) };
     }
-
-    if (requestedAgentIds.length > 0) {
-        return {
-            requests: targetAgentIds.map((agentId) => {
-                const params: { includeLoginStatus?: true; bypassCache?: true } = {};
-                if (scopedLoginStatusAgentIds.includes(agentId)) params.includeLoginStatus = true;
-                if (bypassCache) params.bypassCache = true;
-                return {
-                    id: buildAgentCliCapabilityId(agentId),
-                    ...(Object.keys(params).length > 0 ? { params } : {}),
-                };
-            }),
-        };
-    }
-
-    const overrides: CapabilitiesDetectRequest['overrides'] = {};
-    for (const agentId of AGENT_IDS) {
-        const shouldIncludeLoginStatus = scopedLoginStatusAgentIds.includes(agentId);
-        overrides[buildAgentCliCapabilityId(agentId)] = {
-            params: {
-                ...(shouldIncludeLoginStatus ? { includeLoginStatus: true } : {}),
-                ...(bypassCache ? { bypassCache: true } : {}),
-            },
-        };
-    }
+    if (params.bypassCache !== true) return { checklistId: CHECKLIST_IDS.NEW_SESSION };
     return {
         checklistId: CHECKLIST_IDS.NEW_SESSION,
-        overrides,
+        overrides: Object.fromEntries(AGENT_IDS.map((agentId) => [buildAgentCliCapabilityId(agentId), probe])),
     };
 }
 
@@ -163,18 +99,10 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
     const machineTarget = useMachineCliDetectionTarget(machineId);
     const isOnline = machineId ? machineTarget.isOnline : false;
 
-    const includeLoginStatusForAgentIdsKey = stableJsonStringify(options?.includeLoginStatusForAgentIds ?? null);
     const agentIdsKey = stableJsonStringify(options?.agentIds ?? null);
 
-    const automaticLoginStatusAgentIds = useMemo(
-        () => resolveAutomaticLoginStatusAgentIds(Boolean(options?.includeLoginStatus), options?.includeLoginStatusForAgentIds),
-        [options?.includeLoginStatus, includeLoginStatusForAgentIdsKey],
-    );
     const scopedAgentIds = useMemo(() => normalizeRequestedAgentIds(options?.agentIds), [agentIdsKey]);
-    const request = useMemo(
-        () => buildCliDetectionRequest({ agentIds: scopedAgentIds, loginStatusAgentIds: automaticLoginStatusAgentIds }),
-        [automaticLoginStatusAgentIds, scopedAgentIds],
-    );
+    const request = useMemo(() => buildCliDetectionRequest({ agentIds: scopedAgentIds }), [scopedAgentIds]);
     const requestKey = useMemo(() => JSON.stringify(request), [request]);
     const serverId = options?.serverId ?? null;
 
@@ -184,7 +112,7 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
         daemonStateVersion: machineTarget.daemonStateVersion,
         enabled: isOnline && options?.autoDetect !== false,
         request,
-        staleMs: automaticLoginStatusAgentIds.length > 0 ? 5 * 60_000 : undefined,
+        staleMs: CAPABILITIES_NEW_SESSION_STALE_MS,
     });
 
     const lastSuccessfulDetectAtRef = useRef<number>(0);
@@ -192,8 +120,6 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
     const lastStableValuesRef = useRef<Readonly<{
         signature: string;
         available: Readonly<Record<AgentId, boolean | null>>;
-        login: Readonly<Record<AgentId, boolean | null>>;
-        authStatus: Readonly<Record<AgentId, CliAuthStatusData | null>>;
         resolvedPath: Readonly<Record<AgentId, string | null>>;
         resolvedCommand: Readonly<Record<AgentId, string | null>>;
         resolutionSource: Readonly<Record<AgentId, 'override' | 'system' | 'managed' | null>>;
@@ -201,41 +127,29 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
         timestamp: number;
     }> | null>(null);
 
-    const refreshStable = useCallback((next?: { bypassCache?: boolean; includeLoginStatusForAgentIds?: readonly AgentId[] }) => {
+    const refreshStable = useCallback((next?: { bypassCache?: boolean }) => {
         if (!machineId || !isOnline) return;
         if (next?.bypassCache) {
-            refresh({
-                request: buildCliDetectionRequest({
-                    agentIds: scopedAgentIds,
-                    loginStatusAgentIds: next.includeLoginStatusForAgentIds ?? automaticLoginStatusAgentIds,
-                    bypassCache: true,
-                }),
-            });
+            refresh({ request: buildCliDetectionRequest({ agentIds: scopedAgentIds, bypassCache: true }) });
             return;
         }
         refresh();
-    }, [automaticLoginStatusAgentIds, isOnline, machineId, refresh, scopedAgentIds]);
+    }, [isOnline, machineId, refresh, scopedAgentIds]);
 
     return useMemo((): CLIAvailability => {
         if (!machineId || !isOnline) {
             const available: Record<AgentId, boolean | null> = {} as any;
-            const login: Record<AgentId, boolean | null> = {} as any;
-            const authStatus: Record<AgentId, CliAuthStatusData | null> = {} as any;
             const resolvedPath: Record<AgentId, string | null> = {} as any;
             const resolvedCommand: Record<AgentId, string | null> = {} as any;
             const resolutionSource: Record<AgentId, 'override' | 'system' | 'managed' | null> = {} as any;
             for (const agentId of AGENT_IDS) {
                 available[agentId] = null;
-                login[agentId] = null;
-                authStatus[agentId] = null;
                 resolvedPath[agentId] = null;
                 resolvedCommand[agentId] = null;
                 resolutionSource[agentId] = null;
             }
             return {
                 available,
-                login,
-                authStatus,
                 resolvedPath,
                 resolvedCommand,
                 resolutionSource,
@@ -279,8 +193,6 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
             if (stable && stable.signature === signature) {
                 return {
                     available: stable.available,
-                    login: stable.login,
-                    authStatus: stable.authStatus,
                     resolvedPath: stable.resolvedPath,
                     resolvedCommand: stable.resolvedCommand,
                     resolutionSource: stable.resolutionSource,
@@ -292,23 +204,17 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
                 };
             }
             const available: Record<AgentId, boolean | null> = {} as any;
-            const login: Record<AgentId, boolean | null> = {} as any;
-            const authStatus: Record<AgentId, CliAuthStatusData | null> = {} as any;
             const resolvedPath: Record<AgentId, string | null> = {} as any;
             const resolvedCommand: Record<AgentId, string | null> = {} as any;
             const resolutionSource: Record<AgentId, 'override' | 'system' | 'managed' | null> = {} as any;
             for (const agentId of AGENT_IDS) {
                 available[agentId] = null;
-                login[agentId] = null;
-                authStatus[agentId] = null;
                 resolvedPath[agentId] = null;
                 resolvedCommand[agentId] = null;
                 resolutionSource[agentId] = null;
             }
             return {
                 available,
-                login,
-                authStatus,
                 resolvedPath,
                 resolvedCommand,
                 resolutionSource,
@@ -321,16 +227,12 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
         }
 
         const available: Record<AgentId, boolean | null> = {} as any;
-        const login: Record<AgentId, boolean | null> = {} as any;
-        const authStatus: Record<AgentId, CliAuthStatusData | null> = {} as any;
         const resolvedPath: Record<AgentId, string | null> = {} as any;
         const resolvedCommand: Record<AgentId, string | null> = {} as any;
         const resolutionSource: Record<AgentId, 'override' | 'system' | 'managed' | null> = {} as any;
         for (const agentId of AGENT_IDS) {
             const capId = buildAgentCliCapabilityId(agentId);
             available[agentId] = readCliAvailable(resultsById[capId]);
-            login[agentId] = readCliLogin(resultsById[capId]);
-            authStatus[agentId] = readCliAuthStatus(resultsById[capId]);
             resolvedPath[agentId] = readCliResolvedPath(resultsById[capId]);
             resolvedCommand[agentId] = readCliResolvedCommand(resultsById[capId]);
             resolutionSource[agentId] = readCliResolutionSource(resultsById[capId]);
@@ -341,8 +243,6 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
         lastStableValuesRef.current = {
             signature,
             available,
-            login,
-            authStatus,
             resolvedPath,
             resolvedCommand,
             resolutionSource,
@@ -352,8 +252,6 @@ export function useCLIDetection(machineId: string | null, options?: UseCLIDetect
 
         return {
             available,
-            login,
-            authStatus,
             resolvedPath,
             resolvedCommand,
             resolutionSource,

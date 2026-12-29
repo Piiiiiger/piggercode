@@ -65,7 +65,7 @@ export type ConnectedServiceCredentialMutationParams = Readonly<{
     now?: Date;
 }>;
 
-function readExistingIdentity(metadata: unknown): Readonly<{
+export function readStoredCredentialIdentity(metadata: unknown): Readonly<{
     providerEmail?: string | null;
     providerAccountId?: string | null;
     providerOrganizationId?: string | null;
@@ -144,7 +144,7 @@ export async function mutateConnectedServiceCredentialInTx(
             }
         }
 
-        const existingIdentity = readExistingIdentity(current?.metadata);
+        const existingIdentity = readStoredCredentialIdentity(current?.metadata);
         if (
             existingIdentity
             && isConnectedServiceProviderIdentityMismatch({

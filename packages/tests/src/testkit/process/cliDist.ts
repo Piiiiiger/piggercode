@@ -479,29 +479,6 @@ function readNewestPathMtimeMs(path: string, opts: { ignoreBuildFreshnessTestFil
   }
 }
 
-function readOldestPathMtimeMs(path: string, opts: { ignoreBuildFreshnessTestFiles?: boolean } = {}): number {
-  if (opts.ignoreBuildFreshnessTestFiles && shouldIgnoreBuildFreshnessSourcePath(path)) {
-    return Number.POSITIVE_INFINITY;
-  }
-  if (!existsSync(path)) return 0;
-
-  try {
-    const stats = statSync(path);
-    if (!stats.isDirectory()) return stats.mtimeMs;
-
-    let oldestMtimeMs = Number.POSITIVE_INFINITY;
-    for (const entry of readdirSync(path, { withFileTypes: true })) {
-      oldestMtimeMs = Math.min(
-        oldestMtimeMs,
-        readOldestPathMtimeMs(resolve(path, entry.name), opts),
-      );
-    }
-    return Number.isFinite(oldestMtimeMs) ? oldestMtimeMs : stats.mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
 function readNewestPathsMtimeMs(paths: readonly string[], opts: { ignoreBuildFreshnessTestFiles?: boolean } = {}): number {
   return paths.reduce((max, candidatePath) => Math.max(max, readNewestPathMtimeMs(candidatePath, opts)), 0);
 }
@@ -561,7 +538,6 @@ function hasCliSharedDepsOutputs(rootDir: string, opts: { skipSourceFreshnessChe
 
 export function resolveCliDistBuildInvocation(params: { repoRoot?: string } = {}): CliDistBuildInvocation {
   const rootDir = params.repoRoot ?? repoRootDir();
-  const cwd = resolve(rootDir, 'apps', 'cli');
   // Use the canonical workspace build script. Some E2E lanes run multiple daemons concurrently and
   // rely on hashed-chunk stability; building via pkgroll directly can leave partial dist folders.
   // The workspace build is expected to produce a fully coherent dist/ output.

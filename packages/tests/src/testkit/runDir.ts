@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, statfsSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { projectLogsDir } from './paths';
@@ -15,6 +15,7 @@ function safeSegment(value: string): string {
 export type RunDirs = {
   runId: string;
   runDir: string;
+  /** A new folder with every call, so that a further try of a test does not find what the earlier one left. */
   testDir: (testName: string) => string;
 };
 
@@ -102,9 +103,13 @@ export function createRunDirs(opts?: { runLabel?: string; logsDir?: string }): R
     runId,
     runDir,
     testDir: (testName: string) => {
-      const dir = resolve(runDir, safeSegment(testName));
-      mkdirSync(dir, { recursive: true });
-      return dir;
+      const name = safeSegment(testName);
+      for (let attempt = 1; ; attempt += 1) {
+        const dir = resolve(runDir, attempt === 1 ? name : `${name}-${attempt}`);
+        if (existsSync(dir)) continue;
+        mkdirSync(dir, { recursive: true });
+        return dir;
+      }
     },
   };
 }

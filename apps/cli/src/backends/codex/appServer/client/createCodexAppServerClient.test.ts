@@ -950,7 +950,7 @@ describe('createCodexAppServerClient', () => {
         });
     });
 
-    it('strips inherited runtime-only and RPC-log env from the app-server child process while keeping parent-side logging', async () => {
+    it('strips inherited runtime-only and RPC-log env and the computer\'s own login from the app-server child process while keeping parent-side logging', async () => {
         await withTempDir('happier-codex-app-server-client-sanitize-env-', async (root) => {
             const requestLogPath = join(root, 'rpc.jsonl');
             const fakeAppServer = await writeFakeCodexAppServerScript({
@@ -965,7 +965,7 @@ describe('createCodexAppServerClient', () => {
                     '  }',
                     '  if (msg.method === "initialized") continue;',
                     '  if (msg.method === "state/read") {',
-                    `    process.stdout.write(JSON.stringify({ id: msg.id, result: { CODEX_THREAD_ID: process.env.CODEX_THREAD_ID ?? null, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE ?? null, PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH: process.env.PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH ?? null, ${PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY}: process.env.${PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY} ?? null, ${PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY}: process.env.${PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY} ?? null, ${PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR}: process.env.${PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR} ?? null } }) + "\\n");`,
+                    `    process.stdout.write(JSON.stringify({ id: msg.id, result: { CODEX_THREAD_ID: process.env.CODEX_THREAD_ID ?? null, OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? null, CODEX_ACCESS_TOKEN: process.env.CODEX_ACCESS_TOKEN ?? null, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE ?? null, PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH: process.env.PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH ?? null, ${PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY}: process.env.${PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY} ?? null, ${PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY}: process.env.${PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY} ?? null, ${PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR}: process.env.${PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR} ?? null } }) + "\\n");`,
                     '    continue;',
                     '  }',
                     '  process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32601, message: "method not found" } }) + "\\n");',
@@ -976,6 +976,8 @@ describe('createCodexAppServerClient', () => {
             const client = await createCodexAppServerClient({
                 processEnv: createCodexAppServerProcessEnv(fakeAppServer, {
                     CODEX_THREAD_ID: 'poisoned-parent-thread',
+                    OPENAI_API_KEY: 'sk-computer',
+                    CODEX_ACCESS_TOKEN: 'computer-token',
                     CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'poisoned-originator',
                     [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: '[{"kind":"profile","serviceId":"openai-codex","profileId":"bot"}]',
                     [PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY]: '["CODEX_HOME"]',
@@ -990,6 +992,8 @@ describe('createCodexAppServerClient', () => {
             try {
                 await expect(client.request('state/read')).resolves.toEqual({
                     CODEX_THREAD_ID: null,
+                    OPENAI_API_KEY: null,
+                    CODEX_ACCESS_TOKEN: null,
                     CODEX_INTERNAL_ORIGINATOR_OVERRIDE: null,
                     PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH: null,
                     [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: null,

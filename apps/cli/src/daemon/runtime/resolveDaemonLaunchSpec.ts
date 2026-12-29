@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import { parseOptionalBooleanEnv } from '@piggercode/protocol';
 
@@ -8,7 +8,6 @@ import { resolvePackagedRuntimeEntrypoint } from '@/runtime/resolvePackagedRunti
 import { ensureJavaScriptRuntimeExecutable } from '@/runtime/js/ensureJavaScriptRuntimeExecutable';
 import { isEmbeddedBunBundlePath } from '@/runtime/js/isEmbeddedBunBundlePath';
 import {
-  buildHappyCliSubprocessLaunchSpec,
   resolveCliTsxTsconfigPath,
   resolveTsxImportHookSpecifier,
 } from '@/utils/spawnHappyCLI';
@@ -41,14 +40,6 @@ function isPackagedEntrypointPath(pathLike: string): boolean {
   return normalized.endsWith('/package-dist/index.mjs') || normalized.endsWith('/dist/index.mjs');
 }
 
-function hasDaemonStackContext(env: Readonly<NodeJS.ProcessEnv>): boolean {
-  return Boolean(
-    env.PIGGERCODE_STACK_REPO_DIR ||
-    env.PIGGERCODE_STACK_CLI_ROOT_DIR ||
-    env.PIGGERCODE_STACK_STACK
-  );
-}
-
 function shouldPreferDaemonTsxSourceEntrypoint(env: Readonly<NodeJS.ProcessEnv>): boolean {
   if (
     typeof env.PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT === 'string'
@@ -58,7 +49,7 @@ function shouldPreferDaemonTsxSourceEntrypoint(env: Readonly<NodeJS.ProcessEnv>)
   }
   const explicitPreference = parseOptionalBooleanEnv(env.PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX);
   if (explicitPreference !== null) return explicitPreference;
-  return env.PIGGERCODE_VARIANT === 'dev' || hasDaemonStackContext(env);
+  return env.PIGGERCODE_VARIANT === 'dev';
 }
 
 function resolveBundledCurrentProcessLaunchSpec(
@@ -112,7 +103,7 @@ function resolveBundledCurrentProcessLaunchSpec(
 function shouldAllowDaemonTsxFallback(env: Readonly<NodeJS.ProcessEnv>): boolean {
   const explicit = parseOptionalBooleanEnv(env.PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK);
   if (explicit !== null) return explicit;
-  return env.PIGGERCODE_VARIANT === 'dev' || hasDaemonStackContext(env);
+  return env.PIGGERCODE_VARIANT === 'dev';
 }
 
 function resolveSourceEntrypoint(): string {
@@ -203,25 +194,6 @@ export async function resolveDaemonLaunchSpec(
   });
   if (!runtimeExecutable) {
     throw new Error('Daemon launch requires a JavaScript runtime, but none could be resolved');
-  }
-
-  const admittedStackDistConfigured = Boolean(
-    String(env.PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT ?? '').trim()
-    || String(env.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT ?? '').trim()
-  );
-  if (
-    admittedStackDistConfigured
-    && parseOptionalBooleanEnv(env.PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX) !== true
-  ) {
-    const launchSpec = buildHappyCliSubprocessLaunchSpec([...cliArgs], {
-      allowAdmittedDaemonStartupClosure: true,
-      environment: env,
-    });
-    return {
-      filePath: launchSpec.filePath,
-      args: launchSpec.args,
-      ...(launchSpec.env ? { env: launchSpec.env } : {}),
-    };
   }
 
   if (shouldPreferDaemonTsxSourceEntrypoint(env)) {

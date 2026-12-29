@@ -6,6 +6,7 @@ import type { Href, Router } from 'expo-router';
 
 import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { NewSessionDraft } from '@/sync/domains/state/persistence';
+import type { SessionDraftSnapshot } from '@/sync/ops/sessionDrafts/sessionDraftRepository';
 import {
     useNewSessionDraftAutoPersist,
     type NewSessionDraftTextSource,
@@ -22,6 +23,7 @@ export function useNewSessionProfileEditPersistence(params: Readonly<{
     draftPersistenceGenerationRef: React.MutableRefObject<number>;
     draftText?: NewSessionDraftTextSource;
     draftChangeKey: string;
+    savedDraft: SessionDraftSnapshot | null;
 }>): Readonly<{
     openProfileEdit: (args: Readonly<{ profileId?: string; cloneFromProfileId?: string }>) => void;
     handleAddProfile: () => void;
@@ -82,6 +84,7 @@ export function useNewSessionProfileEditPersistence(params: Readonly<{
         persistenceEnabled: params.draftPersistenceEnabled,
         draftText: params.draftText,
         draftChangeKey: params.draftChangeKey,
+        savedDraft: params.savedDraft,
         persistOnMount: false,
         focused: isFocused,
     });

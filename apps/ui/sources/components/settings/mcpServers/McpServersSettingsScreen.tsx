@@ -18,7 +18,7 @@ import { McpConfiguredServersTab } from '@/components/settings/mcpServers/McpCon
 import { McpDetectedServersTab } from '@/components/settings/mcpServers/McpDetectedServersTab';
 import { McpPreviewServersTab } from '@/components/settings/mcpServers/McpPreviewServersTab';
 import { McpSegmentedHeader } from '@/components/settings/mcpServers/McpSegmentedHeader';
-import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
+import { type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { Modal } from '@/modal';

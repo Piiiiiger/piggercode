@@ -2,7 +2,6 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   SESSION_AUTHORING_FIELD_IDS,
-  SESSION_AUTHORING_FIELD_DESCRIPTORS,
   SYNCED_SESSION_AUTHORING_FIELD_IDS_V1,
   SyncedSessionAuthoringFieldIdV1Schema,
   SyncedSessionAuthoringValueV1Schema,
@@ -14,7 +13,7 @@ import {
 } from './index.js';
 
 describe('sessionAuthoring field artifacts', () => {
-  it('derives stable field ids and descriptors from one catalog', () => {
+  it('derives stable field ids from one catalog', () => {
     expect(SESSION_AUTHORING_FIELD_IDS).toContain('targetType');
     expect(SESSION_AUTHORING_FIELD_IDS).toContain('directory');
     expect(SESSION_AUTHORING_FIELD_IDS).toContain('backendTarget');
@@ -22,9 +21,6 @@ describe('sessionAuthoring field artifacts', () => {
     expect(SESSION_AUTHORING_FIELD_IDS).not.toContain('workspaceId');
     expect(SESSION_AUTHORING_FIELD_IDS).not.toContain('workspaceLocationId');
     expect(SESSION_AUTHORING_FIELD_IDS).not.toContain('workspaceCheckoutId');
-
-    expect(SESSION_AUTHORING_FIELD_DESCRIPTORS.targetType.storageClass).toBe('template');
-    expect(SESSION_AUTHORING_FIELD_DESCRIPTORS.existingSessionId.defaultEditabilityByContext.automationExistingSession).toBe('inherited');
 
     expectTypeOf<SessionAuthoringFieldId>().toMatchTypeOf<(typeof SESSION_AUTHORING_FIELD_IDS)[number]>();
   });
@@ -57,12 +53,6 @@ describe('sessionAuthoring field artifacts', () => {
     expectTypeOf<SyncedSessionAuthoringFieldIdV1>().not.toEqualTypeOf<never>();
     expectTypeOf<'directory'>().toMatchTypeOf<SyncedSessionAuthoringFieldIdV1>();
     expectTypeOf<SyncedSessionAuthoringValueV1>().toHaveProperty('directory');
-    expect(SYNCED_SESSION_AUTHORING_FIELD_IDS_V1).toEqual(
-      SESSION_AUTHORING_FIELD_IDS.filter((fieldId) => (
-        SESSION_AUTHORING_FIELD_DESCRIPTORS[fieldId].draftStorage === 'sync'
-      )),
-    );
-
     expect(SYNCED_SESSION_AUTHORING_FIELD_IDS_V1).toEqual(expect.arrayContaining([
       'directory',
       'machineId',

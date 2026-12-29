@@ -298,11 +298,6 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
         packageName: 'zod',
       },
       {
-        duplicate: 'node_modules/@piggercode/protocol/node_modules/zod-to-json-schema/node_modules/zod',
-        survivor: 'node_modules/zod',
-        packageName: 'zod',
-      },
-      {
         duplicate: 'node_modules/@modelcontextprotocol/sdk/node_modules/zod',
         survivor: 'node_modules/zod',
         packageName: 'zod',
@@ -367,8 +362,8 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
 
   it('retains an equal nested copy when a divergent intermediate ancestor shadows the audited survivor', async () => {
     const root = await fixtureRoot();
-    const duplicate = 'node_modules/@piggercode/protocol/node_modules/zod-to-json-schema/node_modules/zod';
-    const intermediate = 'node_modules/@piggercode/protocol/node_modules/zod';
+    const duplicate = 'node_modules/@piggercode/protocol/node_modules/zod';
+    const intermediate = 'node_modules/@piggercode/node_modules/zod';
     await putPackage(root, 'node_modules/zod', 'zod', new Uint8Array([1]));
     await putPackage(root, duplicate, 'zod', new Uint8Array([1]));
     await putPackage(root, intermediate, 'zod', new Uint8Array([2]));
@@ -376,7 +371,7 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
     await finalizeRuntimeArtifactPayload(root, CLI_BINARY_TARGETS[0]);
 
     await expect(readFile(join(root, duplicate, 'assets/runtime.bin'))).resolves.toEqual(Buffer.from([1]));
-    const resolver = createRequire(join(root, 'node_modules/@piggercode/protocol/node_modules/zod-to-json-schema/index.js'));
+    const resolver = createRequire(join(root, 'node_modules/@piggercode/protocol/index.js'));
     expect(resolver.resolve('zod')).toBe(join(root, duplicate, 'index.js'));
   });
 

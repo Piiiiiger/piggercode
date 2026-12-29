@@ -4,15 +4,9 @@ export {
   ClaudeTaskToolRecordSchema,
   ClaudeTodoWriteTodoSchema,
   isClaudeAsyncAgentLaunchToolResult,
-  isTerminalClaudeAgentSdkProviderTaskStatus,
   normalizeClaudeActivityStatusSignal,
   normalizeClaudeAgentSdkProviderTaskId,
   normalizeClaudeAgentSdkProviderTaskStatus,
-  normalizeClaudeTaskToolRecordsToWorkStateItems,
-  normalizeClaudeTaskToolUseToWorkStateItem,
-  normalizeClaudeTaskEventToWorkStateItem,
-  normalizeClaudeTodoWriteTodosToWorkStateItems,
-  readClaudeAgentSdkProviderTaskStatus,
   type ClaudeActivityStatusSignal,
   type ClaudeTaskEvent,
   type ClaudeTaskToolInput,
@@ -21,14 +15,8 @@ export {
 } from './sessionTasks.js';
 export {
   ClaudeSdkSkillsOptionSchema,
-  normalizeClaudeSdkInitSkills,
   type ClaudeSdkSkillsOption,
 } from './sdkSkills.js';
-export {
-  isClaudeSlashCommandSupported,
-  normalizeClaudeSlashCommandName,
-  readClaudeSlashCommandNames,
-} from './slashCommands.js';
 export {
   normalizeClaudeOauthProfileEntitlement,
   readClaudeOauthCredentialMetadata,

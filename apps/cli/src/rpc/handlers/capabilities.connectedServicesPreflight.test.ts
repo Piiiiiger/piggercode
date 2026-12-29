@@ -25,6 +25,7 @@ const envKeys = [
   'PIGGERCODE_HOME_DIR',
   'OPENAI_API_KEY',
   'CODEX_API_KEY',
+  'CODEX_ACCESS_TOKEN',
   'CODEX_HOME',
   'CODEX_SQLITE_HOME',
   'PIGGERCODE_FAKE_PROFILE_MARKER',
@@ -381,6 +382,18 @@ describe('capabilities.invoke connected-service preflight', () => {
 
 describe('capabilities.invoke with no chosen account (automatic assignment)', () => {
   const AUTOMATIC_TOKEN = 'automatic-account-token';
+  const AT_ANTHROPIC = expect.stringMatching(/^https:\/\/api\.anthropic\.com\//u);
+  /** The logins and the address the computer is set up with for its own use. */
+  const COMPUTERS_OWN = {
+    ANTHROPIC_BASE_URL: 'https://computer.example/anthropic',
+    ANTHROPIC_AUTH_TOKEN: 'computer-token',
+    ANTHROPIC_API_KEY: 'computer-key',
+    OPENAI_API_KEY: 'computer-key',
+    CODEX_ACCESS_TOKEN: 'computer-access-token',
+  };
+  const namedAccount = (serviceId: 'openai-codex' | 'openai' | 'claude-subscription' | 'anthropic') => ({
+    v: 1, bindingsByServiceId: { [serviceId]: { source: 'connected', selection: 'profile', profileId: 'work' } },
+  });
 
   /** A daemon with one PiggerCode account per agent; the relay, the network and the Codex process are the boundaries. */
   async function startAutomaticDaemon(options: Readonly<{
@@ -397,7 +410,7 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_DELAY_MS = '1';
     const captureFile = join(tempDir, 'captured-env.json');
     process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE = captureFile;
-    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN',
+    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN',
       'ANTHROPIC_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const) delete process.env[key];
     // The machine's own CLI logins are signed out.
     process.env.CODEX_HOME = join(tempDir, 'native-codex-home');
@@ -405,34 +418,43 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     process.env.CLAUDE_CONFIG_DIR = join(tempDir, 'native-claude-home');
 
     const secret = new Uint8Array(32).fill(7);
-    const recordFor = (serviceId: 'openai-codex' | 'claude-subscription') => buildConnectedServiceCredentialRecord({
-      now: Date.now(),
-      serviceId,
-      profileId: 'work',
-      kind: 'oauth',
-      expiresAt: Date.now() + 24 * 3_600_000,
-      oauth: {
-        accessToken: AUTOMATIC_TOKEN,
-        refreshToken: 'automatic-refresh-token',
-        idToken: null,
-        scope: null,
-        tokenType: 'Bearer',
-        providerAccountId: 'acct_automatic',
-        providerEmail: null,
-        raw: { credentialOrigin: 'fresh_authorization' },
-      },
-    });
+    const recordFor = (serviceId: 'openai-codex' | 'openai' | 'claude-subscription' | 'anthropic') => (
+      serviceId === 'openai' || serviceId === 'anthropic'
+        ? buildConnectedServiceCredentialRecord({
+          now: Date.now(),
+          serviceId,
+          profileId: 'work',
+          kind: 'token',
+          token: { token: 'account-key', providerAccountId: null, providerEmail: null },
+        })
+        : buildConnectedServiceCredentialRecord({
+          now: Date.now(),
+          serviceId,
+          profileId: 'work',
+          kind: 'oauth',
+          expiresAt: Date.now() + 24 * 3_600_000,
+          oauth: {
+            accessToken: AUTOMATIC_TOKEN,
+            refreshToken: 'automatic-refresh-token',
+            idToken: null,
+            scope: null,
+            tokenType: 'Bearer',
+            providerAccountId: 'acct_automatic',
+            providerEmail: null,
+            raw: { credentialOrigin: 'fresh_authorization' },
+          },
+        }));
     vi.spyOn(axios, 'get').mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
-      const credentialService = /^\/v3\/connect\/(openai-codex|claude-subscription)\/profiles\/work\/credential$/u.exec(path)?.[1];
+      const credentialService = /^\/v3\/connect\/(openai-codex|openai|claude-subscription|anthropic)\/profiles\/work\/credential$/u.exec(path)?.[1];
       const data = path === '/v2/account/settings'
         ? { content: { t: 'plain', v: { schemaVersion: 6, codexBackendMode: 'appServer', profiles: options.profiles ?? [] } }, version: 1 }
         : path === '/v1/account/encryption' ? { mode: 'plain', updatedAt: 0 }
-        : path === '/v2/connect/openai-codex/profiles'
-          ? { serviceId: 'openai-codex', profiles: [{ profileId: 'work', status: 'connected' }] }
+        : path === '/v2/connect/openai-codex/profiles' || path === '/v2/connect/openai/profiles'
+          ? { serviceId: path.split('/')[3], profiles: [{ profileId: 'work', status: 'connected' }] }
         : credentialService
           ? {
-            content: { t: 'plain', v: recordFor(credentialService as 'openai-codex' | 'claude-subscription') },
+            content: { t: 'plain', v: recordFor(credentialService as Parameters<typeof recordFor>[0]) },
             credentialRevision: 'csr_1123456789ABCDEFGHJKMNPQRS',
           } : null;
       if (!data) throw new Error(`Unexpected automatic-account HTTP request: ${path}`);
@@ -441,7 +463,8 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     const mutation = vi.spyOn(axios, 'post').mockRejectedValue(new Error('A probe must not change an account'));
     const providerRequests: Array<Readonly<{ url: string; authorization: string | null }>> = [];
     vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
-      providerRequests.push({ url: String(url), authorization: new Headers(init?.headers).get('authorization') });
+      const headers = new Headers(init?.headers);
+      providerRequests.push({ url: String(url), authorization: headers.get('authorization') ?? headers.get('x-api-key') });
       return new Response(JSON.stringify({
         data: [{ type: 'model', id: 'claude-opus-9-9', display_name: 'Claude Opus 9.9', created_at: '2026-12-21T00:00:00Z' }],
         has_more: false,
@@ -476,6 +499,7 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
       probeProfileQuotas: async () => { throw new Error('A probe must not refresh quotas'); },
       prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => ({}),
       quotaFreshnessMs: 300_000,
       decideLaunch: (serviceId) => management.decideLaunch(serviceId),
     }).previewLaunchSelection);
@@ -489,17 +513,22 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     });
     // Resolve cold lazy catalog imports before measuring the probe budget.
     await call(RPC_METHODS.CAPABILITIES_DESCRIBE, {});
+    const probe = (method: 'probeModels' | 'probeCatalogs') => (
+      (agentId: 'claude' | 'codex', params: Record<string, unknown> = {}) => call(RPC_METHODS.CAPABILITIES_INVOKE, {
+        id: `cli.${agentId}`,
+        method,
+        params: { cwd: tempDir, timeoutMs: 10_000, ...params },
+      }));
     return {
       captureFile,
       mutation,
       providerRequests,
-      probeModels: (agentId: 'claude' | 'codex', params: Record<string, unknown> = {}) => call(RPC_METHODS.CAPABILITIES_INVOKE, {
-        id: `cli.${agentId}`,
-        method: 'probeModels',
-        params: { cwd: tempDir, timeoutMs: 10_000, ...params },
-      }),
+      probeModels: probe('probeModels'),
+      probeCatalogs: probe('probeCatalogs'),
     };
   }
+
+  const offersFast = (response: unknown): boolean => JSON.stringify(response).includes('"service_tier"');
 
   const modelIds = (response: unknown): readonly string[] => (
     (response as { result?: { availableModels?: ReadonlyArray<{ id: string }> } }).result?.availableModels ?? []
@@ -531,6 +560,34 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     const daemon = await startAutomaticDaemon();
     await daemon.probeModels('claude', { environmentVariables });
     expect(daemon.providerRequests.map((request) => request.authorization)).toEqual(authorizations);
+  }, 90_000);
+
+  it.each([
+    ['nothing', {}, [{ url: AT_ANTHROPIC, authorization: `Bearer ${AUTOMATIC_TOKEN}` }]],
+    ['a gateway without a key', { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic' }, []],
+    ['a key', { ANTHROPIC_API_KEY: 'named-key' }, [{ url: AT_ANTHROPIC, authorization: 'named-key' }]],
+    ['a gateway, and by name a value the computer has', {
+      ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic', ANTHROPIC_AUTH_TOKEN: '${ANTHROPIC_API_KEY}',
+    }, [{ url: expect.stringMatching(/^https:\/\/gateway\.example\/anthropic\//u), authorization: 'Bearer computer-key' }]],
+  ])("asks for the Claude models with what the request names, not with the computer's own login or address: %s", async (_name, environmentVariables, requests) => {
+    const daemon = await startAutomaticDaemon();
+    Object.assign(process.env, COMPUTERS_OWN);
+    await daemon.probeModels('claude', { environmentVariables });
+    expect(daemon.providerRequests).toEqual(requests);
+  }, 90_000);
+
+  it("sends a named account's API key to Anthropic, or to the address the request names, never to the computer's", async () => {
+    const daemon = await startAutomaticDaemon();
+    Object.assign(process.env, COMPUTERS_OWN);
+    const connectedServices = namedAccount('anthropic');
+    await daemon.probeModels('claude', { connectedServices, bypassCache: true });
+    await daemon.probeModels('claude', {
+      connectedServices, bypassCache: true, environmentVariables: { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic' },
+    });
+    expect(daemon.providerRequests).toEqual([
+      { url: AT_ANTHROPIC, authorization: 'account-key' },
+      { url: expect.stringMatching(/^https:\/\/gateway\.example\/anthropic\//u), authorization: 'account-key' },
+    ]);
   }, 90_000);
 
   it('decides on the environment the request leaves of a backend profile, and asks exactly that endpoint', async () => {
@@ -592,6 +649,35 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     expect(ownKey, JSON.stringify(ownKey)).toMatchObject({ ok: true, result: { source: 'dynamic' } });
     expect(JSON.parse(readFileSync(daemon.captureFile, 'utf8'))).toMatchObject({ CODEX_AUTH_FILE_PRESENT: false, OPENAI_API_KEY: 'own-key' });
     expect(daemon.mutation).not.toHaveBeenCalled();
+  }, 90_000);
+
+  it.each([
+    ['nothing', {}, true],
+    ['its subscription, beside another login', {
+      connectedServices: namedAccount('openai-codex'), environmentVariables: { OPENAI_API_KEY: 'named-key', CODEX_ACCESS_TOKEN: 'named-token' },
+    }, true],
+    ['its API key', { connectedServices: namedAccount('openai') }, false],
+  ])("runs a Codex probe on the account alone, without the computer's own login, when the request names %s", async (_name, params, fast) => {
+    const daemon = await startAutomaticDaemon();
+    Object.assign(process.env, COMPUTERS_OWN);
+    const response = await daemon.probeModels('codex', params);
+    expect(response, JSON.stringify(response)).toMatchObject({ ok: true, result: { source: 'dynamic' } });
+    expect(JSON.parse(readFileSync(daemon.captureFile, 'utf8'))).toMatchObject({
+      CODEX_AUTH_FILE_PRESENT: true, OPENAI_API_KEY: null, CODEX_ACCESS_TOKEN: null,
+    });
+    // Only a subscription has the Fast tier.
+    expect(offersFast(response)).toBe(fast);
+  }, 90_000);
+
+  it("lists the skills of an account's Codex without the computer's own login", async () => {
+    const daemon = await startAutomaticDaemon();
+    Object.assign(process.env, COMPUTERS_OWN);
+    // As the app asks: with the variables the start would have, here none.
+    const response = await daemon.probeCatalogs('codex', { environmentVariables: {} });
+    expect(response, JSON.stringify(response)).toMatchObject({ ok: true, result: { skills: { items: [{ name: 'review' }] } } });
+    expect(JSON.parse(readFileSync(daemon.captureFile, 'utf8'))).toMatchObject({
+      CODEX_AUTH_FILE_PRESENT: true, OPENAI_API_KEY: null, CODEX_ACCESS_TOKEN: null,
+    });
   }, 90_000);
 
   it.each(['claude', 'codex'] as const)('says why when no account can run a %s launch, without asking the provider', async (agentId) => {

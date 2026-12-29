@@ -141,13 +141,13 @@ describe('action settings tool exposure', () => {
         expect(next.actions['review.start']).toBeUndefined();
     });
 
-    it('hides exposure controls for non-tool placement targets', () => {
+    it('hides exposure controls where an action is not a tool', () => {
         const resolveToolExposureState = expectResolveToolExposureStateExport();
 
         expect(resolveToolExposureState({
             settings: DEFAULT_ACTIONS_SETTINGS_V1,
             actionId: 'review.start',
-            targetId: 'agent_input_chips',
+            targetId: 'voice_tool',
         })).toEqual({ kind: 'hidden' });
     });
 

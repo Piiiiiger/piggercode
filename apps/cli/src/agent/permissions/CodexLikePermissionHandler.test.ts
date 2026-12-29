@@ -418,7 +418,6 @@ describe('CodexLikePermissionHandler', () => {
       return {
         scope,
         handler: createExecutionRunPermissionHandler({
-          backendId: 'codex',
           permissionMode: 'default',
           interactiveHandler: scope.handler,
         }),
@@ -452,7 +451,6 @@ describe('CodexLikePermissionHandler', () => {
     owner.setPermissionMode('read-only');
     const scope = createRunScopedExecutionPermissionHandler({ runId: 'run-default', handler: owner });
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
       permissionMode: 'default',
       interactiveHandler: scope.handler,
     });

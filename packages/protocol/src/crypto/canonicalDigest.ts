@@ -1,7 +1,3 @@
-import { sha256 } from '@noble/hashes/sha2';
-
-import { encodeBase64 } from './base64.js';
-
 const textEncoder = new TextEncoder();
 
 export function encodeCanonicalLengthDelimited(
@@ -19,11 +15,4 @@ export function encodeCanonicalLengthDelimited(
     offset += part.length;
   }
   return output;
-}
-
-export function computeCanonicalDomainSeparatedDigest(
-  domain: string,
-  parts: readonly (string | Uint8Array)[],
-): string {
-  return encodeBase64(sha256(encodeCanonicalLengthDelimited([domain, ...parts])), 'base64url');
 }

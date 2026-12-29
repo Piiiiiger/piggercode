@@ -43,8 +43,7 @@ describe('fetchAndApplySessionOrganizationSnapshot', () => {
         mocks.resolveServerProfileScopeIdForIdentifier.mockImplementation((serverId: string) => serverId);
         mocks.serverFetch.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
-        getStorage().getState().clearSessionOrganizationForServer('server-a-before-identity');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('applies scoped snapshot data and marks missing requested assignments as unassigned', async () => {

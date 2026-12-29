@@ -4,11 +4,7 @@ import type { WorkspaceReplicationSourceOffer } from './transport/createWorkspac
 
 import type {
     WorkspaceReplicationCreateSourceOfferInput,
-    WorkspaceReplicationGcInput,
-    WorkspaceReplicationGcResult,
-    WorkspaceReplicationListJobsInput,
     WorkspaceReplicationPlanResult,
-    WorkspaceReplicationResolvedRelationship,
     WorkspaceReplicationStartJobFromOfferInput,
     WorkspaceReplicationStartJobFromOfferResult,
 } from './workspaceReplicationTypes';
@@ -16,8 +12,6 @@ import type {
 export type WorkspaceReplicationEngine = Readonly<{
     activeServerDir: string;
     localMachineId: string;
-
-    resolveRelationship: (scope: WorkspaceReplicationDirectionScope) => Promise<WorkspaceReplicationResolvedRelationship>;
 
     plan: (input: Readonly<{
         scope: WorkspaceReplicationDirectionScope;
@@ -32,8 +26,5 @@ export type WorkspaceReplicationEngine = Readonly<{
     startJobFromOffer: (input: WorkspaceReplicationStartJobFromOfferInput) => Promise<WorkspaceReplicationStartJobFromOfferResult>;
 
     getJobStatus: (jobId: string) => Promise<WorkspaceReplicationJobRecord>;
-    listJobs: (input?: WorkspaceReplicationListJobsInput) => Promise<readonly WorkspaceReplicationJobRecord[]>;
     abortJob: (jobId: string) => Promise<WorkspaceReplicationJobRecord>;
-
-    gc: (input: WorkspaceReplicationGcInput) => Promise<WorkspaceReplicationGcResult>;
 }>;

@@ -25,6 +25,5 @@ export function createNoopProviderSettingsPlugin<TProviderId extends AgentId>(pa
         ExtraSectionsComponent,
         settings: {},
         uiSections: [],
-        buildOutgoingMessageMetaExtras: () => ({}),
     };
 }

@@ -8,11 +8,8 @@ import { settingsDefaults } from '@/sync/domains/settings/settings';
 import type { FeatureId } from '@piggercode/protocol';
 
 const promotedFeatureIds = [
-    'attachments.uploads',
-    'automations',
     'connectedServices',
     'connectedServices.quotas',
-    'execution.runs',
     'terminal.embeddedPty',
     'files.reviewComments',
     'files.syntaxHighlighting.advanced',

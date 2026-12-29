@@ -44,7 +44,6 @@ describe('filterFindingsForTargetServer', () => {
     const findings: RepairFinding[] = [
       { kind: 'channel_switch_recommended', severity: 'warning', autoApplyWithoutPrompt: false } as unknown as RepairFinding,
       { kind: 'multi_stack_detected_informational', severity: 'info', autoApplyWithoutPrompt: false } as unknown as RepairFinding,
-      { kind: 'dev_on_hosted_cloud_informational', severity: 'info', autoApplyWithoutPrompt: false } as unknown as RepairFinding,
     ];
     const result = filterFindingsForTargetServer(findings, {
       targetServerId: 'target-id',

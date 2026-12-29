@@ -6,7 +6,6 @@ import type { AgentId } from '@/agents/catalog/catalog';
 import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 import type { NewSessionSendTarget } from '@/components/sessions/new/hooks/useNewSessionSend';
 import type { ResolvedBackendCatalogEntry } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
-import { t } from '@/text';
 import { getRequiredSecretEnvVarNames } from '@/sync/domains/profiles/profileSecrets';
 import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { SavedSecret } from '@/sync/domains/settings/savedSecretTypes';
@@ -14,16 +13,11 @@ import type { Machine } from '@/sync/domains/state/storageTypes';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { CLIAvailability } from '@/hooks/auth/useCLIDetection';
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
-import { prefetchMachineCapabilities } from '@/hooks/server/useMachineCapabilitiesCache';
-import { CAPABILITIES_REQUEST_NEW_SESSION } from '@/capabilities/requests';
-import type { InstallableDepDataLike, InstallableRegistryEntry } from '@/capabilities/installablesRegistry';
-import type { CapabilityDetectResult } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { buildCliAvailabilityProbeState } from '@/components/sessions/new/modules/buildCliAvailabilityProbeState';
 import { getSecretSatisfaction } from '@/utils/secrets/secretSatisfaction';
 import type { SecretChoiceByProfileIdByEnvVarName } from '@/utils/secrets/secretRequirementApply';
 
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput';
-import type { InstallableDepInstallerProps } from '@/components/machines/InstallableDepInstaller';
 import type {
     NewSessionWizardSectionPresentation,
     NewSessionWizardSelectionSectionId,
@@ -36,10 +30,6 @@ import type {
     NewSessionWizardMachineProps,
     NewSessionWizardProfilesProps,
 } from '../components/NewSessionWizard';
-
-function tNoParams(key: string): string {
-    return (t as any)(key);
-}
 
 /** The wizard-only prop sections. Absent entirely when the simple panel is rendered. */
 export type NewSessionWizardSectionProps = Readonly<{
@@ -65,7 +55,6 @@ export function useNewSessionWizardProps(params: Readonly<{
     safeAreaTop: number;
     safeAreaBottom: number;
     headerHeight: number;
-    newSessionTopPadding: number;
     newSessionSidePadding: number;
     newSessionBottomPadding: number;
     shouldBottomAnchor: boolean;
@@ -87,7 +76,6 @@ export function useNewSessionWizardProps(params: Readonly<{
     openProfileEdit: (params: { profileId: string }) => void;
     handleDuplicateProfile: (profile: AIBackendProfile) => void;
     handleDeleteProfile: (profile: AIBackendProfile) => void;
-    suppressNextSecretAutoPromptKeyRef: React.MutableRefObject<string | null>;
     openSecretRequirementModal: (profile: AIBackendProfile, opts: { revertOnCancel: boolean }) => void;
     profilesGroupTitles: { favorites: string; custom: string; builtIn: string };
 
@@ -98,23 +86,13 @@ export function useNewSessionWizardProps(params: Readonly<{
     selectedSecretIdByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
     sessionOnlySecretValueByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
 
-    // Installable deps
-    wizardInstallableDeps: ReadonlyArray<{
-        entry: InstallableRegistryEntry;
-        depStatus: InstallableDepDataLike | null;
-        detectResult: CapabilityDetectResult | null;
-    }>;
-    selectedMachineCapabilities: { status: any };
-
     // Agent section
     cliAvailability: CLIAvailability;
-    tmuxRequested: boolean;
     enabledAgentIds: AgentId[];
     isAgentSelectable: (agentId: AgentId) => boolean;
     agentType: AgentId;
     agentLabel?: string;
     setAgentType: (agent: AgentId) => void;
-    agentPickerTitle?: NewSessionWizardAgentProps['agentPickerTitle'];
     agentPickerOptions?: NewSessionWizardAgentProps['agentPickerOptions'];
     agentPickerSelectedOptionId?: NewSessionWizardAgentProps['agentPickerSelectedOptionId'];
     onAgentPickerSelect?: NewSessionWizardAgentProps['onAgentPickerSelect'];
@@ -153,7 +131,6 @@ export function useNewSessionWizardProps(params: Readonly<{
     setFavoriteMachines: (ids: string[]) => void;
     selectedPath: string;
     recentPaths: ReadonlyArray<string>;
-    usePathPickerSearch: boolean;
     favoriteDirectories: ReadonlyArray<string>;
     setFavoriteDirectories: (dirs: string[]) => void;
 
@@ -171,7 +148,6 @@ export function useNewSessionWizardProps(params: Readonly<{
     pathPopover?: NewSessionWizardFooterProps['pathPopover'];
     resumeSessionId: string;
     resumePopover?: NewSessionWizardFooterProps['resumePopover'];
-    isResumeSupportChecking: boolean;
     sessionPromptInputMaxHeight?: number;
     agentInputExtraActionChips?: ReadonlyArray<AgentInputExtraActionChip>;
     resumePersistedLaunchKey?: string | null;
@@ -189,7 +165,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             safeAreaTop: params.safeAreaTop,
             safeAreaBottom: params.safeAreaBottom,
             headerHeight: params.headerHeight,
-            newSessionTopPadding: params.newSessionTopPadding,
             newSessionSidePadding: params.newSessionSidePadding,
             newSessionBottomPadding: params.newSessionBottomPadding,
             shouldBottomAnchor: params.shouldBottomAnchor,
@@ -199,7 +174,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.headerHeight,
         params.newSessionBottomPadding,
         params.newSessionSidePadding,
-        params.newSessionTopPadding,
         params.safeAreaTop,
         params.shouldBottomAnchor,
         params.safeAreaBottom,
@@ -271,7 +245,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             openProfileEdit: params.openProfileEdit,
             handleDuplicateProfile: params.handleDuplicateProfile,
             handleDeleteProfile: params.handleDeleteProfile,
-            suppressNextSecretAutoPromptKeyRef: params.suppressNextSecretAutoPromptKeyRef,
             openSecretRequirementModal: params.openSecretRequirementModal,
             profilesGroupTitles: params.profilesGroupTitles,
             getSecretOverrideReady,
@@ -294,57 +267,11 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.selectedMachineId,
         params.selectedProfileId,
         params.setFavoriteProfileIds,
-        params.suppressNextSecretAutoPromptKeyRef,
         params.useProfiles,
         getSecretOverrideReady,
         getSecretSatisfactionForProfile,
         getSecretMachineEnvOverride,
     ]);
-
-    const installableDepInstallers = React.useMemo((): InstallableDepInstallerProps[] => {
-        if (!enabled) return [];
-        if (!params.selectedMachineId) return [];
-        if (params.wizardInstallableDeps.length === 0) return [];
-
-        return params.wizardInstallableDeps.map(({ entry, depStatus, detectResult }) => ({
-            machineId: params.selectedMachineId!,
-            serverId: params.targetServerId,
-            enabled: true,
-            groupTitle: `${tNoParams(entry.groupTitleKey)}${entry.experimental ? ' (experimental)' : ''}`,
-            depId: entry.capabilityId,
-            depTitle: entry.title,
-            depIconName: entry.iconName as any,
-            depStatus,
-            detectResult,
-            capabilitiesStatus: params.selectedMachineCapabilities.status,
-            installLabels: {
-                install: tNoParams(entry.installLabels.installKey),
-                update: tNoParams(entry.installLabels.updateKey),
-                reinstall: tNoParams(entry.installLabels.reinstallKey),
-            },
-            installModal: {
-                installTitle: tNoParams(entry.installModal.installTitleKey),
-                updateTitle: tNoParams(entry.installModal.updateTitleKey),
-                reinstallTitle: tNoParams(entry.installModal.reinstallTitleKey),
-                description: tNoParams(entry.installModal.descriptionKey),
-            },
-            refreshStatus: () => {
-                void prefetchMachineCapabilities({
-                    machineId: params.selectedMachineId!,
-                    serverId: params.targetServerId,
-                    request: CAPABILITIES_REQUEST_NEW_SESSION,
-                });
-            },
-            refreshLatestVersion: () => {
-                void prefetchMachineCapabilities({
-                    machineId: params.selectedMachineId!,
-                    serverId: params.targetServerId,
-                    request: entry.buildLatestVersionDetectRequest(),
-                    timeoutMs: 12_000,
-                });
-            },
-        }));
-    }, [enabled, params.selectedMachineCapabilities.status, params.selectedMachineId, params.targetServerId, params.wizardInstallableDeps]);
 
     const wizardAgentProps = React.useMemo((): NewSessionWizardAgentProps | null => {
         if (!enabled) return null;
@@ -359,13 +286,11 @@ export function useNewSessionWizardProps(params: Readonly<{
 
         return {
             cliAvailability: params.cliAvailability,
-            tmuxRequested: params.tmuxRequested,
             enabledAgentIds: params.enabledAgentIds,
             isAgentSelectable: params.isAgentSelectable,
             agentType: params.agentType,
             agentLabel: params.agentLabel,
             setAgentType: params.setAgentType,
-            agentPickerTitle: params.agentPickerTitle,
             agentPickerOptions: params.agentPickerOptions,
             agentPickerSelectedOptionId: params.agentPickerSelectedOptionId,
             onAgentPickerSelect: params.onAgentPickerSelect,
@@ -388,7 +313,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             profileMap: params.profileMap,
             permissionMode: params.permissionMode,
             handlePermissionModeChange: params.handlePermissionModeChange,
-            installableDepInstallers,
         };
     }, [
         enabled,
@@ -396,7 +320,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.agentLabel,
         params.agentPickerOptions,
         params.agentPickerSelectedOptionId,
-        params.agentPickerTitle,
         params.favoriteModelSelections,
         params.cliAvailability,
         params.selectedMachineId,
@@ -421,8 +344,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.setAcpSessionModeId,
         params.setModelMode,
         params.handlePermissionModeChange,
-        params.tmuxRequested,
-        installableDepInstallers,
     ]);
 
     const wizardMachineProps = React.useMemo((): NewSessionWizardMachineProps | null => {
@@ -443,7 +364,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             setFavoriteMachines: params.setFavoriteMachines,
             selectedPath: params.selectedPath,
             recentPaths: params.recentPaths,
-            usePathPickerSearch: params.usePathPickerSearch,
             favoriteDirectories: params.favoriteDirectories,
             setFavoriteDirectories: params.setFavoriteDirectories,
         };
@@ -466,7 +386,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.setSelectedMachineId,
         params.setSelectedPath,
         params.useMachinePickerSearch,
-        params.usePathPickerSearch,
     ]);
 
     const wizardFooterProps = React.useMemo((): NewSessionWizardFooterProps | null => {
@@ -485,7 +404,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             pathPopover: params.pathPopover,
             resumeSessionId: params.resumeSessionId,
             resumePopover: params.resumePopover,
-            resumeIsChecking: params.isResumeSupportChecking,
             inputMaxHeight: params.sessionPromptInputMaxHeight,
             agentInputExtraActionChips: params.agentInputExtraActionChips,
             resumePersistedLaunchKey: params.resumePersistedLaunchKey,
@@ -506,7 +424,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.emptyAutocompleteSuggestions,
         params.handleCreateSession,
         params.isCreating,
-        params.isResumeSupportChecking,
         params.machinePopover,
         params.pathPopover,
         params.resumePopover,

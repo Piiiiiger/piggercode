@@ -85,7 +85,7 @@ describe('core e2e: durable request settlement recovery', () => {
       expect(settled).toMatchObject({ pendingPermissionRequestCount: 2, pendingUserActionRequestCount: 0 });
       const state = JSON.parse(String(settled.agentState));
       expect(Object.keys(state.requests).sort()).toEqual(['background', 'newer']);
-      expect(state.completedRequests[requestId].status).toBe(credentialMode === 'tokenOnly' ? 'canceled' : 'approved');
+      expect(state.completedRequests[requestId].status).toBe('canceled');
       await waitFor(() => observer.getEvents().some((event) => event.kind === 'update' && event.payload.body?.pendingPermissionRequestCount === 2), { timeoutMs: 20_000 });
     } finally { observer.close(); }
   });

@@ -5,17 +5,15 @@ import { join, resolve } from 'node:path';
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { startCliAuthLoginForTerminalConnect, type StartedCliTerminalConnect } from '../../src/testkit/uiE2e/cliTerminalConnect';
+import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
-import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
-import { acknowledgeTerminalConnectSuccessIfPresent } from '../../src/testkit/uiE2e/acknowledgeTerminalConnectSuccessIfPresent';
+import { normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 import { toTestIdSafeValue } from '../../src/testkit/uiE2e/testIdSafeValue';
-import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
-import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
 import { selectRepositoryAllFiles } from '../../src/testkit/uiE2e/repositoryTreeVisibility';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
+import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -43,44 +41,6 @@ function repositoryTreeRowMenuLocator(scope: Locator, path: string): Locator {
   return scope
     .locator(`[data-testid="repository-tree-row-menu-${toTestIdSafeValue(primary)}"]:visible`)
     .or(scope.locator(`[data-testid="repository-tree-row-menu-${toTestIdSafeValue(alternate)}"]:visible`));
-}
-
-async function maybeDismissDetectedClisModal(page: Page, timeoutMs = 5_000): Promise<void> {
-  const modal = page.locator('[data-testid="detected-clis:modal"]:visible').first();
-
-  if (timeoutMs > 0) {
-    const deadlineMs = Date.now() + timeoutMs;
-    while (Date.now() < deadlineMs) {
-      if ((await modal.count()) > 0) break;
-      await page.waitForTimeout(200);
-    }
-  }
-
-  if ((await modal.count()) === 0) return;
-
-  const okButton = page.locator('[data-testid="detected-clis:ok"]:visible').first();
-  if ((await okButton.count()) > 0) {
-    await okButton.click();
-    await expect(modal).toHaveCount(0, { timeout: 60_000 });
-    return;
-  }
-
-  const closeButton = page.locator('[data-testid="detected-clis:close"]:visible').first();
-  if ((await closeButton.count()) > 0) {
-    await closeButton.click();
-    await expect(modal).toHaveCount(0, { timeout: 60_000 });
-    return;
-  }
-
-  await page.keyboard.press('Escape').catch(() => {});
-  await expect(modal).toHaveCount(0, { timeout: 60_000 });
-}
-
-async function maybeDismissAgentPickerPopover(page: Page): Promise<void> {
-  const popover = page.locator('[data-testid="agent-input-chip-picker-popover"]:visible').first();
-  if ((await popover.count()) === 0) return;
-  await page.keyboard.press('Escape').catch(() => {});
-  await expect(popover).toHaveCount(0, { timeout: 60_000 });
 }
 
 async function capturePageDiagnostics(params: Readonly<{
@@ -235,60 +195,16 @@ test.describe('ui e2e: Files upload + rename/delete + download (+ zip)', () => {
       let runDaemon: StartedDaemon | null = null;
       try {
         await page.setViewportSize({ width: 1440, height: 900 });
-        await gotoDomContentLoadedWithRetries(page, uiBaseUrl);
-
-        await waitForInitialAppUi({ page, browserDiagnostics });
-        await maybeDismissDetectedClisModal(page, 1_000).catch(() => {});
-        await maybeDismissAgentPickerPopover(page).catch(() => {});
-        await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
-
-      await mkdir(testDir, { recursive: true });
-
-      const cliLogin: StartedCliTerminalConnect = await startCliAuthLoginForTerminalConnect({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          HOME: cliHomeDir,
-          CI: '1',
-          PIGGERCODE_DISABLE_CAFFEINATE: '1',
-          PIGGERCODE_VARIANT: 'dev',
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-      });
-
-      await page.goto(cliLogin.connectUrl, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('terminal-connect-approve')).toHaveCount(1, { timeout: 60_000 });
-      await page.getByTestId('terminal-connect-approve').click();
-      await cliLogin.waitForSuccess();
-      await acknowledgeTerminalConnectSuccessIfPresent(page);
-
-      const fakeClaudeLogPath = resolve(join(testDir, 'fake-claude.jsonl'));
-      const fakeClaudePath = fakeClaudeFixturePath();
-
-      // Keep PIGGERCODE_MACHINE_RPC_WORKING_DIRECTORY unset: workspaceDir is outside cliHomeDir,
-      // so this exercises the default OS-user filesystem access policy end to end.
-      runDaemon = await startTestDaemon({
-        testDir,
-        happyHomeDir: cliHomeDir,
-        env: {
-          ...process.env,
-          HOME: cliHomeDir,
-          CI: '1',
-          PIGGERCODE_HOME_DIR: cliHomeDir,
-          PIGGERCODE_SERVER_URL: server.baseUrl,
-          PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-          PIGGERCODE_DISABLE_CAFFEINATE: '1',
-          PIGGERCODE_VARIANT: 'dev',
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-          PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-          PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeClaudeLogPath,
-          PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID: `fake-claude-session-${run.runId}`,
-          PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID: `fake-claude-invocation-${run.runId}`,
-        },
-      });
+        await mkdir(testDir, { recursive: true });
+        // The daemon reads a folder outside its own home here, which its default rule of access allows.
+        runDaemon = await authenticateAndStartDaemon({
+          page,
+          testDir,
+          cliHomeDir,
+          serverUrl: server.baseUrl,
+          uiBaseUrl,
+          extraEnv: { PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath() },
+        });
       daemon = runDaemon;
 
       const workspaceDir = resolve(join(testDir, 'workspace'));
@@ -302,7 +218,7 @@ test.describe('ui e2e: Files upload + rename/delete + download (+ zip)', () => {
       const sessionId = await spawnSessionFromDaemon({ daemon: runDaemon, directory: workspaceDir });
       const sessionResponse = await page.goto(`${uiBaseUrl}/session/${sessionId}?right=files`, { waitUntil: 'domcontentloaded' });
       try {
-        await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+        await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
       } catch (error) {
         await capturePageDiagnostics({
           page,

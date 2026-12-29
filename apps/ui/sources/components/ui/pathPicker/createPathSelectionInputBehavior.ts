@@ -37,9 +37,11 @@ export function shouldShowPathSelectionBrowseSuggestions(params: Readonly<{
     targetPlatform: PathTargetPlatform;
     initialSuggestionMode: PathSelectionInitialSuggestionMode;
     inputActivated: boolean;
+    /** Whether there is a history to show; without one, the selected folder is listed from the start. */
+    hasSavedPaths: boolean;
 }>): boolean {
     if (params.initialSuggestionMode === 'history') {
-        return params.inputActivated;
+        return params.inputActivated || !params.hasSavedPaths;
     }
     return isBrowsePathLikeInput(params.inputValue, params.targetPlatform);
 }
@@ -74,7 +76,7 @@ export function createPathSelectionInputBehavior(
             return pathBehavior.getFilterQueryFromInput?.(input) ?? input;
         },
         getDynamicSectionSeed: (input) => {
-            if (isHistoryPlainInput(input, options)) {
+            if (isInactiveHistory || isHistoryPlainInput(input, options)) {
                 return resolveHistoryBrowseSeed(options.initialValue, options.machineHomeDir);
             }
             return pathBehavior.getDynamicSectionSeed?.(input) ?? input;

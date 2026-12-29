@@ -1,7 +1,7 @@
 import { CHANGE_TITLE_TOOL_NAME_ALIASES, isChangeTitleToolNameAlias } from '@piggercode/protocol/tools/v2';
 
 import { DefaultTransport } from '@/agent/transport/DefaultTransport';
-import type { ToolPattern, ToolNameContext } from '@/agent/transport/TransportHandler';
+import type { ToolNameContext } from '@/agent/transport/TransportHandler';
 import { findToolNameFromId, findToolNameFromInputFields, isEmptyToolInput, type ToolPatternWithInputFields } from '@/agent/transport/utils/toolPatternInference';
 
 const CODEX_TOOL_PATTERNS: readonly ToolPatternWithInputFields[] = [
@@ -49,10 +49,6 @@ export class CodexAcpTransport extends DefaultTransport {
 
   override getPreToolCallIdleTimeoutMs(): number {
     return this.preToolIdleTimeoutMs;
-  }
-
-  override getToolPatterns(): ToolPattern[] {
-    return [...CODEX_TOOL_PATTERNS];
   }
 
   override extractToolNameFromId(toolCallId: string): string | null {

@@ -6,19 +6,7 @@ import { fileURLToPath } from 'node:url';
 const testDir = dirname(fileURLToPath(import.meta.url));
 const cliDir = resolve(testDir, '..', '..');
 
-describe('apps/cli package publish contract', () => {
-  it('declares npm bin entrypoints for the published CLI', () => {
-    const cliPackageJsonPath = resolve(cliDir, 'package.json');
-    const cliPackageJson = JSON.parse(readFileSync(cliPackageJsonPath, 'utf8')) as {
-      bin?: unknown;
-    };
-
-    expect(cliPackageJson.bin).toEqual({
-      piggercode: './bin/piggercode.mjs',
-      'piggercode-dev': './bin/piggercode-dev.mjs',
-    });
-  });
-
+describe('packages bundled with apps/cli', () => {
   it('bundles internal workspaces and relies on protocol to declare its runtime deps', () => {
     const cliPackageJsonPath = resolve(cliDir, 'package.json');
     const cliPackageJson = JSON.parse(readFileSync(cliPackageJsonPath, 'utf8')) as {
@@ -39,7 +27,7 @@ describe('apps/cli package publish contract', () => {
     expect(bundled).toContain('tweetnacl');
 
     // External runtime deps used by protocol should be declared on protocol itself
-    // (and vendored into the bundled protocol package during `prepack`).
+    // (and vendored into the bundled protocol package when the CLI payload is built).
     const protocolPackageJsonPath = resolve(cliDir, '..', '..', 'packages', 'protocol', 'package.json');
     const protocolPackageJson = JSON.parse(readFileSync(protocolPackageJsonPath, 'utf8')) as {
       dependencies?: Record<string, string> | undefined;
@@ -52,22 +40,5 @@ describe('apps/cli package publish contract', () => {
     expect(cliPackageJson.dependencies?.['tweetnacl']).toBeTruthy();
     expect(cliPackageJson.dependencies?.['base64-js']).toBeFalsy();
     expect(cliPackageJson.dependencies?.['@noble/hashes']).toBeFalsy();
-
-  });
-
-  it('explicitly includes generated dist outputs in npm publish inputs', () => {
-    const cliPackageJsonPath = resolve(cliDir, 'package.json');
-    const cliNpmIgnorePath = resolve(cliDir, '.npmignore');
-    const cliPackageJson = JSON.parse(readFileSync(cliPackageJsonPath, 'utf8')) as {
-      files?: unknown;
-    };
-    const cliNpmIgnore = readFileSync(cliNpmIgnorePath, 'utf8');
-
-    const publishedFiles = Array.isArray(cliPackageJson.files) ? cliPackageJson.files.map((value) => String(value)) : [];
-
-    expect(publishedFiles).toContain('package-dist');
-    expect(publishedFiles).toContain('package-dist/**');
-    expect(cliNpmIgnore).toContain('!dist/');
-    expect(cliNpmIgnore).toContain('!dist/**');
   });
 });

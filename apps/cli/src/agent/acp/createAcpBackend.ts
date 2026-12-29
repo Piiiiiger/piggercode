@@ -13,7 +13,6 @@
 import {
   AcpBackend,
   type AcpBackendOptions,
-  type AcpExtensionHandlers,
   type AcpPermissionHandler,
   type AcpSessionModelAdapter,
 } from './AcpBackend';
@@ -37,14 +36,14 @@ export interface CreateAcpBackendOptions {
   /** Arguments for the agent command */
   args?: string[];
 
-  /** Environment variables to pass to the agent */
+  /** The agent's whole environment; without one it is this process's own. */
   env?: Record<string, string>;
 
   /** Provider-owned, process-scoped launch materialization performed immediately before spawn. */
   prepareProcessLaunch?: AcpBackendOptions['prepareProcessLaunch'];
 
-  /** Inherited process environment variables to remove before provider env overrides are applied */
-  unsetEnv?: readonly string[];
+  /** Provider-owned step on a session that was just opened or loaded, before anything is sent to it. */
+  onSessionOpened?: AcpBackendOptions['onSessionOpened'];
 
   /** MCP servers to make available to the agent */
   mcpServers?: Record<string, McpServerConfig>;
@@ -64,9 +63,6 @@ export interface CreateAcpBackendOptions {
 
   /** Optional ACP clientCapabilities._meta payload for provider-specific extension negotiation. */
   initializeClientCapabilitiesMeta?: Record<string, unknown>;
-
-  /** Provider-owned handlers for non-standard ACP extension requests/notifications. */
-  extensionHandlers?: AcpExtensionHandlers;
 
   /** Provider-owned projection/application for model metadata not standardized by ACP. */
   sessionModelAdapter?: AcpSessionModelAdapter;
@@ -103,7 +99,7 @@ export function createAcpBackend(options: CreateAcpBackendOptions): AcpBackend {
     args: options.args,
     env: options.env,
     prepareProcessLaunch: options.prepareProcessLaunch,
-    unsetEnv: options.unsetEnv,
+    onSessionOpened: options.onSessionOpened,
     mcpServers: options.mcpServers,
     permissionHandler: options.permissionHandler,
     transportHandler: options.transportHandler ?? new DefaultTransport(options.agentName),
@@ -111,7 +107,6 @@ export function createAcpBackend(options: CreateAcpBackendOptions): AcpBackend {
     isAuthenticationSetupFailure: options.isAuthenticationSetupFailure,
     initializeMeta: options.initializeMeta,
     initializeClientCapabilitiesMeta: options.initializeClientCapabilitiesMeta,
-    extensionHandlers: options.extensionHandlers,
     sessionModelAdapter: options.sessionModelAdapter,
     sessionModesEnabled: options.sessionModesEnabled,
     declaredSessionLoadSupport: options.declaredSessionLoadSupport,

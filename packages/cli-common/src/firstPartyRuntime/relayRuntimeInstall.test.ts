@@ -1,4 +1,4 @@
-import { access, chmod, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,6 +77,44 @@ describe('installOrUpdateRelayRuntimeLocal', () => {
       })).resolves.toMatchObject({
         baseUrl: 'http://127.0.0.1:4010',
       });
+    } finally {
+      await rm(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the settings and the data from other users of this computer, also those an older version left open', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'happier-cli-common-relay-runtime-'));
+    try {
+      const serverBinaryPath = join(homeDir, 'payload', 'happier-server');
+      await mkdir(join(homeDir, 'payload'), { recursive: true });
+      await writeFile(serverBinaryPath, '#!/bin/sh\necho ok\n', 'utf8');
+      const defaults = resolveRelayRuntimeDefaults({ platform: 'linux', mode: 'user', channel: 'stable', homeDir });
+      const settingsPath = join(defaults.configDir, 'server.env');
+      await mkdir(defaults.configDir, { recursive: true, mode: 0o755 });
+      await mkdir(defaults.dataDir, { recursive: true, mode: 0o755 });
+      await writeFile(settingsPath, 'GITHUB_CLIENT_SECRET=not-for-others\n', { mode: 0o644 });
+
+      await installOrUpdateRelayRuntimeLocal({
+        serverBinaryPath,
+        channel: 'stable',
+        mode: 'user',
+        platform: 'linux',
+        arch: 'x64',
+        homeDir,
+        runServiceCommands: false,
+        skipHealthCheck: true,
+      });
+
+      const modeOf = async (path: string) => (await stat(path)).mode & 0o777;
+      expect(await modeOf(defaults.configDir)).toBe(0o700);
+      expect(await modeOf(defaults.dataDir)).toBe(0o700);
+      expect(await modeOf(settingsPath)).toBe(0o600);
+
+      const unitPath = join(homeDir, '.config', 'systemd', 'user', `${defaults.serviceName}.service`);
+      expect(await readFileText(unitPath)).not.toContain('not-for-others');
+      const [, serviceSettingsPath] = /^EnvironmentFile=(.+)$/m.exec(await readFileText(unitPath)) ?? [];
+      expect(await readFileText(serviceSettingsPath!)).toContain('GITHUB_CLIENT_SECRET="not-for-others"');
+      expect(await modeOf(serviceSettingsPath!)).toBe(0o600);
     } finally {
       await rm(homeDir, { recursive: true, force: true });
     }

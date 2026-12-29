@@ -15,7 +15,6 @@ describe('SelectionListKeyboardInput (R14 extracted)', () => {
     function makeKeyboardStub(consumed: boolean): SelectionListKeyboardNavApi {
         return {
             focusedIndex: 0,
-            setFocusedIndex: vi.fn(),
             handleKey: vi.fn(() => consumed),
             handleEscape: vi.fn(() => 'close' as const),
         };

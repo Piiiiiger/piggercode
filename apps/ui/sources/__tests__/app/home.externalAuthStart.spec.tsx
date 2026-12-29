@@ -113,15 +113,6 @@ vi.mock('@/sync/domains/server/serverRuntime', () => ({
     subscribeActiveServer: () => () => {},
 }));
 
-vi.mock('@/track', () => ({
-    trackAccountCreated: vi.fn(),
-    trackAccountRestored: vi.fn(),
-}));
-
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({
-    HomeHeaderNotAuth: () => null,
-}));
-
 vi.mock('@/components/navigation/shell/MainView', () => ({
     MainView: () => null,
 }));

@@ -23,7 +23,6 @@ import {
   type ConnectedServiceAuthGroupMemberRuntimeState,
   type ConnectedServiceAuthGroupPolicyV1,
 } from '@/daemon/connectedServices/accountGroups/selection/selectConnectedServiceAuthGroupCandidate';
-import { buildContinuationResumePrompt } from '@/daemon/connectedServices/continuation/continuationResumePrompt';
 import type { AgyListedModel } from '@/backends/agy/models/listAgyModels';
 import { logger } from '@/ui/logger';
 
@@ -137,6 +136,8 @@ export function createAgyAccountBroker(params: Readonly<{
    * the real home joined the list: then nothing falls back to it.
    */
   isLoginGone: (accountId: string, accountEntry?: string) => Promise<boolean>;
+  /** What a turn the limit cut off is gone on with (`usageLimitContinuation`). */
+  continuation: () => Readonly<{ continuationPrompt?: string }>;
   /** How old a reading may be and still stand for the login (the pool's quota freshness). */
   quotaFreshnessMs: number;
   now?: () => number;
@@ -841,7 +842,7 @@ export function createAgyAccountBroker(params: Readonly<{
       record.earliestResetAtMs = null;
       return withHandledAt({
         action: 'recovered',
-        continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }),
+        ...params.continuation(),
       }, record);
     }
     if (assessment.target) {
@@ -876,9 +877,7 @@ export function createAgyAccountBroker(params: Readonly<{
           reason,
         },
         // A removed, manually-selected, or priority-restored login cut nothing off: its session moves with nothing to continue.
-        ...(reason === 'removed' || reason === 'manual' || reason === 'priority'
-          ? {}
-          : { continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }) }),
+        ...(reason === 'removed' || reason === 'manual' || reason === 'priority' ? {} : params.continuation()),
       }, record);
     }
     if (assessment.assignmentHandledAtMs !== undefined) {

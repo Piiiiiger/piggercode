@@ -127,8 +127,8 @@ describe('piggercode relay host install open-signup notice', () => {
         const logs = (await runInstall(['--host', '192.168.1.20'])).join('\n');
 
         expect(logs).toContain('This relay listens on 192.168.1.20');
-        expect(logs).toContain('create an account on it');
-        expect(logs).toContain('https://github.com/Piiiiiger/piggercode#readme');
+        expect(logs).toContain('closes sign-up');
+        expect(logs).toContain('/docs/deployment.md#settings-of-the-relay');
     });
 
     it('stays quiet for the loopback default', { timeout: 120_000 }, async () => {
@@ -137,6 +137,6 @@ describe('piggercode relay host install open-signup notice', () => {
         // The download and install are steps, so a long install never looks like a hang.
         expect(logs).toContain('- [✓] Downloading relay');
         expect(logs).toContain('- [✓] Relay host installed');
-        expect(logs).not.toContain('create an account on it');
+        expect(logs).not.toContain('closes sign-up');
     });
 });

@@ -23,6 +23,8 @@ describe('handleSessionCommand help output', () => {
       expect(output.text()).toContain('piggercode session set-model <session-id-or-prefix-or-tag> <model-id> [--json]');
       expect(output.text()).toContain('piggercode session archive <session-id-or-prefix-or-tag> [--json]');
       expect(output.text()).toContain('piggercode session unarchive <session-id-or-prefix-or-tag> [--json]');
+      expect(output.text()).toContain('piggercode session approve <approval-id> [--json]');
+      expect(output.text()).toContain('piggercode session reject <approval-id> [--json]');
       expect(output.text()).toContain('piggercode session history <session-id-or-prefix-or-tag> [--limit N] [--format compact|raw] [--include-meta] [--include-structured-payload] [--json]');
       expect(output.text()).toContain('piggercode session actions list [--json]');
       expect(output.text()).toContain('piggercode session actions describe <action-id> [--json]');
@@ -55,6 +57,8 @@ describe('handleSessionCommand help output', () => {
     [['set-model', '--help'], 'piggercode session set-model <session-id-or-prefix-or-tag> <model-id>'],
     [['archive', '--help'], 'piggercode session archive <session-id-or-prefix-or-tag>'],
     [['unarchive', '--help'], 'piggercode session unarchive <session-id-or-prefix-or-tag>'],
+    [['approve', '--help'], 'piggercode session approve <approval-id>'],
+    [['reject', '--help'], 'piggercode session reject <approval-id>'],
     [['review', '--help'], 'piggercode session review start <session-id-or-prefix-or-tag>'],
     [['review', 'start', '--help'], 'piggercode session review start <session-id-or-prefix-or-tag>'],
     [['plan', '--help'], 'piggercode session plan start <session-id-or-prefix-or-tag>'],

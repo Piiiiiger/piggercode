@@ -95,7 +95,6 @@ describe('waitForInitialAppUi', () => {
     const page = createFakePage({
       testIdCounts: {
         'welcome-signup-provider': [1],
-        'welcome-restore': [1],
       },
     });
 
@@ -204,7 +203,7 @@ describe('waitForInitialAppUi', () => {
       .mockReturnValueOnce(0);
 
     const page = createFakePage({
-      testIdCounts: { 'session-composer-input': [0, 1] },
+      testIdCounts: { 'session-native-terminal-xterm': [0, 1] },
     });
 
     await expect(waitForInitialAppUi({ page, timeoutMs: 250 })).resolves.toBeUndefined();

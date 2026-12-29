@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { countInRelayDatabase } from '../../src/testkit/relayDatabase';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
@@ -24,10 +23,6 @@ test.describe('ui e2e: keyless OAuth auto-redirect (GitHub)', () => {
   let oauthBaseUrl: string | null = null;
   let oauthStop: StopFn | null = null;
   let oauthCounts: (() => Readonly<Record<string, number>>) | null = null;
-
-  function resolveServerLightSqliteDbPath(params: { server: StartedServer }): string {
-    return resolve(join(params.server.dataDir, 'happier-server-light.sqlite'));
-  }
 
   test.beforeAll(async () => {
     test.setTimeout(600_000);
@@ -118,18 +113,6 @@ test.describe('ui e2e: keyless OAuth auto-redirect (GitHub)', () => {
     expect((counts.token ?? 0) > 0).toBe(true);
     expect((counts.user ?? 0) > 0).toBe(true);
 
-    const dbPath = resolveServerLightSqliteDbPath({ server });
-    const raw = execFileSync(
-      'sqlite3',
-      [
-        '-json',
-        dbPath,
-        "select count(1) as n from AccountIdentity where provider = 'github';",
-      ],
-      { encoding: 'utf8' },
-    );
-    const parsed = JSON.parse(raw) as Array<{ n?: unknown }>;
-    const n = parsed?.[0]?.n;
-    expect(n === 1 || n === '1').toBe(true);
+    expect(countInRelayDatabase(server, "AccountIdentity where provider = 'github'")).toBe(1);
   });
 });

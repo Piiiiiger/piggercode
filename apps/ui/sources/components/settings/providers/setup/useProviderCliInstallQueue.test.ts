@@ -34,21 +34,15 @@ describe('useProviderCliInstallQueue', () => {
             installedByProviderId: { codex: false, claude: false },
         }));
 
-        let summary: { installedProviderIds: string[]; failedProviderIds: string[] } | null = null;
         await act(async () => {
-            summary = await hook.getCurrent().start();
+            await hook.getCurrent().start();
         });
 
-        expect(summary).toEqual({
-            installedProviderIds: ['codex'],
-            failedProviderIds: ['claude'],
-        });
         expect(capabilitiesState.invoke).toHaveBeenCalledTimes(2);
         expect(capabilitiesState.invoke.mock.calls.map((call) => call[1]?.id)).toEqual(['cli.codex', 'cli.claude']);
 
         expect(hook.getCurrent().resolveStatus('codex').status).toBe('installed');
         expect(hook.getCurrent().resolveStatus('claude').status).toBe('failed');
-        expect(hook.getCurrent().resolveStatus('codex').status).toBe('installed');
     });
 
     it('can retry a failed provider without rerunning the full queue', async () => {

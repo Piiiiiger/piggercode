@@ -6,8 +6,6 @@ import {
 } from './resolveToolCallIdentity';
 import type {
   AcpToolCallCloseReason,
-  AcpToolCallEnrichment,
-  AcpToolCallEnrichmentDisposition,
   AcpToolCallPublication,
   AcpToolCallSnapshot,
   AcpToolResultPublication,
@@ -28,7 +26,6 @@ export type AcpToolCallTracker<TimerHandle = ReturnType<typeof setTimeout>> = Re
     patch: AcpToolCallSnapshot,
     options?: Readonly<{ terminalResult?: Readonly<{ value: unknown; isError?: boolean }> }>,
   ): boolean;
-  enrich(callId: string, enrichment: AcpToolCallEnrichment): AcpToolCallEnrichmentDisposition;
   markWaitingForPermission(callId: string): boolean;
   markRunning(callId: string): boolean;
   cancel(callId: string): boolean;
@@ -41,7 +38,6 @@ export type AcpToolCallTracker<TimerHandle = ReturnType<typeof setTimeout>> = Re
   dispose(): void;
   readonly activeSize: number;
   readonly finalizedSize: number;
-  readonly pendingEnrichmentSize: number;
 }>;
 
 function isTerminal(status: unknown): status is 'completed' | 'failed' | 'cancelled' {
@@ -66,14 +62,11 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
     publication: AcpToolCallPublication;
   }>) => void;
   maxFinalizedCalls?: number;
-  maxPendingEnrichments?: number;
 }>): AcpToolCallTracker<TimerHandle> {
   const now = params.now ?? Date.now;
   const records = new Map<string, ToolCallRecord<TimerHandle>>();
   const finalized = new Map<string, AcpToolCallPublication>();
-  const pendingEnrichments = new Map<string, AcpToolCallEnrichment>();
   const maxFinalizedCalls = Math.max(1, Math.trunc(params.maxFinalizedCalls ?? 1_000));
-  const maxPendingEnrichments = Math.max(1, Math.trunc(params.maxPendingEnrichments ?? 1_000));
   let disposed = false;
 
   const publication = (
@@ -101,57 +94,6 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
       if (typeof oldest !== 'string') break;
       finalized.delete(oldest);
     }
-  };
-
-  const resolveEnrichedToolName = (
-    callId: string,
-    record: ToolCallRecord<TimerHandle>,
-    requestedToolName: string | undefined,
-  ): string => {
-    const requested = typeof requestedToolName === 'string' ? requestedToolName.trim() : '';
-    const requestedIdentity = requested
-      ? resolveBestToolCallIdentity({ previous: record.toolName, candidate: requested })
-      : record.toolName;
-    const determined = params.determineToolName?.({
-      callId,
-      currentName: requestedIdentity,
-      snapshot: record.snapshot,
-    });
-    const providerIdentity = typeof determined === 'string' ? determined.trim() : '';
-    return providerIdentity && !isGenericToolCallIdentity(providerIdentity)
-      ? providerIdentity
-      : requestedIdentity;
-  };
-
-  const applyEnrichment = (
-    callId: string,
-    record: ToolCallRecord<TimerHandle>,
-    enrichment: AcpToolCallEnrichment,
-  ): boolean => {
-    const metadata = enrichment.metadata === undefined
-      ? undefined
-      : enrichment.metadata === null
-        ? null
-        : {
-            ...(record.snapshot._meta ?? {}),
-            ...enrichment.metadata,
-          };
-    const patch: AcpToolCallSnapshot = {
-      toolCallId: callId,
-      ...(enrichment.title !== undefined ? { title: enrichment.title } : {}),
-      ...(enrichment.rawInput !== undefined ? { rawInput: enrichment.rawInput } : {}),
-      ...(metadata !== undefined ? { _meta: metadata } : {}),
-    };
-    const nextSnapshot = mergeToolCallSnapshot(record.snapshot, patch);
-    const previousSnapshot = record.snapshot;
-    const previousToolName = record.toolName;
-    record.snapshot = nextSnapshot;
-    record.toolName = resolveEnrichedToolName(callId, record, enrichment.toolName);
-    if (record.toolName === previousToolName && deepEqual(previousSnapshot, nextSnapshot)) {
-      record.snapshot = previousSnapshot;
-      return false;
-    }
-    return true;
   };
 
   const finish = (
@@ -253,11 +195,6 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
           timer: null,
           permissionPending: false,
         };
-        const pendingEnrichment = pendingEnrichments.get(patch.toolCallId);
-        if (pendingEnrichment) {
-          pendingEnrichments.delete(patch.toolCallId);
-          applyEnrichment(patch.toolCallId, record, pendingEnrichment);
-        }
         records.set(patch.toolCallId, record);
       } else {
         const previousSnapshot = record.snapshot;
@@ -294,49 +231,6 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
       else if (status === 'pending') clearRecordTimer(record);
       if (isTerminal(status)) finish(patch.toolCallId, record, 'terminal', terminalResult);
       return true;
-    },
-    enrich(callId, enrichment) {
-      if (disposed) return 'ignored';
-
-      const active = records.get(callId);
-      if (active) {
-        if (!applyEnrichment(callId, active, enrichment)) return 'duplicate';
-        active.revision += 1;
-        active.updatedAt = now();
-        publishCurrent(callId, active);
-        return 'applied';
-      }
-
-      const finalPublication = finalized.get(callId);
-      if (finalPublication) {
-        const finalRecord: ToolCallRecord<TimerHandle> = {
-          snapshot: finalPublication.snapshot,
-          toolName: finalPublication.toolName,
-          revision: finalPublication.revision,
-          startedAt: finalPublication.startedAt,
-          updatedAt: finalPublication.updatedAt,
-          timer: null,
-          permissionPending: false,
-        };
-        if (!applyEnrichment(callId, finalRecord, enrichment)) return 'duplicate';
-        finalRecord.revision += 1;
-        finalRecord.updatedAt = now();
-        const revised = publication(callId, finalRecord);
-        // Updating an existing Map value preserves the original tombstone insertion order.
-        finalized.set(callId, revised);
-        params.publishCall(revised);
-        return 'applied';
-      }
-
-      const queued = pendingEnrichments.get(callId);
-      if (queued && deepEqual(queued, enrichment)) return 'duplicate';
-      pendingEnrichments.set(callId, enrichment);
-      while (pendingEnrichments.size > maxPendingEnrichments) {
-        const oldest = pendingEnrichments.keys().next().value;
-        if (typeof oldest !== 'string') break;
-        pendingEnrichments.delete(oldest);
-      }
-      return 'queued';
     },
     markWaitingForPermission(callId) {
       const record = records.get(callId);
@@ -388,7 +282,6 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
       for (const record of records.values()) clearRecordTimer(record);
       records.clear();
       finalized.clear();
-      pendingEnrichments.clear();
     },
     get(callId) {
       const record = records.get(callId);
@@ -406,16 +299,12 @@ export function createAcpToolCallTracker<TimerHandle = ReturnType<typeof setTime
       for (const record of records.values()) clearRecordTimer(record);
       records.clear();
       finalized.clear();
-      pendingEnrichments.clear();
     },
     get activeSize() {
       return records.size;
     },
     get finalizedSize() {
       return finalized.size;
-    },
-    get pendingEnrichmentSize() {
-      return pendingEnrichments.size;
     },
   };
 }

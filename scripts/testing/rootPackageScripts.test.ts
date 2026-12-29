@@ -13,17 +13,17 @@ const rootPackage = JSON.parse(readFileSync('package.json', 'utf8')) as {
 
 for (const [lane, expectedCommands] of Object.entries({
   unit: [
+    ['-s', 'test:policy'],
+    ['-s', 'test:scripts'],
     ['-s', 'test:shared-packages:local'],
     ['workspace', '@piggercode/app', 'test'],
     ['workspace', '@piggercode/cli', 'test:unit'],
-    ['--cwd', 'apps/server', 'test:unit'],
-    ['--cwd', 'apps/stack', 'test:unit'],
+    ['--cwd', 'apps/server', 'test'],
   ],
   integration: [
     ['workspace', '@piggercode/app', 'test:integration'],
     ['workspace', '@piggercode/cli', 'test:integration'],
     ['--cwd', 'apps/server', 'test:integration'],
-    ['--cwd', 'apps/stack', 'test:integration'],
   ],
 })) {
   test(`root ${lane} command runs every workspace after failures and exits nonzero`, () => {
@@ -32,7 +32,7 @@ for (const [lane, expectedCommands] of Object.entries({
       const log = join(fixture, 'calls.jsonl');
       const yarn = join(fixture, 'yarn.cjs');
       // Mock only the external package-manager process, retaining the real root orchestration.
-      writeFileSync(yarn, `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nfs.appendFileSync(process.env.ROOT_TEST_CALLS, JSON.stringify(args) + '\\n');\nprocess.exit(args.includes('apps/stack') ? 0 : 1);\n`, { mode: 0o755 });
+      writeFileSync(yarn, `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nfs.appendFileSync(process.env.ROOT_TEST_CALLS, JSON.stringify(args) + '\\n');\nprocess.exit(args.includes('apps/server') ? 0 : 1);\n`, { mode: 0o755 });
       if (process.platform === 'win32') {
         writeFileSync(join(fixture, 'yarn.cmd'), `@"${process.execPath}" "${yarn}" %*\r\n`);
       } else {

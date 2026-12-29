@@ -83,5 +83,3 @@ export const FEATURE_ENV_KEYS = Object.freeze({
 
   e2eeKeylessAccountsEnabled: 'PIGGERCODE_FEATURE_E2EE__KEYLESS_ACCOUNTS_ENABLED',
 });
-
-export type FeatureEnvKey = (typeof FEATURE_ENV_KEYS)[keyof typeof FEATURE_ENV_KEYS];

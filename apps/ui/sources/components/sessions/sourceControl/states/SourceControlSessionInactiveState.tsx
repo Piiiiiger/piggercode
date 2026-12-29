@@ -9,12 +9,12 @@ import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export function SourceControlSessionInactiveState(props: {
-    machineReachable: boolean;
-    onOpenSession?: () => void;
+    /** Null while the session's computer is offline: it cannot open the session then. */
+    onReopenSession: (() => void) | null;
 }): React.ReactElement {
     const { theme } = useUnistyles();
-    const titleKey = props.machineReachable ? 'session.inactiveResumable' : 'session.inactiveMachineOffline';
-    const subtitleKey = props.machineReachable ? 'errors.tryAgain' : 'session.machineOfflineCannotResume';
+    const titleKey = props.onReopenSession ? 'session.inactiveResumable' : 'session.inactiveMachineOffline';
+    const subtitleKey = props.onReopenSession ? 'sessionNativeTerminal.endedBody' : 'session.machineOfflineCannotResume';
 
     return (
         <View
@@ -51,9 +51,9 @@ export function SourceControlSessionInactiveState(props: {
                 {t(subtitleKey)}
             </Text>
 
-            {props.onOpenSession && (
+            {props.onReopenSession && (
                 <View style={{ marginTop: 6 }}>
-                    <RoundButton size="normal" title={t('common.continue')} onPress={props.onOpenSession} />
+                    <RoundButton size="normal" title={t('sessionNativeTerminal.reopen')} onPress={props.onReopenSession} />
                 </View>
             )}
         </View>

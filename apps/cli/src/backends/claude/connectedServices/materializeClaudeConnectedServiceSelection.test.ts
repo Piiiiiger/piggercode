@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +7,8 @@ import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 
 import { CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE } from './nativeAuth/claudeCodeCredentialScopes';
 import { materializeClaudeConnectedServiceSelection } from './materializeClaudeConnectedServiceSelection';
+
+const ACCOUNT_API_KEY = 'sk-ant-api03-made-up-key-of-the-chosen-account';
 
 describe('Claude selection configuration sharing', () => {
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -20,7 +22,9 @@ describe('Claude selection configuration sharing', () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  async function fixture(kind: 'profile' | 'group') {
+  type ServiceId = 'claude-subscription' | 'anthropic';
+
+  async function fixture(kind: 'profile' | 'group', serviceId: ServiceId = 'claude-subscription') {
     const root = await mkdtemp(join(tmpdir(), 'happier-claude-config-sharing-'));
     roots.push(root);
     const source = join(root, 'custom-claude');
@@ -29,7 +33,10 @@ describe('Claude selection configuration sharing', () => {
     await writeFile(join(source, 'settings.json'), '{"theme":"dark"}');
     await writeFile(join(source, 'CLAUDE.md'), 'native user instructions');
     await writeFile(join(source, '.credentials.json'), '{"ambientSecret":"must-not-import"}');
-    const makeRecord = (accessToken = 'synthetic-access') => buildConnectedServiceCredentialRecord({
+    const makeRecord = (accessToken = 'synthetic-access') => serviceId === 'anthropic' ? buildConnectedServiceCredentialRecord({
+      now: Date.now(), serviceId, profileId: 'work', kind: 'token',
+      token: { token: ACCOUNT_API_KEY, providerAccountId: null, providerEmail: null },
+    }) : buildConnectedServiceCredentialRecord({
       now: Date.now(), serviceId: 'claude-subscription', profileId: 'work', kind: 'oauth',
       expiresAt: Date.now() + 3_600_000,
       oauth: {
@@ -39,15 +46,25 @@ describe('Claude selection configuration sharing', () => {
       },
     });
     const record = makeRecord();
-    const materialize = async (configMode?: 'linked' | 'copied' | 'isolated', incomingRecord = record, stateMode: 'shared' | 'isolated' = 'shared') => {
+    const activeServerDir = join(root, 'server');
+    const accountHome = (account: string, accountServiceId: ServiceId = serviceId) => (
+      join(activeServerDir, 'daemon', 'connected-services', 'homes', accountServiceId, account, 'claude', 'claude-config')
+    );
+    const materialize = async (
+      configMode?: 'linked' | 'copied' | 'isolated',
+      incomingRecord = record,
+      stateMode: 'shared' | 'isolated' = 'shared',
+      start: Readonly<{ configDir?: string; sessionStateMode?: 'existing' }> = {},
+    ) => {
       const result = await materializeClaudeConnectedServiceSelection({
-        activeServerDir: join(root, 'server'), serviceId: 'claude-subscription',
+        activeServerDir, serviceId,
         record: incomingRecord, fallbackProfileId: 'work',
         selection: kind === 'group' ? {
           kind, serviceId: 'claude-subscription', groupId: 'pool', activeProfileId: 'work',
           fallbackProfileId: 'work', generation: 1, policy: {}, record: incomingRecord,
-        } : { kind, serviceId: 'claude-subscription', profileId: 'work', record: incomingRecord },
-        processEnv: { HOME: root, CLAUDE_CONFIG_DIR: source },
+        } : { kind, serviceId, profileId: 'work', record: incomingRecord },
+        processEnv: { HOME: root, CLAUDE_CONFIG_DIR: start.configDir ?? source },
+        sessionStateMode: start.sessionStateMode,
         ...(configMode ? { accountSettings: {
           connectedServicesProviderStateSharingSettingsV1: {
             v: 1, defaults: { configMode, stateMode },
@@ -58,8 +75,120 @@ describe('Claude selection configuration sharing', () => {
       if (!result) throw new Error('Expected a materialized Claude home');
       return result.targetMaterializedRoot;
     };
-    return { source, materialize, makeRecord };
+    return { root, source, accountHome, materialize, makeRecord };
   }
+
+  /** Settings that would take a session to another account or address, and what is left of them for an account. */
+  const settingsOf = (name: string) => JSON.stringify({
+    theme: name,
+    apiKeyHelper: 'print-key',
+    env: { ANTHROPIC_BASE_URL: 'https://gateway.example.test', ANTHROPIC_AUTH_TOKEN: 'other-account', KEPT: '1' },
+  });
+  const cleanedSettingsOf = (name: string) => ({ theme: name, env: { KEPT: '1' } });
+  const readJson = async (...path: string[]) => JSON.parse(await readFile(join(...path), 'utf8'));
+
+  /** Every kind of folder PiggerCode keeps for a Claude account: a subscription's, that of a group of them, an API key's. */
+  const ACCOUNT_FOLDERS = [
+    ['profile', 'claude-subscription'],
+    ['group', 'claude-subscription'],
+    ['profile', 'anthropic'],
+  ] as const;
+
+  it.each(ACCOUNT_FOLDERS)('takes the settings from the user\'s own folder when the environment already names an account\'s (%s, %s)', async (kind, serviceId) => {
+    const { root, accountHome, materialize, makeRecord } = await fixture(kind, serviceId);
+    await mkdir(join(root, '.claude', 'projects'), { recursive: true });
+    await writeFile(join(root, '.claude', 'settings.json'), settingsOf('own'));
+    const target = await materialize('copied');
+    const otherAccount = accountHome('other');
+    await mkdir(otherAccount, { recursive: true });
+    await symlink(otherAccount, join(root, 'linked-account'), 'dir');
+    await writeFile(join(otherAccount, 'settings.json'), settingsOf('other-account'));
+
+    for (const configDir of [target, otherAccount, join(root, 'linked-account')]) {
+      await writeFile(join(target, 'settings.json'), settingsOf('earlier'));
+      expect(await materialize('linked', makeRecord(), 'shared', { configDir })).toBe(target);
+      expect(await readJson(target, 'settings.json')).toEqual(cleanedSettingsOf('own'));
+      expect((await lstat(join(target, 'projects'))).isSymbolicLink()).toBe(true);
+    }
+    expect(await readFile(join(otherAccount, 'settings.json'), 'utf8')).toBe(settingsOf('other-account'));
+  });
+
+  it.each(ACCOUNT_FOLDERS)('cleans the settings a folder keeps for itself where they lie (%s, %s)', async (kind, serviceId) => {
+    const { source, accountHome, materialize, makeRecord } = await fixture(kind, serviceId);
+    await writeFile(join(source, 'settings.json'), settingsOf('native'));
+    const target = await materialize('isolated', makeRecord(), 'isolated');
+    // The group's folder is prepared from the one of its active account, which keeps its own settings too.
+    const folders = [...new Set([target, accountHome('work')])];
+    for (const folder of folders) {
+      await writeFile(join(folder, 'settings.json'), settingsOf('private'));
+      // A link an earlier version left behind.
+      await symlink(join(source, 'settings.json'), join(folder, 'settings.local.json'));
+    }
+
+    await materialize('isolated', makeRecord(), 'isolated');
+
+    for (const folder of folders) {
+      expect(await readJson(folder, 'settings.json')).toEqual(cleanedSettingsOf('private'));
+      await expect(lstat(join(folder, 'settings.local.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    expect(await readFile(join(source, 'settings.json'), 'utf8')).toBe(settingsOf('native'));
+  });
+
+  it.each(ACCOUNT_FOLDERS)('prepares the settings and leaves the conversations as they are when they are to be found in the folder already (%s, %s)', async (kind, serviceId) => {
+    const { source, materialize, makeRecord } = await fixture(kind, serviceId);
+    const target = await materialize('copied', makeRecord(), 'isolated');
+    await mkdir(join(source, 'projects', 'repo'), { recursive: true });
+    await writeFile(join(source, 'projects', 'repo', 'native.jsonl'), '{}');
+    await mkdir(join(target, 'projects', 'repo'), { recursive: true });
+    await writeFile(join(target, 'projects', 'repo', 'conversation.jsonl'), '{}');
+    await writeFile(join(target, 'settings.json'), settingsOf('earlier'));
+    await writeFile(join(source, 'settings.json'), settingsOf('current'));
+    const manifest = await readJson(target, '.happier-state-sharing.json');
+
+    // Sharing them was chosen meanwhile: that is for the next start of its own.
+    await materialize('copied', makeRecord(), 'shared', { sessionStateMode: 'existing' });
+
+    expect(await readJson(target, 'settings.json')).toEqual(cleanedSettingsOf('current'));
+    expect((await lstat(join(target, 'projects'))).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(target, 'projects', 'repo', 'conversation.jsonl'), 'utf8')).toBe('{}');
+    await expect(lstat(join(source, 'projects', 'repo', 'conversation.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readJson(target, '.happier-state-sharing.json')).toEqual({ ...manifest, lastSyncAtMs: expect.any(Number) });
+  });
+
+  it.each([undefined, 'existing'] as const)('keeps what Claude remembers in an API key account\'s folder, without another login, and with the key accepted (conversations: %s)', async (sessionStateMode) => {
+    const { root, materialize, makeRecord } = await fixture('profile', 'anthropic');
+    const target = await materialize('linked');
+    const directory = process.cwd();
+    const acceptedKeyEnd = ACCOUNT_API_KEY.slice(-20);
+    await writeFile(join(root, '.claude.json'), JSON.stringify({
+      hasCompletedOnboarding: true,
+      oauthAccount: { emailAddress: 'computer@example.test' },
+      primaryApiKey: 'computer-key',
+      projects: { [directory]: { hasTrustDialogAccepted: true } },
+    }));
+    await writeFile(join(target, '.claude.json'), JSON.stringify({
+      numStartups: 7,
+      oauthAccount: { emailAddress: 'earlier@example.test' },
+      primaryApiKey: 'earlier-key',
+      customApiKeyResponses: { approved: ['the-end-of-an-older-key'], rejected: ['a-refused-key', acceptedKeyEnd] },
+      projects: {
+        '/trusted-here': { hasTrustDialogAccepted: true },
+        [directory]: { hasTrustDialogAccepted: false, allowedTools: ['Bash(ls:*)'] },
+      },
+    }));
+
+    await materialize('linked', makeRecord(), 'shared', { sessionStateMode });
+
+    expect(await readJson(target, '.claude.json')).toEqual({
+      hasCompletedOnboarding: true,
+      numStartups: 7,
+      customApiKeyResponses: { approved: ['the-end-of-an-older-key', acceptedKeyEnd], rejected: ['a-refused-key'] },
+      projects: {
+        '/trusted-here': { hasTrustDialogAccepted: true },
+        [directory]: { hasTrustDialogAccepted: true, allowedTools: ['Bash(ls:*)'] },
+      },
+    });
+  });
 
   it.each(['profile', 'group'] as const)('retains private %s state and isolated config during a genuine credential refresh', async (kind) => {
     const { materialize, makeRecord } = await fixture(kind);
@@ -119,10 +248,17 @@ describe('Claude selection configuration sharing', () => {
     expect((await lstat(join(target, 'skills'))).isSymbolicLink()).toBe(true);
     await materialize('copied');
     expect((await lstat(join(target, 'skills'))).isSymbolicLink()).toBe(false);
+    await writeFile(join(source, 'settings.json'), JSON.stringify({
+      theme: 'dark',
+      apiKeyHelper: 'print-key',
+      env: { ANTHROPIC_API_KEY: 'other-account', ANTHROPIC_BASE_URL: 'https://gateway.example.test', KEPT: '1' },
+    }));
     await materialize();
     expect((await lstat(join(target, 'skills'))).isSymbolicLink()).toBe(true);
-    expect((await lstat(join(target, 'settings.json'))).isSymbolicLink()).toBe(true);
     expect((await lstat(join(target, 'CLAUDE.md'))).isSymbolicLink()).toBe(true);
+    // The settings are a copy of their own: without what would take the session to another account or address.
+    expect((await lstat(join(target, 'settings.json'))).isSymbolicLink()).toBe(false);
+    expect(JSON.parse(await readFile(join(target, 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', env: { KEPT: '1' } });
     await writeFile(join(source, 'CLAUDE.md'), 'updated user instructions');
     expect(await readFile(join(target, 'CLAUDE.md'), 'utf8')).toBe('updated user instructions');
     await writeFile(join(source, 'skills', 'example', 'SKILL.md'), 'visible-without-rematerialization');

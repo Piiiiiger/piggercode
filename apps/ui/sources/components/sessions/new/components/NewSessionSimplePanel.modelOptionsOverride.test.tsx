@@ -50,7 +50,6 @@ installNewSessionComponentsCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
         });
     },
@@ -163,7 +162,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     }))).tree;
@@ -219,7 +217,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -283,7 +280,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -343,7 +339,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -404,7 +399,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -453,7 +447,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: true,
                         selectedProfileId: 'profile-1',
                         profilePopover: {
@@ -514,7 +507,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         showResumePicker: true,
                         resumeSessionId: 'resume-1',
                         resumePopover: { renderContent: () => null },
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -568,7 +560,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         resumePopover: {
                             renderContent: () => null,
                         },
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -628,7 +619,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -705,7 +695,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
@@ -785,14 +774,12 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        isResumeSupportChecking: false,
                         useProfiles: false,
                         selectedProfileId: null,
                     } as any))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();
             const props = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as any;
-            expect(props.agentPickerTitle).toBeUndefined();
             expect(props.agentPickerSelectedOptionId).toBe('agent:claude');
             expect(props.agentPickerOptions).toEqual([
                 { id: 'agent:claude', label: 'Claude' },

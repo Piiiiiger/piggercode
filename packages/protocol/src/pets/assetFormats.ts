@@ -16,11 +16,6 @@ const PET_SPRITESHEET_MEDIA_TYPE_BY_PATH_V1 = new Map<PetCanonicalSpritesheetPat
   PET_CANONICAL_SPRITESHEET_ASSET_FORMATS_V1.map((format) => [format.spritesheetPath, format.mediaType]),
 );
 
-export const PET_CANONICAL_SPRITESHEET_EXTENSIONS_V1 = PET_CANONICAL_SPRITESHEET_ASSET_FORMATS_V1.map((format) => format.extension) as [
-  PetCanonicalSpritesheetExtensionV1,
-  ...PetCanonicalSpritesheetExtensionV1[],
-];
-
 export const PET_CANONICAL_SPRITESHEET_MEDIA_TYPES_V1 = PET_CANONICAL_SPRITESHEET_ASSET_FORMATS_V1.map((format) => format.mediaType) as [
   PetCanonicalSpritesheetMediaTypeV1,
   ...PetCanonicalSpritesheetMediaTypeV1[],
@@ -39,16 +34,6 @@ export function getCanonicalPetSpritesheetMediaTypeV1(
   }
 
   return PET_SPRITESHEET_MEDIA_TYPE_BY_PATH_V1.get(spritesheetPath as PetCanonicalSpritesheetPathV1);
-}
-
-export function isCanonicalPetSpritesheetMediaTypePairV1(value: {
-  spritesheetPath: unknown;
-  mediaType: unknown;
-}): value is {
-  spritesheetPath: PetCanonicalSpritesheetPathV1;
-  mediaType: PetCanonicalSpritesheetMediaTypeV1;
-} {
-  return getCanonicalPetSpritesheetMediaTypeV1(value.spritesheetPath) === value.mediaType;
 }
 
 export const PetCanonicalSpritesheetMediaTypeV1Schema = z.enum(PET_CANONICAL_SPRITESHEET_MEDIA_TYPES_V1);

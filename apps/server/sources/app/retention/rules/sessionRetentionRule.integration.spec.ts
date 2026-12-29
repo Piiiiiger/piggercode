@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { activityCache } from '@/app/presence/sessionCache';
 import { db } from '@/storage/db';
 import { createLightSqliteHarness, type LightSqliteHarness } from '@/testkit/lightSqliteHarness';
 
@@ -26,13 +25,11 @@ describe('sessionRetentionRule', () => {
     });
 
     afterAll(async () => {
-        activityCache.shutdown();
         await harness.close();
     });
 
     beforeEach(async () => {
         emitUpdate.mockReset();
-        activityCache.shutdown();
         harness.resetEnv();
         await harness.resetDbTables([
             () => db.publicShareAccessLog.deleteMany(),
@@ -120,37 +117,6 @@ describe('sessionRetentionRule', () => {
             },
         })).toBeTruthy();
         expect(emitUpdate).toHaveBeenCalledTimes(2);
-    });
-
-    it('skips sessions that are currently observed as active by the runtime cache', async () => {
-        await db.account.create({
-            data: { id: 'owner' },
-        });
-
-        await db.session.create({
-            data: {
-                id: 's1',
-                tag: 'retention-active-cache',
-                accountId: 'owner',
-                metadata: '{}',
-                active: true,
-                lastActiveAt: new Date('2025-01-01T00:00:00.000Z'),
-                updatedAt: new Date('2025-01-01T00:00:00.000Z'),
-            },
-        });
-
-        await expect(activityCache.isSessionValid('s1', 'owner')).resolves.toBe(true);
-
-        const { pruneInactiveSessionsOnce } = await import('./sessionRetentionRule');
-        const result = await pruneInactiveSessionsOnce({
-            cutoff: new Date('2027-02-01T00:00:00.000Z'),
-            batchSize: 10,
-            dryRun: false,
-        });
-
-        expect(result.deleted).toBe(0);
-        expect(await db.session.findUnique({ where: { id: 's1' } })).toBeTruthy();
-        expect(emitUpdate).not.toHaveBeenCalled();
     });
 
     it('skips sessions that are still marked active even when timestamps are stale', async () => {

@@ -5,13 +5,6 @@ import { normalizeTrimmedString } from './normalizeTrimmedString';
 import { normalizeTrimmedStringArrayWithSharedEmpty } from './normalizeTrimmedStringArrayWithSharedEmpty';
 import { t } from '@/text';
 
-export {
-    resolveSessionListSourceIndex,
-    resolveVisibleSessionListIndexSummary,
-    type ResolveSessionListSourceIndexParams,
-    type VisibleSessionListSummary,
-} from './sessionListIndexSourceSelection';
-
 type ApplySessionListPresentationParams = Readonly<{
     enabled: boolean;
     presentation: ServerSelectionPresentation;

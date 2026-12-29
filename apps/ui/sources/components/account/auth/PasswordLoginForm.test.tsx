@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
@@ -30,7 +29,7 @@ afterEach(() => {
 
 async function setPasswordOnRelay(secret: string) {
     const { setAccountPassword } = await import('@/auth/password/passwordLogin');
-    await setAccountPassword({ credentials: { token: 'token-before', secret }, username: 'pigger', password: 'correct horse battery' });
+    await setAccountPassword({ credentials: { token: 'token-before', secret }, username: 'alex', password: 'correct horse battery' });
 }
 
 describe('PasswordLoginForm', () => {
@@ -42,7 +41,7 @@ describe('PasswordLoginForm', () => {
         const { PasswordLoginForm } = await import('./PasswordLoginForm');
 
         const screen = await renderScreen(<PasswordLoginForm />);
-        screen.changeTextByTestId('password-login-username', 'Pigger');
+        screen.changeTextByTestId('password-login-username', 'Alex');
         screen.changeTextByTestId('password-login-password', 'correct horse battery');
         await flushHookEffects();
         await screen.pressByTestIdAsync('password-login-submit');
@@ -60,14 +59,14 @@ describe('PasswordLoginForm', () => {
         const { PasswordLoginForm } = await import('./PasswordLoginForm');
 
         const screen = await renderScreen(<PasswordLoginForm />);
-        screen.changeTextByTestId('password-login-username', 'pigger');
+        screen.changeTextByTestId('password-login-username', 'alex');
         screen.changeTextByTestId('password-login-password', 'wrong horse battery');
         await flushHookEffects();
         await screen.pressByTestIdAsync('password-login-submit');
 
         await vi.waitFor(() => expect(screen.findByTestId('password-login-error')).not.toBeNull(), { timeout: 20_000 });
         expect(authLoginMock).not.toHaveBeenCalled();
-        expect(screen.findByTestId('password-login-username')?.props.value).toBe('pigger');
+        expect(screen.findByTestId('password-login-username')?.props.value).toBe('alex');
     }, 30_000);
 
     it('offers the password only: no way in with a secret key', async () => {

@@ -11,9 +11,9 @@ import type {
   ConnectedServiceCredentialApi,
 } from '@/api/connectedServices/connectedServiceCredentialApi';
 import type { ConnectedServiceCredentialLifecycleDescriptor } from './connectedServices/credentials/lifecycleTypes';
-import type { ConnectedServiceRuntimeRegistry as ConnectedServiceRuntimeRegistryType } from './connectedServices/runtimeRegistry/registry';
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from './connectedServices/connectedServiceChildEnvironment';
 import { DEFAULT_CONNECTED_SERVICE_AUTH_GROUP_POLICY_V1 } from './connectedServices/accountGroups/selection/selectConnectedServiceAuthGroupCandidate';
+import type { RelayConnection } from './relayConnection';
 import type { TrackedSession } from './types';
 
 type ShutdownSource = 'happier-app' | 'happier-cli' | 'os-signal' | 'exception';
@@ -453,8 +453,6 @@ vi.mock('@/utils/spawnHappyCLI', () => ({
     filePath: process.execPath,
     args: [...args],
   })),
-  pruneHappyCliRunnerSnapshots: vi.fn(),
-  resolveHappyCliSubprocessRuntimeDecision: vi.fn(() => null),
 }));
 
 vi.mock('@/backends/claude/connectedServices/verifyClaudeSharedGroupGenerationApplication', () => ({
@@ -469,21 +467,11 @@ vi.mock('@/backends/catalog', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/backends/catalog')>(),
   getConnectedServiceStateSharingDescriptor: vi.fn(async () => ({
     providerId: 'claude',
-    providerSupportStatus: 'supported',
-    config: {
-      supported: true,
-      modes: ['linked', 'copied', 'isolated'],
-      entries: [],
-    },
+    config: { entries: [] },
     state: {
       supported: true,
-      modes: ['isolated', 'shared'],
       entries: [],
       symlinkUnavailableDegradePolicy: 'block_continuity',
-    },
-    authIsolation: {
-      mode: 'materialized_home',
-      secretEntries: [],
     },
   })),
   getConnectedServiceRuntimeAuthAdapter: vi.fn(() => null),
@@ -923,6 +911,11 @@ async function createCapturedDaemonControlApp() {
   return actualControlServer.createDaemonControlApp(
     params as Parameters<typeof actualControlServer.createDaemonControlApp>[0],
   );
+}
+
+/** What the service would answer on its control interface. */
+function readRelayConnection(): RelayConnection {
+  return (harness.getDaemonControlServerParams() as Readonly<{ readRelayConnection: () => RelayConnection }>).readRelayConnection();
 }
 
 function readCapturedDaemonControlToken(): string {
@@ -1461,6 +1454,11 @@ describe('startDaemon automation wiring (integration)', () => {
           startedWithCliVersion: packageJson.version,
         }),
       }));
+      await waitForCondition(
+        () => readRelayConnection().problem !== null,
+        'Expected the service to tell why it has no connection',
+      );
+      expect(readRelayConnection()).toEqual({ connected: false, problem: 'machine registration failure' });
 
       harness.requestShutdown('happier-cli');
       await run;
@@ -3619,6 +3617,62 @@ describe('startDaemon automation wiring (integration)', () => {
     }
   });
 
+  it('starts the terminal only once the account settings it looks for before a start are there', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    harness.setAutoShutdownAfterAutomationStart(false);
+
+    try {
+      const { resolveAccountSettingsScopeKey } = await import('@/settings/accountSettings/accountSettingsScopeKey');
+      harness.setActiveAccountSettingsSnapshot({
+        settingsVersion: 14,
+        scopeKey: resolveAccountSettingsScopeKey(automationCredentials),
+      });
+      const { startDaemon } = await import('./startDaemon');
+      const { buildHappySessionControlArgs } = await import('./sessionSpawnArgs');
+
+      const run = startDaemon();
+      await waitForCondition(
+        () => harness.apiMachine.setRPCHandlers.mock.calls.length >= 1,
+        'Expected daemon RPC handlers to be registered',
+      );
+      const handlers = harness.apiMachine.setRPCHandlers.mock.calls[0]?.[0] as {
+        spawnSession: (options: unknown) => Promise<unknown>;
+      };
+      vi.mocked(buildHappySessionControlArgs).mockClear();
+      harness.bootstrapAccountSettingsContext.mockClear();
+      const answer = createDeferred<void>();
+      const readSettings = harness.bootstrapAccountSettingsContext.getMockImplementation()!;
+      harness.bootstrapAccountSettingsContext.mockImplementationOnce(async (...args: Parameters<typeof readSettings>) => {
+        await answer.promise;
+        return readSettings(...args);
+      });
+
+      // What the command line sends when it has read no settings itself.
+      const started = handlers.spawnSession({
+        machineId: 'machine-automation',
+        directory: '/tmp/project',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        connectedServices: CODEX_API_KEY_ACCOUNT,
+        accountSettingsVersionHint: 0,
+      });
+      await waitForCondition(
+        () => harness.bootstrapAccountSettingsContext.mock.calls.length >= 1,
+        'Expected the account settings to be asked for before the start',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(buildHappySessionControlArgs).not.toHaveBeenCalled();
+
+      answer.resolve();
+      await started;
+      expect(buildHappySessionControlArgs).toHaveBeenCalled();
+
+      harness.requestShutdown('happier-cli');
+      await run;
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
+
   it('spawns without an account settings version hint when daemon freshness refresh fails', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     harness.setAutoShutdownAfterAutomationStart(false);
@@ -3745,6 +3799,7 @@ describe('startDaemon automation wiring (integration)', () => {
       });
 
       expect(harness.automationWorkerResume).toHaveBeenCalledTimes(1);
+      expect(readRelayConnection()).toEqual({ connected: true, problem: null });
 
       harness.requestShutdown('happier-cli');
       await run;

@@ -8,6 +8,7 @@ import { startServerLight, type StartedServer } from '../../src/testkit/process/
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { setUiFeatureToggle } from '../../src/testkit/uiE2e/setUiFeatureToggle';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 import { createTestAuthMtls } from '../../src/testkit/auth';
 import { registerMachineIdentity } from '../../src/testkit/machineIdentity';
@@ -268,9 +269,9 @@ test.describe('ui e2e: session folders drag and drop', () => {
     });
     await refreshFolderDragView();
 
-    await expect(page.getByTestId(`session-list-item-${rootSessionId}`)).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(`session-list-item-${nestedSessionId}`)).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(`session-list-item-${scrollSessionId}`)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, rootSessionId)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, nestedSessionId)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, scrollSessionId)).toHaveCount(1, { timeout: 120_000 });
     await expect(page.getByTestId(`session-folder-header-${FOLDER_ALPHA_ID}`)).toHaveCount(1, { timeout: 120_000 });
     await expect(page.getByTestId(`session-folder-header-${FOLDER_BETA_ID}`)).toHaveCount(1, { timeout: 120_000 });
 
@@ -388,7 +389,7 @@ test.describe('ui e2e: session folders drag and drop', () => {
       folderId: null,
     });
     await refreshFolderDragView();
-    await expect(page.getByTestId(`session-list-item-${scrollSessionId}`)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, scrollSessionId)).toHaveCount(1, { timeout: 120_000 });
 
     const autoScrollDrag = await dragSessionToTarget(page, {
       sessionId: scrollSessionId,

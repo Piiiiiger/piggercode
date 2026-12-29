@@ -1,4 +1,3 @@
-import * as React from 'react';
 import type { SwitchProps } from 'react-native';
 import { Pressable, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';

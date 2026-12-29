@@ -8,6 +8,7 @@ import {
   resolveVitestMaxWorkers,
   resolveVitestWorkerArgs,
   resolveVitestIsolationPlan,
+  resolveVitestIsolatedRunArgs,
   resolveVitestShardRange,
   resolveVitestShardCount,
   runCliVitestShardRuns,
@@ -66,28 +67,25 @@ describe('runVitestShards', () => {
     });
   });
 
-  it('runs reset-heavy suites in bounded fresh processes', () => {
+  it('runs each file it keeps out of the shards once, whole, in a process of its own', () => {
     const plan = resolveVitestIsolationPlan('vitest.config.ts');
-    const resetHeavyFiles = [
+
+    expect(plan.runs).toEqual(expect.arrayContaining([
       'src/cli/commands/daemon.startSyncOwnership.test.ts',
       'src/api/session/sessionClient.durableMutationOutbox.test.ts',
-      'src/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt.test.ts',
-    ];
-
-    expect(plan.shardExcludes).toEqual(expect.arrayContaining(resetHeavyFiles));
-    expect(new Set(plan.shardExcludes).size).toBe(plan.shardExcludes.length);
-    expect(new Set(plan.runs.map((run) => run.file))).toEqual(new Set(plan.shardExcludes));
-    for (const file of resetHeavyFiles) {
-      expect(plan.runs).toContainEqual({ file, testNamePattern: '.*' });
-    }
+      'src/daemon/service/cli.test.ts',
+      'src/api/machine/rpcHandlers.sessionHandoff.test.ts',
+    ]));
+    expect(new Set(plan.runs).size).toBe(plan.runs.length);
+    expect([...plan.runs].sort()).toEqual([...plan.shardExcludes].sort());
     // A run of a file that is gone finds no tests and fails the whole lane.
     const cliRoot = resolve(import.meta.dirname, '../..');
-    expect(plan.shardExcludes.filter((file) => !existsSync(resolve(cliRoot, file)))).toEqual([]);
-
-    // These exceptionally large suites intentionally remain split into several
-    // fresh processes rather than one whole-file process.
-    expect(plan.runs.filter((run) => run.file === 'src/daemon/service/cli.test.ts')).toHaveLength(3);
-    expect(plan.runs.filter((run) => run.file === 'src/api/machine/rpcHandlers.sessionHandoff.test.ts')).toHaveLength(4);
+    expect(plan.runs.filter((file) => !existsSync(resolve(cliRoot, file)))).toEqual([]);
+    // Picking tests by their titles would silently leave out the ones no pattern matches.
+    for (const file of plan.runs) {
+      expect(resolveVitestIsolatedRunArgs(file, 'vitest.config.ts', ['--maxWorkers', '2']))
+        .toEqual(['run', '--config', 'vitest.config.ts', file, '--maxWorkers', '2']);
+    }
     expect(resolveVitestIsolationPlan('vitest.integration.config.ts')).toEqual({
       shardExcludes: [],
       runs: [],
@@ -100,7 +98,7 @@ describe('runVitestShards', () => {
     );
   });
 
-  it.each([2, 3, 32])('distributes every isolated run exactly once across %i CI parts', (parts) => {
+  it.each([2, 3, 4, 32])('distributes every isolated run exactly once across %i CI parts', (parts) => {
     const fullPlan = resolveVitestIsolationPlan('vitest.config.ts');
     const plans = Array.from({ length: parts }, (_, index) => resolveVitestIsolationPlan(
       'vitest.config.ts',
@@ -113,11 +111,7 @@ describe('runVitestShards', () => {
     for (const plan of plans) {
       expect(plan.shardExcludes).toEqual(fullPlan.shardExcludes);
     }
-    const assignedRuns = plans.flatMap((plan) => plan.runs);
-    expect(assignedRuns).toHaveLength(fullPlan.runs.length);
-    expect(assignedRuns.map((run) => JSON.stringify(run)).sort()).toEqual(
-      fullPlan.runs.map((run) => JSON.stringify(run)).sort(),
-    );
+    expect(plans.flatMap((plan) => plan.runs).sort()).toEqual([...fullPlan.runs].sort());
     const runCounts = plans.map((plan) => plan.runs.length);
     expect(Math.max(...runCounts) - Math.min(...runCounts)).toBeLessThanOrEqual(1);
   });

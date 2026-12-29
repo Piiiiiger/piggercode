@@ -23,23 +23,17 @@ import { isProfileCompatibleWithBackendTarget, type AIBackendProfile } from '@/s
 import type { Settings } from '@/sync/domains/settings/settings';
 import type { SavedSecret } from '@/sync/domains/settings/savedSecretTypes';
 import type { ServerAccountScope } from '@/sync/domains/scope/serverAccountScope';
-import { resolveEffectiveWindowsRemoteSessionLaunchMode } from '@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode';
-import { getAgentCore, type AgentId } from '@/agents/catalog/catalog';
-import { buildSpawnEnvironmentVariablesFromUiState, buildSpawnSessionExtrasFromUiState, getAgentResumeExperimentsFromSettings, getNewSessionPreflightIssues } from '@/agents/catalog/catalog';
+import { buildSpawnSessionExtrasFromUiState, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { buildProfileEnvironmentVariablesForSession } from '@/components/sessions/new/modules/profileHelpers';
 import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
-import { getMachineCapabilitiesSnapshot } from '@/hooks/server/useMachineCapabilitiesCache';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
-import { SPAWN_SESSION_ERROR_CODES, coerceAuditDiscussionSettingsV1, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
+import { SPAWN_SESSION_ERROR_CODES, coerceAuditDiscussionSettingsV1, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode } from '@piggercode/protocol';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
-import type { SessionSpawnSourceContextV1 } from '@piggercode/protocol';
 import { parsePermissionIntentAlias } from '@piggercode/agents';
 import type { CodexBackendMode } from '@piggercode/agents';
 import { nowServerMs } from '@/sync/runtime/time';
 import { isSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
-import { readNonBlankSessionControlIdentifier } from '@/sync/domains/sessionControl/opaqueIdentifiers';
-import type { PreflightModelList } from '@/sync/domains/models/modelOptions';
 
 function getActiveNewSessionDraftScope() {
     return storage.getState().profileScope ?? null;
@@ -48,7 +42,6 @@ import { describeScmFailure } from '@/scm/operations/userFacingErrors';
 import { showDaemonUnavailableAlert } from '@/utils/errors/daemonUnavailableAlert';
 import { failureReasonText } from '@/utils/errors/describeFailure';
 import { describeSessionStartFailure } from '@/utils/errors/describeSessionStartFailure';
-import { captureExceptionIfEnabled } from '@/utils/system/sentry';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import {
     resolveCreatedSessionTargetFolder,
@@ -83,12 +76,6 @@ import { captureSessionDraftLaunchCurrentness, clearSessionDraftLaunchCurrentnes
 type MutableSettingsDelta = {
     -readonly [TKey in keyof Settings]?: Settings[TKey];
 };
-
-export type CreatedSessionFollowUpContext = Readonly<{
-    sessionId: string;
-    effectiveSpawnServerId: string | null;
-    launchAttempt: NewSessionLaunchAttempt;
-}>;
 
 export type HandleCreateSessionOptions = Readonly<{
     initialMessage?: 'send' | 'skip';
@@ -201,7 +188,6 @@ export function useCreateNewSession(params: Readonly<{
     selectedMachine: any;
 
     setIsCreating: (v: boolean) => void;
-    setIsResumeSupportChecking: (v: boolean) => void;
 
     /**
      * Legacy compatibility only.
@@ -217,7 +203,6 @@ export function useCreateNewSession(params: Readonly<{
 
     agentType: AgentId;
     backendTarget?: BackendTargetRefV1;
-    transcriptStorage?: 'persisted' | 'direct';
     permissionMode: PermissionMode;
     modelMode: ModelMode;
     /**
@@ -234,11 +219,9 @@ export function useCreateNewSession(params: Readonly<{
     setSessionPrompt?: (prompt: string) => void;
     resumeSessionId: string;
     agentNewSessionOptions?: Record<string, unknown> | null;
-    executionRunsEnabled?: boolean;
     authoringDraft?: SessionAuthoringDraft | null;
     automationEditId?: string | null;
     mcpSelection?: SessionMcpSelectionV1 | null;
-    windowsRemoteSessionLaunchModeOverride?: WindowsRemoteSessionLaunchMode | null;
 
     machineEnvPresence: UseMachineEnvPresenceResult;
     secrets: SavedSecret[];
@@ -246,7 +229,6 @@ export function useCreateNewSession(params: Readonly<{
     selectedSecretIdByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
     sessionOnlySecretValueByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
 
-    selectedMachineCapabilities: any;
     targetServerId?: string | null;
     allowedTargetServerIds?: ReadonlyArray<string>;
     draftScope?: ServerAccountScope | null;
@@ -257,18 +239,6 @@ export function useCreateNewSession(params: Readonly<{
     launchUserAttemptId?: string | null;
     onLaunchUserAttemptIdChange?: (userAttemptId: string | null) => void;
     persistedOperationReentry?: PersistedNewSessionOperationIdentity | null;
-    /**
-     * "Create this Session as a continuation of that one." Required semantics,
-     * not an ignorable hint: it is carried on the spawn options rather than
-     * dropped when the user leaves the chip attached.
-     */
-    sourceContext?: SessionSpawnSourceContextV1 | null;
-    /**
-     * Wizard preflight model list for the selected backend target. After a successful spawn it
-     * seeds `sessionModelsV1` for dynamic-probe agents without a static catalog (e.g. Pi), whose
-     * in-session picker would otherwise stay empty until the runtime publishes on first prompt.
-     */
-    preflightModels?: PreflightModelList | null;
 }>): Readonly<{
     handleCreateSession: (opts?: HandleCreateSessionOptions) => void;
     resumePersistedLaunchKey: string | null;
@@ -333,7 +303,6 @@ export function useCreateNewSession(params: Readonly<{
         let confirmedCreatedSessionId: string | null = null;
         let operationReentryRegistration: NewSessionOperationReentryRegistration | null = null;
         let launchDraftCurrentness: SessionDraftCurrentness | null = null;
-        const isRepoNativeWorktreeLaunch = current.checkoutCreationDraft?.kind === 'git_worktree';
 
         if (!current.selectedMachineId) {
             Modal.alert(t('common.error'), t('newSession.noMachineSelected'));
@@ -484,15 +453,6 @@ export function useCreateNewSession(params: Readonly<{
                 }
             }
 
-            environmentVariables = buildSpawnEnvironmentVariablesFromUiState({
-                agentId: current.agentType,
-                settings: current.settings,
-                environmentVariables,
-                newSessionOptions: {
-                    ...(current.agentNewSessionOptions ?? {}),
-                    targetServerId: resolvedTargetServerId,
-                },
-            });
             const connectedServices = readNewSessionConnectedServicesOption(current.agentNewSessionOptions);
             const agyAccountAssignmentRaw = current.agentNewSessionOptions?.agyAccountAssignmentV1;
             const terminalAccountAssignmentRaw = current.agentNewSessionOptions?.terminalAccountAssignmentV1;
@@ -501,29 +461,6 @@ export function useCreateNewSession(params: Readonly<{
                 settings: storage.getState().settings,
                 machineId: current.selectedMachineId,
             });
-
-            const machineCapsSnapshot = getMachineCapabilitiesSnapshot(current.selectedMachineId, resolvedTargetServerId);
-            const machineCapsResults = machineCapsSnapshot?.response.results as any;
-            const experiments = getAgentResumeExperimentsFromSettings(current.agentType, current.settings);
-            const preflightIssues = getNewSessionPreflightIssues({
-                agentId: current.agentType,
-                experiments,
-                resumeSessionId: current.resumeSessionId,
-                results: machineCapsResults,
-            });
-            const blockingIssue = preflightIssues[0] ?? null;
-            if (blockingIssue) {
-                const openMachine = await Modal.confirm(
-                    t(blockingIssue.titleKey),
-                    t(blockingIssue.messageKey),
-                    { confirmText: t(blockingIssue.confirmTextKey) }
-                );
-                if (openMachine && blockingIssue.action === 'openMachine') {
-                    current.router.push(`/machine/${current.selectedMachineId}` as any);
-                }
-                current.setIsCreating(false);
-                return;
-            }
 
             // D2: when "start fresh under the new account" was chosen, drop the resume reference so the
             // relaunch creates a clean session bound to the now-active connected-service account.
@@ -541,22 +478,8 @@ export function useCreateNewSession(params: Readonly<{
                     ? current.modelMode
                     : undefined;
             const spawnModelUpdatedAt = spawnModelId ? spawnPermissionModeUpdatedAt : undefined;
-            const windowsRemoteSessionLaunchMode = resolveEffectiveWindowsRemoteSessionLaunchMode({
-                machineMetadata: current.selectedMachine?.metadata,
-                settings: current.settings,
-                sessionOverride: current.windowsRemoteSessionLaunchModeOverride ?? undefined,
-            }).mode;
-            const windowsTerminalWindowName = typeof current.settings.sessionWindowsTerminalWindowName === 'string'
-                ? current.settings.sessionWindowsTerminalWindowName.trim()
-                : '';
             const normalizedSessionPrompt = sessionPromptText.trim();
-            const spawnSessionExtras = buildSpawnSessionExtrasFromUiState({
-                agentId: current.agentType,
-                settings: current.settings,
-                // Honor the D2 "start fresh" drop: when relaunching fresh under the new account, the
-                // resume-derived extras must not carry the old resume reference either.
-                resumeSessionId: resumeId ?? '',
-            });
+            const spawnSessionExtras = buildSpawnSessionExtrasFromUiState(current.agentType, current.settings);
             const authoringDraft = buildNewSessionAuthoringDraftFromResolvedInputs({
                 directory: effectiveSelectedPath,
                 checkoutCreationDraft: current.checkoutCreationDraft ?? null,
@@ -564,7 +487,6 @@ export function useCreateNewSession(params: Readonly<{
                 displayText: normalizedSessionPrompt,
                 agentId: current.agentType,
                 backendTarget,
-                transcriptStorage: current.transcriptStorage ?? null,
                 profileId: profilesActive ? (current.selectedProfileId ?? '') : null,
                 environmentVariables: environmentVariables ?? null,
                 resumeSessionId: resumeId ?? null,
@@ -576,9 +498,6 @@ export function useCreateNewSession(params: Readonly<{
                 connectedServices: connectedServices ?? null,
                 connectedServicesUpdatedAt: connectedServices ? spawnPermissionModeUpdatedAt : null,
                 terminal: terminal ?? null,
-                windowsRemoteSessionLaunchMode: windowsRemoteSessionLaunchMode ?? null,
-                windowsRemoteSessionConsole: null,
-                windowsTerminalWindowName: windowsTerminalWindowName || null,
                 codexBackendMode: typeof spawnSessionExtras.codexBackendMode === 'string'
                     ? spawnSessionExtras.codexBackendMode as CodexBackendMode
                     : null,
@@ -754,7 +673,6 @@ export function useCreateNewSession(params: Readonly<{
                         machineId: current.selectedMachineId,
                         serverId: resolvedTargetServerId,
                         approvedNewDirectoryCreation: true,
-                        sourceContext: current.sourceContext ?? null,
                     }),
                     ...spawnSessionExtras,
                     ...(agyAccountAssignmentRaw ? { agyAccountAssignmentV1: agyAccountAssignmentRaw as any } : {}),
@@ -897,12 +815,11 @@ export function useCreateNewSession(params: Readonly<{
                         createdSessionSpawnDirectoryRef.current.delete(createdSessionId);
                     }), {
                         tag: 'new-session-folder-assignment',
-                        onError: (error) => {
+                        onError: () => {
                             // A later setup retry may try the write again.
                             if (folderAssignmentAttemptRef.current === assignmentKey) {
                                 folderAssignmentAttemptRef.current = null;
                             }
-                            captureExceptionIfEnabled(error);
                         },
                     });
                 };
@@ -1063,16 +980,6 @@ export function useCreateNewSession(params: Readonly<{
                     );
                     return;
                 }
-                if (result.errorDetail?.kind === 'terminal_host_unavailable') {
-                    current.setIsCreating(false);
-                    Modal.alert(
-                        t('newSession.terminalHostUnavailableTitle'),
-                        t('newSession.terminalHostUnavailableBody', {
-                            host: result.errorDetail.host === 'herdr' ? 'Herdr' : 'Zellij',
-                        }),
-                    );
-                    return;
-                }
                 if (result.errorCode === SPAWN_SESSION_ERROR_CODES.DAEMON_RPC_UNAVAILABLE) {
                     current.setIsCreating(false);
                     showDaemonUnavailableAlert({
@@ -1128,32 +1035,9 @@ export function useCreateNewSession(params: Readonly<{
                         machineBash,
                     });
                 } catch (rollbackError) {
-                    captureExceptionIfEnabled(rollbackError, {
-                        tags: {
-                            area: 'new_session',
-                            action: 'rollback_artifacts',
-                        },
-                        extra: {
-                            phase: 'rollback_artifacts',
-                            machineId: current.selectedMachineId,
-                            selectedPath: effectiveSelectedPath,
-                            actualPath: rollbackActualPath,
-                        },
-                    });
+                    console.error('[new-session] could not remove what was created for a session that did not start', rollbackError);
                 }
             }
-            captureExceptionIfEnabled(error, {
-                tags: {
-                    area: 'new_session',
-                    action: 'create_session',
-                },
-                extra: {
-                    phase: 'create_session',
-                    machineId: current.selectedMachineId,
-                    selectedPath: effectiveSelectedPath,
-                    hadRollbackPath: rollbackActualPath !== null,
-                },
-            });
             const reason = (() => {
                 if (!(error instanceof Error)) return '';
                 if (error.message.includes('timeout')) return t('newSession.sessionTimeout');

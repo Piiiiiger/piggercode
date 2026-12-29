@@ -13,7 +13,7 @@ import { t } from '@/text';
 
 import { CommandMenuSurface } from './CommandMenuSurface';
 import { CommandMenuRow } from './CommandMenuRow';
-import type { CommandMenuItem, CommandMenuProps } from './commandMenuTypes';
+import type { CommandMenuProps } from './commandMenuTypes';
 
 const DEFAULT_MAX_HEIGHT = 280;
 
@@ -33,7 +33,6 @@ export const CommandMenu = React.memo((props: CommandMenuProps) => {
     const {
         open,
         anchor,
-        query,
         items,
         selectedIndex,
         onSelect,

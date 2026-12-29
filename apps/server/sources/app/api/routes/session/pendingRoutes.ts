@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { FastifyReply } from "fastify";
 import { type Fastify } from "../../types";
-import { eventRouter } from "@/app/events/eventRouter";
 import { refreshSessionParticipantBadgePushes } from "@/app/activity/refreshAccountActivityBadgePushes";
 import { serializePendingMaterializedMessage } from "@/app/session/pending/serializePendingMaterializedMessage";
 import {
@@ -20,8 +19,6 @@ import {
     updatePendingRequestedAction,
     type PendingMessageRow,
 } from "@/app/session/pending/pendingMessageService";
-import { randomKeyNaked } from "@/utils/keys/randomKeyNaked";
-import { log } from "@/utils/logging/log";
 import {
     isSessionAgentTransitionDividerLocalId,
     PendingDeliveryBlockedReasonSchema,

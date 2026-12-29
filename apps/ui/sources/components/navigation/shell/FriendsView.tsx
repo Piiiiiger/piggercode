@@ -14,7 +14,6 @@ import {
 import { storage as syncStorage } from '@/sync/domains/state/storageStore';
 import { UserCard } from '@/components/ui/cards/UserCard';
 import { t } from '@/text';
-import { trackFriendsProfileView, trackFriendsSearch } from '@/track';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { Item } from '@/components/ui/lists/Item';
 import { Typography } from '@/constants/Typography';
@@ -91,7 +90,6 @@ function HeaderRightTablet() {
     return (
         <Pressable
             onPress={() => {
-                trackFriendsSearch();
                 router.push('/friends/search');
             }}
             hitSlop={15}
@@ -232,7 +230,6 @@ export const FriendsView = React.memo(({}: FriendsViewProps) => {
                                 key={friend.id}
                                 user={friend}
                                 onPress={() => {
-                                    trackFriendsProfileView();
                                     router.push(`/user/${friend.id}`);
                                 }}
                             />
@@ -247,7 +244,6 @@ export const FriendsView = React.memo(({}: FriendsViewProps) => {
                                 key={friend.id}
                                 user={friend}
                                 onPress={() => {
-                                    trackFriendsProfileView();
                                     router.push(`/user/${friend.id}`);
                                 }}
                             />
@@ -287,7 +283,6 @@ export const FriendsView = React.memo(({}: FriendsViewProps) => {
                                 key={friend.id}
                                 user={friend}
                                 onPress={() => {
-                                    trackFriendsProfileView();
                                     router.push(`/user/${friend.id}`);
                                 }}
                             />

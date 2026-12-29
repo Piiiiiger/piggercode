@@ -18,10 +18,6 @@ export interface SessionAccess {
     level: AccessLevel;
     /** Whether user is session owner */
     isOwner: boolean;
-    /** Cached session activity state, when available from the access lookup */
-    sessionActive?: boolean;
-    /** Cached session last-active timestamp, when available from the access lookup */
-    sessionLastActiveAt?: Date | null;
 }
 
 /**
@@ -40,8 +36,6 @@ export async function checkSessionAccess(
         where: { id: sessionId },
         select: {
             accountId: true,
-            active: true,
-            lastActiveAt: true,
             trashedAt: true,
         }
     });
@@ -57,8 +51,6 @@ export async function checkSessionAccess(
             sessionId,
             level: 'owner',
             isOwner: true,
-            sessionActive: session.active,
-            sessionLastActiveAt: session.lastActiveAt,
         };
     }
 
@@ -79,8 +71,6 @@ export async function checkSessionAccess(
             sessionId,
             level: share.accessLevel,
             isOwner: false,
-            sessionActive: session.active,
-            sessionLastActiveAt: session.lastActiveAt,
         };
     }
 
@@ -102,37 +92,6 @@ export function requireAccessLevel(
     const userLevel = levels.indexOf(access.level);
     const requiredLevel = levels.indexOf(required);
     return userLevel >= requiredLevel;
-}
-
-/**
- * Check if user can view session
- *
- * @param userId - User ID requesting access
- * @param sessionId - Session ID to check
- * @returns True if user can view session
- */
-export async function canViewSession(
-    userId: string,
-    sessionId: string
-): Promise<boolean> {
-    const access = await checkSessionAccess(userId, sessionId);
-    return access !== null;
-}
-
-/**
- * Check if user can send messages to session
- *
- * @param userId - User ID requesting access
- * @param sessionId - Session ID to check
- * @returns True if user can send messages
- */
-export async function canSendMessages(
-    userId: string,
-    sessionId: string
-): Promise<boolean> {
-    const access = await checkSessionAccess(userId, sessionId);
-    if (!access) return false;
-    return requireAccessLevel(access, 'edit');
 }
 
 /**

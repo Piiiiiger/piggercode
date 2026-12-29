@@ -11,30 +11,6 @@ describe('capabilities ops server-scoped routing', () => {
         machineRpcWithServerScopeMock.mockReset();
     });
 
-    it('routes describe requests with server id', async () => {
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({
-            protocolVersion: 1,
-            capabilities: [],
-            checklists: {},
-        });
-        const { machineCapabilitiesDescribe } = await import('./capabilities');
-
-        const result = await machineCapabilitiesDescribe('machine-1', { serverId: 'server-a' });
-
-        expect(result).toEqual({
-            supported: true,
-            response: {
-                protocolVersion: 1,
-                capabilities: [],
-                checklists: {},
-            },
-        });
-        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
-            machineId: 'machine-1',
-            serverId: 'server-a',
-        }));
-    });
-
     it('routes detect and invoke requests with server id', async () => {
         machineRpcWithServerScopeMock
             .mockResolvedValueOnce({

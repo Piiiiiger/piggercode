@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 import { materializeConnectedServicesForSpawn } from './materializeConnectedServicesForSpawn';
-import { normalizeMaterializationKeyForPath } from './normalizeMaterializationKeyForPath';
 import { PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY } from '../connectedServiceChildEnvironment';
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '../connectedServiceChildEnvironment';
 import { PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY } from '../connectedServiceChildEnvironment';
@@ -28,7 +27,9 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 describe('materializeConnectedServicesForSpawn', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // A case that names no source must not reach the Codex home of whoever runs the tests.
+    vi.stubEnv('CODEX_HOME', await mkdtemp(join(tmpdir(), 'happier-ambient-codex-home-')));
     spawnSpy.mockImplementation((_command: string, args: readonly string[]) => {
       const child = new EventEmitter() as EventEmitter & {
         stdin: Writable;
@@ -61,6 +62,7 @@ describe('materializeConnectedServicesForSpawn', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     spawnSpy.mockReset();
   });
 
@@ -416,7 +418,7 @@ describe('materializeConnectedServicesForSpawn', () => {
     await expect(lstat(join(second!.env.CODEX_HOME!, 'sessions'))).rejects.toThrow();
   });
 
-  it('materializes Codex OPENAI_API_KEY when OpenAI API key connected service is selected', async () => {
+  it('materializes an OpenAI API key account as a Codex home of its own', async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-test-'));
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-server-test-'));
     const record = buildConnectedServiceCredentialRecord({
@@ -440,8 +442,12 @@ describe('materializeConnectedServicesForSpawn', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(result!.env.OPENAI_API_KEY).toBe('sk-openai-test');
-    expect(result!.env.CODEX_HOME).toBeUndefined();
+    expect(result!.env.OPENAI_API_KEY).toBeUndefined();
+    const accountRoot = resolveConnectedServiceHomeDir({ activeServerDir, serviceId: 'openai', profileId: 'work', agentId: 'codex' });
+    expect(result!.env.CODEX_HOME).toBe(join(accountRoot, 'codex-home'));
+    expect(result!.materializationRoot).toBe(accountRoot);
+    expect(JSON.parse(await readFile(join(accountRoot, 'codex-home', 'auth.json'), 'utf8')))
+      .toEqual({ auth_mode: 'apikey', OPENAI_API_KEY: 'sk-openai-test' });
   });
 
   it('materializes Codex group selections into the stable group home', async () => {
@@ -785,7 +791,7 @@ describe('materializeConnectedServicesForSpawn', () => {
     expect(credential.claudeAiOauth).not.toHaveProperty('refreshToken');
   });
 
-  it('materializes Claude Anthropic API key without inferring workspace trust from missing source state', async () => {
+  it('starts Claude on an API key without its first-run pages, and without inferring workspace trust', async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-test-'));
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-connected-services-server-test-'));
     const sourceClaudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-source-claude-config-test-'));
@@ -821,7 +827,11 @@ describe('materializeConnectedServicesForSpawn', () => {
       ['ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR'],
     );
     await expect(readFile(join(result!.env.CLAUDE_CONFIG_DIR!, 'settings.json'), 'utf8')).resolves.toBe('{"theme":"dark"}\n');
-    await expect(readFile(join(result!.env.CLAUDE_CONFIG_DIR!, '.claude.json'), 'utf8')).rejects.toThrow();
+    const rootConfig = JSON.parse(await readFile(join(result!.env.CLAUDE_CONFIG_DIR!, '.claude.json'), 'utf8'));
+    expect(rootConfig.customApiKeyResponses).toEqual({ approved: ['sk-ant-123'], rejected: [] });
+    expect(rootConfig.hasCompletedOnboarding).toBe(true);
+    expect(rootConfig).not.toHaveProperty('projects');
+    expect(JSON.stringify(rootConfig)).not.toContain('do-not-copy');
     expect('CLAUDE_CODE_SETUP_TOKEN' in result!.env).toBe(false);
     expect('CLAUDE_CODE_OAUTH_TOKEN' in result!.env).toBe(false);
   });

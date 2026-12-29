@@ -213,6 +213,22 @@ describe('sessionRegistry', () => {
     expect((await listSessionMarkers())[0]?.activeTurnId).toBeUndefined();
   });
 
+  it.each([
+    ['drops the turn when the pid went to another process', { before: 'boot-1:100', after: 'boot-1:900' }, undefined],
+    ['keeps the turn of the same process', { before: 'boot-1:100', after: 'boot-1:100' }, 'turn-1'],
+    ['keeps the turn when the older marker names no process', { before: undefined, after: 'boot-1:900' }, 'turn-1'],
+    ['keeps the turn when the process cannot be identified now', { before: 'boot-1:100', after: undefined }, 'turn-1'],
+  ] as const)('%s', async (_name, fingerprint, expectedTurn) => {
+    const { listSessionMarkers, writeSessionMarker, updateSessionMarkerActiveTurn } = await import('./sessionRegistry');
+    const marker = { pid: 12349, happySessionId: 'sess-1', startedBy: 'daemon' as const };
+    await writeSessionMarker({ ...marker, ...(fingerprint.before ? { processInstanceFingerprint: fingerprint.before } : {}) });
+    await updateSessionMarkerActiveTurn({ pid: marker.pid, sessionId: marker.happySessionId, activeTurnId: 'turn-1' });
+
+    await writeSessionMarker({ ...marker, ...(fingerprint.after ? { processInstanceFingerprint: fingerprint.after } : {}) });
+
+    expect((await listSessionMarkers())[0]?.activeTurnId).toBe(expectedTurn);
+  });
+
   it('keeps the host death an older chat runner reported in its marker', async () => {
     const { configuration } = await import('@/configuration');
     const { listSessionMarkers, writeSessionMarker } = await import('./sessionRegistry');
@@ -326,161 +342,6 @@ describe('sessionRegistry', () => {
     await expect(listSessionMarkers()).resolves.toHaveLength(0);
   });
 
-  it('marks and clears connected-service restart intent on an existing marker', async () => {
-    const {
-      clearSessionMarkerConnectedServiceRestartIntent,
-      listSessionMarkers,
-      markSessionMarkerConnectedServiceRestartIntent,
-      writeSessionMarker,
-    } = await import('./sessionRegistry');
-
-    await writeSessionMarker({
-      pid: 9991,
-      happySessionId: 'sess-restart-intent',
-      startedBy: 'daemon',
-      cwd: '/tmp/work',
-    });
-
-    await expect(markSessionMarkerConnectedServiceRestartIntent({
-      pid: 9991,
-      requestedAtMs: 12_345,
-    })).resolves.toBe(true);
-
-    await expect(listSessionMarkers()).resolves.toEqual([
-      expect.objectContaining({
-        pid: 9991,
-        connectedServiceRestartIntent: {
-          v: 1,
-          requestedAtMs: 12_345,
-        },
-      }),
-    ]);
-
-    await clearSessionMarkerConnectedServiceRestartIntent(9991);
-
-    const markers = await listSessionMarkers();
-    expect(markers).toHaveLength(1);
-    expect(markers[0]).not.toHaveProperty('connectedServiceRestartIntent');
-  });
-
-  it('can preserve a connected-service restart intent across routine marker refreshes', async () => {
-    const {
-      listSessionMarkers,
-      markSessionMarkerConnectedServiceRestartIntent,
-      writeSessionMarker,
-    } = await import('./sessionRegistry');
-
-    await writeSessionMarker({
-      pid: 9995,
-      happySessionId: 'sess-preserve-restart-intent',
-      startedBy: 'daemon',
-      cwd: '/tmp/work',
-    });
-    await expect(markSessionMarkerConnectedServiceRestartIntent({
-      pid: 9995,
-      requestedAtMs: 55_000,
-    })).resolves.toBe(true);
-
-    await writeSessionMarker(
-      {
-        pid: 9995,
-        happySessionId: 'sess-preserve-restart-intent',
-        startedBy: 'daemon',
-        cwd: '/tmp/work',
-        metadata: { codexSessionId: 'codex-thread' },
-      },
-      { preserveConnectedServiceRestartIntent: true },
-    );
-
-    await expect(listSessionMarkers()).resolves.toEqual([
-      expect.objectContaining({
-        pid: 9995,
-        metadata: { codexSessionId: 'codex-thread' },
-        connectedServiceRestartIntent: {
-          v: 1,
-          requestedAtMs: 55_000,
-        },
-      }),
-    ]);
-  });
-
-  it('preserves a connected-service restart intent when mark races with a routine marker refresh', async () => {
-    const refreshWriteBlock = createDeferred<void>();
-    let refreshWriteBlocked = false;
-    vi.doMock('node:fs/promises', async () => {
-      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-      return {
-        ...actual,
-        writeFile: vi.fn(async (...args: Parameters<typeof actual.writeFile>) => {
-          const data = args[1];
-          if (
-            !refreshWriteBlocked
-            && typeof data === 'string'
-            && data.includes('"refreshMarkerRace": true')
-          ) {
-            refreshWriteBlocked = true;
-            await refreshWriteBlock.promise;
-          }
-          return await actual.writeFile(...args);
-        }),
-      };
-    });
-
-    try {
-      const {
-        listSessionMarkers,
-        markSessionMarkerConnectedServiceRestartIntent,
-        writeSessionMarker,
-      } = await import('./sessionRegistry');
-
-      await writeSessionMarker({
-        pid: 9996,
-        happySessionId: 'sess-mark-refresh-race',
-        startedBy: 'daemon',
-        cwd: '/tmp/work',
-      });
-
-      const refreshPromise = writeSessionMarker(
-        {
-          pid: 9996,
-          happySessionId: 'sess-mark-refresh-race',
-          startedBy: 'daemon',
-          cwd: '/tmp/work',
-          metadata: { refreshMarkerRace: true },
-        },
-        { preserveConnectedServiceRestartIntent: true },
-      );
-      await waitUntil(() => refreshWriteBlocked);
-
-      const markPromise = markSessionMarkerConnectedServiceRestartIntent({
-        pid: 9996,
-        requestedAtMs: 99_960,
-      });
-      await Promise.race([
-        markPromise,
-        new Promise((resolve) => setTimeout(resolve, 100)),
-      ]);
-
-      refreshWriteBlock.resolve();
-      await Promise.all([refreshPromise, markPromise]);
-
-      await expect(listSessionMarkers()).resolves.toEqual([
-        expect.objectContaining({
-          pid: 9996,
-          metadata: { refreshMarkerRace: true },
-          connectedServiceRestartIntent: {
-            v: 1,
-            requestedAtMs: 99_960,
-          },
-        }),
-      ]);
-    } finally {
-      refreshWriteBlock.resolve();
-      vi.doUnmock('node:fs/promises');
-      vi.resetModules();
-    }
-  });
-
   it('does not resurrect a connected-service restart intent when clear races with a routine marker refresh', async () => {
     const refreshWriteBlock = createDeferred<void>();
     let refreshWriteBlocked = false;
@@ -555,66 +416,6 @@ describe('sessionRegistry', () => {
       vi.doUnmock('node:fs/promises');
       vi.resetModules();
     }
-  });
-
-  it('does not create a connected-service restart intent marker when no session marker exists', async () => {
-    const { listSessionMarkers, markSessionMarkerConnectedServiceRestartIntent } = await import('./sessionRegistry');
-
-    await expect(markSessionMarkerConnectedServiceRestartIntent({
-      pid: 9992,
-      requestedAtMs: 12_345,
-    })).resolves.toBe(false);
-
-    await expect(listSessionMarkers()).resolves.toHaveLength(0);
-  });
-
-  it('promotes a connected-service restart intent from a wrapper marker to an existing runner marker', async () => {
-    const registry = await import('./sessionRegistry');
-    const {
-      listSessionMarkers,
-      promoteSessionMarkerConnectedServiceRestartIntent,
-      writeSessionMarker,
-    } = registry;
-
-    await writeSessionMarker({
-      pid: 9993,
-      happySessionId: 'sess-promote-restart-intent',
-      startedBy: 'daemon',
-      cwd: '/tmp/wrapper',
-      connectedServiceRestartIntent: {
-        v: 1,
-        requestedAtMs: 44_000,
-      },
-    });
-    await writeSessionMarker({
-      pid: 9994,
-      happySessionId: 'sess-promote-restart-intent',
-      startedBy: 'daemon',
-      cwd: '/tmp/runner',
-      processCommandHash: 'c'.repeat(64),
-      metadata: { owner: 'runner' },
-    });
-
-    await expect(promoteSessionMarkerConnectedServiceRestartIntent({
-      fromPid: 9993,
-      toPid: 9994,
-    })).resolves.toBe(true);
-
-    await expect(listSessionMarkers()).resolves.toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        pid: 9994,
-        cwd: '/tmp/runner',
-        processCommandHash: 'c'.repeat(64),
-        metadata: { owner: 'runner' },
-      }),
-    ]));
-    const runnerMarker = (await listSessionMarkers()).find((marker) => marker.pid === 9994);
-    expect(runnerMarker).toMatchObject({
-      connectedServiceRestartIntent: {
-        v: 1,
-        requestedAtMs: 44_000,
-      },
-    });
   });
 
   it('writes valid JSON payload shape to disk', async () => {
@@ -798,6 +599,38 @@ describe('sessionRegistry', () => {
     expect(markers[0].respawn).not.toHaveProperty('experimentalCodexResume');
   });
 
+  it('keeps a restart intent written by an earlier version across routine refreshes until it is cleared', async () => {
+    const {
+      clearSessionMarkerConnectedServiceRestartIntent,
+      listSessionMarkers,
+      writeSessionMarker,
+    } = await import('./sessionRegistry');
+    const marker = {
+      pid: 9995,
+      happySessionId: 'sess-preserve-restart-intent',
+      startedBy: 'daemon',
+      cwd: '/tmp/work',
+    } as const;
+    const connectedServiceRestartIntent = { v: 1, requestedAtMs: 55_000 } as const;
+
+    await writeSessionMarker({ ...marker, connectedServiceRestartIntent });
+    await writeSessionMarker(
+      { ...marker, metadata: { codexSessionId: 'codex-thread' } },
+      { preserveConnectedServiceRestartIntent: true },
+    );
+    await expect(listSessionMarkers()).resolves.toEqual([
+      expect.objectContaining({
+        pid: 9995,
+        metadata: { codexSessionId: 'codex-thread' },
+        connectedServiceRestartIntent,
+      }),
+    ]);
+
+    await clearSessionMarkerConnectedServiceRestartIntent(9995);
+    const markers = await listSessionMarkers();
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).not.toHaveProperty('connectedServiceRestartIntent');
+  });
 
   it('blanks a replay seed that an older marker already mirrored to disk', async () => {
     const { configuration } = await import('@/configuration');
@@ -841,5 +674,4 @@ describe('sessionRegistry', () => {
     expect(markers[0].metadata.replaySeedV1.seedText).toBe('');
     expect(readFileSync(filePath, 'utf-8')).not.toContain(seedText);
   });
-
 });

@@ -12,7 +12,6 @@ import {
   type DaemonMcpServersTestRequest,
   type DaemonMcpServersTestResponse,
   type McpServerBindingV1,
-  type McpServerCatalogEntryV1,
   type McpServersSettingsV1,
   type ResolveEffectiveServersV1Result,
 } from '@piggercode/protocol';

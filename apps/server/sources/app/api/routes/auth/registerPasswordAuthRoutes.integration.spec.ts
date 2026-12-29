@@ -47,15 +47,15 @@ describe("password login routes (integration)", () => {
                 });
 
                 const set = await post("/v1/account/password", {
-                    username: "Pigger", kdf, authKey: b64(authKey), wrappedSecret: b64(wrappedSecret),
+                    username: "Alex", kdf, authKey: b64(authKey), wrappedSecret: b64(wrappedSecret),
                 }, owner.id);
                 expect(set.statusCode).toBe(200);
-                expect(set.json()).toEqual({ username: "pigger" });
+                expect(set.json()).toEqual({ username: "alex" });
 
                 const status = await app.inject({ method: "GET", url: "/v1/account/password", headers: { "x-test-user-id": owner.id } });
-                expect(status.json()).toEqual({ username: "pigger" });
+                expect(status.json()).toEqual({ username: "alex" });
 
-                const known = await post("/v1/auth/password/params", { username: "PIGGER" });
+                const known = await post("/v1/auth/password/params", { username: "ALEX" });
                 expect(known.statusCode).toBe(200);
                 expect(known.json()).toEqual({ kdf });
 
@@ -65,11 +65,11 @@ describe("password login routes (integration)", () => {
                 expect(unknownFirst.json()).toEqual(unknownSecond.json());
                 expect(unknownFirst.json().kdf.salt).not.toBe(kdf.salt);
 
-                const login = await post("/v1/auth/password/login", { username: "pigger", authKey: b64(authKey) });
+                const login = await post("/v1/auth/password/login", { username: "alex", authKey: b64(authKey) });
                 expect(login.statusCode).toBe(200);
                 expect(login.json()).toEqual({ wrappedSecret: b64(wrappedSecret) });
 
-                const wrongKey = await post("/v1/auth/password/login", { username: "pigger", authKey: b64(new Uint8Array(32)) });
+                const wrongKey = await post("/v1/auth/password/login", { username: "alex", authKey: b64(new Uint8Array(32)) });
                 expect(wrongKey.statusCode).toBe(401);
                 expect(wrongKey.json()).toEqual({ error: "invalid-credentials" });
 
@@ -77,7 +77,7 @@ describe("password login routes (integration)", () => {
                 expect(unknownLogin.statusCode).toBe(401);
 
                 const taken = await post("/v1/account/password", {
-                    username: "pigger", kdf, authKey: b64(authKey), wrappedSecret: b64(wrappedSecret),
+                    username: "alex", kdf, authKey: b64(authKey), wrappedSecret: b64(wrappedSecret),
                 }, other.id);
                 expect(taken.statusCode).toBe(409);
                 expect(taken.json()).toEqual({ error: "username-taken" });
@@ -87,7 +87,7 @@ describe("password login routes (integration)", () => {
 
                 const cleared = await app.inject({ method: "DELETE", url: "/v1/account/password", headers: { "x-test-user-id": owner.id } });
                 expect(cleared.json()).toEqual({ username: null });
-                const afterClear = await post("/v1/auth/password/login", { username: "pigger", authKey: b64(authKey) });
+                const afterClear = await post("/v1/auth/password/login", { username: "alex", authKey: b64(authKey) });
                 expect(afterClear.statusCode).toBe(401);
             },
         );
@@ -106,7 +106,7 @@ describe("password login routes (integration)", () => {
                 const set = await app.inject({
                     method: "POST", url: "/v1/account/password",
                     headers: { "content-type": "application/json", "x-test-user-id": owner.id },
-                    payload: { username: "pigger", kdf, authKey: b64(new Uint8Array(31)) + "AAAA", wrappedSecret: b64(new Uint8Array(85)) },
+                    payload: { username: "alex", kdf, authKey: b64(new Uint8Array(31)) + "AAAA", wrappedSecret: b64(new Uint8Array(85)) },
                 });
                 expect(set.statusCode).toBe(400);
             },

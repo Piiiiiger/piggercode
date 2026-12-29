@@ -7,11 +7,6 @@ export type ConnectedAccountVendorKey = CloudVendorKey | 'github';
 
 export type ConnectTargetId = CatalogAgentId | 'github';
 
-export type CloudConnectResult = Readonly<{
-  vendorKey: ConnectedAccountVendorKey;
-  oauth: unknown;
-}>;
-
 export type CloudConnectAuthenticateOptions = Readonly<{
   paste?: boolean;
   device?: boolean;

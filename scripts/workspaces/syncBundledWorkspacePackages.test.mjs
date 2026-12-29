@@ -147,14 +147,14 @@ test('syncBundledWorkspacePackages updates bundled copies for every configured h
     repoRoot: '/repo',
     syncId: 'sync-1',
     packages: ['protocol'],
-    hostApps: ['cli', 'stack'],
+    hostApps: ['cli', 'server'],
     existsSync: (candidate) =>
       String(candidate).includes('/packages/protocol/package.json') ||
       String(candidate).includes('/packages/protocol/dist') ||
       String(candidate).includes('/apps/cli/node_modules/@piggercode/protocol/dist') ||
-      String(candidate).includes('/apps/stack/node_modules/@piggercode/protocol/dist') ||
+      String(candidate).includes('/apps/server/node_modules/@piggercode/protocol/dist') ||
       String(candidate).endsWith('/apps/cli/node_modules/@piggercode/protocol/package.json') ||
-      String(candidate).endsWith('/apps/stack/node_modules/@piggercode/protocol/package.json'),
+      String(candidate).endsWith('/apps/server/node_modules/@piggercode/protocol/package.json'),
     mkdirSync: () => {},
     rmSync: () => {},
     cpSync: (...args) => cpCalls.push(args),
@@ -174,7 +174,7 @@ test('syncBundledWorkspacePackages updates bundled copies for every configured h
   assert.equal(String(cpCalls[0][1]), '/repo/apps/cli/node_modules/@piggercode/protocol/dist.__sync_tmp__.sync-1');
   assert.deepEqual(cpCalls[0][2], { recursive: true, force: true });
   assert.equal(cpCalls[1][0], '/repo/packages/protocol/dist');
-  assert.equal(String(cpCalls[1][1]), '/repo/apps/stack/node_modules/@piggercode/protocol/dist.__sync_tmp__.sync-1');
+  assert.equal(String(cpCalls[1][1]), '/repo/apps/server/node_modules/@piggercode/protocol/dist.__sync_tmp__.sync-1');
   assert.deepEqual(cpCalls[1][2], { recursive: true, force: true });
 
   assert.deepEqual(renameCalls, [
@@ -187,18 +187,18 @@ test('syncBundledWorkspacePackages updates bundled copies for every configured h
       '/repo/apps/cli/node_modules/@piggercode/protocol/dist',
     ],
     [
-      '/repo/apps/stack/node_modules/@piggercode/protocol/dist',
-      '/repo/apps/stack/node_modules/@piggercode/protocol/dist.__sync_backup__.sync-1',
+      '/repo/apps/server/node_modules/@piggercode/protocol/dist',
+      '/repo/apps/server/node_modules/@piggercode/protocol/dist.__sync_backup__.sync-1',
     ],
     [
-      '/repo/apps/stack/node_modules/@piggercode/protocol/dist.__sync_tmp__.sync-1',
-      '/repo/apps/stack/node_modules/@piggercode/protocol/dist',
+      '/repo/apps/server/node_modules/@piggercode/protocol/dist.__sync_tmp__.sync-1',
+      '/repo/apps/server/node_modules/@piggercode/protocol/dist',
     ],
   ]);
 
   assert.equal(writeCalls.length, 2);
   assert.equal(writeCalls[0][0], '/repo/apps/cli/node_modules/@piggercode/protocol/package.json');
-  assert.equal(writeCalls[1][0], '/repo/apps/stack/node_modules/@piggercode/protocol/package.json');
+  assert.equal(writeCalls[1][0], '/repo/apps/server/node_modules/@piggercode/protocol/package.json');
 });
 
 test('syncBundledWorkspacePackages refreshes a complete existing dist directory in place when replaceExisting is false', () => {

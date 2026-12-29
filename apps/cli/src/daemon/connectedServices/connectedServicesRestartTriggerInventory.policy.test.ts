@@ -138,7 +138,7 @@ const PRIMITIVE_DEFINITION_BASENAMES: ReadonlySet<string> = new Set([
 ]);
 
 const DURABLE_CONNECTED_SERVICE_RESTART_INTENT_PATTERN =
-  /\b(markSessionMarkerConnectedServiceRestartIntent|preserveConnectedServiceRestartIntent|promoteSessionMarkerConnectedServiceRestartIntent)\b/;
+  /\bpreserveConnectedServiceRestartIntent\b/;
 
 const DURABLE_CONNECTED_SERVICE_RESTART_INTENT_DEFINITION_BASENAMES: ReadonlySet<string> = new Set([
   'sessionRegistry.ts',

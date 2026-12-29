@@ -372,17 +372,17 @@ export function getDefaultClaudeCodePathForAgentSdk(processEnv: NodeJS.ProcessEn
  * Environment variables:
  * - PIGGERCODE_CLAUDE_PATH: Force a specific path to claude executable
  */
-export function getDefaultClaudeCodePath(): string {
+export function getDefaultClaudeCodePath(processEnv: NodeJS.ProcessEnv = process.env): string {
     // Allow explicit override via env var
-    const overrideRaw = process.env.PIGGERCODE_CLAUDE_PATH
+    const overrideRaw = processEnv.PIGGERCODE_CLAUDE_PATH
     if (typeof overrideRaw === 'string' && overrideRaw.trim().length > 0) {
-        const override = expandHomeDirPath(overrideRaw.trim())
+        const override = expandHomeDirPath(overrideRaw.trim(), processEnv)
         logger.debug(`[Claude SDK] Using PIGGERCODE_CLAUDE_PATH: ${override}`)
         if (existsSync(override)) return override
         throw new Error(`Claude Code executable not found at PIGGERCODE_CLAUDE_PATH=${override}`)
     }
 
-    return getDefaultClaudeCodePathForAgentSdk()
+    return getDefaultClaudeCodePathForAgentSdk(processEnv)
 }
 
 /**

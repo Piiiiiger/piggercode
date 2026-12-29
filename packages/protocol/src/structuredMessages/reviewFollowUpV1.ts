@@ -22,9 +22,3 @@ export const ReviewFollowUpV1Schema = z.object({
 }).passthrough();
 
 export type ReviewFollowUpV1 = z.infer<typeof ReviewFollowUpV1Schema>;
-
-export function parseReviewFollowUpV1(payload: unknown): ReviewFollowUpV1 | null {
-  const parsed = ReviewFollowUpV1Schema.safeParse(payload);
-  if (!parsed.success) return null;
-  return parsed.data;
-}

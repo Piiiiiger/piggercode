@@ -165,8 +165,6 @@ describe('agy account priority contracts', () => {
 
     expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'auto', assignedAtMs: 1 }))
       .toEqual({ v: 1, mode: 'auto', assignedAtMs: 1 });
-    expect(TerminalAccountAssignmentV1Schema.parse({ v: 1, mode: 'native', assignedAtMs: 2 }))
-      .toEqual({ v: 1, mode: 'native', assignedAtMs: 2 });
     expect(TerminalAccountAssignmentV1Schema.parse({
       v: 1,
       mode: 'profile',

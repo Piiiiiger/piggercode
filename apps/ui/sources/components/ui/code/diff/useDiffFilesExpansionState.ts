@@ -8,7 +8,6 @@ export function useDiffFilesExpansionState(params: Readonly<{
 }>): Readonly<{
     expandedKeys: ReadonlySet<string>;
     allExpanded: boolean;
-    setAllExpanded: (expanded: boolean) => void;
     toggleExpanded: (key: string) => void;
 }> {
     const files = params.files;
@@ -36,16 +35,6 @@ export function useDiffFilesExpansionState(params: Readonly<{
 
     const allExpanded = files.length > 0 && files.every((f) => expandedKeys.has(f.key));
 
-    const setAllExpanded = React.useCallback(
-        (expanded: boolean) => {
-            setExpandedKeys(() => {
-                if (!expanded) return new Set();
-                return new Set(files.map((f) => f.key));
-            });
-        },
-        [files],
-    );
-
     const toggleExpanded = React.useCallback((key: string) => {
         setExpandedKeys((prev) => {
             const next = new Set(prev);
@@ -58,7 +47,6 @@ export function useDiffFilesExpansionState(params: Readonly<{
     return {
         expandedKeys,
         allExpanded,
-        setAllExpanded,
         toggleExpanded,
     };
 }

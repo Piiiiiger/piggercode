@@ -8,13 +8,15 @@ import { compileBunBinary, resolveBunCommand, resolveCurrentBinaryTarget, resolv
 
 const tempDirs: string[] = [];
 const bunCommand = resolveBunCommand() ?? "";
+// In CI Bun has to be there: without it these tests fail instead of being left out.
+const withoutBun = !bunCommand && !process.env.CI;
 
 afterEach(async () => {
     await Promise.all(tempDirs.splice(0).map(async (path) => await rm(path, { recursive: true, force: true })));
 });
 
 describe("sharpRuntime", () => {
-    it.skipIf(!bunCommand)("defers an absent optional Sharp addon until its runtime branch is selected", async () => {
+    it.skipIf(withoutBun)("defers an absent optional Sharp addon until its runtime branch is selected", async () => {
         const root = await mkdtemp(join(tmpdir(), "happier-sharp-optional-addon-"));
         tempDirs.push(root);
         const optionalPackageDir = join(root, "node_modules", "@img", "sharp-wasm32");
@@ -43,7 +45,7 @@ describe("sharpRuntime", () => {
         expect(selected.stderr).toContain("sharp-wasm32-0.35.5.node");
     });
 
-    it.skipIf(!bunCommand)("does not embed libvips libraries named by Sharp's platform resolution hint", async () => {
+    it.skipIf(withoutBun)("does not embed libvips libraries named by Sharp's platform resolution hint", async () => {
         const root = await mkdtemp(join(tmpdir(), "happier-sharp-libvips-hint-"));
         tempDirs.push(root);
         const libvipsMarker = "happier-libvips-embedding-probe-7f3c9a";
@@ -78,7 +80,7 @@ describe("sharpRuntime", () => {
         expect(launched.stdout).toBe("shim-loaded");
     });
 
-    it.skipIf(!bunCommand).each(["server", "cli"] as const)("loads packaged Sharp native sidecars for %s in a standalone Bun executable", async (role) => {
+    it.skipIf(withoutBun).each(["server", "cli"] as const)("loads packaged Sharp native sidecars for %s in a standalone Bun executable", async (role) => {
         const root = await mkdtemp(join(tmpdir(), "happier-sharp-compiled-"));
         tempDirs.push(root);
         const entrypoint = join(root, "entrypoint.ts");

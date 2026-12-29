@@ -213,7 +213,7 @@ describe('sessionHandoffSourceExportStore', () => {
         targetPath: '/repo',
         env: { CODEX_HOME: targetCodexHome },
       });
-      await expect(readFile(join(targetCodexHome, relativePath))).resolves.toEqual(content);
+      expect((await readFile(join(targetCodexHome, relativePath))).equals(content)).toBe(true);
     } finally {
       await rm(activeServerDir, { recursive: true, force: true });
       await rm(sourceCodexHome, { recursive: true, force: true });

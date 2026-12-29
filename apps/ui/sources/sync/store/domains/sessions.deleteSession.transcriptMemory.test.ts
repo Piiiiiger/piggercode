@@ -29,7 +29,6 @@ function createHarness() {
   let state: any = {
     sessions: {},
     sessionListRenderables: {},
-    sessionsData: null,
     sessionListViewData: null,
     sessionListViewDataByServerId: {},
     sessionScmStatus: {},
@@ -84,11 +83,11 @@ describe('sessions domain: deleteSession transcript memory release', () => {
 
   /**
    * `sessionListRenderables` is the presence answer every consumer asking "does this session
-   * still exist for this viewer" reads — the `@session` picker through the view data derived
-   * from it, and `useSessionReferenceTarget` directly. If a delete left the renderable behind,
-   * a transcript reference to a deleted session would stay pressable and navigate nowhere.
+   * still exist for this viewer" reads, such as the `@session` picker through the view data
+   * derived from it. If a delete left the renderable behind, a deleted session would stay
+   * selectable and lead nowhere.
    */
-  it('removes the session-list renderable so a reference to a deleted session reads as gone', () => {
+  it('removes the session-list renderable of a deleted session and keeps the others', () => {
     const { get, domain } = createHarness();
     domain.mergeSessionListRenderables([
       {

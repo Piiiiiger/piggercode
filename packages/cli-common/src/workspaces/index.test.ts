@@ -1,4 +1,4 @@
-import { atomicReplaceDirSync, bundleInstalledPackageWithRuntimeDependencies, bundleWorkspacePackage, copyDirSafeSync, vendorBundledPackageRuntimeDependencies } from './index';
+import { atomicReplaceDirSync, bundleInstalledPackageWithRuntimeDependencies, bundleWorkspacePackageWithRuntimeDependencies, copyDirSafeSync, vendorBundledPackageRuntimeDependencies } from './index';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
-describe('bundleWorkspacePackage', () => {
+describe('bundleWorkspacePackageWithRuntimeDependencies', () => {
   let rootDir: string | undefined;
   afterEach(() => {
     if (rootDir) {
@@ -34,7 +34,7 @@ describe('bundleWorkspacePackage', () => {
     writeFileSync(resolve(sourceDir, 'dist/connect.js'), 'import { transport } from "#http"; import { existsSync } from "#fs"; export const selected = transport + ":" + typeof existsSync;\n');
     writeFileSync(resolve(sourceDir, 'dist/fetch.js'), 'export const transport = "fetch";\n');
     writeFileSync(resolve(sourceDir, 'runtime/node.js'), 'export const transport = "node";\n');
-    bundleWorkspacePackage({ packageName: '@piggercode/fixture', srcDir: sourceDir, destDir: destinationDir });
+    bundleWorkspacePackageWithRuntimeDependencies({ packageName: '@piggercode/fixture', srcDir: sourceDir, destDir: destinationDir });
     // Real Node resolution observes the bundled manifest, not Vitest's resolver.
     const result = spawnSync(process.execPath, ['--input-type=module', '-e',
       `const module = await import(${JSON.stringify(pathToFileURL(resolve(destinationDir, 'dist/connect.js')).href)}); console.log(module.selected);`,
@@ -66,14 +66,14 @@ describe('bundleWorkspacePackage', () => {
     );
     writeFileSync(resolve(srcDistDir, 'index.js'), 'export {};');
 
-    const destPackageDir = resolve(rootDir, 'apps/stack/node_modules/@piggercode/protocol');
+    const destPackageDir = resolve(rootDir, 'apps/cli/node_modules/@piggercode/protocol');
     mkdirSync(resolve(destPackageDir, 'dist'), { recursive: true });
     const legacyTmpDir = resolve(destPackageDir, 'dist.__sync_tmp__.old-staging');
     const legacyBackupDir = resolve(destPackageDir, 'dist.__sync_backup__.old-staging');
     mkdirSync(legacyTmpDir, { recursive: true });
     mkdirSync(legacyBackupDir, { recursive: true });
 
-    bundleWorkspacePackage({
+    bundleWorkspacePackageWithRuntimeDependencies({
       packageName: '@piggercode/protocol',
       srcDir: srcPackageDir,
       destDir: destPackageDir,
@@ -100,13 +100,8 @@ describe('bundleWorkspacePackage', () => {
     expect(siblingNames.some((name) => name.startsWith('.protocol.__sync_backup__.'))).toBe(false);
   });
 
-  it('bundles external runtime dependencies inside the same workspace replacement', async () => {
+  it('bundles external runtime dependencies inside the same workspace replacement', () => {
     rootDir = mkdtempSync(join(tmpdir(), 'happier-cli-common-bundle-workspace-'));
-
-    const workspaceModule = await import('./index');
-    const bundleWorkspacePackageWithRuntimeDependencies =
-      (workspaceModule as Record<string, unknown>).bundleWorkspacePackageWithRuntimeDependencies;
-    expect(bundleWorkspacePackageWithRuntimeDependencies).toBeTypeOf('function');
 
     const srcPackageDir = resolve(rootDir, 'packages/agents');
     const srcDistDir = resolve(srcPackageDir, 'dist');
@@ -136,11 +131,7 @@ describe('bundleWorkspacePackage', () => {
 
     const destPackageDir = resolve(rootDir, 'apps/cli/node_modules/@piggercode/agents');
 
-    (bundleWorkspacePackageWithRuntimeDependencies as (params: {
-      packageName: string;
-      srcDir: string;
-      destDir: string;
-    }) => void)({
+    bundleWorkspacePackageWithRuntimeDependencies({
       packageName: '@piggercode/agents',
       srcDir: srcPackageDir,
       destDir: destPackageDir,
@@ -183,7 +174,7 @@ describe('bundleWorkspacePackage', () => {
     );
 
     const destPackageDir = resolve(rootDir, 'apps/cli/node_modules/@piggercode/cli-common');
-    bundleWorkspacePackage({
+    bundleWorkspacePackageWithRuntimeDependencies({
       packageName: '@piggercode/cli-common',
       srcDir: srcPackageDir,
       destDir: destPackageDir,
@@ -330,14 +321,12 @@ describe('atomicReplaceDirSync', () => {
     mkdirSync(destDir, { recursive: true });
     writeFileSync(resolve(destDir, previousFileName), 'old');
 
-    let stagedDir = '';
     let existsChecks = 0;
     let renameCalls = 0;
 
     atomicReplaceDirSync({
       destDir,
       buildInto(tempDir) {
-        stagedDir = tempDir;
         mkdirSync(tempDir, { recursive: true });
         writeFileSync(resolve(tempDir, tempFileName), 'new');
       },

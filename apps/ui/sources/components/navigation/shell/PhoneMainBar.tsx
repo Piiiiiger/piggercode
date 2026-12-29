@@ -16,7 +16,6 @@ import { Typography } from '@/constants/Typography';
 import { useFriendsIdentityReadiness } from '@/hooks/server/useFriendsIdentityReadiness';
 import { isUsingCustomServer } from '@/sync/domains/server/serverConfig';
 import { t } from '@/text';
-import { trackFriendsSearch } from '@/track';
 
 import { PHONE_BAR_ICON_ACTION } from './barIconAction';
 import { useNarrowWindowControlsInsetPx } from './desktopChrome/useNarrowWindowControlsInsetPx';
@@ -62,7 +61,6 @@ function PhoneMainBarTabActions({ activeTab }: Readonly<{ activeTab: PhoneMainTa
                 accessibilityLabel={t('friends.searchTitle')}
                 disabled={!friendsIdentityReady}
                 onPress={() => {
-                    trackFriendsSearch();
                     router.push('/friends/search');
                 }}
             >

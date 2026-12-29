@@ -26,7 +26,6 @@ describe('sync connectivity gating', () => {
             stop: vi.fn(async () => {}),
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => state,
             subscribe: (listener) => {
                 listeners.add(listener);

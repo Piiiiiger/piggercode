@@ -3,7 +3,6 @@ import { resolveConnectedServiceDefaultProfileId } from '@/sync/domains/connecte
 import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 import type {
     ConnectedServicesAccountGroupOptionsByServiceId,
-    ConnectedServicesProfileOption,
     ConnectedServicesProfileOptionsByServiceId,
 } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 import {

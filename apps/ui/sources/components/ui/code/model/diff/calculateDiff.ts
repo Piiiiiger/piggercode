@@ -1,4 +1,4 @@
-import { diffLines, diffWordsWithSpace, diffChars } from 'diff';
+import { diffLines, diffWordsWithSpace } from 'diff';
 
 export interface DiffToken {
     value: string;
@@ -30,13 +30,6 @@ export interface DiffResult {
     };
 }
 
-interface LinePair {
-    oldLine?: string;
-    newLine?: string;
-    oldIndex?: number;
-    newIndex?: number;
-}
-
 /**
  * Calculate unified diff with inline highlighting
  * Similar to git diff algorithm
@@ -51,7 +44,6 @@ export function calculateUnifiedDiff(
     
     // Convert to our internal format and track line numbers
     const allLines: DiffLine[] = [];
-    const linePairs: LinePair[] = [];
     let oldLineNum = 1;
     let newLineNum = 1;
     let additions = 0;
@@ -285,12 +277,4 @@ function createHunks(lines: DiffLine[], contextLines: number): DiffHunk[] {
     }
     
     return hunks;
-}
-
-/**
- * Export additional utilities
- */
-export function getDiffStats(oldText: string, newText: string): { additions: number; deletions: number } {
-    const result = calculateUnifiedDiff(oldText, newText);
-    return result.stats;
 }

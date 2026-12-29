@@ -1,7 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 import {
   MemorySearchResultV1Schema,
@@ -14,10 +12,8 @@ import {
 } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
-import { createTestAuth } from '../../src/testkit/auth';
-import { seedCliAuthForServer } from '../../src/testkit/cliAuth';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
+import { storeClaudeSubscription } from '../../src/testkit/connectedAccounts';
+import { startClaudeDaemon, type ClaudeDaemon } from '../../src/testkit/daemon/claudeDaemon';
 import {
   callEncryptedMachineRpc,
   MemoryEnsureUpToDateAckSchema,
@@ -215,7 +211,7 @@ function expectNoHitsForSession(result: MemorySearchResultV1, sessionId: string)
 
 describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
   let server: StartedServer | null = null;
-  let daemon: StartedDaemon | null = null;
+  let daemon: ClaudeDaemon | null = null;
 
   afterAll(async () => {
     await daemon?.stop().catch(() => {});
@@ -227,37 +223,22 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
   it('indexes semantic rows across event-heavy, short, and incremental transcripts without searching event noise', async () => {
     const testDir = run.testDir('memory-semantic-backfill-role-filtered');
     server = await startServerLight({ testDir });
-    const auth = await createTestAuth(server.baseUrl);
-
-    const daemonHomeDir = resolve(join(testDir, 'daemon-home'));
-    await mkdir(daemonHomeDir, { recursive: true });
-
-    const secret = Uint8Array.from(randomBytes(32));
-    const seeded = await seedCliAuthForServer({ cliHome: daemonHomeDir, serverUrl: server.baseUrl, token: auth.token, secret });
-
-    const fakeClaudePath = fakeClaudeFixturePath();
-    const fakeLogPath = resolve(join(testDir, 'fake-claude.jsonl'));
-
-    daemon = await startTestDaemon({
+    const claude = daemon = await startClaudeDaemon({
       testDir,
-      happyHomeDir: daemonHomeDir,
-      env: {
-        ...process.env,
-        CI: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_HOME_DIR: daemonHomeDir,
-        PIGGERCODE_SERVER_URL: server.baseUrl,
-        PIGGERCODE_WEBAPP_URL: server.baseUrl,
-        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeLogPath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'memory-hints-json',
-      },
+      relayUrl: server.baseUrl,
+      env: { PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'memory-hints-json' },
     });
+    // A background run writes the summaries, and it takes a login of the account by itself.
+    await storeClaudeSubscription({
+      serverBaseUrl: server.baseUrl,
+      token: claude.token,
+      material: { type: 'legacy', secret: claude.secret },
+      machineId: claude.machineId,
+    });
+    const { token, secret, machineId } = claude;
 
-    const eventHeavy = await createSession(server.baseUrl, auth.token);
-    const short = await createSession(server.baseUrl, auth.token);
+    const eventHeavy = await createSession(server.baseUrl, token);
+    const short = await createSession(server.baseUrl, token);
     const eventHeavySentinel = randomMemorySentinel('SEMANTIC');
     const legacyNullRoleSentinel = randomMemorySentinel('LEGACY_NULL_ROLE');
     const claudeOutputSentinel = randomMemorySentinel('CLAUDE_OUTPUT');
@@ -265,7 +246,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
     const shortSentinel = randomMemorySentinel('SHORT');
     const incrementalSentinel = randomMemorySentinel('INCREMENTAL');
 
-    const testContext = { baseUrl: server.baseUrl, token: auth.token, secret };
+    const testContext = { baseUrl: server.baseUrl, token, secret };
     await seedEventHeavyTranscript({
       ...testContext,
       sessionId: eventHeavy.sessionId,
@@ -276,13 +257,13 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
     });
     await seedShortTranscript({ ...testContext, sessionId: short.sessionId, sentinel: shortSentinel });
 
-    const ui = createUserScopedSocketCollector(server.baseUrl, auth.token);
+    const ui = createUserScopedSocketCollector(server.baseUrl, token);
     ui.connect();
 
     try {
       const settings = await callEncryptedMachineRpc({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         method: RPC_METHODS.DAEMON_MEMORY_SETTINGS_SET,
         req: {
           v: 1,
@@ -306,7 +287,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       await callEncryptedMachineRpc({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         method: RPC_METHODS.DAEMON_MEMORY_ENSURE_UP_TO_DATE,
         req: {},
         secret,
@@ -316,7 +297,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const eventHeavySearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: eventHeavySentinel,
       });
@@ -324,7 +305,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const legacyNullRoleSearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: legacyNullRoleSentinel,
       });
@@ -332,7 +313,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const claudeOutputSearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: claudeOutputSentinel,
       });
@@ -340,7 +321,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const excludedToolSearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: excludedToolSentinel,
       });
@@ -348,7 +329,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const shortSearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: shortSentinel,
       });
@@ -356,7 +337,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const windowRes = await callEncryptedMachineRpc({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         method: RPC_METHODS.DAEMON_MEMORY_GET_WINDOW,
         req: {
           v: 1,
@@ -374,7 +355,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const claudeWindowRes = await callEncryptedMachineRpc({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         method: RPC_METHODS.DAEMON_MEMORY_GET_WINDOW,
         req: {
           v: 1,
@@ -388,7 +369,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
       });
       expect(claudeWindowRes.snippets.map((snippet) => snippet.text).join('\n')).toContain(claudeOutputSentinel);
 
-      const status = await fetchMemoryStatus({ ui, machineId: seeded.machineId, secret });
+      const status = await fetchMemoryStatus({ ui, machineId, secret });
       if (!status.indexContent) {
         throw new Error('memory status did not include indexContent');
       }
@@ -399,7 +380,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       await postEncryptedSessionMessage({
         baseUrl: server.baseUrl,
-        token: auth.token,
+        token,
         sessionId: eventHeavy.sessionId,
         secret,
         localId: 'semantic-incremental-user-1',
@@ -412,7 +393,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       await callEncryptedMachineRpc({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         method: RPC_METHODS.DAEMON_MEMORY_ENSURE_UP_TO_DATE,
         req: { sessionId: eventHeavy.sessionId },
         secret,
@@ -422,7 +403,7 @@ describe('core e2e: memory semantic backfill role-filtered roundtrip', () => {
 
       const incrementalSearch = await searchMemory({
         ui,
-        machineId: seeded.machineId,
+        machineId,
         secret,
         query: incrementalSentinel,
       });

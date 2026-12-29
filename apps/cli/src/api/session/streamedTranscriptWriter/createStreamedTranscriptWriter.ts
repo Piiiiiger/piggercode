@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { logger } from '@/ui/logger';
-import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers';
 import { normalizeEphemeralSendOutcome, type EphemeralSendOutcome } from '../ephemeralSendOutcome';
 import { serializeOutboundError } from '../outboundErrorSerialization';
 
@@ -42,7 +41,6 @@ import type {
   StreamedTranscriptWriter,
   StreamedTranscriptWriterSession,
 } from './types';
-import type { SessionTranscriptObservationProvenanceV1 } from '@piggercode/protocol';
 
 type SegmentKind = StreamedTranscriptSegmentKind;
 type SegmentState = StreamedTranscriptSegmentState;
@@ -69,7 +67,6 @@ function buildFlushSummary(params: {
     sawText: segment.accumulatedText.length > 0,
     didDurablyFlush: didSegmentDurablyFlush(segment, params.expectedState(segment)),
     lastCommittedState: segment.lastCommittedState,
-    commitResult: segment.lastCommitResult,
   }));
 
   const buildAggregate = (kind: SegmentKind, sidechainId?: string | null) => {
@@ -107,7 +104,6 @@ export function createStreamedTranscriptWriter(params: {
   const session = params.session;
   const makeLocalId = typeof params.makeLocalId === 'function' ? params.makeLocalId : () => randomUUID();
   let durableCommitsEnabled = params.durableCommitsRequireExplicitEnable !== true;
-  let commitProvenance: SessionTranscriptObservationProvenanceV1 | undefined;
 
   const initialCheckpointDelayMs = resolveInitialCheckpointDelayMs(params.initialCheckpointDelayMs);
   const checkpointIntervalMs = resolveCheckpointIntervalMs(params.checkpointIntervalMs);
@@ -162,28 +158,17 @@ export function createStreamedTranscriptWriter(params: {
   const getOrCreateSegment = (
     kind: SegmentKind,
     sidechainId: string | null,
-    exactLocalId?: string,
   ): SegmentRuntime => {
     const key = buildStreamedTranscriptSegmentKey(kind, sidechainId);
     const existing = segments.get(key);
-    if (existing) {
-      if (exactLocalId !== undefined) {
-        if (existing.commitMode !== 'exact' || existing.segmentLocalId !== exactLocalId) {
-          throw new Error(`Exact transcript segment identity mismatch for ${key}`);
-        }
-      } else if (existing.commitMode === 'exact') {
-        throw new Error(`Exact transcript segment ${key} requires the exact append API`);
-      }
-      return existing;
-    }
+    if (existing) return existing;
 
     const nowMs = Date.now();
     const created: SegmentRuntime = {
       key,
       kind,
       sidechainId,
-      segmentLocalId: exactLocalId ?? makeLocalId(),
-      commitMode: exactLocalId === undefined ? 'compatibility' : 'exact',
+      segmentLocalId: makeLocalId(),
       startedAtMs: nowMs,
       accumulatedText: '',
       textVersion: 0,
@@ -196,12 +181,10 @@ export function createStreamedTranscriptWriter(params: {
       lastCommittedState: null,
       lastCommitFailedAtMs: 0,
       lastCommitError: null,
-      lastCommitResult: null,
       durableCommitFailure: null,
       durableRetryNotBeforeMs: 0,
       liveDelivery: createLiveDeliveryState(),
       additionalMeta: {},
-      ...(commitProvenance ? { provenance: commitProvenance } : {}),
       durableCheckpointTimer: null,
       liveSnapshotTimer: null,
       isCommittingDurable: false,
@@ -530,11 +513,10 @@ export function createStreamedTranscriptWriter(params: {
     kind: SegmentKind,
     deltaText: string,
     sidechainId: string | null,
-    exactLocalId?: string,
   ) => {
     if (!deltaText) return;
 
-    const segment = getOrCreateSegment(kind, sidechainId, exactLocalId);
+    const segment = getOrCreateSegment(kind, sidechainId);
     segment.accumulatedText += deltaText;
     segment.textVersion += 1;
     maybeEmitLiveStreamingSnapshot(segment);
@@ -648,15 +630,6 @@ export function createStreamedTranscriptWriter(params: {
     const entries = closeSegments(opts);
     for (const [segment, terminal] of entries) startTerminalCommit(segment, terminal, false);
     await Promise.all(entries.map(([, terminal]) => terminal.drain));
-    const failedExactSegment = entries.find(([segment, terminal]) =>
-      segment.commitMode === 'exact' && !didSegmentDurablyFlush(segment, terminal.state),
-    )?.[0];
-    if (failedExactSegment) {
-      const reason = failedExactSegment.lastCommitError instanceof Error
-        ? failedExactSegment.lastCommitError.message
-        : 'durable acknowledgement was not received';
-      throw new Error(`Exact transcript segment commit failed for ${failedExactSegment.segmentLocalId}: ${reason}`);
-    }
     const terminalBySegment = new Map(entries);
     return buildFlushSummary({
       flushedSegments: entries.map(([segment]) => segment),
@@ -700,20 +673,10 @@ export function createStreamedTranscriptWriter(params: {
 
   return {
     appendAssistantDelta: (deltaText, opts) => appendDelta('assistant', deltaText, normalizeSidechainId(opts?.sidechainId)),
-    appendAssistantDeltaExact: (deltaText, opts) => {
-      const localId = readNonBlankOpaqueIdentifier(opts?.localId);
-      if (!localId) {
-        throw new Error('Exact assistant transcript append requires a caller-supplied non-blank localId');
-      }
-      appendDelta('assistant', deltaText, normalizeSidechainId(opts?.sidechainId), localId);
-    },
     appendThinkingDelta: (deltaText, opts) => appendDelta('thinking', deltaText, normalizeSidechainId(opts?.sidechainId)),
     overrideAssistantText: (text, opts) => overrideSegmentText('assistant', text, normalizeSidechainId(opts?.sidechainId)),
     overrideThinkingText: (text, opts) => overrideSegmentText('thinking', text, normalizeSidechainId(opts?.sidechainId)),
     mergeAssistantMeta: (meta, opts) => mergeSegmentMeta('assistant', meta, normalizeSidechainId(opts?.sidechainId)),
-    setCommitProvenance: (provenance) => {
-      commitProvenance = provenance ?? undefined;
-    },
     enableDurableCommits,
     discard,
     hasPendingSegments: () => segments.size > 0 || terminalSegments.size > 0,

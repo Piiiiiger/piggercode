@@ -65,12 +65,6 @@ export type {
   SessionHandoffStatus,
 } from './handoffStatus.js';
 export {
-  SESSION_HANDOFF_PROGRESS_FULL_TIMELINE,
-  SESSION_HANDOFF_PROGRESS_FULL_TIMELINE_WITH_SOURCE_SCAN,
-  SESSION_HANDOFF_PROGRESS_MINIMAL_TIMELINE,
-  resolveSessionHandoffProgressTimeline,
-} from './handoffStatus.js';
-export {
   SessionHandoffCodexAffinitySchema,
   SessionHandoffCodexBackendModeSchema,
   SessionHandoffConflictPolicySchema,

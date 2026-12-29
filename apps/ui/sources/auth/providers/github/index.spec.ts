@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 

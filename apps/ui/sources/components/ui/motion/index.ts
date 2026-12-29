@@ -18,11 +18,7 @@ export {
 // Spring-backed rows derive from the table above rather than restating it.
 export {
     MOTION_ANIMATIONS,
-    MOTION_ELAPSED_TICK_MS,
-    resolveElapsedTickCadence,
-    resolveMotionAnimationSpringRole,
     resolveMotionPresentation,
-    type ElapsedTickCadence,
     type MotionAnimationId,
     type MotionPresentation,
 } from './reducedMotionTable';
@@ -31,11 +27,9 @@ export {
     StatusTransition,
     type StatusTransitionProps,
 } from './StatusTransition';
-export { stepTransitionTokens, type StepTransitionTokens } from './stepTransitionTokens';
+export { stepTransitionTokens } from './stepTransitionTokens';
 export {
-    resolveStepTransitionDirection,
     type StepTransitionDirection,
-    type ResolveStepTransitionDirectionParams,
 } from './resolveStepTransitionDirection';
 export {
     StepTransitionFrame,
@@ -45,17 +39,11 @@ export {
 // Unified slide transition primitives (Phase 1A — Lane L; Lane R3 motion finish)
 export { SlideTransitionFrame } from './SlideTransitionFrame';
 export { SlideTransitionSwitch } from './SlideTransitionSwitch';
-export {
-    StoryDeckSlideTransition,
-    type StoryDeckSlideTransitionHandle,
-} from './StoryDeckSlideTransition';
 export { resolveSlideTransitionSpring, slideTransitionTokens } from './slideTransitionTokens';
 export type {
     SlideTransitionDirection,
     SlideTransitionFrameProps,
     SlideTransitionSwitchProps,
-    StoryDeckSlideTransitionProps,
-    StoryDeckSlideTransitionRole,
     SlideTransitionPreset,
     SlideLayerRole,
 } from './_types';

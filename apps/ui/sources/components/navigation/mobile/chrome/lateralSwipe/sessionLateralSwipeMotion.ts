@@ -28,8 +28,7 @@ export const SESSION_LATERAL_SWIPE_COMMIT_VELOCITY_PX_PER_S = 520;
 const SESSION_LATERAL_SWIPE_MIN_FLICK_DISTANCE_PX = 12;
 
 /**
- * Horizontal activation bound. Deliberately wider than the 10px used by
- * `StoryDeckSlideTransition`: the cockpit tabs carry `hitSlop: 8`, so a tap that
+ * Horizontal activation bound. Deliberately wide: the cockpit tabs carry `hitSlop: 8`, so a tap that
  * lands slightly off-centre must never arm the pan and steal the tab press.
  */
 export const SESSION_LATERAL_SWIPE_ACTIVATION_OFFSET_PX = 12;

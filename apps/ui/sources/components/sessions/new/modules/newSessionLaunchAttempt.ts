@@ -99,15 +99,6 @@ export function adoptNewSessionLaunchAttemptCustody(
     };
 }
 
-export function markNewSessionLaunchAttemptSendingFirstTurn(
-    attempt: NewSessionLaunchAttempt,
-): NewSessionLaunchAttempt {
-    return {
-        ...attempt,
-        status: 'sending_first_turn',
-    };
-}
-
 export function markNewSessionLaunchAttemptSpawning(
     attempt: NewSessionLaunchAttempt,
 ): NewSessionLaunchAttempt {

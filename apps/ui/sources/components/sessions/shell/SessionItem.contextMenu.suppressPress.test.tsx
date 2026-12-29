@@ -154,10 +154,9 @@ installSessionShellCommonModuleMocks({
         return createStorageModuleStub({
             storage,
             getStorage: () => storage,
-            useHasUnreadMessages: () => false,
             useLocalSetting: (key: string) => key === 'devModeEnabled' ? localDevModeEnabled : null,
-            useSetting: (key: string) => key === 'sessionReplayEnabled',
-            useSettings: () => ({ sessionReplayEnabled: true }),
+            useSetting: () => false,
+            useSettings: () => ({}),
             useProfile: () => ({
                 id: 'u1',
                 timestamp: 0,

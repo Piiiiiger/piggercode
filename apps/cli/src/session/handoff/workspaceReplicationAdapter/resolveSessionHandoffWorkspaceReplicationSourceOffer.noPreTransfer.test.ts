@@ -7,46 +7,18 @@ import { describe, expect, it } from 'vitest';
 import type { MachineTransferChannel } from '@/machines/transfer/serverRoutedTransport';
 import type { WorkspaceReplicationTransfers } from '@/workspaces/replication/transport/workspaceReplicationTransfers';
 
-import type { WorkspaceManifest } from '@piggercode/protocol';
-
 import { resolveSessionHandoffWorkspaceReplicationSourceOffer } from './sessionHandoffWorkspaceReplicationAdapter';
 
 describe('resolveSessionHandoffWorkspaceReplicationSourceOffer (no pre-transfer)', () => {
   it('server_routed_stream returns null when no pre-transferred metadata is available', async () => {
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-handoff-offer-no-pretransfer-'));
     try {
-      const digest = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-      const manifest: WorkspaceManifest = {
-        entries: [
-          {
-            kind: 'file',
-            relativePath: 'README.md',
-            digest,
-            sizeBytes: 1,
-            executable: false,
-          },
-        ],
-      };
-      const offer = {
-        offerId: 'offer_1',
-        relationshipId: 'rel_1',
-        directionId: 'dir_1',
-        sourceFingerprint: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-        manifest,
-        blobIndex: [{ digest, sizeBytes: 1 }],
-      };
-
       const machineTransferChannel: MachineTransferChannel = {
         onEnvelope: () => () => {},
         sendEnvelope: () => {},
       };
 
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => offer,
-        publishDirectPeerBlobPack: () => [],
         requestDirectPeerBlobPackToFile: async () => {
           throw new Error('unexpected direct-peer blob-pack request during source-offer resolution');
         },
@@ -82,13 +54,6 @@ describe('resolveSessionHandoffWorkspaceReplicationSourceOffer (no pre-transfer)
       const digest = 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
 
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => {
-          throw new Error('unexpected server-routed source-offer request');
-        },
-        publishDirectPeerBlobPack: () => [],
         requestDirectPeerBlobPackToFile: async () => {
           throw new Error('unexpected direct-peer blob-pack request during source-offer resolution');
         },

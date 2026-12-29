@@ -270,7 +270,6 @@ installSessionShellCommonModuleMocks({
                     if (key === 'sessionTagsEnabled') return true;
                     return null;
                 },
-                useHasUnreadMessages: () => false,
                 useSession: () => null,
                 useProfile: () => STABLE_PROFILE,
                 useAllMachines: () => STABLE_EMPTY_MACHINES,
@@ -429,10 +428,6 @@ vi.mock('@/sync/domains/server/selection/serverSelectionResolution', () => ({
 
 vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
     useVisibleSessionListViewData: () => mockVisibleSessionListViewData,
-}));
-
-vi.mock('@/utils/system/requestReview', () => ({
-    requestReview: vi.fn(),
 }));
 
 vi.mock('./SessionItem', () => ({

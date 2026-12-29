@@ -52,11 +52,6 @@ describe('settings', () => {
             expect(settingsParse({})).toEqual(parsedSettingsDefaults);
         });
 
-        it('defaults Happier run instructions on while retaining an explicit false', () => {
-            expect(settingsParse({}).executionRunsGuidanceEnabled).toBe(true);
-            expect(settingsParse({ executionRunsGuidanceEnabled: false }).executionRunsGuidanceEnabled).toBe(false);
-        });
-
         it('defaults session list presentation to narrow agent logos with running sessions in the active color', () => {
             const settings = settingsParse({});
             expect((settings as any).sessionListDensity).toBe('narrow');
@@ -121,15 +116,6 @@ describe('settings', () => {
             });
         });
 
-        it('includes codingPromptBehaviorV1 by default', () => {
-            const settings = settingsParse({});
-            expect((settings as any).codingPromptBehaviorV1).toEqual({
-                v: 1,
-                sessionTitleUpdates: 'ongoing',
-                responseOptions: 'agent',
-            });
-        });
-
         it('includes promptInvocationsV1 by default', () => {
             const settings = settingsParse({});
             expect((settings as any).promptInvocationsV1).toEqual({
@@ -178,11 +164,11 @@ describe('settings', () => {
 
         it('should parse valid settings object', () => {
             const validSettings = {
-                viewInline: true
+                wrapLinesInDiffs: true
             };
             expect(settingsParse(validSettings)).toEqual({
                 ...parsedSettingsDefaults,
-                viewInline: true
+                wrapLinesInDiffs: true
             });
         });
 
@@ -206,30 +192,21 @@ describe('settings', () => {
 
         it('should ignore invalid field types and use defaults', () => {
             const invalidSettings = {
-                viewInline: 'not a boolean'
+                wrapLinesInDiffs: 'not a boolean'
             };
             expect(settingsParse(invalidSettings)).toEqual(parsedSettingsDefaults);
         });
 
-        it('keeps legacy gauge preferences and defaults an absent or invalid multi-selection', () => {
-            expect(settingsParse({ sessionProviderUsageGaugeWindowMode: 'weekly' })).toMatchObject({
-                sessionProviderUsageGaugeWindowMode: 'weekly', sessionProviderUsageGaugeWindowModes: null,
-            });
-            expect(settingsParse({ sessionProviderUsageGaugeWindowModes: [] }).sessionProviderUsageGaugeWindowModes).toBeNull();
-            expect(settingsParse({ sessionProviderUsageGaugeWindowModes: ['daily', 'weekly'] }).sessionProviderUsageGaugeWindowModes)
-                .toEqual(['daily', 'weekly']);
-        });
-
         it('should preserve unknown fields (loose schema)', () => {
             const settingsWithExtra = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 unknownField: 'some value',
                 anotherField: 123
             };
             const result = settingsParse(settingsWithExtra);
             expect(result).toEqual({
                 ...parsedSettingsDefaults,
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 unknownField: 'some value',
                 anotherField: 123
             });
@@ -237,17 +214,17 @@ describe('settings', () => {
 
         it('should handle partial settings and merge with defaults', () => {
             const partialSettings = {
-                viewInline: true
+                wrapLinesInDiffs: true
             };
             expect(settingsParse(partialSettings)).toEqual({
                 ...parsedSettingsDefaults,
-                viewInline: true
+                wrapLinesInDiffs: true
             });
         });
 
         it('should handle settings with null/undefined values', () => {
             const settingsWithNull = {
-                viewInline: null,
+                wrapLinesInDiffs: null,
                 someOtherField: undefined
             };
             expect(settingsParse(settingsWithNull)).toEqual({
@@ -258,7 +235,7 @@ describe('settings', () => {
 
         it('should handle nested objects as extra fields', () => {
             const settingsWithNested = {
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 image: {
                     url: 'http://example.com',
                     width: 100,
@@ -268,7 +245,7 @@ describe('settings', () => {
             const result = settingsParse(settingsWithNested);
             expect(result).toEqual({
                 ...parsedSettingsDefaults,
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 image: {
                     url: 'http://example.com',
                     width: 100,
@@ -368,12 +345,6 @@ describe('settings', () => {
             expect((parsed as any).schemaVersion).toBe(8);
         });
 
-        it('defaults alwaysShowContextSize to true', () => {
-            const parsed = settingsParse({});
-
-            expect(parsed.alwaysShowContextSize).toBe(true);
-        });
-
         it('parses account-synced keyboard shortcut settings without accepting malformed override entries', () => {
             const parsed = settingsParse({
                 keyboardShortcutsV2Enabled: true,
@@ -391,26 +362,6 @@ describe('settings', () => {
             expect(parsed.keyboardShortcutOverridesV1).toEqual({
                 'commandPalette.open': [{ binding: 'Mod+K' }],
             });
-        });
-
-        it('migrates alwaysShowContextSize=false to true for settings from older schema versions', () => {
-            const parsed = settingsParse({
-                schemaVersion: 6,
-                alwaysShowContextSize: false,
-            } as any);
-
-            expect(parsed.alwaysShowContextSize).toBe(true);
-            expect(parsed.schemaVersion).toBe(8);
-        });
-
-        it('keeps explicit alwaysShowContextSize=false when schemaVersion matches current (user intent)', () => {
-            const parsed = settingsParse({
-                schemaVersion: 8,
-                alwaysShowContextSize: false,
-            } as any);
-
-            expect(parsed.alwaysShowContextSize).toBe(false);
-            expect(parsed.schemaVersion).toBe(8);
         });
 
         it('migrates persisted old default avatar style to mesh gradient columns', () => {
@@ -569,7 +520,6 @@ describe('settings', () => {
             expect((parsed as any).scmCommitMessageGeneratorEnabled).toBe(true);
             expect((parsed as any).scmCommitMessageGeneratorBackendId).toBe(DEFAULT_AGENT_ID);
             expect((parsed as any).scmCommitMessageGeneratorInstructions).toBe('');
-            expect((parsed as any).scmIncludeCoAuthoredBy).toBe(false);
         });
 
         it('defaults actions settings', () => {
@@ -636,7 +586,6 @@ describe('settings', () => {
             expect((parsed as any).filesDiffReviewCommentsInlineVirtualizationLineThreshold).toBeGreaterThan(0);
             expect((parsed as any).filesDiffReviewCommentsInlineVirtualizationLineThreshold)
                 .toBeLessThanOrEqual((parsed as any).filesDiffInlineVirtualizationLineThreshold);
-            expect((parsed as any).filesChangedFilesRowDensity).toBe('comfortable');
             expect((parsed as any).filesDiffFoldingEnabled).toBe(true);
             expect((parsed as any).filesDiffFoldingContextThreshold).toBeGreaterThan(0);
             expect((parsed as any).filesDiffFoldingContextRadius).toBeGreaterThan(0);
@@ -654,75 +603,37 @@ describe('settings', () => {
             expect((parsed as any).filesEditorMaxFileBytes).toBeGreaterThan(0);
         });
 
-        it('defaults permission mode apply timing to immediate', () => {
-            const parsed = settingsParse({} as any);
-            expect((parsed as any).sessionPermissionModeApplyTiming).toBe('immediate');
-        });
-
         it('defaults agent input history scope to perSession', () => {
             const parsed = settingsParse({} as any);
             expect((parsed as any).agentInputHistoryScope).toBe('perSession');
         });
 
-        // Replay is the only fork strategy an Agent without native fork support
-        // has, so leaving it off by default removed the fork affordance
-        // entirely for those Agents. It is a product decision, pinned here.
-        it('defaults app-level replay resume settings', () => {
-            const parsed = settingsParse({} as any);
-            expect((parsed as any).sessionReplayEnabled).toBe(true);
-            expect((parsed as any).sessionReplayStrategy).toBe('recent_messages');
-            expect((parsed as any).sessionReplayRecentMessagesCount).toBeGreaterThan(0);
-            expect((parsed as any).sessionReplaySummaryRunnerV1).toBe(null);
+        it('has no settings of the removed chat view and leaves alone what an older version stored', () => {
+            // The CLI still reads some of these from the stored account settings.
+            const stored = {
+                codingPromptBehaviorV1: { v: 1, sessionTitleUpdates: 'initial', responseOptions: 'disabled' },
+                executionRunsNotifyParentOnCompletionDefault: true,
+                scmIncludeCoAuthoredBy: true,
+                sessionComposerRememberBannerVisibility: true,
+                sessionListSeparateBackgroundWork: true,
+                sessionReplayMaxSeedChars: 5_000,
+                sessionThinkingDisplayMode: 'hidden',
+                transcriptScrollPinEnabled: false,
+            };
+            for (const key of Object.keys(stored)) expect(settingsParse({})).not.toHaveProperty(key);
+            expect(settingsParse({ ...stored, schemaVersion: 3 } as any)).toMatchObject(stored);
         });
 
-        it('defaults session message sending to server pending queue mode', () => {
-            const parsed = settingsParse({} as any);
-            expect((parsed as any).sessionMessageSendMode).toBe('server_pending');
-        });
+        it('has no voice settings of its own and leaves alone what an older version stored', () => {
+            expect(settingsParse({} as any)).not.toHaveProperty('voice');
 
-        it('defaults voice settings', () => {
-            const parsed = settingsParse({} as any);
-            expect((parsed as any).voice.providerId).toBe('realtime_elevenlabs');
-
-            expect((parsed as any).voice.privacy.shareSessionSummary).toBe(true);
-            expect((parsed as any).voice.privacy.shareRecentMessages).toBe(true);
-            expect((parsed as any).voice.privacy.recentMessagesCount).toBe(3);
-            expect((parsed as any).voice.privacy.shareToolNames).toBe(true);
-            expect((parsed as any).voice.privacy.sharePermissionRequests).toBe(true);
-            expect((parsed as any).voice.privacy.shareFilePaths).toBe(false);
-            expect((parsed as any).voice.privacy.shareToolArgs).toBe(false);
-
-            expect((parsed as any).voice.adapters.local_conversation.conversationMode).toBe('direct_session');
-            expect((parsed as any).voice.adapters.local_conversation.agent.backend).toBe('daemon');
-            expect((parsed as any).voice.adapters.local_conversation.handsFree.enabled).toBe(false);
-            expect((parsed as any).voice.adapters.local_conversation.handsFree.endpointing.silenceMs).toBe(5000);
-            expect((parsed as any).voice.adapters.local_conversation.handsFree.endpointing.minSpeechMs).toBe(1000);
-            expect((parsed as any).voice.adapters.local_conversation.tts.bargeInEnabled).toBe(true);
-            expect((parsed as any).voice.adapters.local_conversation.agent.permissionPolicy).toBe('read_only');
-            expect((parsed as any).voice.adapters.local_conversation.agent.idleTtlSeconds).toBe(1800);
-            expect((parsed as any).voice.adapters.local_conversation.agent.chatModelSource).toBe('custom');
-            expect((parsed as any).voice.adapters.local_conversation.agent.chatModelId).toBe('default');
-            expect((parsed as any).voice.adapters.local_conversation.agent.commitModelSource).toBe('chat');
-            expect((parsed as any).voice.adapters.local_conversation.streaming.enabled).toBe(true);
-            expect((parsed as any).voice.adapters.local_conversation.streaming.ttsEnabled).toBe(true);
-            expect((parsed as any).voice.adapters.local_conversation.streaming.ttsChunkChars).toBe(200);
-            expect((parsed as any).voice.adapters.local_conversation.agent.verbosity).toBe('short');
-        });
-
-        it('does not mutate voice defaults while parsing a partial voice config', () => {
-            const parsed1 = settingsParse({
-                voice: {
-                    privacy: {
-                        shareFilePaths: true,
-                    },
-                },
-            } as any);
-            // Privacy hardening: shareFilePaths is forced off even if persisted true.
-            expect((parsed1 as any).voice.privacy.shareFilePaths).toBe(false);
-
-            const parsed2 = settingsParse({} as any);
-            // Defaults must remain stable across calls.
-            expect((parsed2 as any).voice.privacy.shareFilePaths).toBe(false);
+            const voice = {
+                providerId: 'local_direct',
+                privacy: { shareFilePaths: true, recentMessagesCount: 'many' },
+                adapters: { realtime_elevenlabs: { byo: { agentId: 'agent_1' } } },
+            };
+            const parsed = settingsParse({ voice, commandPaletteEnabled: true, wrapLinesInDiffs: true } as any);
+            expect(parsed).toMatchObject({ voice, commandPaletteEnabled: true, wrapLinesInDiffs: true });
         });
 
         it('defaults server-selection settings', () => {
@@ -803,14 +714,6 @@ describe('settings', () => {
             expect((parsed as any).activeServerTargetId).toBeUndefined();
         });
 
-        it('migrates legacy sessionBusySteerSendPolicy=queue_for_review to server_pending', () => {
-            const parsed = settingsParse({
-                schemaVersion: 2,
-                sessionBusySteerSendPolicy: 'queue_for_review',
-            } as any);
-            expect((parsed as any).sessionBusySteerSendPolicy).toBe('server_pending');
-        });
-
         it('migrates legacy groupInactiveSessionsByProject into sessionListInactiveGroupingV1 when missing', () => {
             const parsed = settingsParse({
                 groupInactiveSessionsByProject: true,
@@ -859,12 +762,6 @@ describe('settings', () => {
             expect((parsed as any).sessionListWorkingPlacementModeV1).toBe('off');
         });
 
-        it('defaults separate background work grouping to disabled', () => {
-            const parsed = settingsParse({});
-
-            expect((parsed as any).sessionListSeparateBackgroundWork).toBe(false);
-        });
-
         it('parses session list attention placement when set to the global section', () => {
             const parsed = settingsParse({
                 sessionListAttentionPromotionModeV1: 'global',
@@ -881,14 +778,6 @@ describe('settings', () => {
             expect((parsed as any).sessionListWorkingPlacementModeV1).toBe('global');
         });
 
-        it('parses separate background work grouping when enabled', () => {
-            const parsed = settingsParse({
-                sessionListSeparateBackgroundWork: true,
-            } as any);
-
-            expect((parsed as any).sessionListSeparateBackgroundWork).toBe(true);
-        });
-
         it('parses session list attention placement when set to current groups', () => {
             const parsed = settingsParse({
                 sessionListAttentionPromotionModeV1: 'withinGroups',
@@ -903,23 +792,6 @@ describe('settings', () => {
             } as any);
 
             expect((parsed as any).sessionListWorkingPlacementModeV1).toBe('withinGroups');
-        });
-
-        it('parses new-session persistence defaults', () => {
-            const parsed = settingsParse({
-                newSessionDefaultPersistenceModeV1: 'direct',
-                newSessionDefaultPersistenceModeByTargetKeyV1: {
-                    [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: 'direct',
-                    [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: 'persisted',
-                    invalid: 'nope',
-                },
-            } as any);
-
-            expect((parsed as any).newSessionDefaultPersistenceModeV1).toBe('direct');
-            expect((parsed as any).newSessionDefaultPersistenceModeByTargetKeyV1).toEqual({
-                [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: 'direct',
-                [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: 'persisted',
-            });
         });
 
         it('parses favorite backend targets and the last new-session picker view', () => {
@@ -1027,222 +899,87 @@ describe('settings', () => {
                 updatedAt: 2,
             };
             const parsed = settingsParse({
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 secrets: [validSecret, invalidSecret],
             } as any);
 
-            expect(parsed.viewInline).toBe(true);
+            expect(parsed.wrapLinesInDiffs).toBe(true);
             expect(parsed.secrets).toEqual([validSecret]);
         });
 
-        it('should keep valid execution runs guidance entries when one entry is invalid', () => {
-            const parsed = settingsParse({
-                viewInline: true,
-                executionRunsGuidanceEntries: [
-                    {
-                        id: 'rule-1',
-                        description: 'Prefer Claude for UI work',
-                        enabled: true,
-                        suggestedBackendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-                        suggestedModelId: 'claude-sonnet-4-5',
-                        suggestedIntent: 'delegate',
-                    },
-                    {
-                        id: 'rule-2',
-                        description: 'Invalid backend id should be dropped',
-                        enabled: true,
-                        suggestedBackendTarget: { kind: 'builtInAgent', agentId: 'not-a-real-agent' },
-                    },
-                ],
-            } as any);
-
-            expect(parsed.viewInline).toBe(true);
-            expect(parsed.executionRunsGuidanceEntries).toEqual([
-                expect.objectContaining({
-                    id: 'rule-1',
-                    description: 'Prefer Claude for UI work',
-                    suggestedBackendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-                    suggestedModelId: 'claude-sonnet-4-5',
-                    suggestedIntent: 'delegate',
-                }),
-            ]);
-        });
-
-        it('defaults transcript grouping settings', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).transcriptGroupingMode).toBe('turns');
-            expect((parsed as any).transcriptGroupToolCalls).toBe(true);
-            expect((parsed as any).transcriptTurnToolCallsGroupStrategy).toBe('consecutive_tools');
-            expect((parsed as any).transcriptToolCallsCollapsedPreviewCount).toBe(3);
-            expect((parsed as any).transcriptToolCallsGroupShowBackground).toBe(true);
-            expect((parsed as any).transcriptMessageTimestampDisplayMode).toBe('hover_web_hidden_mobile');
-            expect((parsed as any).transcriptMessageTimestampsEnabled).toBeUndefined();
-            expect((parsed as any).transcriptTurnGroupToolCalls).toBeUndefined();
-            expect((parsed as any).transcriptTurnToolCallsCollapsedPreviewCount).toBeUndefined();
-            expect((parsed as any).transcriptTurnToolCallsGroupShowBackground).toBeUndefined();
-        });
-
-        it('preserves consecutive tool-call grouping across schema migrations', () => {
-            expect((settingsParse({
-                schemaVersion: 8,
-                transcriptTurnToolCallsGroupStrategy: 'consecutive_tools',
-            }) as any).transcriptTurnToolCallsGroupStrategy).toBe('consecutive_tools');
-
-            expect((settingsParse({
-                transcriptTurnToolCallsGroupStrategy: 'consecutive_tools',
-            }) as any).transcriptTurnToolCallsGroupStrategy).toBe('consecutive_tools');
-        });
-
-        it('migrates the legacy transcript timestamp toggle to the display mode setting', () => {
-            expect((settingsParse({ transcriptMessageTimestampsEnabled: true }) as any).transcriptMessageTimestampDisplayMode).toBe('always');
-            expect((settingsParse({ transcriptMessageTimestampsEnabled: false }) as any).transcriptMessageTimestampDisplayMode).toBe('hover_web_hidden_mobile');
-            expect((settingsParse({ transcriptMessageTimestampDisplayMode: 'never', transcriptMessageTimestampsEnabled: true }) as any).transcriptMessageTimestampDisplayMode).toBe('never');
-        });
-
-        it('defaults thinking to inline (summary)', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).sessionThinkingDisplayMode).toBe('inline');
-            expect((parsed as any).sessionThinkingInlinePresentation).toBe('summary');
-            expect((parsed as any).sessionThinkingInlineChrome).toBe('plain');
-        });
-
-        it('migrates pre-v4 inline thinking to inline (full) when no inline presentation is set', () => {
-            const parsed = settingsParse({ schemaVersion: 3, sessionThinkingDisplayMode: 'inline' } as any);
-            expect((parsed as any).schemaVersion).toBeGreaterThanOrEqual(4);
-            expect((parsed as any).sessionThinkingDisplayMode).toBe('inline');
-            expect((parsed as any).sessionThinkingInlinePresentation).toBe('full');
-        });
-
-        it('does not override explicit sessionThinkingInlinePresentation in pre-v4 settings', () => {
-            const parsed = settingsParse({ schemaVersion: 3, sessionThinkingDisplayMode: 'inline', sessionThinkingInlinePresentation: 'summary' } as any);
-            expect((parsed as any).sessionThinkingInlinePresentation).toBe('summary');
-        });
-
-        it('migrates pre-v5 settings to preserve inline thinking chrome (defaults legacy users to card)', () => {
-            const parsed = settingsParse({ schemaVersion: 4, sessionThinkingDisplayMode: 'inline' } as any);
-            expect((parsed as any).schemaVersion).toBeGreaterThanOrEqual(5);
-            expect((parsed as any).sessionThinkingInlineChrome).toBe('card');
-        });
-
-        it('does not override explicit sessionThinkingInlineChrome in pre-v5 settings', () => {
-            const parsed = settingsParse({ schemaVersion: 4, sessionThinkingInlineChrome: 'plain' } as any);
-            expect((parsed as any).sessionThinkingInlineChrome).toBe('plain');
-        });
-
-        it('defaults tool timeline chrome settings', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).toolViewTimelineChromeMode).toBe('activity_feed');
-            expect((parsed as any).toolViewTimelineFeedDefaultExpanded).toBe(false);
-            expect((parsed as any).toolViewTimelineFeedTapAction).toBeUndefined();
-            expect((parsed as any).toolViewTimelineDensity).toBeUndefined();
-            expect((parsed as any).toolViewDetailLevelDefault).toBe('default');
-            expect((parsed as any).toolViewTapAction).toBe('expand');
-            expect((parsed as any).toolViewExpandedDetailLevelDefault).toBe('default');
-        });
-
-        it('preserves legacy toolViewTimelineDensity as an unknown key (ignored by rendering)', () => {
-            const parsed = settingsParse({ toolViewTimelineDensity: 'compact' } as any);
-            expect((parsed as any).toolViewTimelineDensity).toBe('compact');
-        });
-
-        it('defaults transcript motion settings', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).transcriptMotionPreset).toBe('subtle');
-            expect((parsed as any).transcriptMotionFreshnessMs).toBe(60_000);
-            expect((parsed as any).transcriptAnimateNewItemsEnabled).toBe(true);
-            expect((parsed as any).transcriptAnimateToolExpandCollapseEnabled).toBe(true);
-            expect((parsed as any).transcriptAnimateToolExpandCollapseFreshOnly).toBe(true);
-            expect((parsed as any).transcriptAnimateThinkingEnabled).toBe(true);
-        });
-
-        it('defaults transcript scroll pin settings', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).transcriptScrollPinEnabled).toBe(true);
-            expect((parsed as any).transcriptScrollPinOffsetThresholdPx).toBe(72);
-            expect((parsed as any).transcriptScrollAutoFollowWhenPinned).toBe(true);
-            expect((parsed as any).transcriptScrollJumpToBottomEnabled).toBe(true);
-            expect((parsed as any).transcriptScrollJumpToBottomMinNewCount).toBe(1);
-            expect((parsed as any).transcriptScrollJumpToBottomRevealViewportRatio).toBe(0.4);
-            expect((parsed as any).transcriptScrollJumpToBottomAnimateScroll).toBe(true);
-        });
-
-        it('defaults permission prompt surface settings', () => {
-            const parsed = settingsParse({});
-            expect((parsed as any).permissionPromptSurface).toBe('composer');
-        });
     });
 
     describe('applySettings', () => {
         it('should apply delta to existing settings', () => {
             const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient' });
-            const delta: Partial<Settings> = { viewInline: true };
+            const delta: Partial<Settings> = { wrapLinesInDiffs: true };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...currentSettings,
                 schemaVersion: 1, // Preserved from currentSettings
-                viewInline: true,
+                wrapLinesInDiffs: true,
             });
         });
 
         it('should merge with defaults', () => {
-            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', viewInline: true });
+            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', wrapLinesInDiffs: true });
             const delta: Partial<Settings> = {};
             expect(applySettings(currentSettings, delta)).toEqual(currentSettings);
         });
 
         it('should override existing values with delta', () => {
-            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', viewInline: true });
-            const delta: Partial<Settings> = { viewInline: false };
+            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', wrapLinesInDiffs: true });
+            const delta: Partial<Settings> = { wrapLinesInDiffs: false };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...currentSettings,
-                viewInline: false
+                wrapLinesInDiffs: false
             });
         });
 
         it('should handle empty delta', () => {
-            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', viewInline: true });
+            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', wrapLinesInDiffs: true });
             expect(applySettings(currentSettings, {})).toEqual(currentSettings);
         });
 
         it('should handle extra fields in current settings', () => {
             const currentSettings: any = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 extraField: 'value'
             };
             const delta: Partial<Settings> = {
-                viewInline: false
+                wrapLinesInDiffs: false
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...settingsDefaults,
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 extraField: 'value'
             });
         });
 
         it('should handle extra fields in delta', () => {
-            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', viewInline: true });
+            const currentSettings = makeSettings({ schemaVersion: 1, avatarStyle: 'gradient', wrapLinesInDiffs: true });
             const delta: any = {
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 newField: 'new value'
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...currentSettings,
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 newField: 'new value'
             });
         });
 
         it('should preserve unknown fields from both current and delta', () => {
             const currentSettings: any = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 existingExtra: 'keep me'
             };
             const delta: any = {
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 newExtra: 'add me'
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...settingsDefaults,
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 existingExtra: 'keep me',
                 newExtra: 'add me'
             });
@@ -1254,7 +991,6 @@ describe('settings', () => {
             expect(settingsDefaults.schemaVersion).toBe(8);
             expect(settingsDefaults.experiments).toBe(false);
             expect(settingsDefaults.avatarStyle).toBe('meshGradientColumns');
-            expect(settingsDefaults.alwaysShowContextSize).toBe(true);
             expect(settingsDefaults.backendEnabledByTargetKey).toMatchObject({
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: true,
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: true,
@@ -1262,22 +998,10 @@ describe('settings', () => {
             expect((settingsDefaults as any).profileEnabledById).toEqual({});
             expect((settingsDefaults as any).backendCliSourcePreferenceById).toEqual({});
             expect(settingsDefaults.codexBackendMode).toBe('appServer');
-            expect(settingsDefaults.sessionReplayMaxSeedChars).toBe(120_000);
-            expect(settingsDefaults.sessionMessageSendMode).toBe('server_pending');
-            expect(settingsDefaults.sessionInactiveResumePolicy).toBe('online_only');
-            expect((settingsDefaults as any).sessionPendingQueueDrainMode).toBe('one_at_a_time');
-            expect((settingsDefaults as any).sessionPendingQueueDeliveryTiming).toBe('after_foreground_ready');
             expect(settingsDefaults.sessionDefaultPermissionModeByTargetKey).toMatchObject({
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: 'default',
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: 'default',
             });
-            expect(settingsDefaults.toolViewDetailLevelDefault).toBe('default');
-            expect(settingsDefaults.toolViewDetailLevelDefaultLocalControl).toBe('title');
-            expect(settingsDefaults.toolViewDetailLevelByToolName).toEqual({});
-            expect((settingsDefaults as any).toolViewTapAction).toBe('expand');
-            expect((settingsDefaults as any).toolViewExpandedDetailLevelDefault).toBe('default');
-            expect((settingsDefaults as any).toolViewExpandedDetailLevelByToolName).toEqual({});
-            expect(settingsDefaults.toolViewShowDebugByDefault).toBe(false);
             expect(settingsDefaults.terminalConnectLegacySecretExportEnabled).toBe(false);
             expect((settingsDefaults as any).connectedServicesDefaultProfileByServiceId).toEqual({});
             expect((settingsDefaults as any).connectedServicesProfileLabelByKey).toEqual({});
@@ -1422,19 +1146,19 @@ describe('settings', () => {
 
         it('should handle settings from newer version (extra fields)', () => {
             const newVersionSettings = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 futureFeature: 'some value',
                 anotherNewField: { complex: 'object' }
             };
             const parsed = settingsParse(newVersionSettings);
-            expect(parsed.viewInline).toBe(true);
+            expect(parsed.wrapLinesInDiffs).toBe(true);
             expect((parsed as any).futureFeature).toBe('some value');
             expect((parsed as any).anotherNewField).toEqual({ complex: 'object' });
         });
 
         it('should preserve unknown fields when applying changes (but drop deprecated session-only tool view keys)', () => {
             const settingsWithFutureFields: any = {
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 futureField1: 'value1',
                 futureField2: 42,
                 toolViewDetailLevelDefaultActivityFeed: 'title',
@@ -1442,12 +1166,12 @@ describe('settings', () => {
                 toolViewCardDensity: 'compact',
             };
             const delta: Partial<Settings> = {
-                viewInline: true
+                wrapLinesInDiffs: true
             };
             const result = applySettings(settingsWithFutureFields, delta);
             expect(result).toEqual({
                 ...settingsDefaults,
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 futureField1: 'value1',
                 futureField2: 42,
             });
@@ -1456,7 +1180,7 @@ describe('settings', () => {
 
     describe('edge cases', () => {
         it('should handle circular references gracefully', () => {
-            const circular: any = { viewInline: true };
+            const circular: any = { wrapLinesInDiffs: true };
             circular.self = circular;
 
             // Should not throw and should return defaults due to parse error
@@ -1464,24 +1188,24 @@ describe('settings', () => {
         });
 
         it('should handle very large objects', () => {
-            const largeSettings: any = { viewInline: true };
+            const largeSettings: any = { wrapLinesInDiffs: true };
             for (let i = 0; i < 1000; i++) {
                 largeSettings[`field${i}`] = `value${i}`;
             }
             const parsed = settingsParse(largeSettings);
-            expect(parsed.viewInline).toBe(true);
+            expect(parsed.wrapLinesInDiffs).toBe(true);
             expect(Object.keys(parsed).length).toBeGreaterThan(1000);
         });
 
         it('should handle settings with prototype pollution attempts', () => {
             const maliciousSettings = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 '__proto__': { evil: true },
                 'constructor': { prototype: { evil: true } },
                 'prototype': { evil: true },
             };
             const parsed = settingsParse(maliciousSettings);
-            expect(parsed.viewInline).toBe(true);
+            expect(parsed.wrapLinesInDiffs).toBe(true);
             expect(Object.prototype.hasOwnProperty.call(parsed, '__proto__')).toBe(false);
             expect(Object.prototype.hasOwnProperty.call(parsed, 'constructor')).toBe(false);
             expect(Object.prototype.hasOwnProperty.call(parsed, 'prototype')).toBe(false);
@@ -1661,13 +1385,6 @@ describe('settings', () => {
 
     // Voice settings intentionally do not migrate legacy flat voice keys.
 
-    describe('voice privacy settings', () => {
-        it('forces voice.privacy.shareToolArgs to false even if persisted true', () => {
-            const parsed = settingsParse({ voice: { privacy: { shareToolArgs: true } } } as any);
-            expect((parsed as any).voice.privacy.shareToolArgs).toBe(false);
-        });
-    });
-
     describe('version-mismatch scenario (bug fix)', () => {
         it('should preserve pending changes when merging server settings', () => {
             // Simulates the bug scenario:
@@ -1679,7 +1396,7 @@ describe('settings', () => {
             const serverSettings: Partial<Settings> = {
                 // Server settings from another device (version 11)
                 // Missing useEnhancedSessionWizard because other device doesn't have it
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 profiles: [makeProfile({ id: 'server-profile', name: 'Server Profile', createdAt: Date.now(), updatedAt: Date.now() })]
             };
 
@@ -1701,12 +1418,12 @@ describe('settings', () => {
             // CRITICAL: Pending changes should override defaults
             expect(mergedSettings.useEnhancedSessionWizard).toBe(true);
             expect(mergedSettings.profiles).toEqual(pendingChanges.profiles);
-            expect(mergedSettings.viewInline).toBe(true); // Preserved from server
+            expect(mergedSettings.wrapLinesInDiffs).toBe(true); // Preserved from server
         });
 
         it('should handle multiple pending changes during version-mismatch', () => {
             const serverSettings = settingsParse({
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 experiments: false
             });
 
@@ -1720,7 +1437,7 @@ describe('settings', () => {
 
             expect(merged.useEnhancedSessionWizard).toBe(true);
             expect(merged.experiments).toBe(true);
-            expect(merged.viewInline).toBe(false); // From server
+            expect(merged.wrapLinesInDiffs).toBe(false); // From server
         });
 
         it('should handle empty server settings (server reset scenario)', () => {
@@ -1735,7 +1452,7 @@ describe('settings', () => {
             // Pending change should override default
             expect(merged.useEnhancedSessionWizard).toBe(true);
             // Other fields use defaults
-            expect(merged.viewInline).toBe(false);
+            expect(merged.wrapLinesInDiffs).toBe(false);
         });
 
         it('should preserve user flag when server lacks field', () => {
@@ -1743,7 +1460,7 @@ describe('settings', () => {
             // Server has old settings without useEnhancedSessionWizard
             const serverSettings = settingsParse({
                 schemaVersion: 1,
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 // useEnhancedSessionWizard: NOT PRESENT
             });
 
@@ -1765,7 +1482,7 @@ describe('settings', () => {
 
             // Initial state from server
             const serverSettings = settingsParse({
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 experiments: false
             });
 
@@ -1789,7 +1506,7 @@ describe('settings', () => {
             expect(profiles).toHaveLength(1);
             expect(profiles[0]?.id).toBe('test-profile');
             // Server settings preserved
-            expect(merged.viewInline).toBe(false);
+            expect(merged.wrapLinesInDiffs).toBe(false);
             expect(merged.experiments).toBe(false);
         });
 
@@ -1850,7 +1567,7 @@ describe('settings', () => {
         it('should handle server settings with extra fields + pending changes', () => {
             // Server has newer schema version with new fields
             const serverSettings = settingsParse({
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 futureFeature: 'some value',  // Field this device doesn't know about
                 anotherNewField: 123
             });
@@ -1866,7 +1583,7 @@ describe('settings', () => {
             expect(merged.useEnhancedSessionWizard).toBe(true);
             expect(merged.experiments).toBe(true);
             // Server fields preserved
-            expect(merged.viewInline).toBe(true);
+            expect(merged.wrapLinesInDiffs).toBe(true);
             expect((merged as any).futureFeature).toBe('some value');
             expect((merged as any).anotherNewField).toBe(123);
         });
@@ -1874,7 +1591,7 @@ describe('settings', () => {
         it('should handle empty pending (no local changes)', () => {
             const serverSettings = settingsParse({
                 useEnhancedSessionWizard: true,
-                viewInline: true
+                wrapLinesInDiffs: true
             });
 
             const pendingChanges: Partial<Settings> = {};
@@ -1887,24 +1604,24 @@ describe('settings', () => {
 
         it('should handle delta overriding multiple server fields', () => {
             const serverSettings = settingsParse({
-                viewInline: false,
+                wrapLinesInDiffs: false,
                 experiments: false,
                 useEnhancedSessionWizard: false,
-                analyticsOptOut: false
+                useMachinePickerSearch: false
             });
 
             const pendingChanges: Partial<Settings> = {
-                viewInline: true,
+                wrapLinesInDiffs: true,
                 useEnhancedSessionWizard: true,
-                analyticsOptOut: true
+                useMachinePickerSearch: true
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
 
             // All pending changes applied
-            expect(merged.viewInline).toBe(true);
+            expect(merged.wrapLinesInDiffs).toBe(true);
             expect(merged.useEnhancedSessionWizard).toBe(true);
-            expect(merged.analyticsOptOut).toBe(true);
+            expect(merged.useMachinePickerSearch).toBe(true);
             // Un-changed field from server
             expect(merged.experiments).toBe(false);
         });

@@ -1,6 +1,6 @@
 import { deriveManagedConnectionReason } from './managedConnectionEvents.js';
 import { computeManagedConnectionBackoffMs } from './reconnectBackoff.js';
-import type { ManagedConnectionState, ManagedProbeReportScope, ReadinessProbeResult } from './managedConnectionTypes.js';
+import type { ManagedProbeReportScope, ReadinessProbeResult } from './managedConnectionTypes.js';
 import type {
   ManagedEndpointFailureReport,
   ManagedEndpointSupervisor,
@@ -215,42 +215,6 @@ export function createManagedEndpointSupervisor(config: ManagedEndpointSuperviso
     scheduleProbe(nextAttempt, delayMs, probe);
   }
 
-  async function waitUntilOnline(params?: Readonly<{ timeoutMs?: number }>): Promise<void> {
-    if (state.phase === 'online') return;
-    if (state.phase === 'auth_failed') {
-      throw new Error('Endpoint auth failed');
-    }
-    const timeoutMs = params?.timeoutMs;
-
-    await new Promise<void>((resolve, reject) => {
-      const timeout =
-        typeof timeoutMs === 'number'
-          ? setTimeout(() => {
-              cleanup();
-              reject(new Error('Timed out waiting for endpoint online'));
-            }, Math.max(0, timeoutMs))
-          : null;
-
-      let unsubscribe = () => {};
-      unsubscribe = subscribe((s) => {
-        if (s.phase === 'online') {
-          cleanup();
-          resolve();
-          return;
-        }
-        if (s.phase === 'auth_failed') {
-          cleanup();
-          reject(new Error('Endpoint auth failed'));
-        }
-      });
-
-      function cleanup() {
-        unsubscribe();
-        if (timeout) clearTimeout(timeout);
-      }
-    });
-  }
-
   function subscribe(listener: (state: ManagedEndpointSupervisorState) => void): () => void {
     listeners.add(listener);
     listener(state);
@@ -304,7 +268,6 @@ export function createManagedEndpointSupervisor(config: ManagedEndpointSuperviso
     reportFailure,
     reportProbeResult,
     captureProbeReportScope,
-    waitUntilOnline,
     getState(): ManagedEndpointSupervisorState {
       return state;
     },

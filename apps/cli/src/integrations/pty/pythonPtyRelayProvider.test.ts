@@ -1,8 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { spawn as spawnChildProcess } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
+
+import { withTempDir } from '@/testkit/fs/tempDir';
+import { skipWithout } from '@/testkit/machineNeeds';
 
 import type { PtySpawnParams } from './ptyProvider';
 import {
@@ -10,6 +15,9 @@ import {
   createPythonPtyRelayProvider,
   resolvePythonPtyRelayExecutable,
 } from './pythonPtyRelayProvider';
+
+const pythonExecutable = resolvePythonPtyRelayExecutable();
+const withoutPython = process.platform === 'win32' || skipWithout({ python3: pythonExecutable !== null });
 
 function createFakeChildProcess(): ChildProcessWithoutNullStreams {
   const stdout = new EventEmitter();
@@ -51,26 +59,7 @@ describe('buildPythonPtyRelaySpawnCommand', () => {
     expect(invocation.args.slice(3)).toEqual(['--', '/bin/zsh', '-l']);
   });
 
-  it('writes PTY and pipe buffers with retry loops for partial POSIX writes', () => {
-    const invocation = buildPythonPtyRelaySpawnCommand({
-      pythonExecutable: '/usr/bin/python3',
-      file: '/bin/zsh',
-      args: ['-l'],
-    });
-    const relaySource = String(invocation.args[2]);
-
-    expect(relaySource).toContain('def _write_all');
-    expect(relaySource).toContain('_write_all(stdout_fd, data)');
-    expect(relaySource).toContain('_write_all(master_fd, data)');
-  });
-
-  const pythonExecutable = resolvePythonPtyRelayExecutable({
-    platform: process.platform,
-    env: process.env,
-  });
-  const itIfPythonRelayCanRun = pythonExecutable ? it : it.skip;
-
-  itIfPythonRelayCanRun('terminates the child process when relay stdin closes', async () => {
+  it.skipIf(withoutPython)('terminates the child process when relay stdin closes', async () => {
     const invocation = buildPythonPtyRelaySpawnCommand({
       pythonExecutable: pythonExecutable!,
       file: pythonExecutable!,
@@ -97,7 +86,7 @@ describe('buildPythonPtyRelaySpawnCommand', () => {
     }
   }, 5_000);
 
-  itIfPythonRelayCanRun('creates a controlling terminal for the child process', async () => {
+  it.skipIf(withoutPython)('creates a controlling terminal for the child process', async () => {
     const childScript = [
       'import os, sys',
       'try:',
@@ -136,10 +125,42 @@ describe('buildPythonPtyRelaySpawnCommand', () => {
   }, 5_000);
 });
 
-describe('createPythonPtyRelayProvider', () => {
-  const pythonExecutable = resolvePythonPtyRelayExecutable();
+describe.skipIf(process.platform === 'win32')('which Python the helper runs with', () => {
+  /** A PATH of folders of its own, and the answer `xcode-select -p` would give. */
+  async function search(params: Readonly<{ developerTools: 'installed' | 'removed' | 'never installed'; homebrew: boolean }>) {
+    return await withTempDir('piggercode-python-', async (dir) => {
+      const put = (path: string) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, '#!/bin/sh\n', { encoding: 'utf8', mode: 0o755 });
+        return path;
+      };
+      const standIn = put(join(dir, 'usr', 'bin', 'python3'));
+      const homebrew = join(dir, 'homebrew', 'bin', 'python3');
+      if (params.homebrew) put(homebrew);
+      const developerDir = join(dir, 'CommandLineTools');
+      if (params.developerTools === 'installed') put(join(developerDir, 'usr', 'bin', 'python3'));
+      const found = resolvePythonPtyRelayExecutable({
+        platform: 'darwin',
+        env: { PATH: [dirname(standIn), dirname(homebrew)].join(':') },
+        appleStandIn: standIn,
+        readAppleDeveloperDir: () => (params.developerTools === 'never installed' ? null : developerDir),
+      });
+      return found === standIn ? 'Apple\'s' : found === homebrew ? 'Homebrew\'s' : found;
+    });
+  }
 
-  it.skipIf(!pythonExecutable).each([
+  it.each([
+    { developerTools: 'installed', homebrew: true, uses: 'Apple\'s' },
+    { developerTools: 'removed', homebrew: true, uses: 'Homebrew\'s' },
+    { developerTools: 'never installed', homebrew: true, uses: 'Homebrew\'s' },
+    { developerTools: 'never installed', homebrew: false, uses: null },
+  ] as const)('on a Mac with Apple\'s developer tools $developerTools and Homebrew: $homebrew is $uses', async ({ developerTools, homebrew, uses }) => {
+    expect(await search({ developerTools, homebrew })).toBe(uses);
+  });
+});
+
+describe('createPythonPtyRelayProvider', () => {
+  it.skipIf(withoutPython).each([
     { name: 'xterm-256color', inheritedTerm: undefined, expectedTerm: 'xterm-256color' },
     { name: 'vt100', inheritedTerm: 'dumb', expectedTerm: 'vt100' },
     { name: undefined, inheritedTerm: 'vt100', expectedTerm: 'vt100' },
@@ -205,7 +226,7 @@ describe('createPythonPtyRelayProvider', () => {
         stdio: 'pipe',
       },
     );
-    expect(fakeChild.stdin.write).toHaveBeenCalledWith('hello');
+    expect(fakeChild.stdin.write).toHaveBeenCalledWith('\u001ePIGGERCODE_PTY_WRITE aGVsbG8=\n');
     expect(onData).toHaveBeenNthCalledWith(1, 'out');
     expect(onData).toHaveBeenNthCalledWith(2, 'err');
     expect(onData).toHaveBeenNthCalledWith(3, 'tail');

@@ -55,7 +55,8 @@ describe('newSessionDraftRepositoryAdapter', () => {
             localSupplement: { launchUserAttemptId: 'attempt-a' },
         } as unknown as SessionDraftSnapshot;
 
-        expect(readNewSessionDraftFromSnapshot(snapshot)).toEqual(expect.objectContaining({
+        const draft = readNewSessionDraftFromSnapshot(snapshot);
+        expect(draft).toEqual(expect.objectContaining({
             input: 'Ship the fix',
             launchUserAttemptId: 'attempt-a',
             selectedMachineId: 'machine-a',
@@ -63,7 +64,6 @@ describe('newSessionDraftRepositoryAdapter', () => {
             targetServerId: 'server-a',
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            transcriptStorage: 'direct',
             selectedProfileId: 'profile-a',
             resumeSessionId: 'resume-a',
             permissionMode: 'acceptEdits',
@@ -72,6 +72,8 @@ describe('newSessionDraftRepositoryAdapter', () => {
             acpSessionModeId: 'plan',
             updatedAt: 20,
         }));
+        // An older app stored a choice that has no effect on a terminal session.
+        expect(draft).not.toHaveProperty('transcriptStorage');
     });
 
     it('preserves an omitted permission mode so agent defaults can hydrate it', () => {
@@ -132,8 +134,6 @@ describe('newSessionDraftRepositoryAdapter', () => {
                 mcpSelection: null,
                 connectedServices: null,
                 terminal: null,
-                windowsRemoteSessionLaunchMode: null,
-                windowsRemoteSessionConsole: null,
                 experimentalCodexAcp: null,
                 codexBackendMode: null,
                 acpSessionModeId: null,

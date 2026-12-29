@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {

@@ -14,10 +14,6 @@ const mockedLogger = vi.hoisted(() => ({
   debug: vi.fn(),
 }));
 
-vi.mock('@/lib', () => ({
-  logger: mockedLogger,
-}));
-
 vi.mock('@/ui/logger', async (importOriginal) => {
   const original = await importOriginal<any>();
   return { ...original, logger: mockedLogger };

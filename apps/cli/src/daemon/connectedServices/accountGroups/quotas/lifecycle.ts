@@ -6,7 +6,6 @@ import type {
 
 import { buildQuotaLifecycleCycleId } from '../../quotas/quotaLifecycleEventIdentity';
 import {
-  canDisplayAccountUsageForQuota,
   canDriveQuotaLifecycleEdge,
   type QuotaLifecycleEvidenceDecision,
 } from './evidence';
@@ -20,7 +19,7 @@ import {
   normalizeConnectedServiceAuthGroupPolicy,
 } from '../switching/buildConnectedServiceAuthGroupSwitchState';
 
-export { canDisplayAccountUsageForQuota, canDriveQuotaLifecycleEdge };
+export { canDriveQuotaLifecycleEdge };
 
 export type ConnectedServiceAuthGroupQuotaLifecycleState =
   | Readonly<{ status: 'unblocked' }>

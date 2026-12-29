@@ -255,6 +255,38 @@ describe('PathSelectionList', () => {
         act(() => screen.tree.unmount());
     });
 
+    it('history-first mode lists the selected folder at once while no folder is saved yet', async () => {
+        listMachineFileBrowserDirectoryEntriesMock.mockResolvedValue({
+            ok: true,
+            entries: [
+                { type: 'directory', name: 'projects', path: '/Users/leeroy/projects' },
+            ],
+        });
+        const { PathSelectionList } = await import('./PathSelectionList');
+        const screen = await renderScreen(
+            <PathSelectionList
+                initialValue="/Users/leeroy"
+                initialSuggestionMode="history"
+                favorites={[]}
+                recents={[]}
+                machineHomeDir="/Users/leeroy"
+                machineId="m-1"
+                serverId={null}
+                machinePlatform="unix"
+                onCommit={() => {}}
+                onRequestClose={() => {}}
+            />,
+        );
+
+        await flushPathSelectionDynamicResolver();
+
+        expect(listMachineFileBrowserDirectoryEntriesMock).toHaveBeenCalledWith(expect.objectContaining({
+            directoryPath: '/Users/leeroy',
+        }));
+        expect(screen.findByTestId('path-selection-list:path-root:option:in-folder:/Users/leeroy/projects')).not.toBeNull();
+        act(() => screen.tree.unmount());
+    });
+
     it('history-first mode selects the saved row that matches the displayed path instead of the first row', async () => {
         const currentPath = '/Users/leeroy/Documents/Development/happier/dev';
         const firstPath = '/Users/leeroy/Documents/Development/happier/remote-dev';
@@ -501,7 +533,7 @@ describe('PathSelectionList', () => {
             ok: true as const,
             roots: [
                 { id: '/', label: '/', path: '/' },
-                { id: 'shared-folder:/home/pigger/local/mac/code', label: 'mac/code', path: '/home/pigger/local/mac/code', sharedFolder: { folder: 'code', computerMachineId: 'machine-mac' } },
+                { id: 'shared-folder:/home/dev/local/mac/code', label: 'mac/code', path: '/home/dev/local/mac/code', sharedFolder: { folder: 'code', computerMachineId: 'machine-mac' } },
             ],
         }));
         const onCommit = vi.fn();
@@ -511,7 +543,7 @@ describe('PathSelectionList', () => {
                 initialValue=""
                 favorites={[{ path: '~/fav' }]}
                 recents={[]}
-                machineHomeDir="/home/pigger"
+                machineHomeDir="/home/dev"
                 machineId="server-1"
                 serverId={null}
                 machinePlatform="unix"
@@ -521,15 +553,15 @@ describe('PathSelectionList', () => {
         );
         await vi.waitFor(() => expect(screen.findByTestId('path-selection-list:section:shared-folders')).not.toBeNull());
         expect(listMachineFileBrowserRootsMock).toHaveBeenCalledWith({ machineId: 'server-1', serverId: null });
-        await screen.pressByTestIdAsync('path-selection-list:path-root:option:shared:/home/pigger/local/mac/code');
-        expect(onCommit).toHaveBeenCalledWith('/home/pigger/local/mac/code');
+        await screen.pressByTestIdAsync('path-selection-list:path-root:option:shared:/home/dev/local/mac/code');
+        expect(onCommit).toHaveBeenCalledWith('/home/dev/local/mac/code');
         act(() => screen.tree.unmount());
     });
 
     it('lists only the shared folders of the machine it now points at, even when that machine cannot answer', async () => {
         listMachineFileBrowserRootsMock.mockImplementation(async (input: unknown) => (
             (input as { machineId: string }).machineId === 'server-1'
-                ? { ok: true, roots: [{ id: 'shared-folder:/home/pigger/local/mac/code', label: 'mac/code', path: '/home/pigger/local/mac/code', sharedFolder: { folder: 'code' } }] }
+                ? { ok: true, roots: [{ id: 'shared-folder:/home/dev/local/mac/code', label: 'mac/code', path: '/home/dev/local/mac/code', sharedFolder: { folder: 'code' } }] }
                 : { ok: false, error: 'machine_offline' }
         ));
         const { PathSelectionList } = await import('./PathSelectionList');
@@ -538,7 +570,7 @@ describe('PathSelectionList', () => {
                 initialValue=""
                 favorites={[]}
                 recents={[]}
-                machineHomeDir="/home/pigger"
+                machineHomeDir="/home/dev"
                 machineId={machineId}
                 serverId={null}
                 machinePlatform="unix"

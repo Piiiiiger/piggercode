@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import fastify from 'fastify';
 
 import { createPlainSessionFixture } from '@/testkit/backends/sessionFixtures';
-import { createTestMetadata } from '@/testkit/backends/sessionMetadata';
 import {
   type ApiSessionSocketStub,
   createApiSessionSocketStub,
@@ -91,9 +90,6 @@ function expectCommittedUserMessageSeqApi(client: unknown): asserts client is Co
 let sessionSocketStub: ApiSessionSocketStub | null = null;
 let userSocketStub: ApiSessionSocketStub | null = null;
 let supervisorStartCount = 0;
-let materializeNextPendingQueueV2MessageStub: null | (() => Promise<unknown>) = null;
-let listPendingQueueV2LocalIdsFromServerStub: null | (() => Promise<string[]>) = null;
-let fetchSessionSnapshotUpdateFromServerStub: null | (() => Promise<unknown>) = null;
 
 vi.mock('./sockets', () => ({
   createUserScopedSocket: () => {
@@ -132,38 +128,6 @@ vi.mock('@piggercode/connection-supervisor', () => ({
     stop: async () => {},
   }),
 }));
-
-vi.mock('./pendingQueueV2Transport', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./pendingQueueV2Transport')>();
-  return {
-    ...actual,
-    materializeNextPendingQueueV2Message: async (...args: Parameters<typeof actual.materializeNextPendingQueueV2Message>) => {
-      if (materializeNextPendingQueueV2MessageStub) {
-        return await materializeNextPendingQueueV2MessageStub();
-      }
-      return await actual.materializeNextPendingQueueV2Message(...args);
-    },
-    listPendingQueueV2LocalIdsFromServer: async (...args: Parameters<typeof actual.listPendingQueueV2LocalIdsFromServer>) => {
-      if (listPendingQueueV2LocalIdsFromServerStub) {
-        return await listPendingQueueV2LocalIdsFromServerStub();
-      }
-      return await actual.listPendingQueueV2LocalIdsFromServer(...args);
-    },
-  };
-});
-
-vi.mock('./snapshotSync', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./snapshotSync')>();
-  return {
-    ...actual,
-    fetchSessionSnapshotUpdateFromServer: async (...args: Parameters<typeof actual.fetchSessionSnapshotUpdateFromServer>) => {
-      if (fetchSessionSnapshotUpdateFromServerStub) {
-        return await fetchSessionSnapshotUpdateFromServerStub();
-      }
-      return await actual.fetchSessionSnapshotUpdateFromServer(...args);
-    },
-  };
-});
 
 describe('ApiSessionClient message commit queue', () => {
   it('persists turn_failed as failed session turn runtime state', async () => {
@@ -524,48 +488,6 @@ describe('ApiSessionClient message commit queue', () => {
     expect(client.getCommittedUserMessageSeq('prompt-1')).toBe(42);
   });
 
-  it('awaits the exact Claude transcript commit before releasing its caller', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    const messageAck = createDeferred<Ack>();
-    let messagePayload: any = null;
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emitWithAck: async (event: string, payload: any) => {
-        if (event === 'message') {
-          messagePayload = payload;
-          return await messageAck.promise;
-        }
-        return { ok: true };
-      },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-    let didCommit = false;
-    const commit = client.sendClaudeSessionMessageCommittedExact({
-      type: 'assistant',
-      uuid: 'assistant-parent-1',
-      message: { role: 'assistant', content: [{ type: 'text', text: 'parent row' }] },
-    } as any).then(() => {
-      didCommit = true;
-    });
-
-    await vi.waitFor(() => expect(messagePayload).not.toBeNull());
-    expect(didCommit).toBe(false);
-    messageAck.resolve({
-      ok: true,
-      id: 'message-parent-1',
-      seq: 42,
-      localId: messagePayload.localId,
-      didWrite: true,
-    });
-    await commit;
-    expect(didCommit).toBe(true);
-    await client.close();
-  });
-
   it('awaits caller-identified Codex transcript custody and reports an idempotent duplicate', async () => {
     vi.resetModules();
     supervisorStartCount = 0;
@@ -621,160 +543,6 @@ describe('ApiSessionClient message commit queue', () => {
       'rollout-effect-1',
       'rollout-effect-1',
     ]);
-  });
-
-  it('commits recovered Claude history through the durable transcript-observation outbox', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    const firstAck = createDeferred<unknown>();
-    const messagePayloads: any[] = [];
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emitWithAck: async (event: string, payload: any) => {
-        if (event === 'transcript-observation-capability-v1') {
-          return { ok: true, capability: 'session-transcript-observation-v1' };
-        }
-        if (event !== 'transcript-observation-v1') return { ok: true };
-        messagePayloads.push(payload);
-        if (messagePayloads.length === 1) return await firstAck.promise;
-        return {
-          ok: true,
-          status: 'observed',
-          id: 'claude-message-1',
-          seq: 43,
-          localId: payload.localId,
-          didWrite: false,
-          ingestedAt: 1,
-        };
-      },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      features: {
-        sharing: {
-          pendingQueueV2: { enabled: true },
-          pendingDeliveryState: { enabled: true },
-        },
-      },
-      capabilities: {
-        session: {
-          runtimeActivity: { protocolVersion: 1 },
-          pendingInput: { protocolVersion: 1 },
-        },
-      },
-    }), { status: 200 })));
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({
-      id: 's1',
-      metadata: createTestMetadata({ machineId: 'machine-1' }),
-    }));
-    await expect.poll(
-      () => (client as any).sessionSyncPendingInputServerContract?.pendingInput,
-    ).toBe('v1');
-    const message = {
-      type: 'assistant' as const,
-      uuid: 'claude-assistant-1',
-      message: { role: 'assistant', content: [{ type: 'text', text: 'caught up' }] },
-    };
-
-    let commitResolved = false;
-    const observation = {
-      createdAt: 1_754_301_600_000,
-      updatedAt: 1_754_301_600_000,
-      provenance: { kind: 'non_dependent' as const, source: 'history' as const },
-    };
-    const commit = Promise.resolve().then(() => client.sendClaudeSessionMessageCommitted(message, observation)).then((result) => {
-      commitResolved = true;
-      return result;
-    });
-    await expect.poll(() => messagePayloads.length).toBe(1);
-
-    expect(commitResolved).toBe(false);
-    expect(messagePayloads[0]).toEqual(expect.objectContaining({
-      localId: 'claude-jsonl:main:assistant:claude-assistant-1',
-      messageRole: 'agent',
-      createdAt: observation.createdAt,
-      updatedAt: observation.updatedAt,
-      provenance: observation.provenance,
-    }));
-
-    firstAck.resolve({
-      ok: true,
-      status: 'observed',
-      id: 'claude-message-1',
-      seq: 43,
-      localId: 'claude-jsonl:main:assistant:claude-assistant-1',
-      didWrite: true,
-      ingestedAt: 1,
-    });
-    await expect(commit).resolves.toEqual({
-      persisted: true,
-      delivered: true,
-    });
-
-    await expect(client.sendClaudeSessionMessageCommitted(message, observation)).resolves.toEqual({
-      persisted: true,
-      delivered: true,
-    });
-    await client.close();
-    vi.unstubAllGlobals();
-  });
-
-  it('fails closed for exact session-event ACKs with missing disposition or mismatched identity', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    const messagePayloads: any[] = [];
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emitWithAck: async (event: string, payload: any) => {
-        if (event !== 'message') return { ok: true };
-        messagePayloads.push(payload);
-        if (messagePayloads.length === 1) {
-          return { ok: true, id: 'event-message-1', seq: 51, localId: payload.localId };
-        }
-        if (messagePayloads.length === 2) {
-          return { ok: true, id: 'event-message-1', seq: 51, localId: 'wrong-effect-id', didWrite: false };
-        }
-        return { ok: true, id: 'event-message-1', seq: 51, localId: payload.localId, didWrite: false };
-      },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-    const exactClient = client;
-
-    await expect(Promise.resolve().then(() => exactClient.sendSessionEventCommitted(
-      { type: 'context-compaction', phase: 'completed' },
-      { localId: 'rollout-event-1' },
-    ))).rejects.toThrow('didWrite');
-
-    await expect(exactClient.sendSessionEventCommitted(
-      { type: 'context-compaction', phase: 'completed' },
-      { localId: 'rollout-event-1' },
-    )).rejects.toThrow('localId mismatch');
-
-    await expect(exactClient.sendSessionEventCommitted(
-      { type: 'context-compaction', phase: 'completed' },
-      { localId: 'rollout-event-1' },
-    )).resolves.toEqual({
-      localId: 'rollout-event-1',
-      messageId: 'event-message-1',
-      seq: 51,
-      didWrite: false,
-    });
-    expect(messagePayloads).toHaveLength(3);
-    expect(messagePayloads[2]).toEqual(expect.objectContaining({
-      localId: 'rollout-event-1',
-      messageRole: 'event',
-    }));
-    expect(messagePayloads[2].message).toEqual({
-      t: 'plain',
-      v: expect.objectContaining({
-        content: expect.objectContaining({ id: 'rollout-event-1', type: 'event' }),
-      }),
-    });
   });
 
   it('queues a retry and throws an explicit unsupported confirmation error when persisted ACK-timeout recovery hits an older server', async () => {
@@ -884,94 +652,6 @@ describe('ApiSessionClient message commit queue', () => {
 
     await expect(waiter).resolves.toBe(7);
     expect(client.getCommittedUserMessageSeq('steer-1')).toBe(7);
-  });
-
-  it('records committed user message seqs from pending queue materialization acks', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      features: {
-        sharing: {
-          pendingQueueV2: { enabled: true },
-          pendingDeliveryState: { enabled: true },
-        },
-      },
-      capabilities: {
-        session: {
-          runtimeActivity: { protocolVersion: 1 },
-          pendingInput: { protocolVersion: 1 },
-        },
-      },
-    }), { status: 200 })));
-    materializeNextPendingQueueV2MessageStub = async () => ({
-      didMaterialize: true,
-      localId: 'pending-user-1',
-      didWrite: true,
-      message: {
-        seq: 55,
-        localId: 'pending-user-1',
-        messageRole: 'user',
-      },
-    });
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emitWithAckResult: { ok: true, id: 'm1', seq: 1, localId: 'ack-1' },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-
-    try {
-      const { ApiSessionClient } = await import('./sessionClient');
-      const client = new ApiSessionClient('tok', createPlainSessionFixture({
-        id: 's1',
-        metadata: createTestMetadata({ machineId: 'machine-1' }),
-        pendingCount: 1,
-        pendingVersion: 1,
-      }));
-      await expect.poll(
-        () => (client as any).sessionSyncPendingInputServerContract?.pendingInput,
-      ).toBe('v1');
-      expectCommittedUserMessageSeqApi(client);
-
-      await expect(client.popPendingMessage()).resolves.toBe(true);
-      expect(client.getCommittedUserMessageSeq('pending-user-1')).toBe(55);
-    } finally {
-      materializeNextPendingQueueV2MessageStub = null;
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('reconciles authoritative pending state before treating known-zero pending count as empty', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    fetchSessionSnapshotUpdateFromServerStub = async () => ({
-      pendingQueueState: {
-        known: true,
-        pendingCount: 1,
-        pendingBlockedCount: 0,
-        pendingVersion: 6,
-      },
-    });
-    listPendingQueueV2LocalIdsFromServerStub = async () => ['pending-user-1'];
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emitWithAckResult: { ok: true, id: 'm1', seq: 1, localId: 'ack-1' },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-
-    try {
-      const { ApiSessionClient } = await import('./sessionClient');
-      const client = new ApiSessionClient('tok', createPlainSessionFixture({
-        id: 's1',
-        pendingCount: 0,
-        pendingVersion: 5,
-      }));
-
-      await expect(client.peekPendingMessageQueueV2Count()).resolves.toBe(1);
-      expect(client.shouldAttemptPendingMaterialization()).toBe(true);
-    } finally {
-      fetchSessionSnapshotUpdateFromServerStub = null;
-      listPendingQueueV2LocalIdsFromServerStub = null;
-    }
   });
 
   it('returns null when a committed user message seq is not observed before timeout', async () => {

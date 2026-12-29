@@ -3,13 +3,10 @@ import type { TranslationKey } from '@/text';
 export type KeyboardPlatform = 'macos' | 'ios' | 'windows' | 'linux' | 'android' | 'web';
 
 export type KeyboardCommandId =
-    | 'composer.abortConfirm'
     | 'composer.focus'
     | 'composer.sendImmediate'
-    | 'composer.sendPending'
     | 'commandPalette.open'
     | 'mode.cycle'
-    | 'permission.cycle'
     | 'shortcutsHelp.open'
     | 'session.new'
     | 'session.mru.next'
@@ -25,17 +22,7 @@ export type KeyboardCommandId =
     | 'sessions.selection.toggleFocused'
     | 'session.visible.next'
     | 'session.visible.previous'
-    | 'settings.open'
-    | 'transcript.message.next'
-    | 'transcript.message.previous'
-    | 'transcript.selection.cancel'
-    | 'transcript.selection.copy'
-    | 'transcript.selection.selectAll'
-    | 'transcript.selection.sendToSession'
-    | 'transcript.scroll.bottom'
-    | 'transcript.scroll.pageDown'
-    | 'transcript.scroll.pageUp'
-    | 'transcript.scroll.top';
+    | 'settings.open';
 
 export type KeyboardContext = Readonly<{
     isEditableTarget: boolean;
@@ -81,6 +68,6 @@ export type KeyboardCommand = Readonly<{
     id: KeyboardCommandId;
     defaultBinding?: KeybindingRule;
     defaultBindings?: readonly KeybindingRule[];
-    settingsTitleKey?: TranslationKey;
+    settingsTitleKey: TranslationKey;
     when?: (context: KeyboardContext) => boolean;
 }>;

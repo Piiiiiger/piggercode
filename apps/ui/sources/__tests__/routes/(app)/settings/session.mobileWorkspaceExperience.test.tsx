@@ -38,24 +38,14 @@ installSessionSettingsEntryModuleMocks({
                     if (key === 'sessionListInactiveGroupingV1') return ['date', vi.fn()];
                     if (key === 'agentInputActionBarLayout') return ['auto', vi.fn()];
                     if (key === 'agentInputChipDensity') return ['auto', vi.fn()];
-                    if (key === 'alwaysShowContextSize') return [false, vi.fn()];
                     if (key === 'sessionUseTmux') return [false, vi.fn()];
                     if (key === 'sessionTmuxSessionName') return ['happy', vi.fn()];
                     if (key === 'sessionTmuxIsolated') return [true, vi.fn()];
                     if (key === 'sessionTmuxTmpDir') return [null, vi.fn()];
-                    if (key === 'sessionMessageSendMode') return ['agent_queue', vi.fn()];
-                    if (key === 'sessionBusySteerSendPolicy') return ['steer_immediately', vi.fn()];
                     if (key === 'agentInputEnterToSend') return [true, vi.fn()];
                     if (key === 'agentInputEnterToSendNative') return [true, vi.fn()];
                     if (key === 'agentInputHistoryScope') return ['perSession', vi.fn()];
                     if (key === 'terminalConnectLegacySecretExportEnabled') return [false, vi.fn()];
-                    if (key === 'sessionReplayEnabled') return [false, vi.fn()];
-                    if (key === 'sessionReplayStrategy') return ['recent_messages', vi.fn()];
-                    if (key === 'sessionReplayRecentMessagesCount') return [250, vi.fn()];
-                    if (key === 'sessionReplayMaxSeedChars') return [120000, vi.fn()];
-                    if (key === 'sessionReplaySummaryRunnerV1') return [null, vi.fn()];
-                    if (key === 'sessionWindowsRemoteSessionLaunchMode') return ['disabled', vi.fn()];
-                    if (key === 'sessionWindowsTerminalWindowName') return [null, vi.fn()];
                     return [null, vi.fn()];
                 }) as any,
                 useLocalSettingMutable: ((key: string) => {

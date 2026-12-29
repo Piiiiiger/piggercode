@@ -18,7 +18,7 @@ const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINQKK0TckxnFot3LMp0B+2WEla
 const TOOLS: SharingToolsResult = { ok: true, tools: { ssh: 'ssh', sftpServer: '/usr/lib/ssh/sftp-server', sandbox: { kind: 'bubblewrap', command: 'bwrap' } } };
 const ACCEPTED: FolderShareAcceptResponse = {
   ok: true,
-  ssh: { user: 'pigger', host: 'server.example.test', port: 2200, hostKeys: [HOST_KEY] },
+  ssh: { user: 'alex', host: 'server.example.test', port: 2200, hostKeys: [HOST_KEY] },
   root: '~/local/laptop',
 };
 
@@ -79,7 +79,7 @@ function createComputer(options: Readonly<{
     retryDelayMs: options.retryDelayMs ?? 5,
     ...(options.now ? { now: options.now } : {}),
     shellAllowed: async () => options.shellAllowed ?? true,
-    computerUser: 'pigger',
+    computerUser: 'alex',
     platform: 'darwin',
     ensureShellFiles: async ({ shellDir }) => ({ configPath: join(shellDir, 'sshd_config'), hostPublicKey: HOST_KEY }),
     openShell: (target, events, deps) => {
@@ -113,7 +113,7 @@ describe('folders this computer shares with a server', () => {
         at: 'code',
         folderPath: join(home, 'code'),
         homeDir: home,
-        server: { user: 'pigger', host: 'server.example.test', port: 2200 },
+        server: { user: 'alex', host: 'server.example.test', port: 2200 },
       });
       expect(readFileSync(connections[0]!.target.knownHostsPath, 'utf8')).toBe(`[server.example.test]:2200 ${HOST_KEY}\n`);
 
@@ -349,9 +349,9 @@ describe('folders this computer shares with a server', () => {
 
       const [spare] = computer.shellLinks;
       expect(spare!.target).toMatchObject({
-        server: { user: 'pigger', host: 'server.example.test', port: 2200 },
+        server: { user: 'alex', host: 'server.example.test', port: 2200 },
         sshd: '/usr/sbin/sshd',
-        user: 'pigger',
+        user: 'alex',
         authorizedKeysPath: expect.stringMatching(/shell[/\\]authorized_keys\.machine-server$/),
       });
       // The consent is read when the server uses the link, so turning remote commands off stops shells at once.

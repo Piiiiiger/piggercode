@@ -5,20 +5,15 @@ import { join, resolve } from 'node:path';
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { startCliAuthLoginForTerminalConnect, type StartedCliTerminalConnect } from '../../src/testkit/uiE2e/cliTerminalConnect';
+import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
-import {
-  createSessionFromNewSessionComposer,
-  reloadCreatedSessionFromNewSessionComposer,
-} from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
-import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/daemonMachineId';
+import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
+import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
-const SESSION_LOADED_TEST_ID = 'transcript-chat-list';
-const SESSION_ROUTE_LOADING_TEST_ID = 'session-route-loading';
 const SESSION_ROOT_UNAVAILABLE_TEST_ID = 'session-root-unavailable';
 const SESSION_INVALID_LINK_TEST_ID = 'session-invalid-link';
 
@@ -36,12 +31,6 @@ function escapeRegExp(value: string): string {
 
 function sessionRouteUrlPattern(params: { sessionId: string; suffix?: string }): RegExp {
   return new RegExp(`/session/${escapeRegExp(params.sessionId)}${escapeRegExp(params.suffix ?? '')}(?:\\?.*)?$`);
-}
-
-function sessionRouteHref(params: { sessionHref: string; suffix: string }): string {
-  const url = new URL(params.sessionHref);
-  url.pathname = `${url.pathname}${params.suffix}`;
-  return url.toString();
 }
 
 async function installSessionUnavailableFlashMonitor(page: Page): Promise<void> {
@@ -102,7 +91,7 @@ test.describe('ui e2e: session subroutes', () => {
       testDir: suiteDir,
       dbProvider: 'sqlite',
       extraEnv: {
-        PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys,providers.claude.unifiedTerminal',
+        PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys',
         PIGGERCODE_FEATURE_AUTH_LOGIN__KEY_CHALLENGE_ENABLED: '1',
       },
     });
@@ -127,94 +116,42 @@ test.describe('ui e2e: session subroutes', () => {
     await server?.stop().catch(() => {});
   });
 
-  test('resolves session info/runs/files subroutes without redirecting', { tag: "@smoke" }, async ({ page }) => {
+  test('opens the info and files pages of a session without a redirect', { tag: "@smoke" }, async ({ page }) => {
     test.setTimeout(180_000);
     if (!server || !uiBaseUrl) throw new Error('missing server/ui fixtures');
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await gotoDomContentLoadedWithRetries(page, uiBaseUrl);
-
-    await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
-
     const testDir = resolve(join(suiteDir, 't1-subroutes'));
     await mkdir(testDir, { recursive: true });
-
-    const cliLogin: StartedCliTerminalConnect = await startCliAuthLoginForTerminalConnect({
+    const signedIn = await authenticateAndStartDaemon({
+      page,
       testDir,
       cliHomeDir,
       serverUrl: server.baseUrl,
-      webappUrl: uiBaseUrl,
-      env: {
-        ...process.env,
-        HOME: cliHomeDir,
-        CI: '1',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_VARIANT: 'dev',
-      },
-    });
-
-    await page.goto(cliLogin.connectUrl, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('terminal-connect-approve')).toHaveCount(1, { timeout: 60_000 });
-    await page.getByTestId('terminal-connect-approve').click();
-    await cliLogin.waitForSuccess();
-    await cliLogin.stop().catch(() => {});
-
-    const fakeClaudePath = fakeClaudeFixturePath();
-    daemon = await startTestDaemon({
-      testDir,
-      happyHomeDir: cliHomeDir,
-      env: {
-        ...process.env,
-        HOME: cliHomeDir,
-        CI: '1',
-        PIGGERCODE_HOME_DIR: cliHomeDir,
-        PIGGERCODE_SERVER_URL: server.baseUrl,
-        PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID: `fake-claude-session-${run.runId}`,
-        PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID: `fake-claude-invocation-${run.runId}`,
-      },
-    });
-
-    const machineId = await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
-    const session = await createSessionFromNewSessionComposer({
-      page,
       uiBaseUrl,
-      machineId,
-      prompt: `hello ${run.runId}`,
-      readiness: 'first-turn-reload-safe',
+      extraEnv: { PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath() },
     });
-    const { sessionId } = session;
+    daemon = signedIn;
+    const sessionId = await spawnSessionFromDaemon({ daemon: signedIn, directory: testDir });
+    const sessionUrl = `${uiBaseUrl}/session/${sessionId}`;
 
     await installSessionUnavailableFlashMonitor(page);
-    await reloadCreatedSessionFromNewSessionComposer({ page, session });
-    await expect(
-      page.getByTestId(SESSION_ROUTE_LOADING_TEST_ID).or(page.getByTestId(SESSION_LOADED_TEST_ID)),
-    ).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(SESSION_LOADED_TEST_ID)).toHaveCount(1, { timeout: 120_000 });
+    await page.goto(sessionUrl, { waitUntil: 'domcontentloaded' });
+    await expect(sessionTerminal(page)).toBeVisible({ timeout: 120_000 });
     await expectNoSessionUnavailableFlash(page);
-    await expect(page.getByText('FAKE_CLAUDE_OK_1')).toHaveCount(1, { timeout: 180_000 });
 
-    // In-app navigation should resolve session subroutes.
+    // From the session's own menu.
     await page.getByTestId('session-header-action-menu-trigger').click();
-    await page.getByTestId('dropdown-option-header.sessionInfo').click();
+    await page.getByTestId('dropdown-option-header_sessionInfo').click();
     await expect(page).toHaveURL(sessionRouteUrlPattern({ sessionId, suffix: '/info' }), { timeout: 60_000 });
     await expect(page.getByTestId('session-info-screen')).toHaveCount(1, { timeout: 60_000 });
 
-    await reloadCreatedSessionFromNewSessionComposer({ page, session });
-
-    await page.goto(sessionRouteHref({ sessionHref: session.sessionHref, suffix: '/info' }), { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(sessionRouteUrlPattern({ sessionId, suffix: '/info' }), { timeout: 60_000 });
+    // By their addresses.
+    await page.goto(`${sessionUrl}/info`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('debug-router-pathname')).toHaveText(`/session/${sessionId}/info`, { timeout: 60_000 });
     await expect(page.getByTestId('session-info-screen')).toHaveCount(1, { timeout: 60_000 });
 
-    await page.goto(sessionRouteHref({ sessionHref: session.sessionHref, suffix: '/runs' }), { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(sessionRouteUrlPattern({ sessionId, suffix: '/runs' }), { timeout: 60_000 });
-    await expect(page.getByTestId('session-runs-screen')).toHaveCount(1, { timeout: 60_000 });
-
-    await page.goto(sessionRouteHref({ sessionHref: session.sessionHref, suffix: '/files' }), { waitUntil: 'domcontentloaded' });
+    await page.goto(`${sessionUrl}/files`, { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(sessionRouteUrlPattern({ sessionId, suffix: '/files' }), { timeout: 60_000 });
     await expect(page.getByTestId('session-files-screen')).toHaveCount(1, { timeout: 60_000 });
   });

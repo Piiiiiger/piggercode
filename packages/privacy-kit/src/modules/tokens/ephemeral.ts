@@ -65,8 +65,3 @@ export async function createEphemeralTokenVerifier(opts: {
         }
     }
 }
-
-export const ephemeralToken = {
-    generator: createEphemeralTokenGenerator,
-    verifier: createEphemeralTokenVerifier
-}

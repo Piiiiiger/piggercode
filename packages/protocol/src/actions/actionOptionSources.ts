@@ -100,10 +100,6 @@ const ACTION_OPTION_SOURCE_ROUTES = [
   },
 ] as const satisfies readonly ActionOptionSourceRoute[];
 
-export function listActionOptionSourceIds(): readonly string[] {
-  return ACTION_OPTION_SOURCE_ROUTES.map((route) => route.id);
-}
-
 export function resolveActionOptionSourceRoute(sourceId: string): ActionOptionSourceRoute | null {
   const normalized = sourceId.trim();
   return ACTION_OPTION_SOURCE_ROUTES.find((route) => route.id === normalized) ?? null;

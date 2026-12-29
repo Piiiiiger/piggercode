@@ -166,3 +166,35 @@ export async function resolveExistingSessionAttachContext(_params: Readonly<{
     return { ok: false, reason: 'fetchFailed' };
   }
 }
+
+/** Which conversation a session shows, as far as its record at the relay can tell. */
+export type ShownConversation =
+  | Readonly<{ kind: 'named'; conversationId: string }>
+  /** Its metadata name none yet, as for a terminal in which nothing was said so far. */
+  | Readonly<{ kind: 'unnamed' }>
+  /** The relay has no such session: it was deleted for good while its process still runs. */
+  | Readonly<{ kind: 'gone' }>
+  | Readonly<{ kind: 'unreadable' }>;
+
+export async function readShownConversation(params: Readonly<{
+  sessionId: string;
+  backendTarget: BackendTargetRefV1;
+  credentials: Credentials;
+}>): Promise<ShownConversation> {
+  try {
+    const rawSession = await getExistingSessionAttachLookupGate().run(() => fetchSessionByIdCompat({
+      token: params.credentials.token,
+      sessionId: params.sessionId,
+      reason: 'manual-recovery',
+    }));
+    if (!rawSession) return { kind: 'gone' };
+    if (!resolveExistingSessionMetadata({ rawSession, credentials: params.credentials })) return { kind: 'unreadable' };
+    const conversationId = resolveVendorResumeIdForExistingSession({
+      backendTarget: params.backendTarget, credentials: params.credentials, rawSession,
+    })?.trim();
+    return conversationId ? { kind: 'named', conversationId } : { kind: 'unnamed' };
+  } catch {
+    // Unreachable, refused or answered with something else: the caller must not take this for a free conversation.
+    return { kind: 'unreadable' };
+  }
+}

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { chmodSync } from 'node:fs'
 import { chmod } from 'node:fs/promises'
@@ -57,34 +56,9 @@ export function writeExecutableShimSync(options: WriteExecutableShimOptions): st
   return filePath
 }
 
-export function resolveSystemJavaScriptRuntimeBinary(pathLookup?: string): string {
-  const output = process.platform === 'win32'
-    ? execFileSync('cmd.exe', ['/d', '/s', '/c', 'where bun || where node'], {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: pathLookup ?? process.env.PATH ?? '' },
-      })
-    : execFileSync('/bin/sh', ['-lc', 'command -v bun || command -v node'], {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: pathLookup ?? process.env.PATH ?? '' },
-      })
-
-  const [first] = String(output)
-    .split(/\r?\n/)
-    .map((value) => value.trim())
-    .filter(Boolean)
-
-  if (!first) {
-    throw new Error('missing JavaScript runtime binary for test')
-  }
-
-  return first
-}
-
-export async function writePnpmNodeBridge(options: Readonly<{
-  dir: string
-  pathLookup?: string
-}>): Promise<string> {
-  const runtimeBinary = resolveSystemJavaScriptRuntimeBinary(options.pathLookup)
+/** A stand-in for `pnpm node …` that runs the node this test runs on. */
+export async function writePnpmNodeBridge(options: Readonly<{ dir: string }>): Promise<string> {
+  const runtimeBinary = process.execPath
   const fileName = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
   const contents = process.platform === 'win32'
     ? `@echo off\r\nif "%1"=="node" (\r\n  shift\r\n  "${runtimeBinary}" %*\r\n  exit /b %errorlevel%\r\n)\r\nexit /b 1\r\n`

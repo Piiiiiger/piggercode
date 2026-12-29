@@ -8,7 +8,6 @@ export {
 } from './appServerGoal.js';
 export {
   CodexAppServerPluginSummarySchema,
-  normalizeCodexAppServerPluginSummaries,
   type CodexAppServerPluginSummary,
 } from './appServerPlugin.js';
 export {

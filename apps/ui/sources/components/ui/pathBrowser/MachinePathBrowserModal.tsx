@@ -296,10 +296,6 @@ function buildInitialExpandedPathsWithinRoot(rootDirectoryPath: string, initialP
     return out;
 }
 
-function buildInitialSelectionCandidates(path: string | null): string[] {
-    return buildInitialExpandedPaths(path).slice().reverse();
-}
-
 function getPathBrowserDisplayName(path: string): string {
     const trimmed = String(path ?? '').trim();
     if (!trimmed) return '';

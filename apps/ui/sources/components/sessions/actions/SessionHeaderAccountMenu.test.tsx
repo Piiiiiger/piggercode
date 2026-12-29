@@ -407,7 +407,8 @@ describe('SessionHeaderAccountMenu', () => {
         const agyHook = await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-prio-agy' }));
         expect(agyHook.getCurrent().items.map((item) => item.id)).toEqual(['agy:auto', 'agy:b', 'agy:a', 'agy:manage']);
         expect(agyHook.getCurrent().items.find((item) => item.id === 'agy:b')?.subtitle).toContain('connectedServices.overview.priorityBadge');
-        expect(agyHook.getCurrent().items.find((item) => item.id === 'agy:a')?.subtitle).toBe('80% remaining');
+        expect(agyHook.getCurrent().items.find((item) => item.id === 'agy:a')?.subtitle)
+            .toBe('connectedServices.quota.remaining:{"percent":"80%"}');
 
         mockState.profile = {
             connectedServicesV2: [{

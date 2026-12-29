@@ -4,7 +4,6 @@
 /.idea
 /tmp
 /node_modules
-oclif.manifest.json
 
 # Unpacked binaries (keep archives)
 /tools/unpacked/
@@ -27,15 +26,12 @@ pnpm-lock.yaml
 .piggercode/
 
 **/*.log
-.release-notes-temp.md
 
 # Git worktrees for isolated branch work
 .worktrees/
 bun.lock
 claude-docs/
 note/
-happier-dev-cli-*.tgz
-happy-coder-*.tgz
 /dist/
 /package-dist/
 

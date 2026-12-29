@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Pressable } from 'react-native';
 
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';
@@ -92,28 +91,6 @@ function createBaseLinkFileChip(params: Readonly<{
             </Pressable>
         ),
     };
-}
-
-export function createLinkedFilesActionChip(params: Readonly<{
-    sessionId: string;
-    disabled: boolean;
-    onPickPath: (path: string) => void;
-}>): AgentInputExtraActionChip {
-    return createBaseLinkFileChip({
-        key: 'project-file-link',
-        testID: 'agent-input-link-file',
-        disabled: params.disabled,
-        maxHeightCap: 520,
-        maxWidthCap: 560,
-        popoverContent: ({ requestClose, maxHeight }) => (
-            <LinkFilePickerPopoverContent
-                sessionId={params.sessionId}
-                maxHeight={maxHeight}
-                onPickPath={params.onPickPath}
-                onRequestClose={requestClose}
-            />
-        ),
-    });
 }
 
 export function createNewSessionLinkedFilesActionChip(params: Readonly<{

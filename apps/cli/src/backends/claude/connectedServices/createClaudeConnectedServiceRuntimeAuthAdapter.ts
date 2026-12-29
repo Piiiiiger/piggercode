@@ -1,7 +1,5 @@
 import { readFile } from 'node:fs/promises';
 
-import { classifyClaudeConnectedServiceRuntimeAuthFailure } from './classifyClaudeConnectedServiceRuntimeAuthFailure';
-import { mapClaudeProviderFailureToUsageDetails } from './mapClaudeRateLimitEventToUsageDetails';
 import { resolveClaudeConnectedServiceRuntimeAuthSwitchPlan } from './claudeConnectedServiceRuntimeAuthSwitchPlan';
 import { resolveClaudeSharedGroupHotApplyTarget } from './claudeSharedGroupHotApplyTarget';
 import { materializeClaudeSharedGroupRuntimeAuth } from './materializeClaudeSharedGroupRuntimeAuth';
@@ -18,7 +16,6 @@ import { readClaudeMaterializedOAuthAccountIdentity } from './resolveClaudeRunti
 import { verifyClaudeSharedGroupGenerationApplication } from './verifyClaudeSharedGroupGenerationApplication';
 import type {
   ConnectedServiceProviderRuntimeAuthAdapter,
-  ConnectedServiceRuntimeFailureInput,
   ConnectedServiceRuntimeAuthTargetInput,
 } from '@/daemon/connectedServices/runtimeAuth/types';
 import type { ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
@@ -90,56 +87,8 @@ function buildSharedGroupVerification(params: Readonly<{
   };
 }
 
-function attachClaudeSourceAccountIdentity(
-  classification: ReturnType<typeof classifyClaudeConnectedServiceRuntimeAuthFailure>,
-  input: ConnectedServiceRuntimeFailureInput,
-): ReturnType<typeof classifyClaudeConnectedServiceRuntimeAuthFailure> {
-  if (!classification) return classification;
-  if (classification.sourceProviderAccountId && classification.sourceProviderOrganizationId) return classification;
-  const record = readCredentialRecord(input);
-  const sourceIdentity = readClaudeSubscriptionCredentialIdentity(record);
-  const sourceProviderAccountId = sourceIdentity?.providerAccountId ?? null;
-  if (classification.sourceProviderAccountId && classification.sourceProviderAccountId !== sourceProviderAccountId) return classification;
-  if (!sourceProviderAccountId) return classification;
-  const sourceAccountLabel = sourceIdentity?.providerEmail ?? null;
-  return {
-    ...classification,
-    sourceProviderAccountId,
-    ...(sourceIdentity?.providerOrganizationId ? { sourceProviderOrganizationId: sourceIdentity.providerOrganizationId } : {}),
-    ...(sourceAccountLabel ? { sourceAccountLabel } : {}),
-  };
-}
-
 export function createClaudeConnectedServiceRuntimeAuthAdapter(): ConnectedServiceProviderRuntimeAuthAdapter {
   return {
-    classifyRuntimeAuthFailure(input) {
-      const authClassification = classifyClaudeConnectedServiceRuntimeAuthFailure({
-        error: input.error,
-        selection: input.selection,
-      });
-      if (authClassification) return attachClaudeSourceAccountIdentity(authClassification, input);
-
-      const details = mapClaudeProviderFailureToUsageDetails(input.error);
-      // The raw payload rides along even when details mapped, so the classifier can recover reset
-      // timing the mapper could not place in the details (INC-4).
-      return attachClaudeSourceAccountIdentity(classifyClaudeConnectedServiceRuntimeAuthFailure({
-        ...(details ? { details } : {}),
-        error: input.error,
-        selection: input.selection,
-      }), input);
-    },
-    async materializeActiveProfile() {
-      return { supported: true };
-    },
-    canHotApply(input) {
-      if (resolveClaudeSharedGroupHotApplyTarget(input.selection)) {
-        return {
-          supported: true,
-          mode: 'claude_subscription_shared_group_auth_surface_rewrite',
-        };
-      }
-      return { supported: false, recovery: 'restart_rematerialize' };
-    },
     async hotApply(input) {
       const target = resolveClaudeSharedGroupHotApplyTarget(input.selection);
       if (!target) {
@@ -269,9 +218,6 @@ export function createClaudeConnectedServiceRuntimeAuthAdapter(): ConnectedServi
           missingScopes: [],
         },
       };
-    },
-    async probeQuota() {
-      return { status: 'unsupported' };
     },
   };
 }

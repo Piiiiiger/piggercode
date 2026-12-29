@@ -31,7 +31,6 @@ installSessionFilesViewCommonModuleMocks({
             useProjectForSession: () => binaryProject,
             useSessionWorkspacePath: () => '/workspace',
             useSessions: () => [],
-            useSessionReviewCommentsDrafts: () => [],
             useSessionProjectScmCommitSelectionPaths: () => [],
             useSessionProjectScmCommitSelectionPatches: () => [],
             useSessionProjectScmInFlightOperation: () => null,
@@ -44,10 +43,6 @@ installSessionFilesViewCommonModuleMocks({
 
 vi.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
-}));
-
-vi.mock('@/components/sessions/files/file/FileHeader', () => ({
-  FileHeader: (props: any) => React.createElement('FileHeader', props, props.rightElement ?? null),
 }));
 
 vi.mock('@/components/sessions/sourceControl/changes/ScmChangeDiscardButton', () => ({
@@ -201,14 +196,6 @@ vi.mock('./sessionFileDetails/useSessionFileEditorState', () => ({
     cancelEditingFile: vi.fn(),
     saveFileEdits: vi.fn(),
     editorResetKey: 0,
-  }),
-}));
-
-vi.mock('@/components/sessions/reviews/comments/useSessionReviewCommentDraftHandlers', () => ({
-  useSessionReviewCommentDraftHandlers: () => ({
-    onUpsertReviewCommentDraft: vi.fn(),
-    onDeleteReviewCommentDraft: vi.fn(),
-    onReviewCommentError: vi.fn(),
   }),
 }));
 

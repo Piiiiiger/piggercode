@@ -1,5 +1,5 @@
-import { lstat, mkdir, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 import {
   resolveConnectedServicesProviderStateSharingPolicyV1,
@@ -7,13 +7,16 @@ import {
   type ConnectedServicesProviderStateSharingPolicyV1,
 } from '@piggercode/protocol';
 
+import {
+  CLAUDE_AUTH_ENV_KEYS,
+  CLAUDE_ROUTING_COMPANION_ENV_KEYS,
+  CLAUDE_ROUTING_ENV_KEYS,
+} from '@/backends/claude/auth/claudeAuthEnvKeys';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
 import { applyConnectedServiceStateSharingDescriptor } from '@/daemon/connectedServices/stateSharing/applyConnectedServiceStateSharingDescriptor';
-import { moveConnectedServiceHomeEntryAside } from '@/daemon/connectedServices/stateSharing/connectedServiceHomeEntrySync';
 import { withConnectedServiceStateSharingDestinationLock } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingLock';
 import {
   readConnectedServiceStateSharingManifest,
-  type ConnectedServiceStateSharingManifestV1,
   type ConnectedServiceStateSharingSessionFileMappingV1,
   writeConnectedServiceStateSharingManifest,
 } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingManifest';
@@ -28,65 +31,49 @@ import { claudeConnectedServiceStateSharingDescriptor } from './claudeConnectedS
 import { materializeClaudeWorkspaceTrust } from './materializeClaudeWorkspaceTrust';
 
 const CLAUDE_CREDENTIAL_HOME_ENTRIES = Object.freeze([
-  '.claude.json',
   '.credentials.json',
   'credentials.json',
   'auth.json',
   'accounts',
 ] as const);
 
-const CLAUDE_SUBSCRIPTION_SANITIZED_SETTINGS_ENTRIES = Object.freeze([
-  'settings.json',
-  'settings.local.json',
-] as const);
+const CLAUDE_SETTINGS_HOME_ENTRIES = ['settings.json', 'settings.local.json'] as const;
 
-const CLAUDE_SUBSCRIPTION_STRIPPED_SETTINGS_ENV_KEYS = Object.freeze([
-  'ANTHROPIC_BASE_URL',
-  'ANTHROPIC_AUTH_TOKEN',
-  'ANTHROPIC_API_KEY',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'ALL_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'all_proxy',
-  'CLAUDE_CODE_USE_BEDROCK',
-  'CLAUDE_CODE_USE_VERTEX',
-  'CLAUDE_CODE_USE_FOUNDRY',
-] as const);
-
-export function sanitizeClaudeSubscriptionSettingsJson(content: string): string {
+/**
+ * An account's login goes only to Anthropic, whatever the user's own Claude is set to: a settings file for an
+ * account names no other login and no other address. (Its `env` outranks the environment of the process.)
+ */
+export function sanitizeClaudeAccountSettingsJson(content: string): string {
   if (!content.trim()) return '{}\n';
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    // Claude reads a file that begins with a byte order mark; `JSON.parse` does not.
+    parsed = JSON.parse(content.replace(/^\uFEFF/u, ''));
   } catch {
+    // Nor does Claude take anything from a file it cannot read.
     return content;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return content;
-  const record = { ...(parsed as Record<string, unknown>) };
-  let changed = false;
-  if ('apiKeyHelper' in record) {
-    delete record.apiKeyHelper;
-    changed = true;
-  }
-  if (record.env && typeof record.env === 'object' && !Array.isArray(record.env)) {
-    const nextEnv = { ...(record.env as Record<string, unknown>) };
-    for (const key of CLAUDE_SUBSCRIPTION_STRIPPED_SETTINGS_ENV_KEYS) {
-      if (key in nextEnv) {
-        delete nextEnv[key];
-        changed = true;
-      }
-    }
-    if (Object.keys(nextEnv).length === 0) {
-      delete record.env;
-    } else {
-      record.env = nextEnv;
+  const { apiKeyHelper, env, ...settings } = parsed as Record<string, unknown>;
+  let changed = apiKeyHelper !== undefined;
+  let keptEnv = env;
+  if (env && typeof env === 'object' && !Array.isArray(env)) {
+    const names = Object.keys(env);
+    const dropped = new Set<string>([
+      ...CLAUDE_AUTH_ENV_KEYS,
+      ...CLAUDE_ROUTING_ENV_KEYS,
+      ...(CLAUDE_ROUTING_ENV_KEYS.some((name) => name in env) ? CLAUDE_ROUTING_COMPANION_ENV_KEYS : []),
+    ]);
+    const kept = names.filter((name) => !dropped.has(name));
+    if (kept.length < names.length) {
+      changed = true;
+      keptEnv = kept.length > 0
+        ? Object.fromEntries(kept.map((name) => [name, (env as Record<string, unknown>)[name]]))
+        : undefined;
     }
   }
   if (!changed) return content;
-  return `${JSON.stringify(record, null, 2)}\n`;
+  return `${JSON.stringify({ ...settings, ...(keptEnv === undefined ? {} : { env: keptEnv }) }, null, 2)}\n`;
 }
 
 type ClaudeStateMode = 'shared' | 'isolated';
@@ -129,9 +116,9 @@ async function removeClaudeCredentialEntries(
   opts?: Readonly<{ preserveNativeAuthFiles?: boolean }>,
 ): Promise<void> {
   for (const entry of CLAUDE_CREDENTIAL_HOME_ENTRIES) {
-    // The native-auth owner reconciles these target-owned files separately. Configuration
-    // refresh must neither delete them nor import their counterparts from the source home.
-    if (opts?.preserveNativeAuthFiles === true && (entry === '.credentials.json' || entry === '.claude.json')) continue;
+    // The native-auth owner reconciles this target-owned file separately. Configuration
+    // refresh must neither delete it nor import its counterpart from the source home.
+    if (opts?.preserveNativeAuthFiles === true && entry === '.credentials.json') continue;
     await rm(join(targetDir, entry), { recursive: true, force: true });
   }
 }
@@ -301,165 +288,8 @@ async function mergeClaudeSessionFileMappings(params: Readonly<{
   return merged;
 }
 
-function buildSelfSourceManifest(params: Readonly<{
-  existingManifest: ConnectedServiceStateSharingManifestV1;
-  requestedStateMode: ClaudeStateMode;
-  effectiveStateMode: ClaudeStateMode;
-  stateEntries: readonly string[];
-  diagnostics: readonly ConnectedServicesMaterializationDiagnostic[];
-  sessionFileMappings: readonly ConnectedServiceStateSharingSessionFileMappingV1[];
-}>): ConnectedServiceStateSharingManifestV1 {
-  return {
-    v: 1,
-    requestedStateMode: params.requestedStateMode,
-    effectiveStateMode: params.effectiveStateMode,
-    lastSyncAtMs: Date.now(),
-    configEntries: params.existingManifest.configEntries,
-    stateEntries: params.stateEntries,
-    sessionFileMappings: params.sessionFileMappings,
-    diagnostics: params.diagnostics,
-  };
-}
-
-type ClaudeProjectsEntryState = 'missing' | 'symlink' | 'directory' | 'other';
-
-async function readClaudeProjectsEntryState(path: string): Promise<ClaudeProjectsEntryState> {
-  try {
-    const entryStat = await lstat(path);
-    if (entryStat.isSymbolicLink()) return 'symlink';
-    if (entryStat.isDirectory()) return 'directory';
-    return 'other';
-  } catch {
-    return 'missing';
-  }
-}
-
-function resolveAmbientClaudeStateSourceDir(params: Readonly<{
-  ambientStateSourceDir?: string | null;
-  sourceEnv: NodeJS.ProcessEnv;
-}>): string {
-  const explicit = typeof params.ambientStateSourceDir === 'string' ? params.ambientStateSourceDir.trim() : '';
-  if (explicit) return explicit;
-  const envWithoutOverrides = { ...params.sourceEnv };
-  delete envWithoutOverrides.CLAUDE_CONFIG_DIR;
-  delete envWithoutOverrides.PIGGERCODE_CLAUDE_CONFIG_DIR;
-  return resolveConfiguredClaudeConfigDir({ env: envWithoutOverrides });
-}
-
-function buildSelfSourceSharedStateUnavailableDiagnostic(reason: string): ConnectedServicesMaterializationDiagnostic {
-  return {
-    code: 'claude_shared_state_link_unavailable',
-    providerId: 'claude',
-    severity: 'blocking',
-    serviceId: 'claude-subscription',
-    requestedStateMode: 'shared',
-    effectiveStateMode: 'isolated',
-    entryName: 'projects',
-    reason,
-  };
-}
-
-async function realpathOrNull(path: string): Promise<string | null> {
-  try {
-    return await realpath(path);
-  } catch {
-    return null;
-  }
-}
-
-type SelfSourceProjectsReconciliation = Readonly<{
-  effectiveStateMode: ClaudeStateMode;
-  /** Physical root candidate session imports must land in when shared (the link source). */
-  sharedProjectsRoot: string | null;
-  stateEntries: readonly string[];
-  diagnostics: readonly ConnectedServicesMaterializationDiagnostic[];
-}>;
-
-/**
- * RD-MAT-2: a provenance-matched (self-source) home never re-ran the state-sharing descriptor, so
- * a sharing-policy toggle left the on-disk `projects` link/dir state diverged from the manifest in
- * BOTH directions (isolated dir behind a `shared` manifest; live shared link behind an `isolated`
- * manifest — a privacy regression). Reconcile the physical state with the CURRENT policy on every
- * materialization pass, preserving session files in both conversion directions.
- */
-async function reconcileSelfSourceClaudeProjectsStateMode(params: Readonly<{
-  targetDir: string;
-  requestedStateMode: ClaudeStateMode;
-  ambientStateSourceDir: string;
-}>): Promise<SelfSourceProjectsReconciliation> {
-  const targetProjectsRoot = join(params.targetDir, 'projects');
-  const entryState = await readClaudeProjectsEntryState(targetProjectsRoot);
-
-  if (params.requestedStateMode === 'isolated') {
-    if (entryState === 'symlink') {
-      await rm(targetProjectsRoot, { force: true });
-    }
-    await mkdir(targetProjectsRoot, { recursive: true }).catch(() => {});
-    return {
-      effectiveStateMode: 'isolated',
-      sharedProjectsRoot: null,
-      stateEntries: [],
-      diagnostics: [],
-    };
-  }
-
-  const ambientProjectsRoot = join(params.ambientStateSourceDir, 'projects');
-  if (resolve(params.ambientStateSourceDir) === resolve(params.targetDir)) {
-    return {
-      effectiveStateMode: 'isolated',
-      sharedProjectsRoot: null,
-      stateEntries: [],
-      diagnostics: [buildSelfSourceSharedStateUnavailableDiagnostic('shared_state_source_unavailable')],
-    };
-  }
-
-  try {
-    await mkdir(ambientProjectsRoot, { recursive: true });
-    if (entryState === 'symlink') {
-      const [linkedRealPath, ambientRealPath] = await Promise.all([
-        realpathOrNull(targetProjectsRoot),
-        realpathOrNull(ambientProjectsRoot),
-      ]);
-      if (linkedRealPath && ambientRealPath && linkedRealPath === ambientRealPath) {
-        return {
-          effectiveStateMode: 'shared',
-          sharedProjectsRoot: ambientProjectsRoot,
-          stateEntries: ['projects'],
-          diagnostics: [],
-        };
-      }
-      await rm(targetProjectsRoot, { force: true });
-    } else if (entryState === 'directory') {
-      // Preserve isolated-era sessions: backfill them into the shared store before linking.
-      await importConnectedServiceSessionFiles({
-        roots: [{
-          sourceRoot: targetProjectsRoot,
-          destinationRoot: ambientProjectsRoot,
-          includeFile: (relativePath: string) => relativePath.toLowerCase().endsWith('.jsonl'),
-        }],
-      });
-      await moveConnectedServiceHomeEntryAside(targetProjectsRoot);
-    } else if (entryState === 'other') {
-      await moveConnectedServiceHomeEntryAside(targetProjectsRoot);
-    }
-    await symlink(ambientProjectsRoot, targetProjectsRoot, process.platform === 'win32' ? 'junction' : 'dir');
-    return {
-      effectiveStateMode: 'shared',
-      sharedProjectsRoot: ambientProjectsRoot,
-      stateEntries: ['projects'],
-      diagnostics: [],
-    };
-  } catch {
-    return {
-      effectiveStateMode: 'isolated',
-      sharedProjectsRoot: null,
-      stateEntries: [],
-      diagnostics: [buildSelfSourceSharedStateUnavailableDiagnostic('shared_state_link_failed')],
-    };
-  }
-}
-
 export async function syncClaudeConnectedServiceHome(params: Readonly<{
+  /** Names the folder the settings are made from: the user's own, for a group's home that of its active account. */
   sourceEnv: NodeJS.ProcessEnv;
   targetDir: string;
   accountSettings?: AccountSettings | Readonly<Record<string, unknown>> | null;
@@ -468,59 +298,17 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
   sharingPolicyOverride?: ConnectedServicesProviderStateSharingPolicyV1 | null | undefined;
   vendorResumeId?: string | null | undefined;
   candidatePersistedSessionFile?: string | null | undefined;
-  /**
-   * Ambient native store root (`~/.claude`-equivalent) used to reconcile a self-source home's
-   * `projects` link with the CURRENT sharing policy. Derived from the source env without
-   * config-dir overrides when not provided.
-   */
-  ambientStateSourceDir?: string | null | undefined;
+  /** 'existing': the conversation is in the home already. Only the settings are prepared. */
+  sessionStateMode?: 'existing' | undefined;
   destinationLockAlreadyHeld?: boolean | undefined;
 }>): Promise<SyncClaudeConnectedServiceHomeResult> {
   const sync = async (): Promise<SyncClaudeConnectedServiceHomeResult> => {
     const settings = params.sharingPolicyOverride ?? resolveClaudeHomeSharingSettings(params.accountSettings ?? null);
+    const sharesState = settings.stateMode === 'shared' && params.sessionStateMode !== 'existing';
     const sourceDir = resolveConfiguredClaudeConfigDir({ env: params.sourceEnv });
     await mkdir(params.targetDir, { recursive: true });
 
     const existingManifest = await readConnectedServiceStateSharingManifest(params.targetDir);
-
-    if (resolve(sourceDir) === resolve(params.targetDir)) {
-      const reconciliation = await reconcileSelfSourceClaudeProjectsStateMode({
-        targetDir: params.targetDir,
-        requestedStateMode: settings.stateMode,
-        ambientStateSourceDir: resolveAmbientClaudeStateSourceDir({
-          ambientStateSourceDir: params.ambientStateSourceDir ?? null,
-          sourceEnv: params.sourceEnv,
-        }),
-      });
-      const importedSessionFileMappings = reconciliation.effectiveStateMode === 'shared' && reconciliation.sharedProjectsRoot
-        ? await importClaudeCandidatePersistedSessionFile({
-            vendorResumeId: params.vendorResumeId ?? null,
-            candidatePersistedSessionFile: params.candidatePersistedSessionFile ?? null,
-            destinationProjectsRoot: reconciliation.sharedProjectsRoot,
-          })
-        : [];
-      await writeConnectedServiceStateSharingManifest(
-        params.targetDir,
-        buildSelfSourceManifest({
-          existingManifest,
-          requestedStateMode: settings.stateMode,
-          effectiveStateMode: reconciliation.effectiveStateMode,
-          stateEntries: reconciliation.stateEntries,
-          diagnostics: reconciliation.diagnostics,
-          sessionFileMappings: await mergeClaudeSessionFileMappings({
-            previousMappings: existingManifest.sessionFileMappings,
-            nextMappings: importedSessionFileMappings,
-          }),
-        }),
-      );
-      return {
-        providerId: 'claude',
-        requestedStateMode: settings.stateMode,
-        effectiveStateMode: reconciliation.effectiveStateMode,
-        diagnostics: reconciliation.diagnostics,
-      };
-    }
-
     const removeCredentialEntriesOptions = {
       preserveNativeAuthFiles: params.preserveNativeAuthFiles === true,
     };
@@ -529,14 +317,14 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
     const sharedSourceProjectsRoot = join(sourceDir, 'projects');
     // Candidate import runs BEFORE the descriptor applies (import-then-link, F15/H4 ordering) and
     // through the conflict-reconciling importer so divergent copies converge on the canonical jsonl.
-    const candidateSessionFileMappings = settings.stateMode === 'shared'
+    const candidateSessionFileMappings = sharesState
       ? await importClaudeCandidatePersistedSessionFile({
           vendorResumeId: params.vendorResumeId ?? null,
           candidatePersistedSessionFile: params.candidatePersistedSessionFile ?? null,
           destinationProjectsRoot: sharedSourceProjectsRoot,
         })
       : [];
-    const importSessionRoots = settings.stateMode === 'shared'
+    const importSessionRoots = sharesState
         ? [
             {
               sourceRoot: join(params.targetDir, 'projects'),
@@ -545,34 +333,25 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
             },
           ]
         : [];
-    const forceCopiedEntries: string[] = [];
     const copyTransformByEntry: Record<string, (content: string) => string> = {};
-    if (params.preserveNativeAuthFiles === true) {
-      for (const entryName of CLAUDE_SUBSCRIPTION_SANITIZED_SETTINGS_ENTRIES) {
-        const exists = await stat(join(sourceDir, entryName)).then((st) => st.isFile()).catch(() => false);
-        if (!exists) continue;
-        forceCopiedEntries.push(entryName);
-        copyTransformByEntry[entryName] = sanitizeClaudeSubscriptionSettingsJson;
-      }
+    for (const entryName of CLAUDE_SETTINGS_HOME_ENTRIES) {
+      // The step below writes a file for each transform, also where the user has none.
+      const exists = await stat(join(sourceDir, entryName)).then((st) => st.isFile()).catch(() => false);
+      if (exists) copyTransformByEntry[entryName] = sanitizeClaudeAccountSettingsJson;
     }
     const applyResult = await applyConnectedServiceStateSharingDescriptor({
       descriptor: claudeConnectedServiceStateSharingDescriptor,
-      nativeSourceContext: {
-        sourceRoot: sourceDir,
-        sourceEnv: params.sourceEnv as Record<string, string>,
-      },
-      target: {
-        targetMaterializedRoot: params.targetDir,
-        targetMaterializedEnv: {
-          CLAUDE_CONFIG_DIR: params.targetDir,
-        },
-      },
+      sourceRoot: sourceDir,
+      targetRoot: params.targetDir,
       configMode: settings.configMode,
       requestedStateMode: settings.stateMode,
       effectiveStateMode: settings.stateMode,
-      cwd: params.sessionDirectory ?? process.cwd(),
       existingManifest,
-      ...(forceCopiedEntries.length > 0 ? { forceCopiedEntries, copyTransformByEntry } : {}),
+      copyTransformByEntry,
+      ownConfigTransformByEntry: Object.fromEntries(
+        CLAUDE_SETTINGS_HOME_ENTRIES.map((entryName) => [entryName, sanitizeClaudeAccountSettingsJson]),
+      ),
+      leaveState: params.sessionStateMode === 'existing',
       sessionImportRoots: importSessionRoots,
       resolveVendorResumeIdFromImportedFile: resolveVendorResumeIdFromImportedClaudeSession,
       providerLabel: 'Claude',
@@ -587,7 +366,6 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
       sourceEnv: params.sourceEnv,
       targetDir: params.targetDir,
       sessionDirectory: params.sessionDirectory ?? process.cwd(),
-      preserveExistingOauthAccountProjection: params.preserveNativeAuthFiles === true,
     });
     await writeConnectedServiceStateSharingManifest(params.targetDir, {
       ...applyResult.manifest,
@@ -599,7 +377,7 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
 
     return {
       providerId: 'claude',
-      requestedStateMode: settings.stateMode,
+      requestedStateMode: applyResult.manifest.requestedStateMode,
       effectiveStateMode: applyResult.manifest.effectiveStateMode,
       diagnostics: applyResult.diagnostics,
     };

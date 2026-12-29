@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { View, Platform, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { StyleSheet } from 'react-native-unistyles';
 
 import { Text } from '@/components/ui/text/Text';
 
@@ -26,8 +26,7 @@ import { Text } from '@/components/ui/text/Text';
  * the ghost land "right after the cursor" on screen.
  *
  * Returns `null` when `ghostSuffix` is empty so callers can render the mirror
- * unconditionally without an additional guard in their JSX (mirrors the
- * behaviour of `SelectionListInputGhost`).
+ * unconditionally without an additional guard in their JSX.
  */
 const stylesheet = StyleSheet.create((theme) => ({
     mirror: {
@@ -60,8 +59,6 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     ghost: {
         color: theme.colors.input.text,
-        // 0.4 matches the prior `SelectionListInputGhost` opacity so the
-        // existing visual contract is preserved.
         opacity: 0.4,
         fontSize: Platform.select({ ios: 16, default: 15 }),
         lineHeight: Platform.select({ ios: 20, default: 22 }),
@@ -84,7 +81,6 @@ export function SelectionListInputMirror(
     props: SelectionListInputMirrorProps,
 ): React.ReactElement | null {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- referenced for typed style closure
-    const _theme = useUnistyles().theme;
     const styles = stylesheet;
     if (props.ghostSuffix.length === 0) return null;
     return (

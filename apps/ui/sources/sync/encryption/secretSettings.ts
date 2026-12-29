@@ -1,15 +1,11 @@
 import {
-  decryptSecretStringV1,
-  decryptSecretValueV1,
   decryptSecretValueWithKeysV1,
   deriveSettingsSecretsKeySetV1,
   deriveSettingsSecretsKeyV1,
-  EncryptedStringV1Schema,
   encryptSecretStringV1,
   resealSecretsDeepV1,
   sealSecretsDeepV1,
   SecretStringV1Schema,
-  unsealSecretsDeepV1,
   unsealSecretsDeepWithKeysV1,
   type EncryptedStringV1,
   type SettingsSecretsKeySetV1,
@@ -21,7 +17,6 @@ import { getRandomBytes } from '@/platform/cryptoRandom';
 
 // Note: this module must remain safe for vitest/node (no react-native import).
 
-export const EncryptedStringSchema = EncryptedStringV1Schema;
 export type EncryptedString = EncryptedStringV1;
 
 export const SecretStringSchema = SecretStringV1Schema;
@@ -37,14 +32,6 @@ export function deriveSettingsSecretsKeySet(material: AccountScopedCryptoMateria
 
 export function encryptSecretString(value: string, key: Uint8Array): EncryptedString {
   return encryptSecretStringV1(value, key, getRandomBytes);
-}
-
-export function decryptSecretString(valueEnc: EncryptedString, key: Uint8Array): string | null {
-  return decryptSecretStringV1(valueEnc, key);
-}
-
-export function decryptSecretValue(input: SecretString | null | undefined, key: Uint8Array | null): string | null {
-  return decryptSecretValueV1(input, key);
 }
 
 export function decryptSecretValueWithKeys(
@@ -66,10 +53,6 @@ export function resealSecretsDeep<T>(
   }>,
 ): { value: T; changed: boolean } {
   return resealSecretsDeepV1(input, { ...params, randomBytes: getRandomBytes });
-}
-
-export function unsealSecretsDeep<T>(input: T, key: Uint8Array | null): T {
-  return unsealSecretsDeepV1(input, key);
 }
 
 export function unsealSecretsDeepWithKeys<T>(

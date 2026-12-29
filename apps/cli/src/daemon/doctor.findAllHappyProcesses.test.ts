@@ -56,6 +56,7 @@ describe('findAllHappyProcesses', () => {
       pid: 123,
       command: '/usr/bin/node /repo/dist/index.mjs daemon start-sync',
       type: 'daemon',
+      ownerUnknown: true,
     }];
     await expect(Promise.all([first, second])).resolves.toEqual([expected, expected]);
 

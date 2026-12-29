@@ -2,35 +2,22 @@ import * as React from 'react';
 import { useUnistyles } from 'react-native-unistyles';
 
 import type { DecryptedArtifact } from '@/sync/domains/artifacts/artifactTypes';
-import { resolveActionTitle } from '@/sync/domains/settings/actionTexts';
 import { t } from '@/text';
+import { describeApprovalRequest, type ApprovalRequestContext } from '@/components/inbox/approvals/describeApprovalRequest';
 import { Icon } from '@/components/ui/icons/Icon';
 import { Item } from '@/components/ui/lists/Item';
 
 export const ApprovalInboxCard = React.memo((props: Readonly<{
   artifact: DecryptedArtifact;
-  sessionContext?: Readonly<{
-    sessionTitle: string;
-    machineLabel: string | null;
-    workspaceName: string | null;
-  }> | null;
+  sessionContext?: ApprovalRequestContext | null;
   onPress: () => void;
   showDivider?: boolean;
   density?: 'comfortable' | 'cozy' | 'compact' | 'tight';
 }>): React.ReactElement => {
   const { theme } = useUnistyles();
 
-  const title = props.artifact.header?.title ?? props.artifact.title ?? t('approvals.untitled');
-  const actionIdRaw = typeof props.artifact.header?.actionId === 'string' ? String(props.artifact.header.actionId).trim() : '';
-
-  const actionTitle = resolveActionTitle(actionIdRaw) ?? actionIdRaw;
-
-  const subtitle = [
-    actionTitle,
-    props.sessionContext?.sessionTitle,
-    props.sessionContext?.machineLabel,
-    props.sessionContext?.workspaceName,
-  ].filter(Boolean).join('\n');
+  const title = props.artifact.header?.title ?? props.artifact.title ?? t('approvals.title');
+  const subtitle = describeApprovalRequest(props.artifact, props.sessionContext).join('\n');
 
   return (
     <Item

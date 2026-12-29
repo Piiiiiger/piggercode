@@ -47,33 +47,16 @@ export type UntranslatedString = Readonly<{
 }>;
 
 const ALLOW_SAME_STRING_VALUES = new Set<string>([
-    'OK',
+    // Proper nouns that are intentionally not localized.
     'Git',
     'GitHub',
     'OAuth',
-    'API',
-    'CLI',
-    'URL',
-    'JSON',
-    'HTTP',
-    'HTTPS',
-    'WebSocket',
-    'SSH',
-    'TCP',
-    'UDP',
     'Happier',
-    // Proper nouns / product feature names that are intentionally not localized.
-    'Zen',
     'Codex',
     'Codex ACP',
     'Claude Code',
     'Gemini',
-    'Tmux',
-    'Telegram',
-    'Windows',
-    'Windows Terminal',
-    'Happier Voice',
-    'piggercode',
+    'tmux',
     // Technical ids that should remain unchanged across locales.
     'Xenova/all-MiniLM-L6-v2',
 ]);
@@ -83,7 +66,6 @@ const ALLOW_SAME_KEY_PREFIXES: ReadonlyArray<string> = [
     'agentInput.agent.',
     'agentInput.permissionMode.',
     'agentInput.codexPermissionMode.',
-    'agentInput.codexModel.',
     'profiles.builtInNames.',
 ];
 
@@ -92,60 +74,8 @@ const ALLOW_SAME_STRING_KEYS = new Set<string>([
     'settings.mcpServersHeaderKeyPlaceholder',
     'settings.mcpServersArgsPlaceholder',
     'settings.mcpServersFieldCommandLinePlaceholder',
-    'settings.mcpServersImportJsonPlaceholder',
     'settingsNotifications.webhooks.signingSecretPromptPlaceholder',
-    // Provider/model examples in replay resume settings are identifiers, not localized UI copy.
-    'settingsSession.replayResume.summaryRunner.backendPlaceholder',
-    'settingsSession.replayResume.summaryRunner.modelPlaceholder',
-    // Claude debug category ids should remain stable because they map to provider-native categories.
-    'settingsProviders.plugins.claude.fields.claudeRemoteDebugCategories.options.hooks.title',
-    'settingsProviders.plugins.claude.fields.claudeRemoteDebugCategories.options.1p.title',
 ]);
-
-const ALLOW_SAME_STRING_KEYS_BY_LOCALE: Readonly<Record<string, ReadonlySet<string>>> = {
-    // These are correctly translated in some locales even though they match English.
-    'common.no': new Set(['es', 'it', 'ca']),
-    'common.error': new Set(['es', 'ca']),
-    // "Password" is the usual Italian word for a login password.
-    'passwordLogin.passwordLabel': new Set(['it']),
-    'tools.fullView.error': new Set(['es', 'ca']),
-    'status.error': new Set(['es']),
-    // "Terminal" is the correct word in these locales and matches English.
-    'machine.cliPath.title': new Set(['pl', 'es', 'fr', 'pt', 'ca', 'de']),
-    // Catalan: common noun matches English.
-    'tabs.sessions': new Set(['ca']),
-    'memorySearchSettings.embeddings.openAi.dimensionsTitle': new Set(['ca']),
-    'server.retention.sessions': new Set(['ca']),
-    'settingsProviders.plugins.claude.fields.claudeRemoteSettingSourcesV2.options.local.title': new Set([
-        'es',
-        'ca',
-        'pt',
-    ]),
-    // Italian/Portuguese: Windows "Console" label is correct and matches English.
-    'windowsRemoteSessionLaunchMode.console': new Set(['it', 'pt']),
-    'windowsRemoteSessionLaunchMode.shortConsole': new Set(['it', 'pt']),
-    // Connected Services "Pool"/"Pools" loanwords. The "Accounts | Pools"
-    // redesign keeps "Pool"/"Pools" verbatim in these locales as an intentional
-    // borrowed term, so an exact match with English is correct, not untranslated.
-    // (Italian renders most as the singular "Pool", so only the keys whose
-    // localized value is genuinely identical to English are listed per locale.)
-    'connectedServices.account.poolsLabel': new Set(['es', 'pt', 'ca']),
-    'connectedServices.detail.groupDetail.routeTitle': new Set(['es', 'it', 'pt', 'ca']),
-    'connectedServices.detail.groups.title': new Set(['es', 'pt', 'ca']),
-    'connectedServices.detail.segments.pools': new Set(['es', 'pt', 'ca']),
-    'connectedServices.pools.title': new Set(['es', 'pt', 'ca']),
-    'connectedServices.profile.poolsGroupTitle': new Set(['es', 'pt', 'ca']),
-    // Loading indicator style names: "Radar" and "Aurora" are the same word in these locales,
-    // and French uses "Style" for the picker title.
-    'settingsAppearance.loadingIndicatorOptions.radar': new Set(['pl', 'es', 'fr', 'it', 'pt', 'ca', 'de']),
-    'settingsAppearance.loadingIndicatorOptions.aurora': new Set(['es', 'it', 'pt', 'ca']),
-    'settingsAppearance.loadingIndicatorOptions.hRadar': new Set(['pl', 'es', 'fr', 'it', 'pt', 'ca', 'de']),
-    'settingsAppearance.loadingIndicatorOptions.hAurora': new Set(['es', 'it', 'pt', 'ca']),
-    'settingsAppearance.loadingIndicatorStyle': new Set(['fr']),
-    // "Normal" and "Pause" are the same words in these locales.
-    'settingsAppearance.loadingIndicatorSpeedOptions.normal': new Set(['de', 'es', 'pt', 'ca']),
-    'settingsAppearance.loadingIndicatorPause': new Set(['de', 'fr']),
-};
 
 function isProviderPluginTitleKey(key: string): boolean {
     return /^settingsProviders\.plugins\.[^.]+\.title$/.test(key);
@@ -206,7 +136,6 @@ export function findUntranslatedStrings(
         if (ALLOW_SAME_STRING_KEYS.has(key)) continue;
         if (ALLOW_SAME_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
         if (isProviderPluginTitleKey(key)) continue;
-        if (ALLOW_SAME_STRING_KEYS_BY_LOCALE[key]?.has(locale.code)) continue;
 
         out.push({ locale: locale.code, key, en: enValue, value: localeValue });
     }

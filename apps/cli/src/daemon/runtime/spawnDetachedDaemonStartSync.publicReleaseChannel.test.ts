@@ -9,8 +9,6 @@ const envScope = createEnvKeyScope([
   'PIGGERCODE_RELEASE_RING',
   'PIGGERCODE_RELEASE_CHANNEL',
   'PIGGERCODE_HOME_DIR',
-  'PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT',
-  'PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT',
 ]);
 
 describe('spawnDetachedDaemonStartSync', () => {
@@ -27,8 +25,6 @@ describe('spawnDetachedDaemonStartSync', () => {
       PIGGERCODE_RELEASE_RING: undefined,
       PIGGERCODE_RELEASE_CHANNEL: undefined,
       PIGGERCODE_HOME_DIR: '/tmp/happier-spawn-detached-test',
-      PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT: undefined,
-      PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: undefined,
     });
     // Simulate invoking the CLI via the dev shim name.
     process.argv = ['node', '/Users/alice/.piggercode/bin/hdev', 'daemon', 'start'];

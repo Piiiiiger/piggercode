@@ -1,7 +1,7 @@
 import chalk from 'chalk';
 import { readCredentials } from '@/persistence';
 import { ApiClient } from '@/api/api';
-import type { CloudConnectTarget, CloudConnectTargetStatus } from '@/cloud/connectTypes';
+import type { CloudConnectTarget } from '@/cloud/connectTypes';
 import { AGENTS } from '@/backends/catalog';
 import { promptInput } from '@/terminal/prompts/promptInput';
 import { buildConnectedServiceCredentialRecord, supportsConnectedServiceOperation, type ConnectedServiceId } from '@piggercode/protocol';

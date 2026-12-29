@@ -1,7 +1,6 @@
 export { classifyDaemonServerWorkError } from './classifyDaemonServerWorkError';
 export { createDaemonServerWorkBudget } from './createDaemonServerWorkBudget';
-export { createDaemonServerWorkScheduler, createDaemonServerWorkGateFromSupervisor } from './createDaemonServerWorkScheduler';
-export { createDaemonServerWorkShutdownFlush } from './createDaemonServerWorkShutdownFlush';
+export { createDaemonServerWorkScheduler } from './createDaemonServerWorkScheduler';
 export type {
   DaemonServerWorkBudget,
   DaemonServerWorkCounter,

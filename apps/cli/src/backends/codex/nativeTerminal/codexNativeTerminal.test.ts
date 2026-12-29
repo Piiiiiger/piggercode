@@ -2,7 +2,7 @@ import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { TerminalAccountSessionRequestV1, TerminalAccountSessionResponseV1 } from '@piggercode/protocol';
+import { accountSettingsParse, type TerminalAccountSessionRequestV1, type TerminalAccountSessionResponseV1 } from '@piggercode/protocol';
 import { parse } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +20,7 @@ import {
   CODEX_START_SCREEN,
   CODEX_TRUST_SCREEN,
 } from './__fixtures__/codexScreens';
-import { codexNativeTerminal, codexNativeTerminalEnv, planCodexNativeTerminalLaunch } from './codexNativeTerminal';
+import { codexNativeTerminal, planCodexNativeTerminalLaunch } from './codexNativeTerminal';
 
 /** The terminal Codex runs in, and the daemon: what is outside this process. */
 const outside = vi.hoisted(() => ({
@@ -55,24 +55,26 @@ const FIRST = '01a1c03e-91d3-7dc3-a965-9f0c6ff6e973';
 const NEXT = '01a1c040-22b7-7a10-8c4d-3e5f60718293';
 /** What every start adds: Codex's window title carries the conversation's id, which is how the session knows it. */
 const TITLE_ARGS = ['-c', 'tui.terminal_title=["activity","thread-id","thread-title","project-name"]'];
+/** Codex reads its login from the account's `auth.json`, whatever the user's own Codex keeps it in. */
+const LOGIN_ARGS = ['-c', 'cli_auth_credentials_store="file"'];
 
 describe('planCodexNativeTerminalLaunch', () => {
   it('starts a new conversation, with the text typed in the new-session screen as its first prompt', () => {
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false })).toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS] });
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: '-v fix the login bug', controls: NO_CONTROLS, accountLogin: false }))
-      .toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS, '--', '-v fix the login bug'] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: null, controls: NO_CONTROLS })).toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: null, firstPrompt: '-v fix the login bug', controls: NO_CONTROLS }))
+      .toEqual({ threadId: null, args: ['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS, '--', '-v fix the login bug'] });
   });
 
   it('reopens the conversation the session had, with what it is to go on with', () => {
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: null, controls: NO_CONTROLS, accountLogin: false }))
-      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, 'resume', FIRST] });
-    expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: '- continue', controls: NO_CONTROLS, accountLogin: false }))
-      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, 'resume', FIRST, '--', '- continue'] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: null, controls: NO_CONTROLS }))
+      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS, 'resume', FIRST] });
+    expect(planCodexNativeTerminalLaunch({ resumeThreadId: FIRST, firstPrompt: '- continue', controls: NO_CONTROLS }))
+      .toEqual({ threadId: FIRST, args: ['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS, 'resume', FIRST, '--', '- continue'] });
   });
 
   it('writes the conversation into the terminal itself, new or reopened, so the pane keeps it', () => {
     for (const resumeThreadId of [null, FIRST]) {
-      expect(planCodexNativeTerminalLaunch({ resumeThreadId, firstPrompt: 'hi', controls: NO_CONTROLS, accountLogin: false }).args[0]).toBe('--no-alt-screen');
+      expect(planCodexNativeTerminalLaunch({ resumeThreadId, firstPrompt: 'hi', controls: NO_CONTROLS }).args[0]).toBe('--no-alt-screen');
     }
   });
 });
@@ -88,13 +90,13 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
         permissionMode: 'safe-yolo',
         configOptionOverrides: configOptionOverrides({ reasoning_effort: 'high', service_tier: 'fast' }),
       },
-      accountLogin: false,
     }).args).toEqual([
       '--no-alt-screen',
       ...TITLE_ARGS,
       '--model', 'gpt-6.1-sol',
       '--ask-for-approval', 'never', '--sandbox', 'workspace-write',
       '-c', 'model_reasoning_effort="high"', '-c', 'service_tier="fast"',
+      ...LOGIN_ARGS,
       '--', 'hi',
     ]);
   });
@@ -104,8 +106,7 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       resumeThreadId: null,
       firstPrompt: null,
       controls: { ...NO_CONTROLS, permissionMode: 'default', configOptionOverrides: configOptionOverrides({ service_tier: 'standard' }) },
-      accountLogin: false,
-    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS]);
+    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS]);
   });
 
   it('passes developer_instructions override when shared-folder terminal guidance is present', () => {
@@ -113,16 +114,29 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       resumeThreadId: null,
       firstPrompt: 'hello',
       controls: NO_CONTROLS,
-      accountLogin: false,
       developerInstructions: 'Use ssh laptop\nfor git grep.',
     }).args).toEqual([
       '--no-alt-screen',
       ...TITLE_ARGS,
       '-c',
       'developer_instructions="Use ssh laptop\\nfor git grep."',
+      ...LOGIN_ARGS,
       '--',
       'hello',
     ]);
+  });
+
+  it('gives codex the account\'s subagent limit, and at 0 turns off both of its ways to run them', () => {
+    const argsAt = (subagentLimit: number | null) => planCodexNativeTerminalLaunch({
+      resumeThreadId: null,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      subagentLimit,
+    }).args;
+    expect(argsAt(null)).toEqual(['--no-alt-screen', ...TITLE_ARGS, ...LOGIN_ARGS]);
+    expect(argsAt(3)).toEqual(['--no-alt-screen', ...TITLE_ARGS, '-c', 'agents.max_concurrent_threads_per_session=3', ...LOGIN_ARGS]);
+    // Codex 0.180.0: with `multi_agent_v2` turned on in the user's config, `agents.enabled=false` alone leaves the tools.
+    expect(argsAt(0)).toEqual(['--no-alt-screen', ...TITLE_ARGS, '-c', 'agents.enabled=false', '-c', 'features.multi_agent_v2=false', ...LOGIN_ARGS]);
   });
 
   it('reopens a conversation with the same choices', () => {
@@ -130,47 +144,18 @@ describe('planCodexNativeTerminalLaunch with the new-session screen\'s choices',
       resumeThreadId: FIRST,
       firstPrompt: null,
       controls: { ...NO_CONTROLS, permissionMode: 'yolo', modelId: 'gpt-6.1-sol' },
-      accountLogin: false,
-    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS, '--model', 'gpt-6.1-sol', '--ask-for-approval', 'never', '--sandbox', 'danger-full-access', 'resume', FIRST]);
+    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS, '--model', 'gpt-6.1-sol', '--ask-for-approval', 'never', '--sandbox', 'danger-full-access', ...LOGIN_ARGS, 'resume', FIRST]);
   });
 
-  it('keeps a connected account\'s login in auth.json and gives it the status panel, and leaves the machine\'s own login its config', () => {
-    for (const resumeThreadId of [null, FIRST]) {
-      expect(planCodexNativeTerminalLaunch({ resumeThreadId, firstPrompt: null, controls: NO_CONTROLS, accountLogin: true }).args)
-        .toContain('cli_auth_credentials_store="file"');
-    }
-
-    const withStatuslineOnAccount = planCodexNativeTerminalLaunch({
+  it('gives every Codex the status panel on its command line, as an account\'s config has none', () => {
+    const { args } = planCodexNativeTerminalLaunch({
       resumeThreadId: null,
       firstPrompt: null,
       controls: NO_CONTROLS,
-      accountLogin: true,
       statuslineProvider: { command: '/opt/piggercode/node', args: ['/opt/piggercode/cliStatuslineEntrypoint.mjs', 'codex'] },
-    }).args;
-    expect(withStatuslineOnAccount).toContain('features.tui_extensions_statusline=true');
-    expect(withStatuslineOnAccount).toContain('tui.status_line_provider={server="piggercode_statusline",tool="statusline"}');
-
-    // The machine's own login has the status panel in its config.toml already.
-    expect(planCodexNativeTerminalLaunch({
-      resumeThreadId: null,
-      firstPrompt: null,
-      controls: NO_CONTROLS,
-      accountLogin: false,
-      statuslineProvider: { command: '/opt/piggercode/node', args: ['/opt/piggercode/cliStatuslineEntrypoint.mjs', 'codex'] },
-    }).args).toEqual(['--no-alt-screen', ...TITLE_ARGS]);
-
-    const isolatedEnv = codexNativeTerminalEnv({
-      baseEnv: {
-        PATH: '/bin',
-        OPENAI_API_KEY: 'sk-cpa',
-        OPENAI_BASE_URL: 'http://127.0.0.1:8317/v1',
-        HTTP_PROXY: 'http://127.0.0.1:7890',
-      },
-      accountLogin: true,
     });
-    expect(isolatedEnv.OPENAI_API_KEY).toBeUndefined();
-    expect(isolatedEnv.OPENAI_BASE_URL).toBeUndefined();
-    expect(isolatedEnv.HTTP_PROXY).toBeUndefined();
+    expect(args).toContain('features.tui_extensions_statusline=true');
+    expect(args).toContain('tui.status_line_provider={server="piggercode_statusline",tool="statusline"}');
   });
 });
 
@@ -197,6 +182,19 @@ describe('a Codex terminal with a connected account', () => {
   afterEach(async () => {
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it.each(['openai-codex', 'openai'])('runs on its %s account alone, whatever login the computer itself is set up with', async (serviceId) => {
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY, JSON.stringify([{ kind: 'profile', serviceId, profileId: 'a' }]));
+    vi.stubEnv('OPENAI_API_KEY', 'sk-computer');
+    vi.stubEnv('CODEX_ACCESS_TOKEN', 'computer-token');
+    vi.stubEnv('HTTP_PROXY', 'http://127.0.0.1:7890');
+    const { env, cli } = await codexNativeTerminal.planLaunch({ directory: repo, resumeId: null, firstPrompt: null, controls: NO_CONTROLS });
+    expect(env).not.toHaveProperty('OPENAI_API_KEY');
+    expect(env).not.toHaveProperty('CODEX_ACCESS_TOKEN');
+    // A network proxy says how to reach the internet, not whose account to use.
+    expect(env).toMatchObject({ CODEX_HOME: accountHome, HTTP_PROXY: 'http://127.0.0.1:7890' });
+    expect(cli.args).toContain('cli_auth_credentials_store="file"');
   });
 
   it('tells the user Codex asks whether to trust the folder, and keeps the answer for the next session', async () => {
@@ -268,7 +266,7 @@ describe('a Codex terminal with a connected account', () => {
   })}\n`);
 
   /** A session in the conversation FIRST on account a. The daemon moves it to account b when it hears of a refused turn. */
-  async function startSession(readLastInputAt: () => number) {
+  async function startSession(readLastInputAt: () => number, getAccountSettings?: () => ReturnType<typeof accountSettingsParse>) {
     const [nextHome, server] = [join(root, 'account-b'), fakeServerSession()];
     const requests: TerminalAccountSessionRequestV1[] = [];
     const isAsked = (kind: TerminalAccountSessionRequestV1['kind']): boolean => requests.some((request) => request.kind === kind);
@@ -292,7 +290,13 @@ describe('a Codex terminal with a connected account', () => {
     };
     const rollout = await writeConversation(FIRST);
     Object.assign(outside, { screen: CODEX_START_SCREEN, title: titleOf(FIRST) });
-    const launch = await codexNativeTerminal.planLaunch({ directory: repo, resumeId: FIRST, firstPrompt: null, controls: NO_CONTROLS });
+    const launch = await codexNativeTerminal.planLaunch({
+      directory: repo,
+      resumeId: FIRST,
+      firstPrompt: null,
+      controls: NO_CONTROLS,
+      ...(getAccountSettings ? { getAccountSettings } : {}),
+    });
 
     type Spec = Parameters<Parameters<NonNullable<typeof launch.switcher>['start']>[0]['replace']>[0];
     const replacements: Array<Readonly<{ args: readonly string[]; screen: string; title: string }>> = [];
@@ -320,6 +324,7 @@ describe('a Codex terminal with a connected account', () => {
     await first.started;
     await vi.waitFor(() => expect(isAsked('signals')).toBe(true), { timeout: 8_000 });
     return {
+      firstArgs: launch.cli.args,
       rollout,
       requests,
       isAsked,
@@ -330,12 +335,17 @@ describe('a Codex terminal with a connected account', () => {
   }
 
   it('goes on with the conversation on the next account when this one runs out, and takes nothing of the last Codex for the next', async () => {
-    const { rollout, isAsked, replacements, banner, stop } = await startSession(() => 0);
+    let sessionSubagentLimit = 4;
+    const { firstArgs, rollout, isAsked, replacements, banner, stop } = await startSession(() => 0, () => accountSettingsParse({ sessionSubagentLimit }));
+    expect(firstArgs).toContain('agents.max_concurrent_threads_per_session=4');
 
+    // The next Codex starts with what the account has set by then.
+    sessionSubagentLimit = 2;
     outside.screen = CODEX_LIMIT_SCREEN;
     await refuseTurn(rollout, Date.now());
     await vi.waitFor(() => expect(replacements).toHaveLength(1), { timeout: 10_000 });
     expect(replacements[0]!.args.slice(-2)).toEqual(['resume', FIRST]);
+    expect(replacements[0]!.args).toContain('agents.max_concurrent_threads_per_session=2');
     expect(replacements[0]).toMatchObject({ screen: '', title: '' });
     expect(isAsked('result')).toBe(false);
 

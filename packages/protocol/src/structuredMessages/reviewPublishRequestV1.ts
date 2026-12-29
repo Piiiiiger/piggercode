@@ -14,9 +14,3 @@ export const ReviewPublishRequestV1Schema = z.object({
 }).passthrough();
 
 export type ReviewPublishRequestV1 = z.infer<typeof ReviewPublishRequestV1Schema>;
-
-export function parseReviewPublishRequestV1(payload: unknown): ReviewPublishRequestV1 | null {
-  const parsed = ReviewPublishRequestV1Schema.safeParse(payload);
-  if (!parsed.success) return null;
-  return parsed.data;
-}

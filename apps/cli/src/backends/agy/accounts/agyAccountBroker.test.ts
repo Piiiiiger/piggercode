@@ -26,6 +26,8 @@ function usage(
   };
 }
 
+const CONTINUE = { continuationPrompt: 'Continue.' };
+
 /** The machine: logins and their readings (the usage file), what a probe of agy would read, and the clock. */
 function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
   probeReads?: Readonly<Record<string, readonly MeterRow[] | null>>;
@@ -37,6 +39,8 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
   joinOnProbe?: AgyAccountUsageV1;
   /** What `agy models` lists on each login; it does not answer on a login that is not named here. */
   modelLists?: Record<string, readonly string[]>;
+  /** What the account wants a cut-off turn to go on with. */
+  continuation?: () => Readonly<{ continuationPrompt?: string }>;
 }> = {}) {
   let clock = NOW;
   let readings = [...initial];
@@ -74,6 +78,7 @@ function machine(initial: readonly AgyAccountUsageV1[], options: Readonly<{
     isLoginComplete: async (homeDir) => !(options.incomplete ?? []).some((id) => homeDir.endsWith(`/${id}`)),
     namespaceSupport: async () => options.namespace ?? { ok: true },
     isLoginGone: async (accountId) => (options.gone ?? []).includes(accountId),
+    continuation: options.continuation ?? (() => CONTINUE),
     quotaFreshnessMs: FRESHNESS,
     now: () => clock,
     newRequestId: () => `req-${(counter.n += 1)}`,
@@ -307,8 +312,22 @@ describe('agy login switch decisions (UA3)', () => {
     expect(await decide(broker)).toMatchObject({
       action: 'switch',
       request: { requestId: 'req-1', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'exhausted' },
-      continuationPrompt: expect.stringMatching(/continue/i),
+      ...CONTINUE,
     });
+  });
+
+  it('goes on with what the account wants at that moment, which may be nothing', async () => {
+    let chosen: Readonly<{ continuationPrompt?: string }> = { continuationPrompt: 'Go on with the tests.' };
+    const { broker } = machine([usage('default', OUT), usage('b', GEMINI_OK(NOW + 3 * H))], { continuation: () => chosen });
+    expect(await decide(broker)).toMatchObject({ action: 'switch', continuationPrompt: 'Go on with the tests.' });
+    chosen = {};
+    expect(await decide(broker)).toEqual({ action: 'switch', request: expect.objectContaining({ toAccountId: 'b' }) });
+
+    const own = machine([usage('default', [['gemini-5h', 0, NOW + 1 * H], ['gemini-weekly', 0.5, null]])], { continuation: () => ({}) });
+    expect((await decide(own.broker)).action).toBe('all_exhausted');
+    own.advance(1 * H + 31_000);
+    own.set([usage('default', GEMINI_OK(null), NOW + 1 * H + 31_000)]);
+    expect(await decide(own.broker)).toEqual({ action: 'recovered' });
   });
 
   it('keeps one request id while the target and reason stand, and a new one when they change', async () => {
@@ -413,7 +432,7 @@ describe('agy login switch decisions (UA3)', () => {
     expect((await decide(broker)).action).toBe('all_exhausted');
     advance(1 * H + 31_000);
     set([usage('default', GEMINI_OK(null), NOW + 1 * H + 31_000)]);
-    expect(await decide(broker)).toMatchObject({ action: 'recovered', continuationPrompt: expect.stringMatching(/continue/i) });
+    expect(await decide(broker)).toMatchObject({ action: 'recovered', ...CONTINUE });
     expect(await decide(broker)).toEqual({ action: 'none' });
   });
 
@@ -663,6 +682,7 @@ describe('agy login priority', () => {
       listHomes: async () => homes,
       isLoginComplete: async () => true,
       namespaceSupport: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       isLoginGone: async (accountId, accountEntry) => {
         if (accountId === 'default') return true;
         const found = homes.find((home) => home.accountId === accountId);
@@ -708,6 +728,7 @@ describe('agy login priority', () => {
       ],
       isLoginComplete: async () => true,
       namespaceSupport: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       isLoginGone: async (accountId) => gone.has(accountId),
       quotaFreshnessMs: FRESHNESS,
       now: () => NOW,

@@ -33,7 +33,6 @@ installAgentInputCommonModuleMocks({
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
             useSettings: () => ({
@@ -41,12 +40,10 @@ installAgentInputCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
             useSessionMessagesById: () => ({}),
             useSessionMessagesVersion: () => 0,
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
-            useSessionMessagesReducerState: () => null,
         });
     },
 });
@@ -107,11 +104,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -285,7 +277,7 @@ describe('AgentInput (chip ordering)', () => {
                             key: 'participants-recipient',
                             controlId: 'recipient',
                             collapsedOptionsPopover: {
-                                title: 'session.participants.sendToTitle',
+                                title: 'Recipient',
                                 options: [{ id: 'lead', label: 'Lead' }],
                                 selectedOptionId: 'lead',
                                 onSelect: () => {},
@@ -296,7 +288,7 @@ describe('AgentInput (chip ordering)', () => {
                             key: 'execution-run-delivery',
                             controlId: 'delivery',
                             collapsedOptionsPopover: {
-                                title: 'runs.delivery.title',
+                                title: 'Delivery',
                                 options: [{ id: 'interrupt', label: 'Interrupt' }],
                                 selectedOptionId: 'interrupt',
                                 onSelect: () => {},
@@ -341,7 +333,7 @@ describe('AgentInput (chip ordering)', () => {
             key: 'participants-recipient',
             controlId: 'recipient' as const,
             collapsedOptionsPopover: {
-                title: 'session.participants.sendToTitle',
+                title: 'Recipient',
                 options: [{ id: 'lead', label: 'Lead' }],
                 selectedOptionId: 'lead',
                 onSelect: () => {},

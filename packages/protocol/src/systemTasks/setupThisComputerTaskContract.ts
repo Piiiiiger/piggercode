@@ -16,8 +16,6 @@
 
 import type { SystemTaskJsonObject } from './spec.js';
 
-export const SETUP_THIS_COMPUTER_SYSTEM_TASK_KIND = 'setup.thisComputer.v1' as const;
-
 /** Prompt kind for the daemon's pairing request, answered automatically by the app (plan R4). */
 export const SETUP_PAIRING_PROMPT_KIND = 'setup.pairThisComputer' as const;
 

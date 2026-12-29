@@ -103,39 +103,6 @@ describe('resolveNodeBackedMcpServerCommand', () => {
     });
   });
 
-  it('uses the launched runner snapshot entrypoint for Node-backed MCP bridges', async () => {
-    Object.defineProperty(process, 'execPath', {
-      value: '/usr/local/bin/node',
-      configurable: true,
-    });
-    requireJavaScriptRuntimeExecutableMock.mockResolvedValue('/usr/local/bin/node');
-    process.argv = [
-      '/usr/local/bin/node',
-      '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/index.mjs',
-    ];
-    vi.mocked(existsSync).mockImplementation((pathLike) => {
-      const path = String(pathLike);
-      return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs';
-    });
-
-    await expect(
-      resolveNodeBackedMcpServerCommand({
-        distEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.mjs'],
-        sourceEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.ts'],
-        args: ['--session-id', 'cmrae5m2x'],
-      }),
-    ).resolves.toEqual({
-      command: process.execPath,
-      args: [
-        '--no-warnings',
-        '--no-deprecation',
-        '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
-        '--session-id',
-        'cmrae5m2x',
-      ],
-    });
-  });
-
   it('prefers the source entrypoint when explicitly requested even if package-dist exists', async () => {
     vi.mocked(existsSync).mockImplementation((pathLike) => {
       const path = String(pathLike);

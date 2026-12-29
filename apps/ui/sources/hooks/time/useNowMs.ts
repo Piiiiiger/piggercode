@@ -25,7 +25,7 @@ export type UseNowMsOptions = Readonly<{
  * the bucket store and the runtime-active gating that stops the clock while the app is
  * backgrounded or the document is hidden.
  *
- * Default interval: 60_000 ms (one minute) — matches RelativeTimeText's display granularity.
+ * Default interval: 60_000 ms (one minute) — matches the display granularity of relative times ("3m ago").
  */
 export function useNowMs(
     intervalMs: number = DEFAULT_NOW_MS_INTERVAL_MS,

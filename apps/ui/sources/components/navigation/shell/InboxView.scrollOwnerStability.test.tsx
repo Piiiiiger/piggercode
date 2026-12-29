@@ -102,8 +102,6 @@ installNavigationShellCommonModuleMocks({
             useFeedLoaded: () => true,
             useFriendsLoaded: () => true,
             useAllSessions: () => [],
-            useAllSessionsForAttention: () => [],
-            useAllSessionListRenderablesForAttention: () => [],
             storage,
             getStorage: () => storage,
         });
@@ -112,7 +110,6 @@ installNavigationShellCommonModuleMocks({
 
 vi.mock('expo-image', () => ({ Image: 'Image' }));
 vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons', Octicons: 'Octicons' }));
-vi.mock('@/track', () => ({ trackFriendsProfileView: vi.fn() }));
 vi.mock('@/components/ui/text/Text', () => ({ Text: 'Text' }));
 vi.mock('@/components/ui/lists/ItemGroup', () => ({
     ItemGroup: ({ children, title }: any) => React.createElement('ItemGroup', { title }, title, children),

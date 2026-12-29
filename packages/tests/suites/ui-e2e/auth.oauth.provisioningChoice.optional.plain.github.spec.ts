@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { countInRelayDatabase } from '../../src/testkit/relayDatabase';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
@@ -12,15 +11,6 @@ import { startFakeGitHubOAuthServer, type StopFn } from '../../src/testkit/oauth
 import { clickWelcomeSignupProvider } from '../../src/testkit/uiE2e/clickWelcomeSignupProvider';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
-
-function resolveServerLightSqliteDbPath(params: { server: StartedServer }): string {
-  return resolve(join(params.server.dataDir, 'happier-server-light.sqlite'));
-}
-
-function querySqliteJson(dbPath: string, sql: string): unknown {
-  const raw = execFileSync('sqlite3', ['-json', dbPath, sql], { encoding: 'utf8' });
-  return JSON.parse(raw) as unknown;
-}
 
 test.describe('ui e2e: OAuth provisioning choice (optional → plain) (GitHub)', () => {
   test.describe.configure({ mode: 'serial' });
@@ -116,17 +106,7 @@ test.describe('ui e2e: OAuth provisioning choice (optional → plain) (GitHub)',
       .poll(async () => await page.getByTestId('session-getting-started-kind-connect_machine').count(), { timeout: 120_000 })
       .toBeGreaterThan(0);
 
-    const dbPath = resolveServerLightSqliteDbPath({ server });
-    const identityRows = querySqliteJson(
-      dbPath,
-      "select count(1) as n from AccountIdentity where provider = 'github';",
-    ) as Array<{ n?: unknown }>;
-    expect(identityRows?.[0]?.n === 1 || identityRows?.[0]?.n === '1').toBe(true);
-
-    const keylessRows = querySqliteJson(
-      dbPath,
-      "select count(1) as n from Account where publicKey is null and encryptionMode = 'plain';",
-    ) as Array<{ n?: unknown }>;
-    expect(keylessRows?.[0]?.n === 1 || keylessRows?.[0]?.n === '1').toBe(true);
+    expect(countInRelayDatabase(server, "AccountIdentity where provider = 'github'")).toBe(1);
+    expect(countInRelayDatabase(server, "Account where publicKey is null and encryptionMode = 'plain'")).toBe(1);
   });
 });

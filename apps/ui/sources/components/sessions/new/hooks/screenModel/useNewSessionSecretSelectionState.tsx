@@ -52,11 +52,8 @@ export function useNewSessionSecretSelectionState(params: Readonly<{
     getSessionOnlySecretValueEncByProfileIdByEnvVarName: () => SessionOnlySecretValueEncByProfileIdByEnvVarName;
     openSecretRequirementModal: (profile: AIBackendProfile, options: { revertOnCancel: boolean }) => void;
     prepareSecretPromptForProfileSelection: (prevProfileId: string | null) => void;
-    suppressNextSecretAutoPromptKeyRef: React.MutableRefObject<string | null>;
     selectedSecretId: string | null;
-    setSelectedSecretId: (next: string | null) => void;
     sessionOnlySecretValue: string | null;
-    setSessionOnlySecretValue: (next: string | null) => void;
     selectedSavedSecret: SavedSecret | null;
     activeSecretSource: 'sessionOnly' | 'saved' | 'machineEnv';
     secretRequirements: Array<{ name: string; required: boolean }>;
@@ -99,7 +96,6 @@ export function useNewSessionSecretSelectionState(params: Readonly<{
 
     const prevProfileIdBeforeSecretPromptRef = React.useRef<string | null>(null);
     const lastSecretPromptKeyRef = React.useRef<string | null>(null);
-    const suppressNextSecretAutoPromptKeyRef = React.useRef<string | null>(null);
     const isSecretRequirementModalOpenRef = React.useRef(false);
 
     const getSessionOnlySecretValueEncByProfileIdByEnvVarName = React.useCallback(() => {
@@ -154,7 +150,6 @@ export function useNewSessionSecretSelectionState(params: Readonly<{
         secretRequirementResultId: params.secretRequirementResultId,
         prevProfileIdBeforeSecretPromptRef,
         lastSecretPromptKeyRef,
-        suppressNextSecretAutoPromptKeyRef,
         isSecretRequirementModalOpenRef,
     });
 
@@ -282,11 +277,8 @@ export function useNewSessionSecretSelectionState(params: Readonly<{
         getSessionOnlySecretValueEncByProfileIdByEnvVarName,
         openSecretRequirementModal,
         prepareSecretPromptForProfileSelection,
-        suppressNextSecretAutoPromptKeyRef,
         selectedSecretId,
-        setSelectedSecretId,
         sessionOnlySecretValue,
-        setSessionOnlySecretValue,
         selectedSavedSecret,
         activeSecretSource,
         secretRequirements,

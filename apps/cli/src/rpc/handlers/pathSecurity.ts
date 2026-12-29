@@ -23,33 +23,6 @@ async function resolveRealPathThroughExistingAncestor(targetPath: string): Promi
     }
 }
 
-export function validateWorkspaceInspectionPath(targetPath: string): PathValidationResult {
-    const trimmedPath = typeof targetPath === 'string' ? targetPath.trim() : '';
-    if (!trimmedPath) {
-        return {
-            valid: false,
-            error: 'candidatePath is required',
-        };
-    }
-    if (trimmedPath.includes('\0')) {
-        return {
-            valid: false,
-            error: 'Attached workspace candidate path contains invalid characters',
-        };
-    }
-    if (!isAbsolute(trimmedPath)) {
-        return {
-            valid: false,
-            error: 'Attached workspace candidate path must be absolute',
-        };
-    }
-
-    return {
-        valid: true,
-        resolvedPath: resolve(trimmedPath),
-    };
-}
-
 /**
  * Validates that a path is within the allowed working directory
  * @param targetPath - The path to validate (can be relative or absolute)

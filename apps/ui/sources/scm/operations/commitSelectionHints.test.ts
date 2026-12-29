@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCommitSelectionPathHints, countCommitSelectionItems } from './commitSelectionHints';
+import { buildCommitSelectionPathHints } from './commitSelectionHints';
 
 describe('commitSelectionHints', () => {
     it('dedupes and normalizes paths from selections and patches', () => {
@@ -16,15 +16,4 @@ describe('commitSelectionHints', () => {
         expect(hints).toEqual(['a.txt', 'b.txt']);
     });
 
-    it('counts unique selection items', () => {
-        expect(
-            countCommitSelectionItems({
-                commitSelectionPaths: ['a.txt', ' a.txt ', ''],
-                commitSelectionPatches: [
-                    { path: 'b.txt', patch: '...' },
-                    { path: 'b.txt', patch: '...' },
-                ],
-            })
-        ).toBe(2);
-    });
 });

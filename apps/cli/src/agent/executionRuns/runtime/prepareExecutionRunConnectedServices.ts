@@ -13,7 +13,6 @@ import {
   ExecutionRunConnectedServiceMaterializationProofV1Schema,
   ExecutionRunConnectedServiceMaterializedEnvSchema,
 } from '@/daemon/connectedServices/runsBridge/contract';
-import type { ExecutionRunConnectedServiceMaterializationProofV1 } from '@/daemon/connectedServices/runsBridge/contract';
 import { ExecutionRunConnectedServiceRegistrationV1Schema } from '@/daemon/connectedServices/runsBridge/contract';
 import type { ExecutionRunConnectedServiceRegistrationV1 } from '@/daemon/connectedServices/runsBridge/contract';
 import {

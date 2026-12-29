@@ -2,9 +2,13 @@ import { lstat, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+type SyncParams = Parameters<typeof import('./syncCodexConnectedServiceHome').syncCodexConnectedServiceHome>[0];
+
+/** The homes of `createCodexHomePair` are no account's; a case about one names the server folder that holds it. */
 export async function loadSyncCodexConnectedServiceHome() {
   const module = await import('./syncCodexConnectedServiceHome');
-  return module.syncCodexConnectedServiceHome;
+  return (params: Omit<SyncParams, 'activeServerDir'> & Partial<Pick<SyncParams, 'activeServerDir'>>) =>
+    module.syncCodexConnectedServiceHome({ activeServerDir: join(tmpdir(), 'happier-no-accounts'), ...params });
 }
 
 export async function exists(path: string): Promise<boolean> {

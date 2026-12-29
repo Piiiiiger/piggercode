@@ -20,7 +20,7 @@ type ServerChangeCredentialState = 'authenticated' | 'authentication-required' |
  */
 export const DEFER_SERVER_SELECTION_FOLLOW_UP_ENV = 'PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP';
 
-function shouldDeferServerSelectionFollowUp(): boolean {
+export function shouldDeferServerSelectionFollowUp(): boolean {
     const raw = String(process.env[DEFER_SERVER_SELECTION_FOLLOW_UP_ENV] ?? '').trim().toLowerCase();
     return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on';
 }
@@ -231,45 +231,6 @@ function renderManualServerChangeFollowUp(params: Readonly<{
     ];
 }
 
-export async function runDefaultFollowingBackgroundServiceRestartFollowUp(params: Readonly<{
-    interactive: boolean;
-    promptInput: (prompt: string) => Promise<string>;
-    runCliAction: (args: string[]) => Promise<void>;
-    subject: string;
-    log: (message: string) => void;
-    modes?: readonly BackgroundServiceFollowUpMode[];
-}>): Promise<boolean> {
-    if (hasDuplicateDefaultFollowingModes(params.modes)) {
-        for (const line of renderRepairGuidance({ modes: params.modes })) {
-            params.log(line);
-        }
-        return false;
-    }
-
-    if (!params.interactive) {
-        for (const line of renderManualRestartFollowUp({
-            subject: params.subject,
-            modes: params.modes,
-        })) {
-            params.log(line);
-        }
-        return false;
-    }
-
-    try {
-        return await promptForDefaultFollowingBackgroundServiceRestart(params);
-    } catch {
-        params.log('Background service follow-up failed after the primary change was already applied.');
-        for (const line of renderManualRestartFollowUp({
-            subject: params.subject,
-            modes: params.modes,
-        })) {
-            params.log(line);
-        }
-        return false;
-    }
-}
-
 export async function runDefaultFollowingBackgroundServiceServerChangeFollowUp(params: Readonly<{
     interactive: boolean;
     promptInput: (prompt: string) => Promise<string>;
@@ -411,6 +372,24 @@ function renderSelectedRelayHasOwnServiceGuidance(params: Readonly<{
 }
 
 /**
+ * Whether the default service has to be restarted to serve the selected relay. Where that relay has
+ * its own service it must not be: a restart would only take the default service off its present relay.
+ */
+function defaultServiceFollowsSelectedRelay(params: Readonly<{
+    services: readonly DaemonServiceListEntry[];
+    targetServerUrl: string;
+    log: (message: string) => void;
+}>): boolean {
+    const outcome = resolveServerSelectionBackgroundServiceOutcome(params.services);
+    if (outcome.defaultFollowingService === 'idle-selected-relay-has-own-service') {
+        for (const line of renderSelectedRelayHasOwnServiceGuidance({ targetServerUrl: params.targetServerUrl, outcome })) {
+            params.log(line);
+        }
+    }
+    return outcome.defaultFollowingService === 'follows-selected-relay';
+}
+
+/**
  * Canonical reconciliation for "the active relay just changed".
  *
  * A default-following background service resolves the active relay once, at
@@ -428,15 +407,7 @@ export async function runServerSelectionBackgroundServiceFollowUp(params: Readon
 
     const runtime = resolveDaemonServiceCliRuntimeFromEnv({ processEnv: process.env });
     const services = await resolveInstalledDaemonServiceInventoryForCurrentRelay(runtime);
-    const outcome = resolveServerSelectionBackgroundServiceOutcome(services);
-    if (outcome.defaultFollowingService === 'not-installed') {
-        return;
-    }
-    if (outcome.defaultFollowingService === 'idle-selected-relay-has-own-service') {
-        // Restarting the default service now would only take it off the previous relay.
-        for (const line of renderSelectedRelayHasOwnServiceGuidance({ targetServerUrl: params.targetServerUrl, outcome })) {
-            console.log(line);
-        }
+    if (!defaultServiceFollowsSelectedRelay({ services, targetServerUrl: params.targetServerUrl, log: console.log })) {
         return;
     }
 
@@ -457,6 +428,7 @@ export async function runServerSelectionBackgroundServiceFollowUp(params: Readon
  * Default-following services resolve both relay and credentials at startup, so
  * this is the canonical point that makes them observe the completed sign-in.
  * No second question is needed: the user just approved the authentication.
+ * False when the service that should serve the relay now could not be restarted.
  */
 export async function reconcileDefaultFollowingBackgroundServicesAfterAuthentication(
     params: Readonly<{
@@ -470,10 +442,10 @@ export async function reconcileDefaultFollowingBackgroundServicesAfterAuthentica
     const services = params.services ?? await resolveInstalledDaemonServiceInventoryForCurrentRelay(
         resolveDaemonServiceCliRuntimeFromEnv({ processEnv: process.env }),
     );
-    const modes = resolveInstalledDefaultFollowingDaemonServiceModes(services);
-    if (modes.length === 0) {
+    if (!defaultServiceFollowsSelectedRelay({ services, targetServerUrl: configuration.serverUrl, log })) {
         return true;
     }
+    const modes = resolveInstalledDefaultFollowingDaemonServiceModes(services);
 
     if (hasMissingHomeMetadataDefaultFollowingService(services)) {
         for (const line of renderMissingHomeRepairGuidance({ modes })) log(line);

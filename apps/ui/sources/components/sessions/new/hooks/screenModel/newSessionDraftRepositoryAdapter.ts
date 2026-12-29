@@ -30,13 +30,12 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
     const authoring = readAuthoringValues(snapshot);
     const prompt = snapshot.document.composer.text.value;
     const authoringDraft = buildNewSessionAuthoringDraft({
-        directory: authoring.directory ?? '/',
+        directory: authoring.directory ?? '',
         checkoutCreationDraft: authoring.checkoutCreationDraft ?? null,
         prompt,
         displayText: prompt,
         agentId: authoring.agentId ?? null,
         backendTarget: authoring.backendTarget ?? null,
-        transcriptStorage: authoring.transcriptStorage ?? null,
         profileId: authoring.profileId ?? null,
         environmentVariables: null,
         resumeSessionId: authoring.resumeSessionId ?? null,
@@ -47,9 +46,6 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
         mcpSelection: authoring.mcpSelection ?? null,
         connectedServices: authoring.connectedServices ?? null,
         terminal: authoring.terminal ?? null,
-        windowsRemoteSessionLaunchMode: authoring.windowsRemoteSessionLaunchMode ?? null,
-        windowsRemoteSessionConsole: authoring.windowsRemoteSessionConsole ?? null,
-        windowsTerminalWindowName: authoring.windowsTerminalWindowName ?? null,
         experimentalCodexAcp: null,
         codexBackendMode: authoring.codexBackendMode ?? null,
         acpSessionModeId: authoring.acpSessionModeId ?? null,
@@ -64,7 +60,6 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
         sessionOnlySecretValueEncByProfileIdByEnvVarName: snapshot.localSupplement.newSessionLocalState?.sessionOnlySecretValueEncByProfileIdByEnvVarName ?? null,
         agentNewSessionOptionStateByAgentId: snapshot.localSupplement.newSessionLocalState?.agentNewSessionOptionStateByAgentId ?? null,
         targetServerId: authoring.serverId ?? null,
-        windowsRemoteSessionLaunchModeOverride: snapshot.localSupplement.newSessionLocalState?.windowsRemoteSessionLaunchModeOverride ?? null,
         updatedAt: snapshot.updatedAt,
     });
     const launchUserAttemptId = snapshot.localSupplement.launchUserAttemptId;

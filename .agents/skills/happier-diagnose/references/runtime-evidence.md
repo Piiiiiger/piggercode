@@ -68,29 +68,25 @@ For connected-services sessions, the same layout may exist under:
 
 Search that root only when session metadata or standard-path results indicate it is relevant.
 
-## OpenCode evidence
+## Antigravity evidence
 
-OpenCode follows XDG storage. Session content may be distributed across storage categories:
+An Antigravity session names its conversation in `agySessionId`. The CLI keeps each conversation in one SQLite file, and the list of all of them in `conversation_summaries.db`:
 
 ```bash
-find "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/storage" -type f -name "<opencodeSessionId>.json" 2>/dev/null
+ls ~/.gemini/antigravity-cli/conversations/<agySessionId>.db
 ```
 
-Global OpenCode logs normally live under the same base in `opencode/log/`; correlate them to the Happier failure window. Connected-services sessions may instead use:
-
-```text
-<happyHomeDir>/servers/<serverId>/daemon/connected-services/homes/<connectedServiceId>/<profileId>/opencode/
-```
+They lie in the computer's own home whatever account the session uses. Open them read-only.
 
 ## Source and contract correlation
 
-Use current workspace source when diagnosing the current checkout. For an installed release, inspect the source corresponding to `metadata.version` when decision-material:
+Use current workspace source when diagnosing the current checkout. For an installed release, inspect the source corresponding to `metadata.version` when decision-material. The repository has rolling tags only: `cli-stable`, `ui-desktop-stable` and `ui-android-stable` name the source of the newest release of each part:
 
 ```bash
-git clone --depth 1 --branch "v<version>" https://github.com/happier-dev/happier "<temporary-directory>"
+git clone --depth 1 --branch cli-stable https://github.com/Piiiiiger/piggercode "<temporary-directory>"
 ```
 
-If that immutable tag is unavailable, report the fallback basis rather than implying exact version correspondence. Relevant owners commonly live under:
+For an older installed version, compare its release date with the history and report that basis rather than implying exact version correspondence. Relevant owners commonly live under:
 
 - `apps/cli/src/`;
 - `apps/server/sources/`;

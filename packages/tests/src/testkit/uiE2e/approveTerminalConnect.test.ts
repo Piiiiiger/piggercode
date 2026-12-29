@@ -22,19 +22,17 @@ function createLocator(params: Readonly<{
   } as unknown as Locator;
 }
 
-function createFakePage(): Pick<Page, 'getByTestId' | 'getByRole' | 'locator' | 'waitForTimeout'> & {
+function createFakePage(): Pick<Page, 'getByTestId' | 'locator' | 'waitForTimeout'> & {
   clicked: string[];
 } {
   const clicked: string[] = [];
   const hiddenApprove = createLocator({ count: 1, onClick: () => clicked.push('hidden-test-id') });
   const visibleApprove = createLocator({ count: 1, onClick: () => clicked.push('visible-test-id') });
-  const roleApprove = createLocator({ count: 1, onClick: () => clicked.push('role') });
   const empty = createLocator({ count: 0 });
 
   return {
     clicked,
     getByTestId: ((testId: string) => testId === 'terminal-connect-approve' ? hiddenApprove : empty) as Page['getByTestId'],
-    getByRole: ((_role, options) => options?.name === 'Accept Connection' ? roleApprove : empty) as Page['getByRole'],
     locator: ((selector: string) => {
       if (selector === '[data-testid="terminal-connect-approve"]:visible') return visibleApprove;
       return empty;
@@ -49,7 +47,6 @@ describe('approveTerminalConnect', () => {
     playwrightExpect.mockReset();
     playwrightExpect.mockImplementation(() => ({
       toHaveCount: async () => {},
-      toBeVisible: async () => {},
     }));
   });
 
@@ -67,7 +64,6 @@ describe('approveTerminalConnect', () => {
     });
     page.locator = ((selector: string) => selector === '[data-testid="web-modal-button-0"]:visible' ? modal : originalLocator(selector)) as Page['locator'];
     playwrightExpect.mockImplementation(() => ({
-      toBeVisible: async () => {},
       toHaveCount: async () => { expect(modalVisible).toBe(false); },
     }));
     await approveTerminalConnect({ page: page as unknown as Page });

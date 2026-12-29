@@ -2,28 +2,6 @@ import type { McpServerBindingV1, McpServerCatalogEntryV1, McpServersSettingsV1 
 
 export class McpServerNameTakenError extends Error {}
 
-function hasDuplicateServerName(settings: McpServersSettingsV1, name: string): boolean {
-    return settings.servers.some((s) => s.name === name);
-}
-
-function hasDuplicateServerId(settings: McpServersSettingsV1, id: string): boolean {
-    return settings.servers.some((s) => s.id === id);
-}
-
-function hasDuplicateBindingId(settings: McpServersSettingsV1, id: string): boolean {
-    return settings.bindings.some((b) => b.id === id);
-}
-
-export function addMcpServerCatalogEntryV1(settings: McpServersSettingsV1, entry: McpServerCatalogEntryV1): McpServersSettingsV1 {
-    if (hasDuplicateServerId(settings, entry.id)) {
-        throw new Error(`Duplicate server id: ${entry.id}`);
-    }
-    if (hasDuplicateServerName(settings, entry.name)) {
-        throw new McpServerNameTakenError(`Duplicate server name: ${entry.name}`);
-    }
-    return { ...settings, servers: [...settings.servers, entry] };
-}
-
 export function deleteMcpServerCatalogEntryV1(settings: McpServersSettingsV1, serverId: string): McpServersSettingsV1 {
     const nextServers = settings.servers.filter((s) => s.id !== serverId);
     const nextBindings = settings.bindings.filter((b) => b.serverId !== serverId);
@@ -31,16 +9,6 @@ export function deleteMcpServerCatalogEntryV1(settings: McpServersSettingsV1, se
         return settings;
     }
     return { ...settings, servers: nextServers, bindings: nextBindings };
-}
-
-export function addMcpServerBindingV1(settings: McpServersSettingsV1, binding: McpServerBindingV1): McpServersSettingsV1 {
-    if (!settings.servers.some((s) => s.id === binding.serverId)) {
-        throw new Error(`Server not found: ${binding.serverId}`);
-    }
-    if (hasDuplicateBindingId(settings, binding.id)) {
-        throw new Error(`Duplicate binding id: ${binding.id}`);
-    }
-    return { ...settings, bindings: [...settings.bindings, binding] };
 }
 
 export function upsertMcpServerWithBindingsV1(

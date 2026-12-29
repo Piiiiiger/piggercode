@@ -77,17 +77,9 @@ describe('agents/registryCore', () => {
         expect(claude.cli.detectKey).toBeTruthy();
     });
 
-    it('uses generic installer guidance instead of hardcoded package-manager commands', () => {
-        for (const agentId of ['codex'] as const) {
-            const core = getAgentCore(agentId);
-            expect(core.cli.installBanner.installKind).toBe('ifAvailable');
-            expect(core.cli.installBanner.installCommand).toBeUndefined();
-        }
-    });
-
-    it('uses centralized setup guide URLs for provider install banners', () => {
+    it('links each provider\'s own guide to installing its CLI', () => {
         for (const agentId of ['claude', 'codex'] as const) {
-            expect(getAgentCore(agentId).cli.installBanner.guideUrl).toBe(getProviderCliInstallGuideUrl(agentId));
+            expect(getAgentCore(agentId).cli.installGuideUrl).toBe(getProviderCliInstallGuideUrl(agentId));
         }
     });
 

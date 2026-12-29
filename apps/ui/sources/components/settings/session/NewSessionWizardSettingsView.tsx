@@ -22,7 +22,6 @@ type WizardPresentationSectionDefinition = Readonly<{
         | 'newSession.selectAiBackendTitle'
         | 'newSession.selectModelTitle'
         | 'newSession.selectMachineTitle'
-        | 'newSession.selectWorkingDirectoryTitle'
         | 'newSession.selectPermissionModeTitle';
     iconName: IconName;
 }>;
@@ -32,7 +31,6 @@ const SECTION_DEFINITIONS: readonly WizardPresentationSectionDefinition[] = [
     { id: 'backends', titleKey: 'newSession.selectAiBackendTitle', iconName: 'cpu' },
     { id: 'models', titleKey: 'newSession.selectModelTitle', iconName: 'sparkle' },
     { id: 'machines', titleKey: 'newSession.selectMachineTitle', iconName: 'desktop' },
-    { id: 'paths', titleKey: 'newSession.selectWorkingDirectoryTitle', iconName: 'folder' },
     { id: 'permissions', titleKey: 'newSession.selectPermissionModeTitle', iconName: 'shield' },
 ];
 

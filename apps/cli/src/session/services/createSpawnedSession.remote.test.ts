@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { decodeBase64, decrypt, encodeBase64, encrypt } from '@/api/encryption';
 import type { Credentials } from '@/persistence';
+import {
+  resetActiveAccountSettingsSnapshotForTests,
+  setActiveAccountSettingsSnapshot,
+} from '@/settings/accountSettings/activeAccountSettingsSnapshot';
+import { accountSettingsParse } from '@piggercode/protocol';
 import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 import type { AccountMachineInventoryRow } from '@/api/machine/fetchAccountMachines';
@@ -98,6 +103,7 @@ describe('createSpawnedSession exact remote routing', () => {
   });
 
   afterEach(async () => {
+    resetActiveAccountSettingsSnapshotForTests();
     restoreHttp?.();
     await relay?.close();
   });
@@ -230,6 +236,22 @@ describe('createSpawnedSession exact remote routing', () => {
     expect(boundary.spawn).toHaveBeenCalledOnce();
     // The service here is this very version: the relay was not asked what it can do.
     expect(httpPaths.filter((path) => path.startsWith('/v1/machines'))).toEqual([]);
+  });
+
+  it('has the service look for newer account settings before the start, here and on another machine', async () => {
+    const start = (machineId?: string) => createSpawnedSession({
+      credentials, directory: '/repo', backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      ...(machineId ? { machineId } : {}),
+    });
+    // This program has read no settings: any version the relay has will do, once the service has asked it.
+    await start();
+    expect(boundary.spawn).toHaveBeenLastCalledWith(expect.objectContaining({ accountSettingsVersionHint: 0 }));
+
+    setActiveAccountSettingsSnapshot({
+      source: 'cache', settings: accountSettingsParse({}), settingsVersion: 12, loadedAtMs: 1, settingsSecretsReadKeys: [],
+    });
+    await start('remote');
+    expect(calls.map((call) => call.request)).toEqual([expect.objectContaining({ accountSettingsVersionHint: 12 })]);
   });
 
   it('retains caller nonce custody after a lost acknowledgement and recovers on the same target', async () => {

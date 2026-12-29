@@ -70,15 +70,3 @@ export function renderPromptBlocksV1(blocks: ReadonlyArray<PromptBlockV1 | null 
 export function renderPromptPlanV1(plan: PromptPlanV1): string {
   return renderPromptBlocksV1(plan.blocks);
 }
-
-export function buildPromptPlanDiagnosticsV1(plan: PromptPlanV1): Readonly<{
-  modality: PromptModalityV1;
-  blockIds: string[];
-  scopes: PromptBlockScopeV1[];
-}> {
-  return {
-    modality: plan.modality,
-    blockIds: plan.blocks.map((block) => block.id),
-    scopes: plan.blocks.map((block) => block.scope),
-  };
-}

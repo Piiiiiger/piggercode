@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { act } from 'react-test-renderer';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SYSTEM_TASK_PROTOCOL_VERSION } from '@piggercode/protocol';

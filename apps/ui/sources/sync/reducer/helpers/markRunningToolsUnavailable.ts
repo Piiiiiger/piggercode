@@ -76,8 +76,7 @@ function readLatestLinkedSubagentSidechainActivityAt(params: Readonly<{
  *
  * Bounded twice, so the sweep cannot widen: only the generic subagent tools, and only while the
  * recorded result is still the acknowledgement. A real result is never overwritten, and an
- * execution run (`SubAgentRun`) is never touched — its authority is the run record, and the
- * ambiguous reading `deriveTranscriptExecutionRunStatus` gives it is what keeps it resumable.
+ * execution run (`SubAgentRun`) is never touched: its authority is the run record.
  */
 function isUnsupersededAsyncSubagentLaunch(tool: ToolCall): boolean {
     if (tool.state !== 'completed') return false;

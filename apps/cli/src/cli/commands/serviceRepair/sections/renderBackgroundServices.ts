@@ -12,6 +12,8 @@ import type {
   RunningDaemonEntry,
 } from '@/diagnostics/doctorRepair';
 
+import { RELAY_CONNECTION_ADVICE } from '@/daemon/relayConnection';
+
 import { SECTION_BACKGROUND_SERVICES } from '../prompts/_copy';
 
 type Row = Readonly<{
@@ -129,7 +131,7 @@ function findingTargetsAutomaticEntry(finding: RepairFinding, entry: AutomaticSt
 }
 
 function findingTargetsDaemon(finding: RepairFinding, daemon: RunningDaemonEntry): boolean {
-  if (finding.kind === 'running_daemon_cli_mismatch') return finding.daemon.pid === daemon.pid;
+  if (finding.kind === 'running_daemon_cli_mismatch' || finding.kind === 'background_service_not_connected') return finding.daemon.pid === daemon.pid;
   if (finding.kind === 'running_daemon_duplicate_profile') return finding.daemons.some((d) => d.pid === daemon.pid);
   return false;
 }
@@ -187,6 +189,7 @@ function detailLine(row: Row): string | null {
 function subLine(row: Row, findings: readonly RepairFinding[]): string | null {
   const primary = findings[0];
   if (!primary) return null;
+  if (primary.kind === 'background_service_not_connected') return RELAY_CONNECTION_ADVICE;
 
   if (row.kind === 'automatic') {
     const entry = row.entry as AutomaticStartupEntry;

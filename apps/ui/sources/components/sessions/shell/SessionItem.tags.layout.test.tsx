@@ -46,7 +46,6 @@ installSessionShellCommonModuleMocks({
         return createStorageModuleMock({
             importOriginal,
             overrides: {
-                useHasUnreadMessages: () => false,
                 useSetting: (key: string) => {
                     if (key === 'sessionListIdentityDisplay') return 'avatar';
                     if (key === 'sessionListActiveColorModeV1') return 'activityAndAttention';

@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-    encodeV2SessionListCursorV1,
-    encodeV2SessionListCursorV2,
-} from "@piggercode/protocol";
-
 import { mapV2SessionListRow } from "./v2SessionListRows";
 import {
     createSessionRouteTestBuilder,

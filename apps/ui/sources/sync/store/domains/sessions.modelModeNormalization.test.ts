@@ -1,11 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createSessionsDomain } from './sessions';
-import { createSessionFixture } from '@/dev/testkit';
 import {
     clearPersistence,
-    loadSessionModelModeUpdatedAts,
-    loadSessionModelModes,
     saveSessionModelModeUpdatedAts,
     saveSessionModelModes,
 } from '../../domains/state/persistence';
@@ -13,7 +10,6 @@ import {
 function createHarness() {
     let state: any = {
         sessions: {},
-        sessionsData: null,
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionScmStatus: {},
@@ -57,96 +53,6 @@ describe('sessions domain: modelMode normalization', () => {
 
         expect(get().sessions.s1.modelMode).toBe('gpt-5.5');
         expect(get().sessions.s1.modelModeUpdatedAt).toBe(1000);
-    });
-
-    it('stamps modelModeUpdatedAt when updating the session model mode locally', () => {
-        const { get, domain } = createHarness();
-
-        domain.applySessions([
-            {
-                id: 's1',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: null,
-            } as any,
-        ]);
-
-        domain.updateSessionModelMode('s1', 'gpt-5.5' as any);
-
-        expect(get().sessions.s1.modelMode).toBe('gpt-5.5');
-        expect(typeof get().sessions.s1.modelModeUpdatedAt).toBe('number');
-    });
-
-    it('persists a loaded session model mode without dropping unloaded session model modes', () => {
-        vi.spyOn(Date, 'now').mockReturnValue(5000);
-        saveSessionModelModes({
-            s_loaded: 'gpt-5.5',
-            s_unloaded: 'claude-3-5-sonnet-latest',
-        });
-        saveSessionModelModeUpdatedAts({
-            s_loaded: 1000,
-            s_unloaded: 2000,
-        });
-        const { domain } = createHarness();
-
-        domain.applySessions([
-            {
-                id: 's_loaded',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: null,
-            } as any,
-        ]);
-
-        domain.updateSessionModelMode('s_loaded', 'gpt-5.5' as any);
-
-        expect(loadSessionModelModes()).toEqual({
-            s_loaded: 'gpt-5.5',
-            s_unloaded: 'claude-3-5-sonnet-latest',
-        });
-        expect(loadSessionModelModeUpdatedAts()).toEqual({
-            s_loaded: 5000,
-            s_unloaded: 2000,
-        });
-    });
-
-    it('retains a fresh discovered selection through metadata refresh and persisted reload', () => {
-        const { get, domain } = createHarness();
-        const session = createSessionFixture({
-            id: 's1',
-            metadata: {
-                path: '/tmp', host: 'test', flavor: 'codex',
-                sessionModelsV1: { v: 1, provider: 'codex', updatedAt: 1, currentModelId: 'old', availableModels: [{ id: 'old', name: 'Old' }] },
-            },
-        });
-        domain.applySessions([session]);
-        domain.updateSessionModelMode('s1', 'new', { preflight: { availableModels: [{ id: 'new', name: 'New' }], supportsFreeform: false }, preflightUpdatedAt: 2 });
-        expect(get().sessions.s1.modelMode).toBe('new');
-        domain.applySessions([session]);
-        expect(get().sessions.s1.modelMode).toBe('new');
-        const reloaded = createHarness();
-        reloaded.domain.applySessions([session]);
-        expect(reloaded.get().sessions.s1.modelMode).toBe('new');
-    });
-
-    it('clamps invalid local model selections for agents without freeform model selection', () => {
-        const { get, domain } = createHarness();
-
-        domain.applySessions([
-            {
-                id: 's1',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: { flavor: 'codex' },
-            } as any,
-        ]);
-
-        domain.updateSessionModelMode('s1', 'not-a-real-model' as any);
-
-        expect(get().sessions.s1.modelMode).toBe('default');
     });
 
     it('preserves previously requested persisted models when discovery is unavailable', () => {
@@ -230,36 +136,5 @@ describe('sessions domain: modelMode normalization', () => {
         expect(get().sessions.s1.modelMode).toBe('not-a-real-model');
         expect(firstUpdatedAt).toBe(1000);
         expect(secondUpdatedAt).toBe(1000);
-    });
-    it('keeps a local model selection that is newer than the clear tombstone', () => {
-        vi.spyOn(Date, 'now').mockReturnValue(3000);
-        const { get, domain } = createHarness();
-
-        domain.applySessions([
-            {
-                id: 's1',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: { flavor: 'claude' },
-            } as any,
-        ]);
-        domain.updateSessionModelMode('s1', 'claude-3-5-sonnet-latest' as any);
-
-        domain.applySessions([
-            {
-                id: 's1',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: {
-                    flavor: 'claude',
-                    modelOverrideV1: { v: 1, updatedAt: 2000, modelId: null },
-                },
-            } as any,
-        ]);
-
-        expect(get().sessions.s1.modelMode).toBe('claude-3-5-sonnet-latest');
-        expect(get().sessions.s1.modelModeUpdatedAt).toBe(3000);
     });
 });

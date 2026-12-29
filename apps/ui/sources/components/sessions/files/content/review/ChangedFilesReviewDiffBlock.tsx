@@ -50,7 +50,7 @@ function buildDiffDraftsSignature(filePath: string, drafts: readonly ReviewComme
     let signature = '';
     for (const draft of drafts) {
         if (draft.filePath !== filePath || draft.source !== 'diff') continue;
-        signature += `${draft.id}\u0000${draft.body}\u0000${draft.includeInPrompt === false ? '0' : '1'}\u0000${draft.createdAt}\u0000`;
+        signature += `${draft.id}\u0000${draft.body}\u0000${draft.createdAt}\u0000`;
         signature += `${JSON.stringify(draft.anchor)}\u0000${JSON.stringify(draft.snapshot)}\u0000`;
     }
     return signature;
@@ -97,7 +97,6 @@ export const ChangedFilesReviewDiffBlock = React.memo((props: ChangedFilesReview
     const blockTestId = `scm-review-diff-${testIdSafePath}`;
 
     const diffLoaded = state.status === 'loaded';
-    const hasDiff = diffLoaded && Boolean(state.diff);
     const fileIsBinary = isKnownBinaryPath(filePath);
     const fileIsImage = isKnownImagePath(filePath);
 

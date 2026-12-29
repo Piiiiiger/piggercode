@@ -28,7 +28,6 @@ function mockSessionsDomainBoundaries() {
         }),
         loadLocalSettings: () => ({}),
         loadPendingSettings: () => ({}),
-        loadPurchases: () => ({}),
         loadProfile: () => ({ id: 'account_a' }),
         loadSessionDrafts: () => ({}),
         loadSessionLastViewed: () => ({}),
@@ -54,7 +53,6 @@ function mockSessionsDomainBoundaries() {
         saveSettings: vi.fn(),
         saveLocalSettings: vi.fn(),
         savePendingSettings: vi.fn(),
-        savePurchases: vi.fn(),
         saveProfile: vi.fn(),
     }));
     vi.doMock('../../domains/state/warmCachePersistence', () => ({
@@ -86,7 +84,6 @@ function mockSessionsDomainBoundaries() {
         },
     }));
     vi.doMock('@/sync/domains/models/modelOptions', () => ({
-        isModelSelectableForSession: vi.fn(() => true),
     }));
     vi.doMock('@/agents/catalog/catalog', () => ({
         AGENT_IDS: [],
@@ -99,7 +96,6 @@ function createHarness(createSessionsDomain: any) {
     const state: any = {
         sessions: {},
         sessionListRenderables: {},
-        sessionsData: null,
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionScmStatus: {},

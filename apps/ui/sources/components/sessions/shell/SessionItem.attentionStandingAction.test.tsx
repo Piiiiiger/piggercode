@@ -55,7 +55,6 @@ installSessionShellCommonModuleMocks({
         return createStorageModuleMock({
             importOriginal,
             overrides: {
-                useHasUnreadMessages: () => false,
                 useProfile: () => ({
                     id: 'u1',
                     timestamp: 0,
@@ -173,7 +172,6 @@ function createRowPresentationSettings(params: Readonly<{
         hideInactiveSessions: false,
         showServerBadge: false,
         showPinnedServerBadge: false,
-        agentActivityCountEnabled: false,
         tagsEnabled: false,
         sessionTagsByKey: {},
         allKnownTags: [],

@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { FeatureId, SettingDefinitionMap } from '@piggercode/protocol';
+import type { SettingDefinitionMap } from '@piggercode/protocol';
 
 import type { AgentId } from '@/agents/registry/registryCore';
 import type { TranslationKeyNoParams } from '@/text';
@@ -11,7 +11,7 @@ export type TranslatableText = string | TranslationRef;
 export type ProviderSettingsIconColorToken = keyof NonNullable<(typeof import('@/theme'))['lightTheme']['colors']['accent']>;
 export type ProviderSettingsIconColor = string | Readonly<{ kind: 'theme'; token: ProviderSettingsIconColorToken }>;
 
-export type ProviderSettingFieldKind = 'boolean' | 'enum' | 'multiEnum' | 'number' | 'text' | 'json';
+export type ProviderSettingFieldKind = 'boolean' | 'enum' | 'multiEnum';
 
 export type ProviderSettingEnumOption = Readonly<{
     id: string;
@@ -19,55 +19,19 @@ export type ProviderSettingEnumOption = Readonly<{
     subtitle?: TranslatableText;
 }>;
 
-export type ProviderSettingNumberSpec = Readonly<{
-    min?: number;
-    max?: number;
-    step?: number;
-    placeholder?: TranslatableText;
-}>;
-
-export type ProviderSettingFieldBinding =
-    | Readonly<{
-        kind: 'direct';
-        settingKey?: string;
-    }>
-    | Readonly<{
-        kind: 'perActiveServer';
-        fallbackSettingKey: string;
-        byServerIdSettingKey: string;
-    }>;
-
 export type ProviderSettingFieldDef = Readonly<{
     key: string;
     kind: ProviderSettingFieldKind;
     title: TranslatableText;
     subtitle?: TranslatableText;
     enumOptions?: readonly ProviderSettingEnumOption[];
-    numberSpec?: ProviderSettingNumberSpec;
-    binding?: ProviderSettingFieldBinding;
 }>;
 
 export type ProviderSettingsSectionDef = Readonly<{
     id: string;
-    featureId?: FeatureId;
     title: TranslatableText;
     footer?: TranslatableText;
     fields: readonly ProviderSettingFieldDef[];
-}>;
-
-export type ProviderSubagentSettingsItemDef = Readonly<{
-    id: string;
-    title: TranslatableText;
-    subtitle?: TranslatableText;
-    route: string;
-    iconIonName?: string;
-}>;
-
-export type ProviderSubagentSettingsSectionDef = Readonly<{
-    id: string;
-    title: TranslatableText;
-    footer?: TranslatableText;
-    items: readonly ProviderSubagentSettingsItemDef[];
 }>;
 
 export type ProviderSettingsPlugin = Readonly<{
@@ -84,20 +48,4 @@ export type ProviderSettingsPlugin = Readonly<{
      * UI sections rendered by the generic provider-settings screen.
      */
     uiSections: readonly ProviderSettingsSectionDef[];
-    /**
-     * Provider-owned settings that should also be discoverable from the Subagents hub.
-     * These are navigational entries only; the owning provider screen remains the source of truth.
-     */
-    subagentSettingsSections?: readonly ProviderSubagentSettingsSectionDef[];
-    /**
-     * Provider-specific outgoing message metadata enrichment.
-     *
-     * Must return a flat JSON-serializable object.
-     * This is merged into the existing `MessageMeta` in `sync.sendMessage`.
-     */
-    buildOutgoingMessageMetaExtras: (args: {
-        settings: Record<string, unknown>;
-        session: unknown;
-        agentId: AgentId;
-    }) => Record<string, unknown>;
 }>;

@@ -11,8 +11,8 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { sealEncryptedDataKeyEnvelopeV1, SPAWN_SESSION_ERROR_CODES, SPAWN_SESSION_ERROR_DETAIL_KINDS } from '@piggercode/protocol';
 import { buildCodexAgentRuntimeDescriptor } from '@piggercode/agents';
 import { encrypt, encodeBase64 } from '@/api/encryption';
+import { configuration } from '@/configuration';
 import type { HttpStatusErrorWithCode } from '@/api/client/httpStatusError';
-import { collectBugReportMachineDiagnosticsSnapshot } from '@/diagnostics/bugReportMachineDiagnostics';
 import { removeExecutionRunMarker, writeExecutionRunMarker } from '@/daemon/executionRunRegistry';
 import { logger } from '@/ui/logger';
 import { registerMachineRpcHandlers } from './rpcHandlers';
@@ -1550,10 +1550,10 @@ describe('registerMachineRpcHandlers', () => {
     expect(registered.has(RPC_METHODS.SESSION_LOG_TAIL)).toBe(true);
   });
 
-  it('reads session log tails from paths under happyHomeDir', async () => {
+  it('reads session log tails from the log folder', async () => {
     const root = '/tmp/happier-test-home';
-    const logPath = join(root, 'stacks', 'stack-1', 'cli', 'logs', 'session.log');
-    await mkdir(join(root, 'stacks', 'stack-1', 'cli', 'logs'), { recursive: true });
+    const logPath = join(root, 'logs', 'session.log');
+    await mkdir(join(root, 'logs'), { recursive: true });
     await writeFile(logPath, 'line 1\nline 2\nline 3\n', 'utf8');
 
     const registered = new Map<string, (params: any) => Promise<any>>();
@@ -1579,7 +1579,7 @@ describe('registerMachineRpcHandlers', () => {
     expect(String((result as any).tail ?? '')).toContain('line 3');
   });
 
-  it('rejects session log tail reads for paths outside happyHomeDir', async () => {
+  it('rejects session log tail reads for paths outside the log folder', async () => {
     const sandbox = await mkdtemp(join(tmpdir(), 'rpc-sessionlog-deny-'));
     const outsideLogPath = join(sandbox, 'outside.log');
     await writeFile(outsideLogPath, 'outside log\n', 'utf8');
@@ -1604,7 +1604,7 @@ describe('registerMachineRpcHandlers', () => {
     expect(handler).toBeDefined();
     const result = await handler!({ path: outsideLogPath, maxBytes: 2048 });
     expect(result).toMatchObject({ success: false });
-    expect(String((result as any).error ?? '')).toContain('allowed');
+    expect(String((result as any).error ?? '')).toContain('outside the PiggerCode log directory');
   });
 
   it('registers daemon terminal handlers (disabled when explicitly configured off)', async () => {
@@ -3441,79 +3441,6 @@ describe('registerMachineRpcHandlers', () => {
     expect(spawnSession).not.toHaveBeenCalled();
   });
 
-  it('includes stack diagnostics context for bug report collection when stack env is set', async () => {
-    const stackHome = await mkdtemp(join(tmpdir(), 'rpc-bugreport-stack-'));
-    const stackName = 'qa-stack';
-    const stackBaseDir = join(stackHome, stackName);
-    const stackLogsDir = join(stackBaseDir, 'logs');
-    const envPath = join(stackBaseDir, 'env');
-    const runtimePath = join(stackBaseDir, 'stack.runtime.json');
-    const runnerLogPath = join(stackLogsDir, 'dev.log');
-
-    await mkdir(stackLogsDir, { recursive: true });
-    await writeFile(envPath, `PIGGERCODE_STACK_STACK=${stackName}\n`, 'utf8');
-    await writeFile(
-      runtimePath,
-      JSON.stringify({
-        stackName,
-        logs: {
-          runner: runnerLogPath,
-        },
-      }, null, 2),
-      'utf8',
-    );
-    await writeFile(runnerLogPath, 'runner output\n', 'utf8');
-
-    const registered = new Map<string, (params: any) => Promise<any>>();
-    const rpcHandlerManager = {
-      registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
-        registered.set(method, handler);
-      },
-    } as any;
-
-    const previousStackName = process.env.PIGGERCODE_STACK_STACK;
-    const previousEnvPath = process.env.PIGGERCODE_STACK_ENV_FILE;
-    const previousRuntimePath = process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-    process.env.PIGGERCODE_STACK_STACK = stackName;
-    process.env.PIGGERCODE_STACK_ENV_FILE = envPath;
-    process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = runtimePath;
-
-    try {
-      registerMachineRpcHandlers({
-        rpcHandlerManager,
-        handlers: {
-          spawnSession: async () => ({ type: 'success', sessionId: 's1' } as const),
-          stopSession: async () => true,
-          requestShutdown: () => {},
-        },
-      });
-
-      const collectHandler = registered.get(RPC_METHODS.BUGREPORT_COLLECT_DIAGNOSTICS);
-      expect(collectHandler).toBeDefined();
-      const diagnostics = await collectHandler!({});
-      expect(diagnostics.stackContext?.stackName).toBe(stackName);
-      expect(diagnostics.stackContext?.runtimeStatePath).toBe(runtimePath);
-      expect(diagnostics.stackContext?.logCandidates).toContain(runnerLogPath);
-      expect(diagnostics.doctorSnapshot).toBeDefined();
-    } finally {
-      if (previousStackName === undefined) {
-        delete process.env.PIGGERCODE_STACK_STACK;
-      } else {
-        process.env.PIGGERCODE_STACK_STACK = previousStackName;
-      }
-      if (previousEnvPath === undefined) {
-        delete process.env.PIGGERCODE_STACK_ENV_FILE;
-      } else {
-        process.env.PIGGERCODE_STACK_ENV_FILE = previousEnvPath;
-      }
-      if (previousRuntimePath === undefined) {
-        delete process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-      } else {
-        process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = previousRuntimePath;
-      }
-    }
-  });
-
   it('rejects bug report log tail reads for paths outside diagnostics candidates', async () => {
     const sandbox = await mkdtemp(join(tmpdir(), 'rpc-bugreport-deny-'));
     const outsideLogPath = join(sandbox, 'outside.log');
@@ -3548,28 +3475,13 @@ describe('registerMachineRpcHandlers', () => {
     expect(String(result.error ?? '')).toContain('not allowed');
   });
 
-  it('bounds UTF-8 log tails by maxBytes for allowed log paths', async () => {
-    const stackHome = await mkdtemp(join(tmpdir(), 'rpc-bugreport-utf8-'));
-    const stackName = 'utf8-stack';
-    const stackBaseDir = join(stackHome, stackName);
-    const stackLogsDir = join(stackBaseDir, 'logs');
-    const envPath = join(stackBaseDir, 'env');
-    const runtimePath = join(stackBaseDir, 'stack.runtime.json');
-    const runnerLogPath = join(stackLogsDir, 'runner.log');
-
-    await mkdir(stackLogsDir, { recursive: true });
-    await writeFile(envPath, `PIGGERCODE_STACK_STACK=${stackName}\n`, 'utf8');
-    await writeFile(
-      runtimePath,
-      JSON.stringify({
-        stackName,
-        logs: {
-          runner: runnerLogPath,
-        },
-      }, null, 2),
-      'utf8',
-    );
-    await writeFile(runnerLogPath, `${'😀'.repeat(2_000)}\nEND\n`, 'utf8');
+  it('collects the daemon logs for a bug report and reads only the end of one within the byte limit', async () => {
+    const logsDir = await mkdtemp(join(tmpdir(), 'rpc-bugreport-utf8-'));
+    const daemonLogPath = join(logsDir, '2026-02-11-00-00-00-pid-1-daemon.log');
+    await writeFile(daemonLogPath, `${'😀'.repeat(2_000)}\nEND\n`, 'utf8');
+    const mockedConfiguration: { logsDir: string } = configuration;
+    const previousLogsDir = mockedConfiguration.logsDir;
+    mockedConfiguration.logsDir = logsDir;
 
     const registered = new Map<string, (params: any) => Promise<any>>();
     const rpcHandlerManager = {
@@ -3577,13 +3489,6 @@ describe('registerMachineRpcHandlers', () => {
         registered.set(method, handler);
       },
     } as any;
-
-    const previousStackName = process.env.PIGGERCODE_STACK_STACK;
-    const previousEnvPath = process.env.PIGGERCODE_STACK_ENV_FILE;
-    const previousRuntimePath = process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-    process.env.PIGGERCODE_STACK_STACK = stackName;
-    process.env.PIGGERCODE_STACK_ENV_FILE = envPath;
-    process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = runtimePath;
 
     try {
       registerMachineRpcHandlers({
@@ -3595,109 +3500,19 @@ describe('registerMachineRpcHandlers', () => {
         },
       });
 
-      const logTailHandler = registered.get(RPC_METHODS.BUGREPORT_GET_LOG_TAIL);
-      expect(logTailHandler).toBeDefined();
-      const result = await logTailHandler!({
-        path: runnerLogPath,
+      const diagnostics = await registered.get(RPC_METHODS.BUGREPORT_COLLECT_DIAGNOSTICS)!({});
+      expect(diagnostics.daemonLogs).toMatchObject([{ path: daemonLogPath }]);
+      expect(diagnostics.doctorSnapshot).toBeDefined();
+
+      const result = await registered.get(RPC_METHODS.BUGREPORT_GET_LOG_TAIL)!({
+        path: daemonLogPath,
         maxBytes: 1024,
       });
-
-      expect(result).toMatchObject({
-        ok: true,
-      });
-      const byteLength = Buffer.byteLength(String(result.tail ?? ''), 'utf8');
-      expect(byteLength).toBeLessThanOrEqual(1024);
+      expect(result).toMatchObject({ ok: true });
+      expect(Buffer.byteLength(String(result.tail ?? ''), 'utf8')).toBeLessThanOrEqual(1024);
       expect(String(result.tail ?? '')).toContain('END');
     } finally {
-      if (previousStackName === undefined) {
-        delete process.env.PIGGERCODE_STACK_STACK;
-      } else {
-        process.env.PIGGERCODE_STACK_STACK = previousStackName;
-      }
-      if (previousEnvPath === undefined) {
-        delete process.env.PIGGERCODE_STACK_ENV_FILE;
-      } else {
-        process.env.PIGGERCODE_STACK_ENV_FILE = previousEnvPath;
-      }
-      if (previousRuntimePath === undefined) {
-        delete process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-      } else {
-        process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = previousRuntimePath;
-      }
-    }
-  });
-
-  it('ignores stack runtime runner paths outside stack logs directory', async () => {
-    const stackHome = await mkdtemp(join(tmpdir(), 'rpc-bugreport-stack-scope-'));
-    const stackName = 'scope-stack';
-    const stackBaseDir = join(stackHome, stackName);
-    const stackLogsDir = join(stackBaseDir, 'logs');
-    const envPath = join(stackBaseDir, 'env');
-    const runtimePath = join(stackBaseDir, 'stack.runtime.json');
-    const runnerLogPath = join(stackLogsDir, 'runner.log');
-    const outsideRunnerPath = join(stackHome, 'outside-runner.log');
-
-    await mkdir(stackLogsDir, { recursive: true });
-    await writeFile(envPath, `PIGGERCODE_STACK_STACK=${stackName}\n`, 'utf8');
-    await writeFile(
-      runtimePath,
-      JSON.stringify({
-        stackName,
-        logs: {
-          runner: outsideRunnerPath,
-        },
-      }, null, 2),
-      'utf8',
-    );
-    await writeFile(runnerLogPath, 'runner output\n', 'utf8');
-    await writeFile(outsideRunnerPath, 'outside output\n', 'utf8');
-
-    const registered = new Map<string, (params: any) => Promise<any>>();
-    const rpcHandlerManager = {
-      registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
-        registered.set(method, handler);
-      },
-    } as any;
-
-    const previousStackName = process.env.PIGGERCODE_STACK_STACK;
-    const previousEnvPath = process.env.PIGGERCODE_STACK_ENV_FILE;
-    const previousRuntimePath = process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-    process.env.PIGGERCODE_STACK_STACK = stackName;
-    process.env.PIGGERCODE_STACK_ENV_FILE = envPath;
-    process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = runtimePath;
-
-    try {
-      registerMachineRpcHandlers({
-        rpcHandlerManager,
-        handlers: {
-          spawnSession: async () => ({ type: 'success', sessionId: 's1' } as const),
-          stopSession: async () => true,
-          requestShutdown: () => {},
-        },
-      });
-
-      const collectHandler = registered.get(RPC_METHODS.BUGREPORT_COLLECT_DIAGNOSTICS);
-      expect(collectHandler).toBeDefined();
-      const diagnostics = await collectHandler!({});
-
-      expect(diagnostics.stackContext?.logCandidates).toContain(runnerLogPath);
-      expect(diagnostics.stackContext?.logCandidates).not.toContain(outsideRunnerPath);
-    } finally {
-      if (previousStackName === undefined) {
-        delete process.env.PIGGERCODE_STACK_STACK;
-      } else {
-        process.env.PIGGERCODE_STACK_STACK = previousStackName;
-      }
-      if (previousEnvPath === undefined) {
-        delete process.env.PIGGERCODE_STACK_ENV_FILE;
-      } else {
-        process.env.PIGGERCODE_STACK_ENV_FILE = previousEnvPath;
-      }
-      if (previousRuntimePath === undefined) {
-        delete process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH;
-      } else {
-        process.env.PIGGERCODE_STACK_RUNTIME_STATE_PATH = previousRuntimePath;
-      }
+      mockedConfiguration.logsDir = previousLogsDir;
     }
   });
 

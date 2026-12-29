@@ -8,6 +8,7 @@ import { startServerLight, type StartedServer } from '../../src/testkit/process/
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { collectBrowserDiagnostics, appendBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 import { createTestAuthMtls } from '../../src/testkit/auth';
 import { upsertPlainAccountSettingsV2 } from '../../src/testkit/accountSettings';
@@ -36,7 +37,7 @@ const IDENTITY_HEADERS = {
 } as const;
 
 async function openSessionRowMenu(params: Readonly<{ page: Page; sessionId: string }>): Promise<void> {
-  const row = params.page.getByTestId(`session-list-item-${params.sessionId}`);
+  const row = sessionListRow(params.page, params.sessionId);
   await expect(row).toHaveCount(1, { timeout: 120_000 });
   await row.hover();
 
@@ -115,6 +116,7 @@ test.describe('ui e2e: session folders sidebar', () => {
         experiments: true,
         featureToggles: { 'sessions.folders': true },
         sessionFolderViewModeV1: 'off',
+        sessionListLayoutV1: 'list',
         sessionListActiveGroupingV1: 'project',
         sessionListInactiveGroupingV1: 'project',
         sessionListOrderingModeV1: 'custom',
@@ -193,7 +195,7 @@ test.describe('ui e2e: session folders sidebar', () => {
     await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
     const firstSessionId = seededSessionId;
-    await expect(page.getByTestId('session-list-item-' + firstSessionId)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, firstSessionId)).toHaveCount(1, { timeout: 120_000 });
 
     await expect(page.getByTestId(`session-folder-header-${FOLDER_ID}`)).toHaveCount(0);
 
@@ -230,7 +232,7 @@ test.describe('ui e2e: session folders sidebar', () => {
       await expect(page.getByTestId(`session-folder-header-${FOLDER_ID}`)).toHaveCount(0);
       const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
       for (const sessionId of [seededSessionId, secondSessionId]) {
-        const row = page.getByTestId(`session-list-item-${sessionId}`);
+        const row = sessionListRow(page, sessionId);
         await expect(row).toHaveCount(1, { timeout: 120_000 });
         await row.click({ modifiers: [modifier] });
       }

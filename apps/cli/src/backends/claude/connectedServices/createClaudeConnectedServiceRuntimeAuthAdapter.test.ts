@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,55 +30,6 @@ describe('createClaudeConnectedServiceRuntimeAuthAdapter', () => {
     if (ORIGINAL_PLATFORM_DESCRIPTOR) {
       Object.defineProperty(process, 'platform', ORIGINAL_PLATFORM_DESCRIPTOR);
     }
-  });
-
-  it('attaches source provider account identity to Claude runtime usage-limit classifications', () => {
-    const record = buildConnectedServiceCredentialRecord({
-      now: 1000,
-      serviceId: 'claude-subscription',
-      profileId: 'oauth',
-      kind: 'oauth',
-      expiresAt: FUTURE_EXPIRES_AT_MS,
-      oauth: {
-        accessToken: 'access-placeholder',
-        refreshToken: 'refresh-placeholder',
-        idToken: null,
-        scope: CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE,
-        tokenType: 'Bearer',
-        providerAccountId: 'provider-account',
-        providerEmail: 'team@example.com',
-        raw: { claudeAiOauth: { organizationUuid: 'org-team' } },
-      },
-    });
-
-    const classification = createClaudeConnectedServiceRuntimeAuthAdapter().classifyRuntimeAuthFailure({
-      target: { agentId: 'claude' },
-      selection: {
-        serviceId: 'claude-subscription',
-        activeProfileId: 'oauth',
-        groupId: 'claude',
-        generation: 42,
-        record,
-      },
-      error: {
-        type: 'assistant',
-        isApiErrorMessage: true,
-        apiErrorStatus: 429,
-        error: 'rate_limit_error',
-        providerLimitId: 'weekly',
-      },
-    });
-
-    expect(classification).toMatchObject({
-      kind: 'usage_limit',
-      serviceId: 'claude-subscription',
-      profileId: 'oauth',
-      groupId: 'claude',
-      groupGeneration: 42,
-      sourceProviderAccountId: 'provider-account',
-      sourceAccountLabel: 'team@example.com',
-      sourceProviderOrganizationId: 'org-team',
-    });
   });
 
   it('does not treat healthy Claude subscription native credentials as runtime account adoption proof', async () => {
@@ -291,10 +242,6 @@ describe('createClaudeConnectedServiceRuntimeAuthAdapter', () => {
     };
 
     const adapter = createClaudeConnectedServiceRuntimeAuthAdapter();
-    expect(adapter.canHotApply({ target: { agentId: 'claude' }, selection })).toEqual({
-      supported: true,
-      mode: 'claude_subscription_shared_group_auth_surface_rewrite',
-    });
     await expect(adapter.hotApply({ target: { agentId: 'claude' }, selection })).resolves.toMatchObject({
       applied: true,
       reason: 'claude_shared_group_auth_surface_rewritten',
@@ -401,10 +348,6 @@ describe('createClaudeConnectedServiceRuntimeAuthAdapter', () => {
     };
 
     const adapter = createClaudeConnectedServiceRuntimeAuthAdapter();
-    expect(adapter.canHotApply({ target: { agentId: 'claude' }, selection })).toEqual({
-      supported: false,
-      recovery: 'restart_rematerialize',
-    });
     await expect(adapter.hotApply({ target: { agentId: 'claude' }, selection })).resolves.toEqual({
       applied: false,
       reason: 'hot_apply_unsupported',

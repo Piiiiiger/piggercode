@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { AgentId } from '@/agents/catalog/catalog';
 import { getAgentCore } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
@@ -34,8 +32,6 @@ export function buildCoreCollapsedControlActions(opts: Readonly<{
     onPathClick?: () => void;
     onResumeClick?: () => void;
     onFileViewerPress?: () => void;
-    canStop?: boolean;
-    onStop?: () => void;
     dismiss: () => void;
     blurInput: () => void;
 }>): Partial<Record<AgentInputControlId, ReadonlyArray<ActionListItem>>> {
@@ -76,7 +72,7 @@ export function buildCoreCollapsedControlActions(opts: Readonly<{
             label: opts.engineLabel ?? t(getAgentCore(opts.agentType).displayNameKey),
             icon: (
                 // `agentId`, not `agentType`: this row IS the engine chip, collapsed, so it
-                // draws the mark the chip draws — which follows an armed Agent switch.
+                // draws the mark the chip draws.
                 <AgentIcon
                     agentId={opts.agentId}
                     size={16}
@@ -175,18 +171,6 @@ export function buildCoreCollapsedControlActions(opts: Readonly<{
                 hapticsLight();
                 opts.dismiss();
                 opts.onFileViewerPress?.();
-            },
-        }];
-    }
-
-    if (opts.canStop && opts.onStop) {
-        controlActionsById.stop = [{
-            id: 'stop',
-            label: t('agentInput.actionMenu.stop'),
-            icon: <Icon name="stop" size={16} color={opts.tint} />,
-            onPress: () => {
-                opts.dismiss();
-                opts.onStop?.();
             },
         }];
     }

@@ -83,6 +83,9 @@ export type TerminalSessionSwitcherResult = Readonly<{
   firstChildHooks: TerminalChildHooks;
 }>;
 
+/** A turn a limit cut off. */
+type LimitMark = Readonly<{ atMs: number; inputAt: number; conversationId: string | null }>;
+
 type ChildState = {
   readonly epoch: number;
   readonly selection: TerminalRuntimeAccountSelectionV1;
@@ -93,9 +96,11 @@ type ChildState = {
   seededNotices: boolean;
   seenNotices: Set<string>;
   /** The turn a limit cut off, to go on with after a switch; gone once something is typed or another conversation shows. */
-  latch: Readonly<{ atMs: number; inputAt: number; conversationId: string | null }> | null;
-  /** The CLI told of a refusal, and the daemon has not been: it looks at the account, whatever the user did since. */
-  isRefusalUntold: boolean;
+  latch: LimitMark | null;
+  /** The refusal the CLI told of and the daemon has not heard of: it looks at the account, whatever the user did since. */
+  untoldRefusal: LimitMark | null;
+  /** The limit the open dialog is about is over, and nothing was typed: only a dialog that opens after it is news. */
+  isLimitDialogSettled: boolean;
 };
 
 type PendingRequest = Readonly<{
@@ -192,7 +197,8 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     seededNotices: false,
     seenNotices: new Set(),
     latch: null,
-    isRefusalUntold: false,
+    untoldRefusal: null,
+    isLimitDialogSettled: false,
   });
 
   let child = newChild(params.initialSelection, 1, params.initialConversationId);
@@ -253,7 +259,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     onLimitHit: (atMs) => {
       if (child !== state) return;
       state.latch = { atMs, inputAt: atMs, conversationId: state.conversationId };
-      state.isRefusalUntold = true;
+      state.untoldRefusal = state.latch;
     },
   });
 
@@ -310,7 +316,9 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
           };
         }
       }
-      if (inspection.limitDialogOpen) {
+      if (!inspection.limitDialogOpen) {
+        state.isLimitDialogSettled = false;
+      } else if (!state.isLimitDialogSettled) {
         state.latch ??= {
           atMs: now(),
           inputAt: lastInputAt ?? Math.floor(now() / 1000) * 1000,
@@ -449,6 +457,8 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       return { kind: 'prepare_failed', errorCode: prepared.errorCode };
     }
 
+    // The next CLI takes settings of the account along (the subagent limit): a change that is still being fetched goes with it.
+    await input.cli.session.whenAccountSettingsSynced?.();
     if (!input.isRollback) {
       const safe = await checkSafe(input.reason, input.requestId);
       // The account was prepared for `input.conversationId`: the terminal may show another conversation by now.
@@ -816,10 +826,12 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     }
   };
 
+  /** The daemon's answer to what it was told: `toldLatch`, with the terminal as in `sample`. */
   const onDecision = async (
     decision: NonNullable<Extract<TerminalAccountSessionResponseV1, { ok: true }>['decision']>,
-    signaledAssignedAtMs = 0,
-    sample?: PaneSample,
+    signaledAssignedAtMs: number,
+    sample: PaneSample,
+    toldLatch: LimitMark | null,
   ): Promise<void> => {
     const handledAdvanced = typeof decision.handledAssignedAtMs === 'number' && decision.handledAssignedAtMs > handledAssignedAtMs;
     if (handledAdvanced) {
@@ -839,7 +851,13 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
         request = null;
         stopRemovedPending = false;
         publish({ state: 'none' });
-        if (decision.continuationPrompt) await typeContinuation(decision.continuationPrompt);
+        if (decision.continuationPrompt) {
+          await typeContinuation(decision.continuationPrompt);
+        } else if (child.latch === toldLatch) {
+          // The account goes on by hand: this limit is done with, but not a turn that was refused meanwhile.
+          child.latch = null;
+          child.isLimitDialogSettled = sample.inspection?.limitDialogOpen === true;
+        }
         return;
       case 'all_exhausted':
         request = null;
@@ -882,6 +900,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     const inspection = capture ? params.inspectScreen(capture) : null;
     updateLatch(state, inspection, lastInputAt);
 
+    const { latch: toldLatch, untoldRefusal: toldRefusal } = state;
     const transcriptExists = params.doesTranscriptExist(state.selection, state.conversationId);
     const signals: TerminalAccountSessionRequestV1 = {
       kind: 'signals',
@@ -892,7 +911,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       currentSelection: state.selection,
       conversationId: state.conversationId,
       transcriptExists,
-      limitHit: state.latch !== null || state.isRefusalUntold,
+      limitHit: toldLatch !== null || toldRefusal !== null,
       ...(currentAssignment ? { assignment: currentAssignment } : {}),
       handledAssignedAtMs,
     };
@@ -908,8 +927,9 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     const response = await params.sendToDaemon(signals);
     if (stopped || child !== state || switching) return;
     if ('error' in response || !response.ok) return;
-    if (signals.limitHit) state.isRefusalUntold = false;
-    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0, sample);
+    // One that came while the daemon answered is still to be told.
+    if (state.untoldRefusal === toldRefusal) state.untoldRefusal = null;
+    await onDecision(response.decision ?? { action: 'none' }, signals.assignment?.assignedAtMs ?? 0, sample, toldLatch);
   };
 
   const confirmRpc = async (raw: unknown): Promise<TerminalAccountSwitchConfirmResponseV1> => {

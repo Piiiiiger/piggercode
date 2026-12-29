@@ -43,7 +43,6 @@ export type SummaryShardIndexDbHandle = Readonly<{
   }>) => void;
   search: (args: Readonly<{ query: string; scope: MemorySearchScope; maxResults: number }>) => SummaryShardSearchHit[];
   getSummaryIndexStats: () => SummaryIndexStats;
-  getLatestShardSeqTo: (args: Readonly<{ sessionId: string }>) => number;
   getSessionCursors: (args: Readonly<{ sessionId: string; nowMs: number }>) => Readonly<{
     lastObservedSeq: number;
     lastHintedSeq: number;
@@ -229,7 +228,6 @@ export function openSummaryShardIndexDb(args: Readonly<{ dbPath: string }>): Sum
     );
   `);
   const insertTermStmt = db.prepare(`INSERT OR IGNORE INTO summary_terms (term, shardId) VALUES (?, ?);`);
-  const latestSeqToStmt = db.prepare(`SELECT MAX(seqTo) AS maxSeqTo FROM summary_shards WHERE sessionId = ?;`);
   const summaryIndexStatsStmt = db.prepare(`
     SELECT
       COUNT(*) AS lightShardCount,
@@ -452,11 +450,6 @@ export function openSummaryShardIndexDb(args: Readonly<{ dbPath: string }>): Sum
         lastIndexedAtMs: nullableInt(cursorStats?.lastIndexedAtMs),
         latestIndexedMessageAtMs: nullableInt(stats?.latestIndexedMessageAtMs),
       };
-    },
-    getLatestShardSeqTo: ({ sessionId }) => {
-      const row = latestSeqToStmt.get(String(sessionId ?? '').trim()) as any;
-      const value = typeof row?.maxSeqTo === 'number' && Number.isFinite(row.maxSeqTo) ? Math.trunc(row.maxSeqTo) : 0;
-      return Math.max(0, value);
     },
     getSessionCursors: ({ sessionId, nowMs }) => {
       const id = String(sessionId ?? '').trim();

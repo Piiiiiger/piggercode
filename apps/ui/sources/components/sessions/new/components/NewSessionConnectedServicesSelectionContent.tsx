@@ -2,8 +2,7 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import { RELEASED_CONNECTED_SERVICE_IDS, type ConnectedServiceId } from '@piggercode/protocol';
-import { getMachineConnectedServiceAuthSupportedServiceIds } from '@/sync/ops/connectedServiceAuthSupport';
+import type { ConnectedServiceId } from '@piggercode/protocol';
 
 import { resolveConnectedServiceDisplayName } from '@/components/settings/connectedServices/model/resolveConnectedServiceDisplayName';
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
@@ -39,10 +38,7 @@ export type NewSessionConnectedServicesSelectionContentProps = Readonly<{
     onOpenSettings: (serviceId: string) => void;
     requestClose?: () => void;
     maxHeight: number;
-    launchTarget?: Readonly<{ machineId: string | null; serverId: string | null; agentId: string }>;
 }>;
-
-const releasedServiceIds: ReadonlySet<string> = new Set(RELEASED_CONNECTED_SERVICE_IDS);
 
 function SelectionStateIcon(props: Readonly<{ selected: boolean; variant?: 'default' | 'warning' }>) {
     const { theme } = useUnistyles();
@@ -69,27 +65,6 @@ function SettingsActionIcon() {
 export function NewSessionConnectedServicesSelectionContent(props: NewSessionConnectedServicesSelectionContentProps) {
     const styles = stylesheet;
     const [bindingsByServiceId, setBindingsByServiceId] = React.useState(props.bindingsByServiceId);
-    const machineId = props.launchTarget?.machineId;
-    const serverId = props.launchTarget?.serverId;
-    const agentId = props.launchTarget?.agentId;
-    const supportKey = JSON.stringify([machineId, serverId, agentId]);
-    const needsLaunchAdmission = props.launchTarget !== undefined && props.supportedServiceIds.some((id) => !releasedServiceIds.has(id));
-    const [launchSupport, setLaunchSupport] = React.useState<Readonly<{ key: string; serviceIds: readonly string[] }> | null>(null);
-    React.useEffect(() => {
-        if (!needsLaunchAdmission || !machineId || !agentId) return;
-        let cancelled = false;
-        void getMachineConnectedServiceAuthSupportedServiceIds({ machineId, serverId, agentId }).then((serviceIds) => {
-            if (!cancelled) setLaunchSupport({ key: supportKey, serviceIds });
-        });
-        return () => { cancelled = true; };
-    }, [agentId, machineId, needsLaunchAdmission, serverId, supportKey]);
-    const resolveOptionAvailability = React.useCallback<NonNullable<NewSessionConnectedServicesSelectionContentProps['resolveOptionAvailability']>>((params) => {
-        if (needsLaunchAdmission && !releasedServiceIds.has(params.serviceId) && params.binding.source === 'connected'
-            && (launchSupport?.key !== supportKey || !launchSupport.serviceIds.includes(params.serviceId))) {
-            return { disabled: true, subtitle: t('connectedServices.defaultAuth.warning.connected_service_unsupported') };
-        }
-        return props.resolveOptionAvailability?.(params) ?? {};
-    }, [launchSupport, needsLaunchAdmission, props.resolveOptionAvailability, supportKey]);
 
     React.useEffect(() => {
         setBindingsByServiceId(props.bindingsByServiceId);
@@ -111,21 +86,9 @@ export function NewSessionConnectedServicesSelectionContent(props: NewSessionCon
 
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(requestedProfiles);
 
-    // The row handlers are BEHAVIOUR, not data, so they are held in a ref and
-    // invoked through stable wrappers instead of being memo dependencies.
-    //
-    // All three hosts build this content through a render callback that the
-    // hosting surface re-invokes with a freshly created element on every render
-    // while it is open (the popover hosts at minimum once more when the measured
-    // placement lands). Two of them cannot hoist their handlers at all —
-    // `useSessionConnectedServicesAuthSwitch` closes each one over the
-    // per-invocation `requestClose` — so with the raw handlers in the dependency
-    // list, every one of those passes rebuilt the whole step tree: each option
-    // object plus its `icon` and `rightAccessory` elements. React then lost
-    // element identity for every row and re-rendered each row's icon, quota
-    // badges and reauth pill instead of skipping them. Only the DATA inputs
-    // below may invalidate the model; a replaced handler is picked up through
-    // the ref on the next activation.
+    // The row handlers are behaviour, not data: they are held in a ref and called through stable wrappers instead of
+    // being inputs of the list. Otherwise every new handler would build all rows again, with their icons, quota badges
+    // and reauth pill. A replaced handler is picked up at the next activation.
     const handlersRef = React.useRef({
         setBindingForService: props.setBindingForService,
         onOpenSettings: props.onOpenSettings,
@@ -176,7 +139,7 @@ export function NewSessionConnectedServicesSelectionContent(props: NewSessionCon
                 />
             ),
             onReconnectProfile: reconnectProfile,
-            resolveOptionAvailability,
+            resolveOptionAvailability: props.resolveOptionAvailability,
         });
     }, [
         bindingsByServiceId,
@@ -187,8 +150,8 @@ export function NewSessionConnectedServicesSelectionContent(props: NewSessionCon
         // Kept as a dependency on purpose: unlike the handlers above, this one is
         // INVOKED during the build and its result is baked into every option's
         // `disabled` / `subtitle` / icon variant, so a stale reference would
-        // freeze availability. Each host supplies it as a memoised callback.
-        resolveOptionAvailability,
+        // freeze availability. The settings page supplies it as a memoised callback.
+        props.resolveOptionAvailability,
         props.supportedServiceIds,
         quotaBadgesByKey,
         reconnectProfile,

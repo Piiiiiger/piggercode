@@ -13,7 +13,6 @@ vi.mock('react-native', async () => {
 });
 
 vi.mock('@/log', () => ({ log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-vi.mock('@/track', () => ({ initializeTracking: vi.fn(), tracking: null }));
 
 const requestMock = vi.hoisted(() => vi.fn());
 vi.mock('@/sync/api/session/apiSocket', () => ({
@@ -121,7 +120,6 @@ describe('sync socket gap recovery', () => {
 
     afterEach(async () => {
         const { sync } = await import('./sync');
-        sync.resetMessageTransport();
         sync.disconnectServer();
         markSessionHidden(SESSION_ID);
     });
@@ -224,41 +222,4 @@ describe('sync socket gap recovery', () => {
             .toBe('1');
     });
 
-    it.each([
-        { initialSeq: 0, retry: false },
-        { initialSeq: 1, retry: false },
-        { initialSeq: 1, retry: true },
-    ])('recovers the interval before a committed send ACK (prefix: $initialSeq, retry: $retry)', async ({ initialSeq, retry }) => {
-        const syncForTest = await seedSession(initialSeq);
-        const { sync } = await import('./sync');
-        const emitWithAck = vi.fn().mockResolvedValue({ ok: true, id: 'm5', seq: 5, localId: 'sent-local', didWrite: true });
-        // A malformed first acknowledgement exercises the existing pending-commit retry owner.
-        if (retry) emitWithAck.mockResolvedValueOnce({ malformed: true });
-        sync.setMessageTransport({ emitWithAck, send: vi.fn() });
-        requestMock.mockImplementation(async (path: string) => {
-            const afterSeq = Number(new URL(path, 'http://localhost').searchParams.get('afterSeq'));
-            return page([1, 2, 3, 4, 5].filter((seq) => seq > afterSeq));
-        });
-
-        await sync.sendMessage(SESSION_ID, 'sent across a gap', undefined, undefined, { localId: 'sent-local' });
-        await vi.waitFor(() => expect(storage.getState().sessionPending[SESSION_ID]?.messages ?? []).toEqual([]), { timeout: 3_000 });
-        await awaitQueue(syncForTest);
-
-        expect(loadedSeqs()).toEqual([1, 2, 3, 4, 5]);
-    });
-
-    it('loads an adjacent page from a retained zero gap floor while the reader stays detached', async () => {
-        const syncForTest = await seedSession(0);
-        const { sync } = await import('./sync');
-        sync.onSessionViewportChange(SESSION_ID, { isPinned: false, offsetY: 420, shouldRestoreViewport: true });
-        await syncForTest.handleUpdate(update(600));
-        await awaitQueue(syncForTest);
-        requestMock.mockClear();
-        requestMock.mockImplementation(async () => page([1, 2], 2));
-
-        await expect(sync.loadNewerMessages(SESSION_ID)).resolves.toMatchObject({ loaded: 2, hasMore: true, status: 'loaded' });
-
-        expect(new URL(String(requestMock.mock.calls[0]?.[0]), 'http://localhost').searchParams.get('afterSeq')).toBe('0');
-        expect(sync.getSessionViewport(SESSION_ID)).toMatchObject({ isPinned: false, offsetY: 420 });
-    });
 });

@@ -120,7 +120,6 @@ import type { ModelCallUsage } from "../typesRaw/tokenCountUsage";
 import { createTracer, traceMessages, TracerState } from "./reducerTracer";
 import { AgentState } from "../domains/state/storageTypes";
 import { MessageMeta } from "../domains/messages/messageMetaTypes";
-import { compareToolCalls } from "../../utils/tools/toolComparison";
 import { runMessageToEventConversion } from "./phases/messageToEventConversion";
 import { runAgentStatePermissionsPhase } from "./phases/agentStatePermissions";
 import { runUserAndTextPhase } from "./phases/userAndText";
@@ -128,8 +127,6 @@ import { runToolCallsPhase } from "./phases/toolCalls";
 import { runToolResultsPhase } from "./phases/toolResults";
 import { runSidechainsPhase } from "./phases/sidechains";
 import { runModeSwitchEventsPhase } from "./phases/modeSwitchEvents";
-import { equalOptionalStringArrays } from "./helpers/arrays";
-import { coerceStreamingToolResultChunk, mergeExistingStdStreamsIntoFinalResultIfMissing, mergeStreamingChunkIntoResult } from "./helpers/streamingToolResult";
 import type { OrphanToolResultBucket } from "./helpers/orphanToolResults";
 import { isDebugFlagEnabled } from "./helpers/debugFlags";
 import { markRunningToolsUnavailable } from "./helpers/markRunningToolsUnavailable";
@@ -739,36 +736,6 @@ function processUsageData(state: ReducerState, usage: UsageData, timestamp: numb
             timestamp: timestamp
         };
     }
-}
-
-
-/**
- * One sidechain's transcript, in the `Message` shape every transcript renderer already speaks.
- *
- * The reducer stores sidechains as flat `ReducerMessage` records and, until now, projected them
- * into `Message` in exactly one place: as the `children` of the tool-call that owns them. That is
- * unreachable for a sidechain NO tool call owns — an imported workflow-agent sidecar — so a details
- * host had no way to read one without re-implementing the conversion, which would be a second
- * message model for the same records.
- *
- * So the read lives here, beside both things it needs: the `sidechains` map and the one converter.
- * Returns a fresh array (empty when the sidechain is unknown), oldest first, in store order.
- */
-export function readReducerSidechainMessages(
-    state: ReducerState | null | undefined,
-    sidechainId: string,
-): Message[] {
-    const normalizedSidechainId = sidechainId.trim();
-    if (!state || !normalizedSidechainId) return [];
-    const chain = state.sidechains.get(normalizedSidechainId);
-    if (!chain || chain.length === 0) return [];
-
-    const messages: Message[] = [];
-    for (const reducerMsg of chain) {
-        const message = convertReducerMessageToMessage(reducerMsg, state);
-        if (message) messages.push(message);
-    }
-    return messages;
 }
 
 function convertReducerMessageToMessage(

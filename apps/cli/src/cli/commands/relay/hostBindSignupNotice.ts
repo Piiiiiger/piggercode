@@ -2,9 +2,8 @@
  * What binding the relay beyond this computer means for who can sign up on it.
  *
  * `relay host install` binds loopback by default. `--expose`, `--lan` and
- * `--host <ip>` move it onto a network other machines share, and a relay with
- * anonymous signup enabled — the default, and what the auth docs recommend for
- * a private network — will hand an account to anyone who reaches it there.
+ * `--host <ip>` move it onto a network other machines share, and a new relay
+ * gives its one account to whoever signs up on it first.
  *
  * Information only. No policy, no default and no emitted env changes here: the
  * decision stays the operator's, and the docs page carries the alternatives.
@@ -21,8 +20,8 @@ export type RelayBindSignupNotice = Readonly<{
   details: readonly string[];
 }>;
 
-/** Where the operator reads how to close sign-up once their own account can sign in. */
-const AUTH_DOCS_URL = 'https://github.com/Piiiiiger/piggercode#readme';
+/** Where the operator reads how to open sign-up for others, or close it altogether. */
+const AUTH_DOCS_URL = 'https://github.com/Piiiiiger/piggercode/blob/pigger/docs/deployment.md#settings-of-the-relay';
 
 export function describeRelayBindSignupExposure(
   /** The relay's `PIGGERCODE_SERVER_HOST` override, or null to keep its default. */
@@ -40,8 +39,8 @@ export function describeRelayBindSignupExposure(
   return {
     headline: `This relay listens on ${host}, not only on this computer.`,
     details: [
-      'Anyone who can reach it there can create an account on it — on a private',
-      `network that is the recommended default: ${AUTH_DOCS_URL}`,
+      'The first account created on it closes sign-up, so make sure that one is yours.',
+      `To let others in, set AUTH_ANONYMOUS_SIGNUP_ENABLED=true: ${AUTH_DOCS_URL}`,
     ],
   };
 }

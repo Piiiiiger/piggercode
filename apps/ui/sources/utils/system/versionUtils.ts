@@ -4,21 +4,6 @@
 
 // Minimum required CLI version for full compatibility
 export const MINIMUM_CLI_VERSION = '0.1.0';
-// Minimum required CLI version to safely consume server-side pending queue V2.
-// Keep separate from MINIMUM_CLI_VERSION so it can be bumped independently.
-export const MINIMUM_CLI_PENDING_QUEUE_V2_VERSION = MINIMUM_CLI_VERSION;
-// Minimum CLI version that supports the active-session runtime prompt RPC path.
-// The protocol landed during 0.1.0 dev builds, before the 0.2.0 release line.
-export const MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION = '0.1.0-dev.0';
-// Minimum CLI version that accepts the backendTarget-based spawn payload contract.
-// The protocol landed during 0.1.0 dev builds, before the 0.2.0 release line.
-export const MINIMUM_CLI_BACKEND_TARGET_SPAWN_VERSION = '0.1.0-dev.0';
-// First CLI build whose fresh-session runner consumes pendingFirstInput from daemon spawn custody.
-export const MINIMUM_CLI_SPAWN_PENDING_FIRST_INPUT_VERSION = '0.2.10-dev.41';
-// First CLI build whose daemon spawn schema accepts a Replay sourceContext.
-export const MINIMUM_CLI_SOURCE_CONTEXT_SPAWN_VERSION = '0.2.10-dev.76';
-// First CLI build whose strict session-fork request schema accepts requestId.
-export const MINIMUM_CLI_SESSION_FORK_REQUEST_ID_VERSION = '0.2.10-dev.41';
 function normalizeComparableVersion(version: string): {
     baseParts: number[];
     prereleaseChannel: 'dev' | 'preview' | null;
@@ -129,28 +114,3 @@ export function getVersionSupportState(
     return comparison === null ? 'unknown' : comparison >= 0 ? 'supported' : 'unsupported';
 }
 
-export function supportsSessionForkRequestId(daemonCliVersion?: string | null): boolean {
-    const normalizedVersion = typeof daemonCliVersion === 'string' ? daemonCliVersion.trim() : '';
-    return normalizedVersion.length > 0
-        && isVersionSupported(normalizedVersion, MINIMUM_CLI_SESSION_FORK_REQUEST_ID_VERSION);
-}
-
-/**
- * Parse version string to extract major, minor, and patch numbers
- * @param version Version string to parse
- * @returns Object with major, minor, and patch numbers, or null if invalid
- */
-export function parseVersion(version: string): { major: number; minor: number; patch: number } | null {
-    try {
-        const cleanVersion = version.split('-')[0];
-        const [major, minor, patch] = cleanVersion.split('.').map(Number);
-        
-        if (isNaN(major) || isNaN(minor) || isNaN(patch)) {
-            return null;
-        }
-        
-        return { major, minor, patch };
-    } catch {
-        return null;
-    }
-}

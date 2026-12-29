@@ -61,7 +61,3 @@ export function isSessionRouteHydrationAvailable(state: SessionRouteHydrationSta
 export function isSessionRouteHydrationMissing(state: SessionRouteHydrationState): boolean {
     return state.kind === 'missing';
 }
-
-export function isSessionRouteHydrationPending(state: SessionRouteHydrationState): boolean {
-    return state.kind === 'loading' || state.kind === 'retrying';
-}

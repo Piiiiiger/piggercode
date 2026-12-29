@@ -112,16 +112,6 @@ export interface TransportHandler {
   handleStderr?(text: string, context: StderrContext): StderrResult;
 
   /**
-   * Get tool name patterns for this agent.
-   *
-   * Used to extract real tool names from toolCallId when the agent
-   * sends "other" or "unknown" as the tool name.
-   *
-   * @returns Array of tool patterns
-   */
-  getToolPatterns(): ToolPattern[];
-
-  /**
    * Check if a tool is an "investigation" tool that needs longer timeout.
    *
    * Investigation tools (like codebase_investigator) can run for minutes
@@ -146,7 +136,6 @@ export interface TransportHandler {
    * Extract tool name from toolCallId.
    *
    * Tool IDs often contain the tool name as a prefix (e.g., "change_title-123" -> "change_title").
-   * Uses getToolPatterns() to match known patterns.
    *
    * @param toolCallId - The tool call ID
    * @returns The extracted tool name, or null if not found
@@ -286,5 +275,4 @@ export interface TransportHandler {
    * dependency cycle with the ACP `SessionUpdate` type.
    */
   sanitizeToolUpdateContent?<T extends { content?: unknown }>(update: T): T;
-
 }

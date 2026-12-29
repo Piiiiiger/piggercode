@@ -1,14 +1,11 @@
 import type { FeatureId } from '@piggercode/protocol';
 import type { TranslationKey } from '@/text';
 
-export type UiFeatureToggleServerVisibilityScope = 'main_selection' | 'runtime';
-
 export type UiFeatureDefinition = Readonly<{
     settingsToggle?: Readonly<{
         showInSettings: boolean;
         isExperimental: boolean;
         defaultEnabled: boolean;
-        serverVisibilityScope?: UiFeatureToggleServerVisibilityScope;
         titleKey: TranslationKey;
         subtitleKey: TranslationKey;
         icon: Readonly<{
@@ -16,39 +13,20 @@ export type UiFeatureDefinition = Readonly<{
             color: string;
         }>;
     }>;
-    analytics?: Readonly<{
-        trackPreference?: boolean;
-        trackEffective?: boolean;
-    }>;
 }>;
 
 export const UI_FEATURE_REGISTRY = {
     automations: {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: false,
-            defaultEnabled: true,
-            titleKey: 'settingsFeatures.expAutomations',
-            subtitleKey: 'settingsFeatures.expAutomationsSubtitle',
-            icon: { ioniconName: 'timer-outline', color: '#007AFF' },
-        },
+        settingsToggle: undefined,
     },
     'execution.runs': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: false,
-            defaultEnabled: true,
-            titleKey: 'settingsFeatures.expExecutionRuns',
-            subtitleKey: 'settingsFeatures.expExecutionRunsSubtitle',
-            icon: { ioniconName: 'code-slash-outline', color: '#AF52DE' },
-        },
+        settingsToggle: undefined,
     },
     'pets.companion': {
         settingsToggle: {
             showInSettings: true,
             isExperimental: false,
             defaultEnabled: true,
-            serverVisibilityScope: 'main_selection',
             titleKey: 'settingsFeatures.expPetsCompanion',
             subtitleKey: 'settingsFeatures.expPetsCompanionSubtitle',
             icon: { ioniconName: 'paw-outline', color: '#34C759' },
@@ -67,27 +45,13 @@ export const UI_FEATURE_REGISTRY = {
         settingsToggle: undefined,
     },
     voice: {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: false,
-            titleKey: 'settingsFeatures.voice',
-            subtitleKey: 'settingsFeatures.voiceSubtitle',
-            icon: { ioniconName: 'mic-outline', color: '#34C759' },
-        },
+        settingsToggle: undefined,
     },
     'voice.happierVoice': {
         settingsToggle: undefined,
     },
     'voice.agent': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: false,
-            titleKey: 'settingsFeatures.expVoiceAgent',
-            subtitleKey: 'settingsFeatures.expVoiceAgentSubtitle',
-            icon: { ioniconName: 'sparkles-outline', color: '#AF52DE' },
-        },
+        settingsToggle: undefined,
     },
     connectedServices: {
         settingsToggle: {
@@ -122,15 +86,7 @@ export const UI_FEATURE_REGISTRY = {
         settingsToggle: undefined,
     },
     channelBridges: {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: false,
-            serverVisibilityScope: 'runtime',
-            titleKey: 'settingsFeatures.expChannelBridges',
-            subtitleKey: 'settingsFeatures.expChannelBridgesSubtitle',
-            icon: { ioniconName: 'swap-horizontal-outline', color: '#FF9500' },
-        },
+        settingsToggle: undefined,
     },
     'channelBridges.telegram': {
         settingsToggle: undefined,
@@ -169,7 +125,6 @@ export const UI_FEATURE_REGISTRY = {
             showInSettings: true,
             isExperimental: false,
             defaultEnabled: true,
-            serverVisibilityScope: 'main_selection',
             titleKey: 'settingsFeatures.expSessionsFolders',
             subtitleKey: 'settingsFeatures.expSessionsFoldersSubtitle',
             icon: { ioniconName: 'folder-outline', color: '#5856D6' },
@@ -265,39 +220,14 @@ export const UI_FEATURE_REGISTRY = {
     'e2ee.keylessAccounts': {
         settingsToggle: undefined,
     },
-    'app.analytics': {
-        settingsToggle: undefined,
-    },
-    'app.crashReports': {
-        settingsToggle: undefined,
-    },
-    'app.ui.storeReviewPrompts': {
-        settingsToggle: undefined,
-    },
     'app.ui.sessionGettingStartedGuidance': {
-        settingsToggle: undefined,
-    },
-    'app.ui.changelog': {
-        settingsToggle: undefined,
-    },
-    'app.ui.releaseNotes': {
-        settingsToggle: undefined,
-    },
-    'app.ui.onboardingShowcase': {
         settingsToggle: undefined,
     },
     bugReports: {
         settingsToggle: undefined,
     },
     'attachments.uploads': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: false,
-            defaultEnabled: true,
-            titleKey: 'settingsFeatures.expAttachmentsUploads',
-            subtitleKey: 'settingsFeatures.expAttachmentsUploadsSubtitle',
-            icon: { ioniconName: 'attach-outline', color: '#007AFF' },
-        },
+        settingsToggle: undefined,
     },
     'session.media.generated': {
         settingsToggle: undefined,
@@ -386,14 +316,7 @@ export const UI_FEATURE_REGISTRY = {
         },
     },
     'zen.navigation': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: true,
-            titleKey: 'settingsFeatures.expZen',
-            subtitleKey: 'settingsFeatures.expZenSubtitle',
-            icon: { ioniconName: 'leaf-outline', color: '#34C759' },
-        },
+        settingsToggle: undefined,
     },
     'usage.reporting': {
         settingsToggle: {
@@ -409,20 +332,4 @@ export const UI_FEATURE_REGISTRY = {
 
 export function getUiFeatureDefinition(featureId: FeatureId): UiFeatureDefinition {
     return UI_FEATURE_REGISTRY[featureId];
-}
-
-export function shouldTrackUiFeaturePreference(featureId: FeatureId): boolean {
-    const definition = getUiFeatureDefinition(featureId);
-    if (typeof definition.analytics?.trackPreference === 'boolean') {
-        return definition.analytics.trackPreference;
-    }
-    return Boolean(definition.settingsToggle);
-}
-
-export function shouldTrackUiFeatureEffective(featureId: FeatureId): boolean {
-    const definition = getUiFeatureDefinition(featureId);
-    if (typeof definition.analytics?.trackEffective === 'boolean') {
-        return definition.analytics.trackEffective;
-    }
-    return true;
 }

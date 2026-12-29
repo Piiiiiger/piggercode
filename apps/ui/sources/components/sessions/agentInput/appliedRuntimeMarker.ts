@@ -30,11 +30,3 @@ export const APPLIED_RUNTIME_MARKER_ICON: Readonly<Record<AppliedRuntimeStatus, 
     lastUsed: 'clock',
     lastReported: 'info',
 };
-
-/**
- * The rail marker's size.
- *
- * It stands in the checkmark's slot rather than beside it, so it is the
- * checkmark's size — 14 — not the model list's 16, which sits in a roomier row.
- */
-export const APPLIED_RUNTIME_MARKER_RAIL_SIZE = 14;

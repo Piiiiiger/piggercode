@@ -1,13 +1,13 @@
 /**
- * Fingerprint configuration for EAS + runtimeVersion({ policy: 'fingerprint' }).
+ * Fingerprint configuration for runtimeVersion({ policy: 'fingerprint' }).
  *
  * Goal: avoid unnecessary native rebuilds for one lane when unrelated lanes change.
  * Example: updating internaldev bundle IDs should not invalidate the public dev ("publicdev") fingerprint.
  *
- * We do this by canonicalizing certain sources (e.g. eas.json, appVariantConfig.cjs) down to the
- * subset that can affect the current build profile's native output, keyed off APP_ENV.
+ * We do this by canonicalizing appVariantConfig.cjs down to the subset that can affect the current
+ * build's native output, keyed off APP_ENV.
  *
- * This file is evaluated by @expo/fingerprint (and EAS fingerprint tooling) during builds.
+ * This file is evaluated by @expo/fingerprint during builds.
  */
 
 'use strict';
@@ -68,82 +68,6 @@ function stableNormalize(value) {
 function parseJsonBuffer(buf) {
   const text = buf.toString('utf8');
   return JSON.parse(text);
-}
-
-/**
- * Filter eas.json build profiles to those that matter for the active APP_ENV, plus their extends chain.
- * @param {any} eas
- * @param {string} appEnv
- * @returns {any}
- */
-function canonicalizeEasJson(eas, appEnv) {
-  if (!eas || typeof eas !== 'object') return eas;
-  const build = eas.build;
-  if (!build || typeof build !== 'object') return eas;
-
-  /** @type {Record<string, any>} */
-  const buildProfiles = build;
-
-  /** @type {Set<string>} */
-  const keep = new Set();
-
-  /**
-   * Resolve the effective APP_ENV for a profile by following `extends`.
-   * Many alias profiles (e.g. `development`, `canary`) don't set APP_ENV directly.
-   * @param {string} profileName
-   * @param {Set<string>} seen
-   * @returns {string}
-   */
-  function resolveEffectiveProfileAppEnv(profileName, seen) {
-    if (!profileName || seen.has(profileName)) return '';
-    seen.add(profileName);
-    const profile = buildProfiles[profileName];
-    if (!profile || typeof profile !== 'object') return '';
-    const env = profile.env;
-    const direct = env && typeof env === 'object' ? String(env.APP_ENV ?? '').trim().toLowerCase() : '';
-    if (direct) return direct;
-    const parent = String(profile.extends ?? '').trim();
-    if (parent && Object.prototype.hasOwnProperty.call(buildProfiles, parent)) {
-      return resolveEffectiveProfileAppEnv(parent, seen);
-    }
-    return '';
-  }
-
-  // Always keep base if present (most profiles extend it).
-  if (Object.prototype.hasOwnProperty.call(buildProfiles, 'base')) keep.add('base');
-
-  // Keep profiles whose *effective* APP_ENV matches. This naturally includes production-preview variants
-  // (APP_ENV=production) and alias profiles like `development`/`canary` that extend a real profile.
-  for (const [name, profile] of Object.entries(buildProfiles)) {
-    if (!profile || typeof profile !== 'object') continue;
-    const effective = resolveEffectiveProfileAppEnv(name, new Set());
-    if (effective && effective === appEnv) {
-      keep.add(name);
-    }
-  }
-
-  // Close over `extends` so kept profiles remain meaningful.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const name of Array.from(keep)) {
-      const profile = buildProfiles[name];
-      if (!profile || typeof profile !== 'object') continue;
-      const parent = String(profile.extends ?? '').trim();
-      if (parent && Object.prototype.hasOwnProperty.call(buildProfiles, parent) && !keep.has(parent)) {
-        keep.add(parent);
-        changed = true;
-      }
-    }
-  }
-
-  /** @type {Record<string, any>} */
-  const nextBuild = {};
-  for (const name of Object.keys(buildProfiles).sort()) {
-    if (keep.has(name)) nextBuild[name] = buildProfiles[name];
-  }
-
-  return { ...eas, build: nextBuild };
 }
 
 /**
@@ -232,33 +156,14 @@ const config = {
       delete fileBufferByPath[key];
 
       try {
-        const parsed = parseJsonBuffer(full);
-        const extra = parsed?.extra;
-        const app = extra?.app;
-        if (app && typeof app === 'object') {
-          // These keys are secrets/third-party identifiers and can change without affecting native output.
-          // Removing them stabilizes the runtimeVersion({ policy: 'fingerprint' }) signal.
-          /** @type {Record<string, unknown>} */
-          const nextApp = { ...app };
-          delete nextApp.postHogKey;
-          delete nextApp.revenueCatAppleKey;
-          delete nextApp.revenueCatGoogleKey;
-          delete nextApp.revenueCatStripeKey;
-          const next = {
-            ...parsed,
-            extra: { ...extra, app: nextApp },
-          };
-          return stableStringify(next);
-        }
-
-        return stableStringify(parsed);
+        return stableStringify(parseJsonBuffer(full));
       } catch {
         // Fail open: fingerprinting should still work even if canonicalization fails.
         return full.toString('utf8');
       }
     }
 
-    if (src.type === 'file' && (filePath === 'eas.json' || filePath === 'appVariantConfig.cjs')) {
+    if (src.type === 'file' && filePath === 'appVariantConfig.cjs') {
       const key = filePath;
       if (chunk != null) {
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
@@ -270,18 +175,10 @@ const config = {
       delete fileBufferByPath[key];
 
       try {
-        if (filePath === 'eas.json') {
-          const parsed = parseJsonBuffer(full);
-          const canon = canonicalizeEasJson(parsed, appEnv);
-          return stableStringify(canon);
-        }
-
-        if (filePath === 'appVariantConfig.cjs') {
-          // Use the resolved variant config rather than raw file bytes.
-          const canon = resolveCanonicalVariantConfig(appEnv);
-          if (!canon) return full.toString('utf8');
-          return stableStringify(canon);
-        }
+        // Use the resolved variant config rather than raw file bytes.
+        const canon = resolveCanonicalVariantConfig(appEnv);
+        if (!canon) return full.toString('utf8');
+        return stableStringify(canon);
       } catch {
         // Fail open: fingerprinting should still work even if canonicalization fails.
         return full.toString('utf8');

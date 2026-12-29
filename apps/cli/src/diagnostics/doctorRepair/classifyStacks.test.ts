@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { classifyStacks } from './classifyStacks';
 import type {
   AutomaticStartupEntry,
-  LocalRelayEntry,
   RunningDaemonEntry,
 } from './types';
 
@@ -38,22 +37,6 @@ function makeDaemon(overrides: Partial<RunningDaemonEntry> = {}): RunningDaemonE
     startedWithCliVersion: '0.12.3',
     matchesCurrentCli: true,
     staleStateFile: false,
-    ...overrides,
-  };
-}
-
-function makeRelay(overrides: Partial<LocalRelayEntry> = {}): LocalRelayEntry {
-  return {
-    releaseChannel: 'dev',
-    ringId: 'publicdev',
-    mode: 'user',
-    version: '0.12.3',
-    serviceActive: true,
-    serviceEnabled: true,
-    healthy: true,
-    relayUrl: 'http://localhost:41872',
-    port: 41872,
-    installRoot: '/Users/me/.piggercode/relay-host-dev',
     ...overrides,
   };
 }
@@ -116,45 +99,6 @@ describe('classifyStacks — no active stack yet', () => {
     });
     const kinds = findings.map((f) => f.kind);
     expect(kinds).toContain('no_active_stack_yet');
-  });
-});
-
-describe('classifyStacks — dev on hosted cloud', () => {
-  it('fires dev_on_hosted_cloud_informational for dev CLI pointing at api.happier.dev without a local dev relay', () => {
-    const devService = makeService({ releaseChannel: 'dev' });
-    const { findings } = classifyStacks({
-      automaticStartup: [devService],
-      currentlyRunning: [],
-      localRelays: [],
-      currentCliReleaseChannel: 'dev',
-      activeServerUrl: 'https://api.happier.dev',
-    });
-    expect(findings.map((f) => f.kind)).toContain('dev_on_hosted_cloud_informational');
-  });
-
-  it('does NOT fire dev_on_hosted_cloud_informational when a local dev relay is installed', () => {
-    const devService = makeService({ releaseChannel: 'dev' });
-    const devRelay = makeRelay({ releaseChannel: 'dev' });
-    const { findings } = classifyStacks({
-      automaticStartup: [devService],
-      currentlyRunning: [],
-      localRelays: [devRelay],
-      currentCliReleaseChannel: 'dev',
-      activeServerUrl: 'https://api.happier.dev',
-    });
-    expect(findings.map((f) => f.kind)).not.toContain('dev_on_hosted_cloud_informational');
-  });
-
-  it('does NOT fire dev_on_hosted_cloud_informational on preview or stable channels', () => {
-    const service = makeService({ releaseChannel: 'preview', ringId: 'preview' });
-    const { findings } = classifyStacks({
-      automaticStartup: [service],
-      currentlyRunning: [],
-      localRelays: [],
-      currentCliReleaseChannel: 'preview',
-      activeServerUrl: 'https://api.happier.dev',
-    });
-    expect(findings.map((f) => f.kind)).not.toContain('dev_on_hosted_cloud_informational');
   });
 });
 

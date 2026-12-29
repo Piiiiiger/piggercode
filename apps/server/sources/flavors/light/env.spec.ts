@@ -103,13 +103,13 @@ describe("light env helpers", () => {
     applyLightDefaultEnv(env, { homedir: "/home/test" });
 
     expect(env.HAPPY_SERVER_LIGHT_DATA_DIR).toBe(
-      "/home/test/.happy/server-light",
+      "/home/test/.piggercode/server-light",
     );
     expect(env.HAPPY_SERVER_LIGHT_FILES_DIR).toBe(
-      "/home/test/.happy/server-light/files",
+      "/home/test/.piggercode/server-light/files",
     );
     expect(env.HAPPY_SERVER_LIGHT_DB_DIR).toBe(
-      "/home/test/.happy/server-light/pglite",
+      "/home/test/.piggercode/server-light/pglite",
     );
     expect(env.DATABASE_URL).toBeUndefined();
     expect(env.PUBLIC_URL).toBe("http://localhost:4000");
@@ -124,7 +124,7 @@ describe("light env helpers", () => {
   it("applyLightDefaultEnv avoids bunfs homedir defaults", () => {
     const env: NodeJS.ProcessEnv = {};
     applyLightDefaultEnv(env, { homedir: "/$bunfs/root" });
-    const expectedBase = join(tmpdir(), "happier-server-light");
+    const expectedBase = join(tmpdir(), "piggercode-server-light");
     expect(env.HAPPY_SERVER_LIGHT_DATA_DIR).toBe(expectedBase);
     expect(env.HAPPY_SERVER_LIGHT_DB_DIR).toBe(join(expectedBase, "pglite"));
   });

@@ -1,39 +1,22 @@
-# Native Tauri manual QA via `hypothesi/mcp-server-tauri` (dev-only)
+# Testing the desktop app by hand with the Tauri MCP server
 
-This repo already includes dev-only wiring for the Tauri MCP bridge plugin + an MCP server runner.
+A development build of the desktop app carries the Tauri MCP bridge (registered behind `debug_assertions` and switched on by
+`src-tauri/tauri.publicdev.conf.json`), so an agent or the command line can look at the app and operate it. Release builds
+do not contain it: never add its permissions to `src-tauri/capabilities`.
 
-The intent is to enable **native desktop QA automation** without affecting production builds.
+You need the Rust toolchain and Node 22 or newer.
 
-## Recommendation (what to use)
-
-Use the existing **yarn scripts** (no new dev dependency required):
-- `yarn --cwd apps/ui tauri:qa` → starts the desktop app (stack-owned dev flow) and also runs the MCP server.
-- `yarn --cwd apps/ui tauri:mcp:server` → runs only the MCP server (useful if your MCP client spawns it).
-
-Avoid adding the MCP server as a dev dependency unless we need offline installs or want to pin a version for CI.
-
-## Preconditions
-
-- Rust toolchain installed (Tauri build runs Cargo).
-- Node 20+ for dev tooling.
-- Tauri desktop dev runs in **debug** mode (the MCP bridge plugin is registered behind `debug_assertions`).
-
-## Start the app + MCP server
+## Start the app
 
 ```bash
-yarn --cwd apps/ui tauri:qa
+yarn --cwd apps/ui tauri:dev
 ```
 
-`tauri:qa` expects a reachable Expo/Metro dev server (default `http://localhost:8081`). Start one first (for example `yarn --cwd apps/ui start`), or run it via `yarn tui:with-tauri` (which already starts Metro).
+This prepares the setup helper, starts Expo on `http://localhost:8081` and opens the app.
 
-This will then:
-- ensure the `hsetup` sidecar entrypoint is prepared,
-- start the stack-owned `tauri dev` flow,
-- run `npx -y @hypothesi/tauri-mcp-server` alongside it.
+## Let an agent use it
 
-## MCP client configuration (typical usage)
-
-Most MCP clients will spawn the server directly. Manual config snippet:
+Most MCP clients start the server themselves:
 
 ```json
 {
@@ -46,35 +29,11 @@ Most MCP clients will spawn the server directly. Manual config snippet:
 }
 ```
 
-## Install into an MCP client (optional)
+`yarn --cwd apps/ui tauri:mcp:server` starts the same server by hand.
 
-If you use `install-mcp` (recommended by Hypothesi) in a **non-interactive shell**, pass explicit non-interactive flags:
-
-```bash
-npx -y install-mcp @hypothesi/tauri-mcp-server --client claude-code --yes --oauth no
-```
-
-Notes:
-- This command updates your local MCP client config (external side effect). Use it only on your own machine/profile.
-- For interactive shells you can omit `--yes --oauth no`, but for CI/TTY-less shells you generally should not.
-
-## MCP CLI (optional)
-
-This repo also exposes the MCP driver CLI via yarn scripts:
-
-- Start a driver session on the default port:
+## Use it from the command line
 
 ```bash
 yarn --cwd apps/ui tauri:mcp:session:start
-```
-
-- Or run the CLI directly:
-
-```bash
 yarn --cwd apps/ui tauri:mcp:cli -- --help
 ```
-
-## Security notes
-
-- Do **not** add MCP permissions to production capabilities.
-- Keep MCP tooling enabled only in local dev / QA builds.

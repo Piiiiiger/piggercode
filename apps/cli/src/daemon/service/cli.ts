@@ -14,7 +14,7 @@ import { resolveJavaScriptRuntimeExecutable } from '@/runtime/js/resolveJavaScri
 import { readPositiveIntEnv } from '@/utils/readPositiveIntEnv';
 import { defaultNameFromUrl, defaultWebappUrlFromServerUrl } from '@/cli/commands/server/commandUtilities';
 import { applyDaemonServiceInstallPlan, assertDaemonServiceCommandsAvailable, runDaemonServiceCommands } from './apply';
-import { buildServiceCommandEnv } from '@piggercode/cli-common/service';
+import { buildServiceCommandEnv, keepUserServicesAfterLogout, resolveServiceBackend } from '@piggercode/cli-common/service';
 
 import { resolveCliVersionFromBinary } from './resolveCliVersionFromBinary';
 import {
@@ -47,7 +47,11 @@ import { resolveDaemonServicePaths, type DaemonServiceCliRuntime, type DaemonSer
 import { collectWindowsServiceLaunchDiagnostics } from './collectWindowsServiceLaunchDiagnostics';
 import { commandExistsInPath } from './commandExistsInPath';
 import { resolveDaemonServiceRuntimeTarget } from './runtimeTarget';
-import { isManagedCliDaemonServiceLauncher, resolveDaemonServiceInstallRuntimeTarget } from './resolveDaemonServiceInstallRuntimeTarget';
+import {
+  isManagedCliDaemonServiceLauncher,
+  resolveDaemonServiceInstallRuntimeTarget,
+  resolveDaemonServiceRefreshRuntimeTarget,
+} from './resolveDaemonServiceInstallRuntimeTarget';
 import { resolveLinuxSystemUserPaths } from './resolveLinuxSystemUserPaths';
 import { getReleaseRingPublicLabel, type PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
 import { expandHomeDirPath } from '@piggercode/cli-common/providers';
@@ -67,7 +71,7 @@ import {
   readInstalledDaemonServiceAutostartMode,
   readInstalledDaemonServiceTargetMode,
 } from './discoverInstalledDaemonServiceEntries';
-import { createStepPrinter } from '@piggercode/cli-common/output';
+import { createStepPrinter, ok, warn } from '@piggercode/cli-common/output';
 import { resolveDaemonServiceDiscoveryTargets } from './resolveDaemonServiceDiscoveryTargets';
 import type { DaemonServiceInstallStrategy } from './daemonInstallConflict';
 import { assertDaemonServiceModeSupported } from './assertDaemonServiceModeSupported';
@@ -368,6 +372,30 @@ function resolveAction(argv: readonly string[]): DaemonServiceCliAction {
 
 function printJson(data: unknown): void {
   process.stdout.write(`${JSON.stringify(data)}\n`);
+}
+
+/**
+ * Says why a service action did not happen. `--json` callers read that in the answer; everybody
+ * else who runs the command as a step of their own (setup, a sign-in, an update, a script) learns
+ * it from the exit code.
+ */
+function reportRefusedServiceAction(params: Readonly<{
+  json: boolean;
+  platform: SupportedPlatform;
+  error: 'owner_conflict' | 'not_installed';
+  title: string;
+  lines?: readonly string[];
+}>): void {
+  const lines = params.lines ?? [];
+  if (params.json) {
+    printJson({ ok: false, error: params.error, message: [params.title, ...lines].join(' '), platform: params.platform });
+    return;
+  }
+  process.stderr.write(`${params.title}\n`);
+  for (const line of lines) {
+    process.stderr.write(`  ${line}\n`);
+  }
+  process.exitCode = 1;
 }
 
 /**
@@ -990,20 +1018,7 @@ export async function resolveDaemonServiceListEntries(
     return resolvedEntries;
   }
 
-  const expectedDefaultRuntimeTarget = await resolveDaemonServiceInstallRuntimeTarget({
-    allowBootstrap: false,
-    currentExecPath: runtime.nodePath,
-    targetMode: 'default-following',
-    processEnv: {
-      ...process.env,
-      PIGGERCODE_HOME_DIR: runtime.happierHomeDir,
-    },
-  }).catch(() => ({
-    nodePath: runtime.nodePath,
-    entryPath: runtime.entryPath,
-  }));
-
-  return resolvedEntries.map((entry) => {
+  return await Promise.all(resolvedEntries.map(async (entry) => {
     if (
       entry.targetMode !== 'default-following'
       || entry.releaseChannel !== runtime.channel
@@ -1027,8 +1042,14 @@ export async function resolveDaemonServiceListEntries(
       serverUrl: runtime.serverUrl,
       webappUrl: runtime.webappUrl,
       publicServerUrl: runtime.publicServerUrl,
-      nodePath: expectedDefaultRuntimeTarget.nodePath,
-      entryPath: expectedDefaultRuntimeTarget.entryPath,
+      ...await resolveDaemonServiceRefreshRuntimeTarget({
+        platform: runtime.platform,
+        installedContents: readInstalledDaemonServiceDefinition(entry.path),
+        targetMode: 'default-following',
+        channel: runtime.channel,
+        runtime,
+        processEnv: process.env,
+      }),
     }).files[0] ?? null;
 
     if (!expectedFile || entry.path !== expectedFile.path) {
@@ -1042,7 +1063,7 @@ export async function resolveDaemonServiceListEntries(
         expectedContents: expectedFile.content,
       }),
     };
-  });
+  }));
 }
 
 function mapDaemonServiceListEntriesToInventory(
@@ -1516,20 +1537,14 @@ export async function runDaemonServiceCliCommand(params: Readonly<{
       });
       const lines = takeoverDecision.conflict.kind === 'manual-owner-conflict'
         ? [...message.lines, buildDaemonServiceTakeoverHint({ commandPath: 'piggercode service', action: 'install' })]
-        : [...message.lines];
-      if (flags.json) {
-        printJson({
-          ok: false,
-          error: 'owner_conflict',
-          message: `${message.title} ${lines.join(' ')}`.trim(),
-          platform: installRuntime.platform,
-        });
-        return;
-      }
-      process.stderr.write(`${message.title}\n`);
-      for (const line of lines) {
-        process.stderr.write(`  ${line}\n`);
-      }
+        : message.lines;
+      reportRefusedServiceAction({
+        json: flags.json,
+        platform: installRuntime.platform,
+        error: 'owner_conflict',
+        title: message.title,
+        lines,
+      });
       return;
     }
 
@@ -1744,13 +1759,23 @@ export async function runDaemonServiceCliCommand(params: Readonly<{
       throw error;
     }
 
+    // Someone who starts the service by hand, or leaves it to the desktop app, wants it with their session only.
+    const managedBy = requestedManagedBy ?? preservedInstallOptions.managedBy;
+    const afterLogout = effectiveAutostart === 'at-login' && managedBy !== 'desktop'
+      ? keepUserServicesAfterLogout(resolveServiceBackend({ platform: installRuntime.platform, mode }))
+      : null;
+
     if (flags.json) {
       printJson({
         ok: true,
         platform: installRuntime.platform,
         takeover: takeoverNotice ? `${takeoverNotice.title} ${takeoverNotice.lines.join(' ')}`.trim() : undefined,
+        afterLogout: afterLogout ?? undefined,
       });
       return;
+    }
+    if (afterLogout) {
+      process.stdout.write(`${(afterLogout.ok ? ok : warn)(afterLogout.message)}\n`);
     }
     if (takeoverNotice) {
       process.stdout.write(`${takeoverNotice.title}\n`);
@@ -1914,9 +1939,12 @@ export async function runDaemonServiceCliCommand(params: Readonly<{
       path: installedDefinitionPath,
       expectedLabel: paths.label,
     })) {
-      const msg = `Background service is not installed (${paths.installedPath}). Run: piggercode service install`;
-      if (flags.json) printJson({ ok: false, error: 'not_installed', message: msg, platform: runtime.platform });
-      else process.stderr.write(`${msg}\n`);
+      reportRefusedServiceAction({
+        json: flags.json,
+        platform: runtime.platform,
+        error: 'not_installed',
+        title: `Background service is not installed (${paths.installedPath}). Run: piggercode service install`,
+      });
       return;
     }
 
@@ -1962,8 +1990,17 @@ export async function runDaemonServiceCliCommand(params: Readonly<{
           serverUrl: runtime.serverUrl,
           webappUrl: runtime.webappUrl,
           publicServerUrl: runtime.publicServerUrl,
-          nodePath: runtime.nodePath,
-          entryPath: runtime.entryPath,
+          // A caller that names the program (an update's migration) has it written; everybody else keeps the installed one.
+          ...(process.env.PIGGERCODE_DAEMON_SERVICE_NODE_PATH?.trim() || process.env.PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH?.trim()
+            ? { nodePath: runtime.nodePath, entryPath: runtime.entryPath }
+            : await resolveDaemonServiceRefreshRuntimeTarget({
+                platform: runtime.platform,
+                installedContents: readInstalledDaemonServiceDefinition(paths.installedPath),
+                targetMode: runtime.targetMode,
+                channel: runtime.channel,
+                runtime,
+                processEnv: process.env,
+              })),
         });
         const expectedFile = expectedPlan.files[0];
         if (expectedFile) {
@@ -2071,20 +2108,14 @@ export async function runDaemonServiceCliCommand(params: Readonly<{
         });
         const lines = takeoverDecision.conflict.kind === 'manual-owner-conflict'
           ? [...message.lines, buildDaemonServiceTakeoverHint({ commandPath: 'piggercode service', action })]
-          : [...message.lines];
-        if (flags.json) {
-          printJson({
-            ok: false,
-            error: 'owner_conflict',
-            message: `${message.title} ${lines.join(' ')}`.trim(),
-            platform: runtime.platform,
-          });
-          return;
-        }
-        process.stderr.write(`${message.title}\n`);
-        for (const line of lines) {
-          process.stderr.write(`  ${line}\n`);
-        }
+          : message.lines;
+        reportRefusedServiceAction({
+          json: flags.json,
+          platform: runtime.platform,
+          error: 'owner_conflict',
+          title: message.title,
+          lines,
+        });
         return;
       }
       const warningText = [takeoverNotice ? `${takeoverNotice.title} ${takeoverNotice.lines.join(' ')}`.trim() : undefined, stopOwnershipNote

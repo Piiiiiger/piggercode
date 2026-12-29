@@ -1,24 +1,8 @@
-import { createHash } from 'node:crypto';
-
 export type SshAuth =
   | Readonly<{ mode: 'agent' }>
   | Readonly<{ mode: 'keyFile'; privateKeyPath: string }>
   | Readonly<{ mode: 'passwordPrompt' }>
   | Readonly<{ mode: 'password'; password: string }>;
-
-type SshKnownHostStatus = 'added' | 'unchanged' | 'mismatch';
-
-type SshKnownHostRememberResult = Readonly<{
-  status: SshKnownHostStatus;
-  fingerprint: string;
-  existingFingerprint?: string;
-}>;
-
-type KnownHostEntry = Readonly<{
-  host: string;
-  keyType: string;
-  key: string;
-}>;
 
 export function safeBashSingleQuote(value: string): string {
   const raw = String(value ?? '');
@@ -41,30 +25,6 @@ export function parseJsonLinesBestEffort<T>(stdout: string): T | null {
   }
 
   return null;
-}
-
-function computeSshFingerprint(key: string): string {
-  const digest = createHash('sha256')
-    .update(Buffer.from(String(key ?? '').trim(), 'base64'))
-    .digest('base64')
-    .replace(/=+$/u, '');
-  return `SHA256:${digest}`;
-}
-
-function parseKnownHosts(text: string): KnownHostEntry[] {
-  return String(text ?? '')
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .flatMap((line) => {
-      const [host, keyType, key] = line.split(/\s+/u);
-      if (!host || !keyType || !key) return [];
-      return [{ host, keyType, key }];
-    });
-}
-
-function renderKnownHosts(entries: readonly KnownHostEntry[]): string {
-  return entries.map((entry) => `${entry.host} ${entry.keyType} ${entry.key}`).join('\n');
 }
 
 function buildSshTransportArgs(params: Readonly<{
@@ -194,57 +154,4 @@ export function buildScpCommand(params: Readonly<{
     args,
     redactedLabel: `${params.scpBin} ${params.localPath} ${params.target}:…`,
   };
-}
-
-export function redactRemoteBootstrapPayload<T extends Record<string, unknown>>(params: T): Omit<T, 'claimSecret' | 'stateFile'> {
-  const next = { ...params };
-  delete (next as { claimSecret?: unknown }).claimSecret;
-  delete (next as { stateFile?: unknown }).stateFile;
-  return next;
-}
-
-export class SshKnownHostsStore {
-  private entries: KnownHostEntry[];
-
-  constructor(params: Readonly<{ initialText?: string }> = {}) {
-    this.entries = parseKnownHosts(params.initialText ?? '');
-  }
-
-  remember(params: Readonly<{
-    host: string;
-    keyType: string;
-    key: string;
-  }>): SshKnownHostRememberResult {
-    const entry: KnownHostEntry = {
-      host: String(params.host ?? '').trim(),
-      keyType: String(params.keyType ?? '').trim(),
-      key: String(params.key ?? '').trim(),
-    };
-    const fingerprint = computeSshFingerprint(entry.key);
-    const existing = this.entries.find((candidate) => candidate.host === entry.host && candidate.keyType === entry.keyType);
-    if (!existing) {
-      this.entries.push(entry);
-      return { status: 'added', fingerprint };
-    }
-
-    const existingFingerprint = computeSshFingerprint(existing.key);
-    if (existing.key === entry.key) {
-      return { status: 'unchanged', fingerprint };
-    }
-
-    return {
-      status: 'mismatch',
-      fingerprint,
-      existingFingerprint,
-    };
-  }
-
-  forget(host: string): void {
-    const normalizedHost = String(host ?? '').trim();
-    this.entries = this.entries.filter((entry) => entry.host !== normalizedHost);
-  }
-
-  toString(): string {
-    return renderKnownHosts(this.entries);
-  }
 }

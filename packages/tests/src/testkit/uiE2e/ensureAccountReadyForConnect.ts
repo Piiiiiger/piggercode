@@ -8,7 +8,7 @@ const READY_TEST_IDS = [
   'session-getting-started-kind-create_session',
   'session-getting-started-kind-select_session',
   'sidebar-expand-button',
-  'session-composer-input',
+  'session-native-terminal-xterm',
   'new-session-composer-input',
   'settings-button',
 ] as const;
@@ -25,7 +25,7 @@ const AUTHENTICATED_READY_TEST_IDS = [
   'session-getting-started-kind-start_daemon',
   'session-getting-started-kind-create_session',
   'session-getting-started-kind-select_session',
-  'session-composer-input',
+  'session-native-terminal-xterm',
   'new-session-composer-input',
 ] as const;
 
@@ -37,12 +37,7 @@ const READY_ROLE_BUTTON_NAMES = [
   'Enter URL manually',
 ] as const;
 
-const STORY_DECK_PRIMARY_TEST_IDS = [
-  'onboarding-showcase-primary',
-  'release-notes-primary',
-] as const;
-
-const STORY_DECK_PRIMARY_ROLE_BUTTON_NAMES = [
+const ONBOARDING_STEP_ROLE_BUTTON_NAMES = [
   'Next',
   'Continue',
   'Get Started',
@@ -174,11 +169,8 @@ async function advancePreAuthProgressIfPresent(page: EnsureAccountReadyForConnec
   return false;
 }
 
-async function advanceStoryDeckIfPresent(page: EnsureAccountReadyForConnectPage): Promise<boolean> {
-  for (const testId of STORY_DECK_PRIMARY_TEST_IDS) {
-    if (await clickLocatorWithFallback({ page, testId })) return true;
-  }
-  for (const name of STORY_DECK_PRIMARY_ROLE_BUTTON_NAMES) {
+async function advanceOnboardingStepIfPresent(page: EnsureAccountReadyForConnectPage): Promise<boolean> {
+  for (const name of ONBOARDING_STEP_ROLE_BUTTON_NAMES) {
     if (await clickRoleButtonWithFallback({ page, name })) return true;
   }
   return false;
@@ -198,7 +190,7 @@ async function ensureReadyOrProgress(params: Readonly<{
     return false;
   }
   if ((await countReadySignals(params.page)) > 0) return true;
-  await advanceStoryDeckIfPresent(params.page);
+  await advanceOnboardingStepIfPresent(params.page);
   if ((await countReadySignals(params.page)) > 0) return true;
   if (!params.clickCreateAccount) return false;
   if (await clickCreateAccountIfPresent(params.page)) {

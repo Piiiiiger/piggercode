@@ -46,15 +46,6 @@ export function isFiniteRect(rect: Rect): boolean {
         && rect.height >= 0;
 }
 
-/**
- * True when `bounds` is a finite rectangle with a strictly positive width and
- * height. The registry only stores content bounds that pass this check: a
- * zero-size row cannot be hit-tested meaningfully.
- */
-export function isUsableTreeContentBounds(bounds: TreeContentBounds): boolean {
-    return isFiniteRect(bounds) && bounds.width > 0 && bounds.height > 0;
-}
-
 function areFiniteViewportMetrics(viewport: TreeViewportMetrics): boolean {
     return Number.isFinite(viewport.viewportWindowY)
         && Number.isFinite(viewport.viewportWindowX)
@@ -76,22 +67,6 @@ export function windowPointerToContentPointer(
     return {
         x: pointer.x - viewport.viewportWindowX,
         y: pointer.y - viewport.viewportWindowY + viewport.scrollOffsetY,
-    };
-}
-
-/**
- * Inverse of {@link windowPointerToContentPointer}: convert a content-space
- * pointer back into window coordinates. Returns `null` for non-finite input.
- */
-export function contentPointerToWindowPointer(
-    pointer: TreeContentPointer,
-    viewport: TreeViewportMetrics,
-): WindowPointer | null {
-    if (!Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) return null;
-    if (!areFiniteViewportMetrics(viewport)) return null;
-    return {
-        x: pointer.x + viewport.viewportWindowX,
-        y: pointer.y + viewport.viewportWindowY - viewport.scrollOffsetY,
     };
 }
 

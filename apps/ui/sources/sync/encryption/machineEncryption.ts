@@ -120,19 +120,6 @@ export class MachineEncryption {
     }
 
     /**
-     * Encrypt daemon state
-     */
-    async encryptDaemonState(state: any): Promise<string> {
-        return syncPerformanceTelemetry.measureAsync(
-            'sync.encryption.machine.encryptDaemonState',
-            { items: 1 },
-            async () => {
-                return await this.encode(state);
-            },
-        );
-    }
-
-    /**
      * Decrypt daemon state with caching
      */
     async decryptDaemonState(version: number, encrypted: string | null | undefined): Promise<any | null> {

@@ -1,15 +1,26 @@
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { accountSettingsParse, type TerminalAccountSessionRequestV1 } from '@piggercode/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AnthropicModelEntry } from '@/backends/claude/models/fetchAnthropicModels';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 
-const { fetchAnthropicModelsMock, readClaudeCodeNativeCredentialMock } = vi.hoisted(() => ({
+const { fetchAnthropicModelsMock, readClaudeCodeNativeCredentialMock, toDaemon } = vi.hoisted(() => ({
   fetchAnthropicModelsMock: vi.fn<(...args: unknown[]) => Promise<AnthropicModelEntry[] | null>>(),
   readClaudeCodeNativeCredentialMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  /** What the terminal told the daemon, which is another process. */
+  toDaemon: [] as TerminalAccountSessionRequestV1[],
+}));
+
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/daemon/controlClient')>(),
+  sendDaemonTerminalAccountSession: async (request: TerminalAccountSessionRequestV1) => {
+    toDaemon.push(request);
+    return { ok: true };
+  },
 }));
 
 // The model lookup's boundaries: the Anthropic Models API and Claude's own credential file.
@@ -25,9 +36,18 @@ vi.mock('@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile
 
 import { resetClaudeModelCatalogCacheForTests } from '@/backends/claude/models/resolveClaudeModelCatalog';
 
-import { claudeNativeTerminalEnv, followClaudeTitle, resolveClaudeNativeTerminalReportedEffortLevels } from './claudeNativeTerminal';
-import { sanitizeClaudeSubscriptionSettingsJson } from '../connectedServices/syncClaudeConnectedServiceHome';
-import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import {
+  claudeNativeTerminal,
+  claudeNativeTerminalEnv,
+  resolveClaudeNativeTerminalReportedEffortLevels,
+} from './claudeNativeTerminal';
+import { claudeSessionStatusPath } from './claudeSessionStatusFollower';
+import { getProjectPath } from '../utils/path';
+import {
+  PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
+  PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
+} from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
 import { planClaudeNativeTerminalLaunch } from './claudeNativeTerminalLaunch';
 
 /** Claude Code's default renderer, given as a flag (it outranks every settings file). */
@@ -35,6 +55,7 @@ const RENDERER = ['--settings', '{"tui":"fullscreen"}'];
 
 const dirs: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -196,6 +217,33 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
       .toEqual({ tui: 'fullscreen' });
   });
 
+  it('gives claude the account\'s subagent limit, and at 0 takes away what starts them', () => {
+    const settingsAt = (subagentLimit: number | null, ultracode?: 'true' | 'false') => {
+      const launched = planClaudeNativeTerminalLaunch({
+        resumeClaudeSessionId: null,
+        firstPrompt: null,
+        controls: {
+          ...NO_CONTROLS,
+          modelId: 'claude-opus-5-5',
+          configOptionOverrides: ultracode ? configOptionOverrides({ ultracode }) : null,
+        },
+        transcriptExists: () => false,
+        newClaudeSessionId: () => 'new-id',
+        subagentLimit,
+      }).args;
+      expect(launched.filter((arg) => arg === '--settings')).toHaveLength(1);
+      return JSON.parse(launched[launched.indexOf('--settings') + 1] ?? '');
+    };
+
+    expect(settingsAt(null)).toEqual({ tui: 'fullscreen' });
+    expect(settingsAt(3)).toEqual({ tui: 'fullscreen', env: { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3' } });
+    // Claude Code 2.1.358 ignores a 0 in that variable.
+    expect(settingsAt(0)).toEqual({ tui: 'fullscreen', permissions: { deny: ['Agent'] }, disableWorkflows: true });
+    expect(settingsAt(0, 'false')).toMatchObject({ ultracode: false, disableWorkflows: true });
+    // Ultracode chosen for the session is the choice to have many agents at work.
+    expect(settingsAt(0, 'true')).toEqual({ tui: 'fullscreen', ultracode: true });
+  });
+
   it('gives a model PiggerCode does not list its thinking level and Ultracode from the levels it reports', () => {
     const launch = (reportedEffortLevels: Readonly<{ modelId: string; levels: readonly string[] }> | null) => planClaudeNativeTerminalLaunch({
       resumeClaudeSessionId: null,
@@ -242,6 +290,131 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
         refreshInterval: 15,
       },
     });
+  });
+});
+
+describe('claudeNativeTerminal', () => {
+  const FIRST = '11111111-2222-4333-8444-555555555555';
+  const NEXT = '66666666-7777-4888-9999-000000000000';
+
+  /** A computer with a `claude` to start, a folder to start it in and Claude's own config folder. */
+  async function installClaude() {
+    const root = await mkdtemp(join(tmpdir(), 'claude-terminal-launch-'));
+    dirs.push(root);
+    const directory = join(root, 'repo');
+    const worktree = join(root, 'repo-tree');
+    await Promise.all([directory, worktree].map((dir) => mkdir(dir)));
+    await writeFile(join(root, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+    const configDir = join(root, 'config');
+    vi.stubEnv('PATH', `${root}:${process.env.PATH ?? ''}`);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', configDir);
+    vi.stubEnv('TMUX', '');
+    return {
+      root,
+      directory,
+      worktree,
+      configDir,
+      planLaunch: async (options: Partial<Parameters<typeof claudeNativeTerminal.planLaunch>[0]> = {}) => await claudeNativeTerminal.planLaunch({
+        directory,
+        resumeId: null,
+        firstPrompt: null,
+        controls: NO_CONTROLS,
+        ...options,
+      }),
+    };
+  }
+
+  it('starts an API key account on the address the start names, and on no address the computer is set to', async () => {
+    const { planLaunch } = await installClaude();
+    vi.stubEnv('ANTHROPIC_API_KEY', 'account-key');
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://relay.example.test/anthropic');
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY, JSON.stringify([
+      { kind: 'profile', serviceId: 'anthropic', profileId: 'work', credentialRevision: null },
+    ]));
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY, JSON.stringify(['ANTHROPIC_API_KEY']));
+
+    vi.stubEnv(PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR, JSON.stringify(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL']));
+    const named = (await planLaunch()).env;
+    expect(named).toMatchObject({ ANTHROPIC_API_KEY: 'account-key', ANTHROPIC_BASE_URL: 'https://relay.example.test/anthropic' });
+    expect(named).not.toHaveProperty(PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR);
+
+    vi.stubEnv(PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR, JSON.stringify(['ANTHROPIC_API_KEY']));
+    const ambient = (await planLaunch()).env;
+    expect(ambient.ANTHROPIC_API_KEY).toBe('account-key');
+    expect(ambient).not.toHaveProperty('ANTHROPIC_BASE_URL');
+  });
+
+  it('starts claude with the subagent limit the account has', async () => {
+    const { planLaunch } = await installClaude();
+    const { args } = (await planLaunch({ getAccountSettings: () => accountSettingsParse({ sessionSubagentLimit: 2 }) })).cli;
+    expect(JSON.parse(args[args.indexOf('--settings') + 1] ?? '')).toMatchObject({ env: { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '2' } });
+  });
+
+  it('reopens a conversation Claude keeps for another folder, as it last answered, and starts one without a transcript again', async () => {
+    const { root, worktree, configDir, planLaunch } = await installClaude();
+    // Claude moved it when it went to work in a worktree; an account's home links the project folders.
+    const kept = join(root, 'kept');
+    await mkdir(kept);
+    await writeFile(join(kept, `${FIRST}.jsonl`), `${JSON.stringify({
+      type: 'assistant', requestedModel: 'claude-opus-5-5', effort: 'max', message: { role: 'assistant', model: 'claude-opus-5-5' },
+    })}\n`);
+    await mkdir(join(configDir, 'projects'), { recursive: true });
+    await symlink(kept, getProjectPath(worktree, configDir), 'dir');
+
+    const reopened = (await planLaunch({ resumeId: FIRST })).cli.args;
+    expect(reopened.slice(reopened.indexOf('--resume'), reopened.indexOf('--resume') + 6))
+      .toEqual(['--resume', FIRST, '--model', 'claude-opus-5-5', '--effort', 'max']);
+    const unwritten = (await planLaunch({ resumeId: NEXT })).cli.args;
+    expect(unwritten[unwritten.indexOf('--session-id') + 1]).toBe(NEXT);
+    expect(unwritten).not.toContain('--resume');
+  });
+
+  it('goes with Claude to the conversation it shows, once the relay takes the change', async () => {
+    const { directory, worktree, configDir, planLaunch } = await installClaude();
+    const launch = await planLaunch({ resumeId: FIRST });
+    const server = fakeServerSession();
+    await server.session.updateMetadata((metadata) => ({ ...metadata, ...launch.metadata }));
+    await mkdir(join(configDir, 'sessions'), { recursive: true });
+    const statusPath = claudeSessionStatusPath(configDir, 4242);
+    const show = async (sessionId: string, cwd: string) => {
+      await writeFile(`${statusPath}.tmp`, JSON.stringify({ sessionId, cwd, status: 'idle' }));
+      await rename(`${statusPath}.tmp`, statusPath);
+    };
+    const signals = () => toDaemon.flatMap((request) => (
+      request.kind === 'signals' ? [{ conversationId: request.conversationId, transcriptExists: request.transcriptExists }] : []
+    ));
+    toDaemon.length = 0;
+
+    const stopSwitcher = launch.switcher!.start({
+      session: server.session,
+      current: () => ({ exited: new Promise(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: async () => ({ kind: 'ended' }),
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    });
+    const stop = launch.follow({ session: server.session, childPid: 4242, reportActivity: () => undefined, reportStarted: () => undefined });
+    try {
+      await show(FIRST, directory);
+      await vi.waitFor(() => expect(signals().at(-1)).toEqual({ conversationId: FIRST, transcriptExists: false }), { timeout: 10_000 });
+
+      // The relay is away when Claude goes to another conversation, and Claude's record does not change again.
+      vi.mocked(server.session.updateMetadata).mockRejectedValueOnce(new Error('relay away'));
+      await mkdir(getProjectPath(worktree, configDir), { recursive: true });
+      await writeFile(
+        join(getProjectPath(worktree, configDir), `${NEXT}.jsonl`),
+        `${JSON.stringify({ type: 'ai-title', aiTitle: 'Fix login', sessionId: NEXT })}\n`,
+      );
+      await show(NEXT, worktree);
+      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
+        claudeSessionId: NEXT,
+        summary: { text: 'Fix login' },
+        providerSessionInfoV1: { provider: 'claude', sessionId: NEXT },
+      }), { timeout: 10_000 });
+      await vi.waitFor(() => expect(signals().at(-1)).toEqual({ conversationId: NEXT, transcriptExists: true }), { timeout: 10_000 });
+    } finally {
+      await stop();
+      await stopSwitcher();
+    }
   });
 });
 
@@ -332,7 +505,7 @@ describe('claudeNativeTerminalEnv', () => {
       .CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS).toBeUndefined();
   });
 
-  it('strips base URL, proxy, and cloud-provider env vars for claude-subscription accounts and sanitizes settings.json', () => {
+  it('strips base URL and cloud-provider settings for claude-subscription accounts, and keeps the network proxy', () => {
     const subEnv = claudeNativeTerminalEnv({
       baseEnv: {
         PATH: '/bin',
@@ -347,82 +520,7 @@ describe('claudeNativeTerminalEnv', () => {
       inSharedFolder: () => false,
     });
     expect(subEnv.ANTHROPIC_BASE_URL).toBeUndefined();
-    expect(subEnv.HTTPS_PROXY).toBeUndefined();
+    expect(subEnv.HTTPS_PROXY).toBe('http://127.0.0.1:7890');
     expect(subEnv.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();
-
-    const sanitized = JSON.parse(sanitizeClaudeSubscriptionSettingsJson(JSON.stringify({
-      apiKeyHelper: '/usr/local/bin/helper',
-      alwaysThinkingEnabled: true,
-      env: {
-        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317',
-        ANTHROPIC_AUTH_TOKEN: 'cpa-token',
-        CUSTOM_FLAG: 'keep',
-      },
-    })));
-    expect(sanitized).toEqual({
-      alwaysThinkingEnabled: true,
-      env: { CUSTOM_FLAG: 'keep' },
-    });
-  });
-});
-
-describe('followClaudeTitle', () => {
-  it('names the session after the title Claude gives the conversation', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'claude-terminal-'));
-    dirs.push(dir);
-    const transcriptPath = join(dir, 'c-1.jsonl');
-    await writeFile(transcriptPath, `${JSON.stringify({ type: 'ai-title', aiTitle: 'Fix login', sessionId: 'c-1' })}\n`);
-    const server = fakeServerSession();
-
-    const stop = followClaudeTitle({ session: server.session, transcriptPath, claudeSessionId: 'c-1' });
-    try {
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({
-        summary: { text: 'Fix login' },
-        providerSessionInfoV1: { provider: 'claude', sessionId: 'c-1', title: 'Fix login' },
-      }));
-    } finally {
-      await stop();
-    }
-  });
-
-  it('names the session again after a write the relay rejected, once Claude writes more', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'claude-terminal-'));
-    dirs.push(dir);
-    const transcriptPath = join(dir, 'c-1.jsonl');
-    await writeFile(transcriptPath, `${JSON.stringify({ type: 'ai-title', aiTitle: 'Fix login', sessionId: 'c-1' })}\n`);
-    const server = fakeServerSession();
-    vi.mocked(server.session.updateMetadata).mockRejectedValueOnce(new Error('relay away'));
-
-    const stop = followClaudeTitle({ session: server.session, transcriptPath, claudeSessionId: 'c-1' });
-    try {
-      await vi.waitFor(() => expect(server.session.updateMetadata).toHaveBeenCalledTimes(1));
-      await appendFile(transcriptPath, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'and the tests' } })}\n`);
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({ summary: { text: 'Fix login' } }));
-    } finally {
-      await stop();
-    }
-  });
-
-  it('still reads a change Claude made while a write the relay then rejected was under way', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'claude-terminal-'));
-    dirs.push(dir);
-    const transcriptPath = join(dir, 'c-1.jsonl');
-    await writeFile(transcriptPath, `${JSON.stringify({ type: 'ai-title', aiTitle: 'Fix login', sessionId: 'c-1' })}\n`);
-    const server = fakeServerSession();
-    let rejectWrite: (error: Error) => void = () => undefined;
-    vi.mocked(server.session.updateMetadata).mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
-      rejectWrite = reject;
-    }));
-
-    const stop = followClaudeTitle({ session: server.session, transcriptPath, claudeSessionId: 'c-1' });
-    try {
-      await vi.waitFor(() => expect(server.session.updateMetadata).toHaveBeenCalledTimes(1));
-      await appendFile(transcriptPath, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'and the tests' } })}\n`);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      rejectWrite(new Error('relay away'));
-      await vi.waitFor(() => expect(server.metadata()).toMatchObject({ summary: { text: 'Fix login' } }));
-    } finally {
-      await stop();
-    }
   });
 });

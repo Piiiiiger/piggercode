@@ -25,7 +25,6 @@ import { clearPersistence } from '@/sync/domains/state/persistence';
 function createHarness() {
     let state: any = {
         sessions: {},
-        sessionsData: null,
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionScmStatus: {},
@@ -56,47 +55,6 @@ describe('sessions domain: review comment drafts', () => {
         clearPersistence();
     });
 
-    it('upserts and deletes review comment drafts per session', () => {
-        const { get, domain } = createHarness();
-
-        domain.upsertSessionReviewCommentDraft('s1', {
-            id: 'c1',
-            filePath: 'src/a.ts',
-            source: 'file',
-            anchor: { kind: 'fileLine', startLine: 1 },
-            snapshot: { selectedLines: ['x'], beforeContext: [], afterContext: [] },
-            body: 'nit',
-            createdAt: 1,
-        });
-
-        expect(get().reviewCommentsDraftsBySessionId.s1).toHaveLength(1);
-
-        domain.deleteSessionReviewCommentDraft('s1', 'c1');
-        expect(get().reviewCommentsDraftsBySessionId.s1 ?? []).toHaveLength(0);
-    });
-
-    it('updates whether a review comment draft is included in the next prompt', () => {
-        const { get, domain } = createHarness();
-
-        domain.upsertSessionReviewCommentDraft('s1', {
-            id: 'c1',
-            filePath: 'src/a.ts',
-            source: 'file',
-            anchor: { kind: 'fileLine', startLine: 1 },
-            snapshot: { selectedLines: ['x'], beforeContext: [], afterContext: [] },
-            body: 'nit',
-            createdAt: 1,
-        });
-
-        domain.setSessionReviewCommentDraftIncluded('s1', 'c1', false);
-
-        expect(get().reviewCommentsDraftsBySessionId.s1[0]?.includeInPrompt).toBe(false);
-
-        domain.setSessionReviewCommentDraftIncluded('s1', 'c1', true);
-
-        expect(get().reviewCommentsDraftsBySessionId.s1[0]?.includeInPrompt).toBe(true);
-    });
-
     it('upserts and deletes review comment drafts per workspace cache key', () => {
         const { get, domain } = createHarness();
 
@@ -117,26 +75,4 @@ describe('sessions domain: review comment drafts', () => {
         expect(get().reviewCommentsDraftsByWorkspaceCacheKey['server-1:machine-1:/repo'] ?? []).toHaveLength(0);
     });
 
-    it('updates whether a workspace review comment draft is included in the next prompt', () => {
-        const { get, domain } = createHarness();
-
-        expect(domain.upsertWorkspaceReviewCommentDraft).toBeTypeOf('function');
-        domain.upsertWorkspaceReviewCommentDraft('server-1:machine-1:/repo', {
-            id: 'c1',
-            filePath: 'src/a.ts',
-            source: 'file',
-            anchor: { kind: 'fileLine', startLine: 1 },
-            snapshot: { selectedLines: ['x'], beforeContext: [], afterContext: [] },
-            body: 'nit',
-            createdAt: 1,
-        });
-
-        domain.setWorkspaceReviewCommentDraftIncluded('server-1:machine-1:/repo', 'c1', false);
-
-        expect(get().reviewCommentsDraftsByWorkspaceCacheKey['server-1:machine-1:/repo'][0]?.includeInPrompt).toBe(false);
-
-        domain.setWorkspaceReviewCommentDraftIncluded('server-1:machine-1:/repo', 'c1', true);
-
-        expect(get().reviewCommentsDraftsByWorkspaceCacheKey['server-1:machine-1:/repo'][0]?.includeInPrompt).toBe(true);
-    });
 });

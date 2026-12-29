@@ -14,7 +14,6 @@ describe('sessionConfigurationSeed', () => {
                     host: 'source.local',
                     flavor: 'codex',
                     profileId: 'profile-1',
-                    transcriptStorage: 'direct',
                     codexBackendMode: 'appServer',
                     sessionModeOverrideV1: {
                         v: 1,
@@ -40,10 +39,6 @@ describe('sessionConfigurationSeed', () => {
                             github: { source: 'connected' },
                         },
                     },
-                    terminal: {
-                        mode: 'tmux',
-                        tmux: { target: 'feature-pane' },
-                    },
                 },
                 permissionMode: 'acceptEdits',
                 permissionModeUpdatedAt: 200,
@@ -61,7 +56,6 @@ describe('sessionConfigurationSeed', () => {
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
             selectedProfileId: 'profile-1',
-            transcriptStorage: 'direct',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',

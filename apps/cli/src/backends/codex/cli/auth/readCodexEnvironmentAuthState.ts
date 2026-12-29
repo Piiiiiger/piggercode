@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path';
 
 import { decodeJwtEmail, readJsonFileSafe } from '@/capabilities/cliAuth/shared';
 import { extractAccountId } from '../../cloud/oauthExchange';
+import { isolateCodexRuntimeAuthEnv } from '../../connectedServices/isolateCodexRuntimeAuthEnv';
 import { resolveConfiguredCodexHome } from '../../utils/resolveConfiguredCodexHome';
 
 export type CodexEnvironmentAuthMethod = 'api_key_env' | 'credentials_file';
@@ -105,9 +106,10 @@ export function readCodexEnvironmentAuthTokens(env: NodeJS.ProcessEnv = process.
     };
 }
 
+/** How a Codex started with this environment is signed in. */
 export function readCodexEnvironmentAuthState(env: NodeJS.ProcessEnv = process.env): CodexEnvironmentAuthState {
     const authFileTokens = readCodexEnvironmentAuthTokens(env);
-    const apiKey = readCodexApiKey(env);
+    const apiKey = readCodexApiKey(isolateCodexRuntimeAuthEnv(env));
 
     if (apiKey) {
         return { method: 'api_key_env', accountLabel: null };

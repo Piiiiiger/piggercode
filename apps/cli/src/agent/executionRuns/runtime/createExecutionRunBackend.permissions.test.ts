@@ -5,7 +5,6 @@ import { createExecutionRunPermissionHandler } from './createExecutionRunBackend
 describe('createExecutionRunPermissionHandler', () => {
   it('auto-approves write-like ACP tools for safe-yolo execution runs', async () => {
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
       permissionMode: 'safe-yolo',
     });
 
@@ -16,7 +15,6 @@ describe('createExecutionRunPermissionHandler', () => {
 
   it('denies write-like ACP tools for read-only execution runs', async () => {
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
       permissionMode: 'read_only',
     });
 
@@ -33,7 +31,6 @@ describe('createExecutionRunPermissionHandler', () => {
         cancelPendingRequest: vi.fn(() => true),
       };
       const handler = createExecutionRunPermissionHandler({
-        backendId: 'codex',
         permissionMode,
         interactiveHandler,
       });
@@ -56,7 +53,6 @@ describe('createExecutionRunPermissionHandler', () => {
     'fails with a typed interaction-unavailable error when %s mode needs approval but no response route exists',
     async (permissionMode) => {
       const handler = createExecutionRunPermissionHandler({
-        backendId: 'codex',
         permissionMode,
       });
 
@@ -68,7 +64,6 @@ describe('createExecutionRunPermissionHandler', () => {
 
   it('auto-approves read-like ACP tools for read-only execution runs', async () => {
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
       permissionMode: 'read_only',
     });
 
@@ -79,7 +74,6 @@ describe('createExecutionRunPermissionHandler', () => {
 
   it('denies unknown, external MCP, and safe-name substring collisions in read-only execution runs', async () => {
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
       permissionMode: 'read_only',
     });
 
@@ -97,54 +91,49 @@ describe('createExecutionRunPermissionHandler', () => {
     });
   });
 
-  it('allows only the curated exact git inspection commands in read-only execution runs', async () => {
-    const handler = createExecutionRunPermissionHandler({
-      backendId: 'claude',
-      permissionMode: 'read_only',
-    });
+  it('answers a plain git look of Claude in a read-only run with the form that writes nothing, and no other command', async () => {
+    const handler = createExecutionRunPermissionHandler({ permissionMode: 'read_only' });
 
-    await expect(handler.handleToolCall('git-status', 'Bash', { command: 'git status' })).resolves.toEqual({
-      decision: 'approved_for_session',
+    const allowed = await handler.handleToolCall('git-status', 'Bash', { command: 'git status', description: 'Look' });
+    expect(allowed).toEqual({
+      decision: 'approved',
+      updatedInput: { command: expect.stringMatching(/^GIT_ALLOW_PROTOCOL= git .* status$/), description: 'Look' },
     });
-    await expect(handler.handleToolCall('git-prefix', 'Bash', { command: 'PATH=/tmp/evil git status' })).resolves.toEqual({
-      decision: 'denied',
-    });
-    await expect(handler.handleToolCall('git-args', 'Bash', { command: 'git status --porcelain' })).resolves.toEqual({
-      decision: 'denied',
-    });
+    // The agent learns what it can do instead.
     await expect(handler.handleToolCall('git-compound', 'Bash', { command: 'git status && id' })).resolves.toEqual({
       decision: 'denied',
+      reason: expect.stringContaining('Grep'),
     });
+    // Only Claude's tool takes the changed command.
+    for (const toolName of ['bash', 'shell', 'execute']) {
+      await expect(handler.handleToolCall('git-other', toolName, { command: 'git status' })).resolves.toEqual({ decision: 'denied' });
+    }
   });
 
-  it('denies all ACP tools for no_tools execution runs', async () => {
-    const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
-      permissionMode: 'no_tools',
-    });
+  it.each(['read-only', 'readonly', 'ro', 'plan'])('denies writes in a run started as "%s"', async (permissionMode) => {
+    const handler = createExecutionRunPermissionHandler({ permissionMode });
 
-    await expect(handler.handleToolCall('tool-4', 'read', { path: 'README.md' })).resolves.toEqual({
-      decision: 'denied',
-    });
+    await expect(handler.handleToolCall('write', 'Write', { file_path: 'a.txt', content: 'x' })).resolves.toEqual({ decision: 'denied' });
   });
 
-  it('still auto-approves session_title_set for no_tools execution runs', async () => {
-    const handler = createExecutionRunPermissionHandler({
-      backendId: 'codex',
-      permissionMode: 'no_tools',
-    });
+  it.each(['no_tools', 'no-tools', 'notools'])('denies every tool in a run started as "%s"', async (permissionMode) => {
+    const handler = createExecutionRunPermissionHandler({ permissionMode });
 
-    await expect(handler.handleToolCall('tool-5', 'session_title_set', {})).resolves.toEqual({
-      decision: 'approved_for_session',
-    });
+    for (const [toolName, input] of [
+      ['read', { path: 'README.md' }],
+      ['Bash', { command: 'git status' }],
+      ['session_title_set', {}],
+      ['think', {}],
+    ] as const) {
+      await expect(handler.handleToolCall('tool', toolName, input)).resolves.toEqual({ decision: 'denied' });
+    }
   });
 
   it('denies git shell inspection, grep, search, and glob when sharedFolderReadOnly is enabled while keeping direct file reads approved', async () => {
     const handler = createExecutionRunPermissionHandler({
-      backendId: 'agy',
       permissionMode: 'read-only',
       sharedFolderReadOnly: true,
-    } as any);
+    });
 
     await expect(handler.handleToolCall('sf-git', 'Bash', { command: 'git status' })).resolves.toEqual({
       decision: 'denied',

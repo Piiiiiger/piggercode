@@ -3,7 +3,7 @@ import * as React from 'react';
 /**
  * Canonical owner of "which route is a surface anchored to".
  *
- * Overlay routes (`/new`, `/direct/browse`, the zen modals, and their sub-routes) are presented
+ * Overlay routes (`/new`, `/direct/browse` and their sub-routes) are presented
  * *over* the current screen rather than replacing it: on web expo-router's modal stack filters them
  * out of the state handed to the stack view and renders them as a scaled drawer overlay, so the
  * previous screen stays mounted **and visible**; on native they are `pageSheet`/`modal`/
@@ -19,8 +19,6 @@ import * as React from 'react';
 const OVERLAY_ROUTE_PATHNAMES: readonly string[] = [
     '/new',
     '/direct/browse',
-    '/zen/new',
-    '/zen/view',
 ];
 
 export function normalizeSurfaceRoutePathname(pathname: string | null | undefined): string {

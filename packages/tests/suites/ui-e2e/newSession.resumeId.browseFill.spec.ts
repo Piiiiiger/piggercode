@@ -1,23 +1,18 @@
 import { test, expect } from '@playwright/test';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { startCliAuthLoginForTerminalConnect, type StartedCliTerminalConnect } from '../../src/testkit/uiE2e/cliTerminalConnect';
+import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import {
-  gotoDomContentLoadedWithPathFallback,
   gotoDomContentLoadedWithRetries,
   normalizeLoopbackBaseUrl,
 } from '../../src/testkit/uiE2e/pageNavigation';
-import { openNewSessionMachineSelection } from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
-import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { selectNewSessionAgent } from '../../src/testkit/uiE2e/selectNewSessionAgent';
 import { enableEnhancedSessionWizard } from '../../src/testkit/uiE2e/enableEnhancedSessionWizard';
-import { approveTerminalConnect } from '../../src/testkit/uiE2e/approveTerminalConnect';
-import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/daemonMachineId';
+import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -85,7 +80,6 @@ test.describe('ui e2e: /new resume id browse fills from direct sessions', () => 
       env: {
         ...process.env,
         EXPO_PUBLIC_DEBUG: '1',
-        EXPO_PUBLIC_PIGGERCODE_MACHINE_ONLINE_GRACE_MS: '300000',
         EXPO_PUBLIC_HAPPY_SERVER_URL: server.baseUrl,
         EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: `e2e-${run.runId}-resume-browse`,
       },
@@ -114,67 +108,19 @@ test.describe('ui e2e: /new resume id browse fills from direct sessions', () => 
     await mkdir(testDir, { recursive: true });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(uiBaseUrl, { waitUntil: 'domcontentloaded' });
-    await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
-
-    const cliLogin: StartedCliTerminalConnect = await startCliAuthLoginForTerminalConnect({
+    daemon = await authenticateAndStartDaemon({
+      page,
       testDir,
       cliHomeDir,
       serverUrl: server.baseUrl,
-      webappUrl: uiBaseUrl,
-      env: {
-        ...process.env,
-        CI: '1',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-      },
+      uiBaseUrl,
+      extraEnv: { CODEX_HOME: codexHomeDir, PIGGERCODE_DIRECT_SESSIONS_PAGE_MAX_ITEMS: '50' },
     });
-
-    await gotoDomContentLoadedWithPathFallback(page, cliLogin.connectUrl, '/terminal/connect', 90_000);
-    await approveTerminalConnect({ page });
-    await cliLogin.waitForSuccess();
-
-    daemon = await startTestDaemon({
-      testDir,
-      happyHomeDir: cliHomeDir,
-      env: {
-        ...process.env,
-        CI: '1',
-        PIGGERCODE_HOME_DIR: cliHomeDir,
-        PIGGERCODE_SERVER_URL: server.baseUrl,
-        PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        CODEX_HOME: codexHomeDir,
-        PIGGERCODE_DIRECT_SESSIONS_PAGE_MAX_ITEMS: '50',
-        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-      },
-    });
-    const machineId = await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
 
     await enableEnhancedSessionWizard({ page, baseUrl: uiBaseUrl });
 
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/new?happier_hmr=0`, 180_000);
     await expect(page.getByTestId('new-session-composer-input')).toHaveCount(1, { timeout: 180_000 });
-
-    // Scope the browse modal to the daemon-backed machine that just connected. Agent availability can be machine-scoped,
-    // so select the machine before choosing Codex.
-    await expect(page.getByTestId('agent-input-machine-chip')).toHaveCount(1, { timeout: 60_000 });
-    await openNewSessionMachineSelection({ page, uiBaseUrl });
-    const activeMachinePopover = page.getByTestId('agent-input-content-popover');
-    const machinePopoverOpened = await expect(activeMachinePopover)
-      .toHaveCount(1, { timeout: 5_000 })
-      .then(() => true, () => false);
-    const machineOptionSelector =
-      `[data-testid="new-session-machine:${machineId}"]:visible, [data-testid="new-session-machine-option:${machineId}"]:visible`;
-    const machineOption = machinePopoverOpened
-      ? activeMachinePopover.locator(machineOptionSelector)
-      : page.locator(machineOptionSelector);
-    await expect(machineOption).not.toHaveCount(0, { timeout: 120_000 });
-    await expect(machineOption.first()).toBeVisible({ timeout: 120_000 });
-    await machineOption.first().click();
-    await page.waitForURL((url: URL) => url.pathname.endsWith('/new'), { timeout: 60_000 });
 
     // Select the Codex engine so the resume browse can find seeded Codex sessions.
     await selectNewSessionAgent({ page, agentId: 'codex' });
@@ -197,15 +143,5 @@ test.describe('ui e2e: /new resume id browse fills from direct sessions', () => 
     const resumeInput = page.getByTestId('resume-id-input');
     await expect(resumeInput).toHaveCount(1, { timeout: 60_000 });
     await expect(resumeInput).toHaveValue(remoteSessionId, { timeout: 60_000 });
-
-    // Sanity check: appended file should not be required for browsing; but ensure the file can still change without breaking.
-    await appendFile(
-      rolloutFile,
-      responseItemLine({
-        timestamp: '2026-03-06T00:00:03.000Z',
-        payload: { type: 'message', role: 'user', content: [{ type: 'text', text: 'tail appended direct codex ui message' }] },
-      }),
-      'utf8',
-    );
   });
 });

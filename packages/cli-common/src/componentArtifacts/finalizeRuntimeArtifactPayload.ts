@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 
 import { fixNodePtyPackageSpawnHelperPermissions } from '../../nodePtySpawnHelperPermissions.cjs';
 import { resolveInstalledPackage } from '../workspaces/index.js';
+import { resolvePrismaQueryEngineFileName } from './serverSidecars.js';
 import type { BinaryTarget } from './targets.js';
 
 const AUDITED_DUPLICATE_PACKAGE_PAIRS = [
@@ -13,7 +14,6 @@ const AUDITED_DUPLICATE_PACKAGE_PAIRS = [
   },
   { duplicate: '@piggercode/agents/node_modules/zod', survivor: 'zod' },
   { duplicate: '@piggercode/protocol/node_modules/zod', survivor: 'zod' },
-  { duplicate: '@piggercode/protocol/node_modules/zod-to-json-schema/node_modules/zod', survivor: 'zod' },
   { duplicate: '@modelcontextprotocol/sdk/node_modules/zod', survivor: 'zod' },
   { duplicate: '@piggercode/release-runtime/node_modules/tar', survivor: 'tar' },
   {
@@ -329,6 +329,25 @@ async function projectNativePackages(directory: string, target: BinaryTarget, no
   }));
 }
 
+/** Prisma generates each client with the query engine of every supported system; a package runs on one. */
+async function projectPrismaQueryEngines(payloadDir: string, target: BinaryTarget): Promise<void> {
+  const generatedClients = await readDirectories(join(payloadDir, 'generated'));
+  for (const clientDir of [
+    join(payloadDir, 'node_modules', '.prisma', 'client'),
+    ...generatedClients.map((client) => join(payloadDir, 'generated', client.name)),
+  ]) {
+    const files = await readdir(clientDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const file of files) {
+      if (/^(?:lib)?query_engine-.*\.node$/.test(file) && file !== resolvePrismaQueryEngineFileName(target)) {
+        await rm(join(clientDir, file));
+      }
+    }
+  }
+}
+
 async function projectCliRuntimeFormats(directory: string): Promise<void> {
   const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
@@ -390,6 +409,7 @@ export async function finalizeRuntimeArtifactPayload(payloadDir: string, target?
     const nodeModulesDir = join(payloadDir, 'node_modules');
     await projectNativePackages(nodeModulesDir, target);
     await projectAuditedDuplicatePackages(nodeModulesDir);
+    await projectPrismaQueryEngines(payloadDir, target);
     await projectCliRuntimeTools(payloadDir, target);
     // Only the binary CLI's root disk entrypoints use the ESM build. Published
     // npm/library distributions and dependency/sidecar CJS remain untouched.

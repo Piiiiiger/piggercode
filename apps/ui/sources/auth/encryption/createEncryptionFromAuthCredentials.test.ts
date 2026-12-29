@@ -12,7 +12,6 @@ describe('createEncryptionFromAuthCredentials', () => {
     it('supports a keyless account and explicit plain machines without manufacturing encryption material', async () => {
         const encryption = await createEncryptionFromAuthCredentials({ token: 'plain-token' });
         expect(encryption.hasEncryptionMaterial()).toBe(false);
-        expect(encryption.anonID).toBeNull();
         await expect(encryption.decryptEncryptionKeys(['unavailable-history-key'])).resolves.toEqual([null]);
         expect(() => encryption.getContentPrivateKey()).toThrowError(expect.objectContaining({ code: 'encryption_material_unavailable' }));
         await expect(encryption.encryptRaw({ secret: true })).rejects.toMatchObject({ code: 'encryption_material_unavailable' });

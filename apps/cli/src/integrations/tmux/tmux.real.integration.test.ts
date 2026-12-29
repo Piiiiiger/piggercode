@@ -1,10 +1,6 @@
 /**
- * Opt-in tmux integration tests.
- *
- * These tests start isolated tmux servers (via `-S` or `TMUX_TMPDIR`) and must
- * never interact with a user's existing tmux sessions.
- *
- * Enable with: `PIGGERCODE_CLI_TMUX_INTEGRATION=1`
+ * Our tmux code against the real tmux. Each test starts a tmux server of its own (`-S` or `TMUX_TMPDIR`) and must
+ * never touch a tmux session somebody has open.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -14,19 +10,11 @@ import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
 import type { TerminalHostHandle } from '@/integrations/terminalHost/_types';
+import { hasCommand, skipWithout } from '@/testkit/machineNeeds';
 
 import { createTmuxTerminalHostAdapter } from './adapter';
 import { createTmuxTerminalControlPort } from './control';
 import { TmuxUtilities, type TmuxSpawnResult } from './TmuxUtilities';
-
-function isTmuxInstalled(): boolean {
-    const result = spawnSync('tmux', ['-V'], { encoding: 'utf8' });
-    return result.status === 0;
-}
-
-function shouldRunTmuxIntegration(): boolean {
-    return process.env.PIGGERCODE_CLI_TMUX_INTEGRATION === '1' && isTmuxInstalled();
-}
 
 function mkShortTempDir(prefix: string): string {
     const root = existsSync('/tmp') ? '/tmp' : tmpdir();
@@ -201,7 +189,7 @@ function hostOf(window: TmuxSpawnResult, topology: 'shared' | 'exclusive' = 'sha
     };
 }
 
-describe.skipIf(!shouldRunTmuxIntegration())('tmux (real) integration tests (opt-in)', { timeout: 20_000 }, () => {
+describe.skipIf(process.platform === 'win32' || skipWithout({ tmux: hasCommand('tmux') }))('real tmux', { timeout: 20_000 }, () => {
     it.each([
         ['latest', false], ['smallest', true],
     ] as const)('uses configured detached geometry without borrowing another session client (policy=%s, local=%s)', async (policy, localLatest) => {

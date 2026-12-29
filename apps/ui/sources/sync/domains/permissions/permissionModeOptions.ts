@@ -3,7 +3,7 @@ import type { TranslationKey } from '@/text';
 import type { AgentType } from '../models/modelOptions';
 import type { PermissionMode } from './permissionTypes';
 import type { Metadata } from '../state/storageTypes';
-import { CLAUDE_PERMISSION_MODES, CODEX_LIKE_PERMISSION_MODES, normalizePermissionModeForGroup } from './permissionTypes';
+import { normalizePermissionModeForGroup } from './permissionTypes';
 import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
 import { parsePermissionIntentAlias } from '@piggercode/agents';
 
@@ -56,12 +56,6 @@ function getPermissionModeDescriptionForAgentType(agentType: AgentType, mode: Pe
     const prefix = getAgentPermissionModeI18nPrefix(agentType);
     const seg = PERMISSION_MODE_KEY_SEGMENT[mode] ?? 'default';
     return t(`${prefix}.${seg}` as TranslationKey);
-}
-
-export function getPermissionModesForAgentType(agentType: AgentType): readonly PermissionMode[] {
-    const agentId = resolveAgentIdFromFlavor(agentType) ?? DEFAULT_AGENT_ID;
-    const group = getAgentCore(agentId).permissions.modeGroup;
-    return group === 'codexLike' ? CODEX_LIKE_PERMISSION_MODES : CLAUDE_PERMISSION_MODES;
 }
 
 export function getPermissionModeOptionsForAgentType(agentType: AgentType): readonly PermissionModeOption[] {

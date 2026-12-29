@@ -12,15 +12,16 @@ for chats still running from such a version is in [CLI architecture](cli-archite
 | What | Where | How |
 | --- | --- | --- |
 | Session | `nativeTerminal/claudeNativeTerminal.ts`, `nativeTerminal/claudeNativeTerminalLaunch.ts`, run by `apps/cli/src/terminal/nativeTerminal/runNativeTerminal.ts` | Plain `claude` in a tmux window; see [Session spawning](cli-architecture.md#session-spawning). It takes the chosen model, permission mode, `plan` as agent mode, thinking level and Ultracode; `nativeTerminal/claudeTerminalLaunchOptions.ts` names every other choice, and a typed start or `session create` refuses it. |
-| What a session shows | `nativeTerminal/claudeSessionStatusFollower.ts`, `nativeTerminal/claudeTranscriptTitleFollower.ts`, `unifiedTerminal/tuiControls/screenState.ts` | Working, waiting or idle from Claude's own status file, the title from its transcript, and open dialogs and limit notices from the screen. The recorded screens are in `packages/tests/src/testkit/providers/claude/screenFixtures`. |
-| Background run | `executionRuns/executionRunBackendFactory.ts`, `sdkAgentBackend/ClaudeSdkAgentBackend.ts`, `sdk/query.ts` | `claude` over stream-JSON with a temporary `settings.json` and otherwise the user's normal configuration. Claude's own mode is pinned to `default`; `canCallTool` enforces the run's permission mode. |
+| What a session shows | `nativeTerminal/claudeSessionStatusFollower.ts`, `nativeTerminal/claudeTranscriptTitleFollower.ts`, `unifiedTerminal/tuiControls/screenState.ts` | Working, waiting or idle from Claude's own status file, the title from its transcript, and open dialogs and limit notices from the screen. The recorded screens are in `unifiedTerminal/tuiControls/__fixtures__`. |
+| Background run | `executionRuns/executionRunBackendFactory.ts`, `sdkAgentBackend/ClaudeSdkAgentBackend.ts`, `sdk/query.ts` | `claude` over stream-JSON with the user's normal configuration. Claude's own mode is pinned to `default`; `canCallTool` enforces the run's permission mode, and [a run that only looks](cli-architecture.md#runs-that-only-look) also has fewer tools. |
 | Model list and commands for the new-session screen | `preflight/`, `models/resolveClaudeModelCatalog.ts`, `sessionControls/probeClaudeInstalledRuntimeCapabilities.ts` | The Anthropic Models API with the session's account, and a short start of `claude` for its commands and skills. A terminal looks up the thinking levels of an unlisted model in the same catalog. |
 
 ## Conversations found on a computer
 
 | What | Where | How |
 | --- | --- | --- |
-| List | `directSessions/listClaudeSessionCandidates.ts`, `apps/ui/sources/agents/providers/claude/directSessions/resolveClaudeBrowseSourceOptions.ts` | One source, `{ kind: 'claudeConfig' }`: the files under `projects/` in Claude's configuration folder; titles are read when shown. |
+| List | `directSessions/listClaudeSessionCandidates.ts`, `apps/ui/sources/agents/providers/claude/directSessions/resolveClaudeBrowseSourceOptions.ts` | One source, `{ kind: 'claudeConfig' }`: the files under `projects/` in Claude's configuration folder; titles are read when shown. The list names no folder. |
+| Open | `apps/cli/src/api/machine/rpcHandlers.directSessions.ts`, `apps/cli/src/api/directSessions/linking/ensureDirectSessionLink.ts`, `directSessions/providerOps.ts` | A click in the list makes a session of the conversation, in the folder that the conversation itself names; the session's page then opens it in its terminal. |
 | Read | `directSessions/pageClaudeTranscript.ts`, `directSessions/readAfterClaudeTranscript.ts`, `directSessions/mapClaudeJsonlLineToDirectMessages.ts` | Pages backwards from the end and follows new lines. |
 | Take over | `directSessions/providerOps.ts`, `apps/cli/src/api/directSessions/takeover/resolveDirectTakeoverSpawnOptions.ts`, `apps/cli/src/api/machine/rpcHandlers.directSessions.ts` | Opens the conversation as a session: Claude's terminal with `--resume`. |
 | Move to another computer | `handoff/exportClaudeSessionBundle.ts`, `handoff/importClaudeSessionBundle.ts`, `sessionHandoff/` | The transcript file goes to the other computer's Claude folder; the session is reopened there. |
@@ -63,9 +64,10 @@ A background run's turn stays open while an agent or command it started in the b
 | Account of a session or run | `connectedServices/` | Each account has its own Claude folder; a refresh replaces credentials in it and leaves history and configuration alone. The rules are in [CLI architecture](cli-architecture.md). |
 | Installing the program | `packages/agents/src/providers/providerCliRuntime.ts` | The user's own `claude` first; otherwise Anthropic's installer. |
 
-Of the settings in `packages/agents/src/providerSettings/definitions/claudeRemote.ts` the command line reads four:
-`claudeDynamicModelProbeEnabled`, `claudeRemoteSettingSourcesV2` with its predecessor `claudeRemoteSettingSources` (which
-settings files the commands are read from), and `claudeCodeIncludeInNativeHistory` below. The others steered the chat.
+The settings of `packages/agents/src/providerSettings/definitions/claudeRemote.ts`: `claudeDynamicModelProbeEnabled` (ask
+Anthropic for the account's models), `claudeRemoteSettingSourcesV2` with its predecessor `claudeRemoteSettingSources`
+(which settings files the commands suggested for a new session are read from, those of a folder only once it is
+[trusted](cli-architecture.md#folders-nobody-has-trusted-yet); a terminal session always loads all of them), and `claudeCodeIncludeInNativeHistory` below.
 
 ### Background runs in Claude's own history
 
@@ -81,6 +83,6 @@ That such a run then shows up in VS Code was not tried with a real account.
 
 ## Tests
 
-`apps/cli/src/backends/claude/**/*.test.ts`; the recorded screens in
-`packages/tests/suites/providers/claude.unifiedTui.screenFixtures.test.ts`; and probes that start a real, signed-in `claude`
-(`claude.agentTeams.*.realProbe.test.ts`, `claude.subagents.jsonl.realProbe.test.ts` in the same folder).
+`apps/cli/src/backends/claude/**/*.test.ts`, among them whole screens recorded from the real Claude
+(`unifiedTerminal/tuiControls/screenState.recordedScreens.test.ts`). After an update of Claude that changes a screen, record it
+into the folder of that version and add what the parser must find there.

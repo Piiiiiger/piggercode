@@ -17,92 +17,7 @@ describe('FlashListCompat', () => {
     vi.doUnmock('react-native');
   });
 
-  it('falls back when the FlashList module throws during import', async () => {
-    vi.doUnmock('@/components/ui/lists/flashListCompat/FlashListCompat');
-    vi.doMock('@shopify/flash-list', () => {
-      throw new TypeError('require(...).__importStar is not a function');
-    });
-
-    const module = await import('@/components/ui/lists/flashListCompat/FlashListCompat');
-
-    expect(module.flashListRuntime.usingFallback).toBe(true);
-    expect(module.flashListRuntime.reason).toBe('flashlist_unavailable');
-    expect(module.FlashList).toBeDefined();
-  });
-
-  it('exposes the FlashList v2 recycling hooks and layout observer on the compat surface', async () => {
-    vi.doMock('@shopify/flash-list', () => {
-      throw new TypeError('FlashList unavailable in this test runtime');
-    });
-
-    const module = await import('@/components/ui/lists/flashListCompat/FlashListCompat');
-
-    expect(typeof module.useMappingHelper).toBe('function');
-    expect(typeof module.useLayoutState).toBe('function');
-    expect(typeof module.useRecyclingState).toBe('function');
-    expect(module.LayoutCommitObserver).toBeDefined();
-  });
-
-  it('provides safe fallback recycling hooks and layout observer outside FlashList contexts', async () => {
-    vi.doMock('@shopify/flash-list', () => {
-      throw new TypeError('FlashList unavailable in this test runtime');
-    });
-
-    const module = await import('@/components/ui/lists/flashListCompat/FlashListCompat');
-    const onCommitLayoutEffect = vi.fn();
-    const observedValues: Array<Readonly<{
-      layoutValue: number;
-      mappingKey: string | number | bigint;
-      recyclingValue: string;
-    }>> = [];
-    const LayoutCommitObserver = module.LayoutCommitObserver;
-
-    function HookProbe() {
-      const { getMappingKey } = module.useMappingHelper();
-      const [layoutValue, setLayoutValue] = module.useLayoutState(1);
-      const [recyclingValue, setRecyclingValue] = module.useRecyclingState('initial', ['stable']);
-
-      React.useEffect(() => {
-        setLayoutValue((value) => value + 1);
-        setRecyclingValue('updated');
-      }, [setLayoutValue, setRecyclingValue]);
-
-      observedValues.push({
-        layoutValue,
-        mappingKey: getMappingKey('message-1', 5),
-        recyclingValue,
-      });
-
-      return null;
-    }
-
-    await act(async () => {
-      renderer.create(
-        <LayoutCommitObserver onCommitLayoutEffect={onCommitLayoutEffect}>
-          <HookProbe />
-        </LayoutCommitObserver>,
-      );
-    });
-
-    expect(module.flashListRuntime.usingFallback).toBe(true);
-    expect(observedValues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          layoutValue: 1,
-          mappingKey: 'message-1',
-          recyclingValue: 'initial',
-        }),
-        expect.objectContaining({
-          layoutValue: 2,
-          mappingKey: 'message-1',
-          recyclingValue: 'updated',
-        }),
-      ]),
-    );
-    expect(onCommitLayoutEffect).toHaveBeenCalled();
-  });
-
-  it('keeps FlashList v2 measurement methods optional on the compat ref type', () => {
+  it('keeps the FlashList v2 methods beyond scrolling optional on the compat ref type', () => {
     const fallbackRef = {
       scrollToIndex: () => undefined,
       scrollToOffset: () => undefined,
@@ -111,17 +26,13 @@ describe('FlashListCompat', () => {
     expect(typeof fallbackRef.scrollToIndex).toBe('function');
   });
 
-  it('accepts FlashList v2 scroll offsets and measurement methods on the compat ref type', () => {
+  it('accepts FlashList v2 scroll offsets on the compat ref type', () => {
     const calls: Array<{ index: number; viewOffset?: number }> = [];
     const flashListV2Ref = {
       scrollToIndex: (params: { index: number; animated?: boolean; viewPosition?: number; viewOffset?: number }) => {
         calls.push({ index: params.index, viewOffset: params.viewOffset });
       },
       scrollToOffset: () => undefined,
-      computeVisibleIndices: () => ({ startIndex: 1, endIndex: 2 }),
-      getFirstVisibleIndex: () => 1,
-      getLayout: (index: number) => ({ x: 0, y: index * 40, width: 320, height: 40 }),
-      getAbsoluteLastScrollOffset: () => 80,
     } satisfies FlashListRef<CompatTypeTestItem>;
 
     flashListV2Ref.scrollToIndex({ index: 2, animated: false, viewOffset: 24 });

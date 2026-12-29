@@ -237,27 +237,6 @@ export class ConnectedServiceAuthGroupGenerationConsumer {
     };
   }
 
-  async decideAndConsume(input: Readonly<{
-    decideCommittedGeneration: () => Promise<ConnectedServiceAuthGroupCommittedGenerationFact>;
-    switchReason: ConnectedServiceSessionAuthSwitchReason;
-    sessions: readonly LocalGenerationSession[];
-    signal?: AbortSignal;
-    executionAuthority: ConnectedServiceGenerationExecutionAuthority;
-  }>): Promise<ConnectedServiceAuthGroupGenerationConsumptionResult> {
-    input.signal?.throwIfAborted();
-    // The decision callback is invoked exactly once here, before recipient scheduling begins.
-    // The immutable result—not the callback—is passed into consume, so no recipient can re-enter
-    // candidate selection or server commit under stale quota/identity evidence.
-    const committedGeneration = await input.decideCommittedGeneration();
-    return await this.consume({
-      committedGeneration,
-      switchReason: input.switchReason,
-      sessions: input.sessions,
-      ...(input.signal ? { signal: input.signal } : {}),
-      executionAuthority: input.executionAuthority,
-    });
-  }
-
   async consume(input: Readonly<{
     committedGeneration: ConnectedServiceAuthGroupCommittedGenerationFact;
     switchReason: ConnectedServiceSessionAuthSwitchReason;

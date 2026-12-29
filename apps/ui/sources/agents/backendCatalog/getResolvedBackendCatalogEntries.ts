@@ -1,5 +1,4 @@
-import { isAgentTaskRunsSupported } from '@piggercode/agents';
-import { buildBackendTargetKey, isBuiltInAgentTarget, type BackendTargetRefV1 } from '@piggercode/protocol';
+import { buildBackendTargetKey, type BackendTargetRefV1 } from '@piggercode/protocol';
 
 import type { AgentId } from '@/agents/catalog/catalog';
 import { getAgentCore, isAgentId } from '@/agents/catalog/catalog';
@@ -37,11 +36,6 @@ export function getResolvedBackendCatalogEntries(params: Readonly<{
         });
 
     return builtIns;
-}
-
-/** The backends an LLM task (an execution run) can run on: the enabled agents whose runs may do more than read. */
-export function getLlmTaskBackendCatalogEntries(params: Parameters<typeof getResolvedBackendCatalogEntries>[0]): ResolvedBackendCatalogEntry[] {
-    return getResolvedBackendCatalogEntries(params).filter((entry) => isAgentTaskRunsSupported(entry.providerAgentId));
 }
 
 /**

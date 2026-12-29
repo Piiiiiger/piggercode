@@ -1,10 +1,6 @@
-import { PERMISSION_INTENTS, PERMISSION_MODES, type PermissionIntent, type PermissionMode } from '../types.js';
+import { PERMISSION_INTENTS, type PermissionIntent, type PermissionMode } from '../types.js';
 import type { AgentId } from '../types.js';
 import { parseSessionPermissionModeAlias } from '@piggercode/protocol';
-
-export function isPermissionMode(value: unknown): value is PermissionMode {
-    return typeof value === 'string' && (PERMISSION_MODES as readonly string[]).includes(value);
-}
 
 export function isPermissionIntent(value: unknown): value is PermissionIntent {
     return typeof value === 'string' && (PERMISSION_INTENTS as readonly string[]).includes(value);
@@ -97,46 +93,4 @@ export function parsePermissionIntentAlias(raw: string): PermissionIntent | null
         default:
             return isPermissionIntent(parsed) ? parsed : null;
     }
-}
-
-export type PermissionIntentCandidate = Readonly<{
-    rawMode: unknown;
-    updatedAt: unknown;
-}>;
-
-/**
- * Resolve the latest permission intent from a set of timestamped candidates.
- *
- * Intended to keep CLI + UI precedence rules consistent:
- * - candidates whose mode cannot be parsed to a PermissionIntent are ignored
- * - candidates whose updatedAt is not a finite number are ignored
- * - the candidate with the greatest updatedAt wins
- */
-export function resolveLatestPermissionIntent(
-    candidates: ReadonlyArray<PermissionIntentCandidate>,
-): { intent: PermissionIntent; updatedAt: number } | null {
-    let best: { intent: PermissionIntent; updatedAt: number } | null = null;
-
-    for (const candidate of candidates) {
-        const rawMode = candidate?.rawMode;
-        const updatedAtRaw = candidate?.updatedAt;
-
-        const updatedAt =
-            typeof updatedAtRaw === 'number' && Number.isFinite(updatedAtRaw)
-                ? updatedAtRaw
-                : null;
-        if (updatedAt === null) continue;
-
-        const modeStr = typeof rawMode === 'string' ? rawMode : null;
-        if (!modeStr) continue;
-
-        const intent = parsePermissionIntentAlias(modeStr);
-        if (!intent) continue;
-
-        if (!best || updatedAt > best.updatedAt) {
-            best = { intent, updatedAt };
-        }
-    }
-
-    return best;
 }

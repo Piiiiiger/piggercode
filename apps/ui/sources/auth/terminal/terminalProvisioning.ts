@@ -12,17 +12,6 @@ import { decodeBase64 } from '@/encryption/base64';
 import { encryptBox } from '@/encryption/libsodium';
 import { getRandomBytes } from '@/platform/cryptoRandom';
 
-export type TerminalProvisioningMode = 'v2' | 'v1' | 'block';
-
-export function decideTerminalProvisioningMode(params: Readonly<{
-    supportsV2: boolean;
-    allowLegacyFallback: boolean;
-}>): TerminalProvisioningMode {
-    if (params.supportsV2) return 'v2';
-    if (params.allowLegacyFallback) return 'v1';
-    return 'block';
-}
-
 /**
  * The account content private key a terminal provisioning response seals: the data-key machine
  * key when the credentials carry one, derived from the legacy recovery secret, or absent for

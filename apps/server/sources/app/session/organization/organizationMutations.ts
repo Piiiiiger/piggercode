@@ -125,17 +125,6 @@ async function canAccessVisibleUnarchivedSessionForOrganizationInTx(tx: SessionO
     return Boolean(row);
 }
 
-export async function validateSessionOrganizationDisplayEnvelopesForAccount(params: Readonly<{
-    accountId: string;
-    displays: readonly (CreateOrUpdateSessionOrganizationFolderRequest["display"])[];
-}>): Promise<boolean> {
-    return await inTx(async (tx) => await areSessionOrganizationDisplayEnvelopesAllowedForAccount({
-        tx,
-        accountId: params.accountId,
-        displays: params.displays,
-    }));
-}
-
 export async function importLegacySessionOrganization(params: Readonly<{
     accountId: string;
     request: ImportLegacySessionOrganizationRequest;

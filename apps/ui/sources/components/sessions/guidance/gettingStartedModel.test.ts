@@ -54,7 +54,7 @@ describe('buildSessionGettingStartedViewModel', () => {
         expect(model.targetLabel).toBe('Company Servers');
     });
 
-    it('shows server setup command for non-cloud servers', () => {
+    it('shows the server setup command', () => {
         const model = buildSessionGettingStartedViewModel({
             sessions: [],
             selection: {
@@ -68,21 +68,5 @@ describe('buildSessionGettingStartedViewModel', () => {
             machineListStatusByServerId: { 'srv-a': 'idle' },
         });
         expect(model.showServerSetup).toBe(true);
-    });
-
-    it('does not show server setup command for Happier Cloud', () => {
-        const model = buildSessionGettingStartedViewModel({
-            sessions: [],
-            selection: {
-                activeTarget: { kind: 'server', id: 'cloud' },
-                activeServerId: 'cloud',
-                allowedServerIds: ['cloud'],
-            },
-            serverSelectionGroups: [],
-            serverProfiles: [{ id: 'cloud', name: 'Happier Cloud', serverUrl: 'https://api.happier.dev' }],
-            machineListByServerId: { cloud: [] },
-            machineListStatusByServerId: { cloud: 'idle' },
-        });
-        expect(model.showServerSetup).toBe(false);
     });
 });

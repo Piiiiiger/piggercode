@@ -27,10 +27,6 @@ export type ProviderAccountUsageRecordCurrentGuard = Readonly<{
     refreshRequestedAt?: number;
 }>;
 
-function toNullableDate(value: number | undefined): Date | undefined {
-    return value === undefined ? undefined : new Date(value);
-}
-
 function normalizeQuotaScopeIdKey(quotaScopeId: string | undefined): string {
     return quotaScopeId ?? "";
 }

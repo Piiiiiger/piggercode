@@ -44,7 +44,7 @@ describe('spawnDetachedDaemonStartSync', () => {
     'PIGGERCODE_PUBLIC_RELEASE_CHANNEL',
     'PIGGERCODE_HOME_DIR',
     'PIGGERCODE_DAEMON_STARTUP_SOURCE',
-    'PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT',
+    'PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT',
     'DBUS_SESSION_BUS_ADDRESS',
   ]);
   const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -171,11 +171,11 @@ describe('spawnDetachedDaemonStartSync', () => {
   it('resolves the successor launch from the detached child environment', async () => {
     Object.defineProperty(process, 'platform', { ...originalPlatformDescriptor, value: 'linux' });
     envScope.patch({
-      PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: '1111111111111111',
+      PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT: '/opt/happier/old/index.mjs',
     });
     const successorEnv = {
       ...process.env,
-      PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: '2222222222222222',
+      PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT: '/opt/happier/new/index.mjs',
       DBUS_SESSION_BUS_ADDRESS: undefined,
     };
 

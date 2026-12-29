@@ -16,9 +16,6 @@ vi.mock('@/sync/runtime/orchestration/concurrentSessionCache', () => ({
     startConcurrentSessionCacheSync: vi.fn(),
     stopConcurrentSessionCacheSync: vi.fn(),
 }));
-vi.mock('@/track', () => ({
-    trackLogout: vi.fn(),
-}));
 vi.mock('@/auth/storage/tokenStorage', () => ({
     TokenStorage: {
         setCredentials: vi.fn(async () => true),

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderSettingsView } from '@/dev/testkit/harness/settingsViewHarness';
@@ -60,7 +59,6 @@ installSettingsViewCommonModuleMocks({
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
-            useEntitlement: () => false,
             useLocalSettingMutable: () => [false, vi.fn()],
             useSetting: () => null,
             useAllMachines: () => [],
@@ -131,14 +129,8 @@ vi.mock('@/auth/context/AuthContext', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'nope' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 
 vi.mock('@/hooks/ui/useMultiClick', () => ({
@@ -151,10 +143,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (fn: any) => [false, fn],
-}));
-
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
 }));
 
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => ({

@@ -1,6 +1,5 @@
 import { vi } from 'vitest';
 
-type RepositoryScmModuleFactory = () => unknown | Promise<unknown>;
 type RepositoryScmImportOriginal = <T = unknown>() => Promise<T>;
 type RepositoryScmStorageModuleFactory = (
     importOriginal: RepositoryScmImportOriginal,

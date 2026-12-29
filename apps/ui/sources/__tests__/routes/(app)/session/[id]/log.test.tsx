@@ -114,8 +114,6 @@ vi.mock('@/components/ui/media/CodeView', () => ({
 vi.mock('@/sync/ops', () => ({
     machineReadSessionLogTail: (machineId: string, params?: unknown, options?: unknown) =>
         machineReadSessionLogTailMock(machineId, params, options),
-    machineGetBugReportLogTail: (machineId: string, params?: unknown, options?: unknown) =>
-        machineGetBugReportLogTailMock(machineId, params, options),
 }));
 
 function setRouteSession(logPath: string | null, machineId: string | null) {

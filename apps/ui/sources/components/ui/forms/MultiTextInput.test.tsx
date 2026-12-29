@@ -7,24 +7,18 @@ import type { MultiTextInputHandle as NativeMultiTextInputHandle } from './Multi
 import type { MultiTextInputHandle as WebMultiTextInputHandle } from './MultiTextInput.web';
 import { TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT } from './largeTextInputPolicy';
 
-
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const localSettingState = vi.hoisted(() => ({
     uiFontScale: 1,
 }));
 const platform = vi.hoisted(() => ({ OS: 'web' }));
-const recordLargeTextInputDiagnosticMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/sync/store/hooks', () => ({
     useLocalSetting: (key: string) => {
         if (key === 'uiFontScale') return localSettingState.uiFontScale;
         return undefined;
     },
-}));
-
-vi.mock('@/utils/system/userInteractionDiagnostics', () => ({
-    recordLargeTextInputDiagnostic: (...args: unknown[]) => recordLargeTextInputDiagnosticMock(...args),
 }));
 
 installFormsCommonModuleMocks({
@@ -60,7 +54,6 @@ describe('MultiTextInput', () => {
     afterEach(() => {
         localSettingState.uiFontScale = 1;
         platform.OS = 'web';
-        recordLargeTextInputDiagnosticMock.mockReset();
     });
 
     it('forwards testID to the TextInput', async () => {
@@ -152,59 +145,6 @@ describe('MultiTextInput', () => {
         expect(wrapper.props.onMoveShouldSetResponderCapture(at(102, 104))).toBe(false);
         expect(wrapper.props.onMoveShouldSetResponderCapture(at(100, 160))).toBe(true);
         expect(wrapper.props.onResponderTerminationRequest()).toBe(true);
-    });
-
-    it('records native large-text changes with selection metadata only', async () => {
-        const { MultiTextInput } = await import('./MultiTextInput');
-        const screen = await renderScreen(<MultiTextInput
-            testID="composer-input"
-            value=""
-            onChangeText={() => {}}
-        />);
-        const input = screen.tree.findByType('TextInput' as any);
-        const largeText = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
-
-        await act(async () => {
-            input.props.onChangeText(largeText);
-        });
-
-        expect(recordLargeTextInputDiagnosticMock).toHaveBeenCalledWith({
-            phase: 'native-change',
-            platform: 'web',
-            surface: 'agentInput',
-            textLength: largeText.length,
-            selection: { start: largeText.length, end: largeText.length },
-            valueLength: 0,
-        });
-    });
-
-    it('records native large-text content-size changes with height metadata only', async () => {
-        const { MultiTextInput } = await import('./MultiTextInput');
-        const largeText = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
-        const screen = await renderScreen(<MultiTextInput
-            testID="composer-input"
-            value={largeText}
-            maxHeight={144}
-            onChangeText={() => {}}
-        />);
-        const input = screen.tree.findByType('TextInput' as any);
-
-        await act(async () => {
-            input.props.onContentSizeChange({
-                nativeEvent: {
-                    contentSize: { height: 220.4 },
-                },
-            });
-        });
-
-        expect(recordLargeTextInputDiagnosticMock).toHaveBeenCalledWith({
-            phase: 'native-content-size',
-            platform: 'web',
-            surface: 'agentInput',
-            textLength: largeText.length,
-            contentHeight: 221,
-            maxHeight: 144,
-        });
     });
 
     it('keeps native autogrow as the layout owner after content-size reports', async () => {
@@ -1357,42 +1297,6 @@ describe('MultiTextInput', () => {
         } finally {
             vi.useRealTimers();
         }
-    });
-
-    it('records web large-text changes with live value metadata only', async () => {
-        const { MultiTextInput } = await import('./MultiTextInput.web');
-        const tree = (await renderScreen(React.createElement(MultiTextInput as unknown as React.ComponentType<Record<string, unknown>>, {
-            testID: 'composer-input',
-            value: '',
-            onChangeText: () => {},
-        }))).tree;
-        const input = tree.findByType('textarea' as any);
-        const largeText = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
-        const currentTarget = {
-            value: largeText,
-            selectionStart: largeText.length,
-            selectionEnd: largeText.length,
-            scrollHeight: 120,
-            style: {} as Record<string, string>,
-        };
-
-        await act(async () => {
-            input.props.onChange({
-                target: currentTarget,
-                currentTarget,
-            });
-        });
-
-        expect(recordLargeTextInputDiagnosticMock).toHaveBeenCalledWith({
-            phase: 'web-change',
-            platform: 'web',
-            surface: 'agentInput',
-            textLength: largeText.length,
-            selection: { start: largeText.length, end: largeText.length },
-            valueLength: 0,
-            liveTextLength: largeText.length,
-            pendingTextLength: largeText.length,
-        });
     });
 
     it('drops pending oversized web text changes on unmount instead of emitting stale text', async () => {

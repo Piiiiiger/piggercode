@@ -88,7 +88,7 @@ import {
     useExplorerListingReader,
 } from '../explorer/explorerDirectoryListings';
 import { resolveSessionOrganizationMutationScope, type SessionOrganizationMutationScope } from '@/sync/domains/session/organization/mutationScope';
-import { sessionOverviewKey } from '../overview/sessionOverviewGroups';
+import { sessionOverviewKey } from '../overview/sessionOverviewRanking';
 
 type SessionListSessionRow = Extract<SessionListViewItem, { type: 'session' }>;
 

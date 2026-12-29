@@ -38,10 +38,3 @@ export const AGENT_INPUT_CHIP_ICON_STYLE = ICON_LABEL_OPTICAL_NUDGE_STYLE;
  */
 export const AGENT_INPUT_MENU_ICON_SIZE_PX = 16;
 
-/**
- * Glyphs a chip contributes to a small *badge* rather than drawing on itself or on a menu row.
- *
- * Named rather than inlined so the row rule stays a rule: a bare number in a chip file is drift, a
- * named exception is a decision.
- */
-export const AGENT_INPUT_CHIP_OPTION_ICON_SIZE_PX = 14;

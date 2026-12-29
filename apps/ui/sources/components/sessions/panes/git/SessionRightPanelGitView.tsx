@@ -9,8 +9,7 @@ import { Text } from '@/components/ui/text/Text';
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import { NotSourceControlRepositoryState, SourceControlSessionInactiveState, SourceControlUnavailableState } from '@/components/sessions/sourceControl/states';
 import { useSessionMachineReachability } from '@/components/sessions/model/useSessionMachineReachability';
-import { useSessionResumeAction } from '@/components/sessions/model/SessionResumeContext';
-import { emitSessionResumeRequest } from '@/components/sessions/model/sessionResumeRequests';
+import { reopenSessionAsTerminal } from '@/components/sessions/nativeTerminal/openSessionAsTerminal';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { useScmCommitHistory } from '@/hooks/session/files/useScmCommitHistory';
 import { useFilesScmOperations } from '@/hooks/session/files/useFilesScmOperations';
@@ -98,13 +97,13 @@ export const SessionRightPanelGitView = React.memo((props: SessionRightPanelGitV
     const { theme } = useUnistyles();
     const gitTheme = useStableGitTheme(theme);
     const pane = useAppPaneScope(props.scopeId);
-    const openSessionTarget = useOpenSessionTarget({ sessionId: props.sessionId, scopeId: props.scopeId, serverId: resolveServerIdForSessionIdFromLocalCache(props.sessionId) });
-    const resumeSession = useSessionResumeAction();
-    const requestSessionResume = React.useCallback(() => {
-        fireAndForget(emitSessionResumeRequest(props.sessionId), {
-            tag: 'SessionRightPanelGitView.resumeSession',
+    const serverId = resolveServerIdForSessionIdFromLocalCache(props.sessionId);
+    const openSessionTarget = useOpenSessionTarget({ sessionId: props.sessionId, scopeId: props.scopeId, serverId });
+    const reopenSession = React.useCallback(() => {
+        fireAndForget(reopenSessionAsTerminal({ sessionId: props.sessionId, serverId: serverId ?? null }), {
+            tag: 'SessionRightPanelGitView.reopenSession',
         });
-    }, [props.sessionId]);
+    }, [props.sessionId, serverId]);
     const { activeGitSubTab, commitDraftMessage, setCommitDraftMessage, setActiveGitSubTab } = useSessionRightPanelGitTabState(pane);
     const setActiveGitSubTabRef = React.useRef(setActiveGitSubTab);
     setActiveGitSubTabRef.current = setActiveGitSubTab;
@@ -531,10 +530,7 @@ export const SessionRightPanelGitView = React.memo((props: SessionRightPanelGitV
     if (!effectiveScmSnapshot && scmSnapshotError) {
         if (isSessionInactive && !machineRpcTargetAvailable) {
             return (
-                <SourceControlSessionInactiveState
-                    machineReachable={machineReachable}
-                    onOpenSession={resumeSession ?? requestSessionResume}
-                />
+                <SourceControlSessionInactiveState onReopenSession={machineReachable ? reopenSession : null} />
             );
         }
 

@@ -1,6 +1,4 @@
 export {
-  isNonSteerablePromptPayload,
-  isNonSteerableSpecialCommandType,
   parseClear,
   parseCompact,
   parseSpecialCommand,

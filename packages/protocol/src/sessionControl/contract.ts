@@ -17,7 +17,6 @@ import { SESSION_PERMISSION_MODES } from '../sessionMetadata/sessionPermissionMo
 import {
   PrimaryTurnStatusV1Schema,
   SessionRuntimeIssueV1Schema,
-  SessionRuntimeTemporaryThrottleDetailsV1Schema,
 } from '../sessions/control/runtimeIssueV1.js';
 import {
   parseSessionRuntimeActivityProjectionFields,
@@ -50,10 +49,7 @@ export {
   SessionTurnTranscriptAnchorsV1Schema,
   SessionTurnV1Schema,
   buildSessionTurnV1,
-  countCompletedSessionTurnsFromStartSeq,
-  findCompletedSessionTurnByStartUserSeq,
   listCompletedSessionTurns,
-  resolveLatestCompletedSessionTurn,
   type SessionTurnLifecycleStatusV1,
   type SessionTurnRollbackFacetV1,
   type SessionTurnRollbackStateV1,
@@ -105,7 +101,6 @@ export {
 } from '../sessionMetadata/sessionContinuationRecoveryIdentityV1.js';
 export {
   SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
-  SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID,
   SessionUsageLimitRecoveryAuthSelectionV1Schema,
   SessionUsageLimitRecoveryResumePromptModeV1Schema,
   SessionUsageLimitRecoveryV1Schema,
@@ -123,7 +118,6 @@ export {
   SessionUsageLimitRecoveryOperationResultErrorStatusV1Schema,
   SessionUsageLimitRecoveryOperationResultOkStatusV1Schema,
   SessionUsageLimitRecoveryOperationResultV1Schema,
-  isSessionUsageLimitRecoveryOperationResultV1,
   normalizeSessionUsageLimitRecoveryOperationResultV1,
   type NormalizeSessionUsageLimitRecoveryOperationResultV1Options,
   type SessionUsageLimitRecoveryOperationResultErrorStatusV1,
@@ -288,17 +282,6 @@ export function readSystemSessionMetadataFromMetadata(params: Readonly<{ metadat
 export function isHiddenSystemSession(params: Readonly<{ metadata: unknown }>): boolean {
   const systemSession = readSystemSessionMetadataFromMetadata(params);
   return Boolean(systemSession && systemSession.hidden === true);
-}
-
-export function buildSystemSessionMetadataV1(params: Readonly<{ key: string; hidden?: boolean }>): { systemSessionV1: SessionSystemSessionV1 } {
-  const hidden = params.hidden;
-  return {
-    systemSessionV1: {
-      v: 1,
-      key: params.key,
-      ...(typeof hidden === 'boolean' ? { hidden } : {}),
-    },
-  };
 }
 
 export const SessionListResultSchema = z.object({
@@ -560,24 +543,6 @@ export const SessionStopResultSchema = z.discriminatedUnion('stopped', [
   }).passthrough(),
 ]);
 export type SessionStopResult = z.infer<typeof SessionStopResultSchema>;
-
-/**
- * Does this stop result PROVE the Session has no running runtime?
- *
- * One question, one answer, one owner. Two results prove it and they prove it
- * the same way — the canonical Session row was observed inactive: `stopped:
- * true` observed it after signalling a runtime, `already_stopped` observed it
- * after finding none to signal. Every other outcome leaves liveness
- * undetermined, including `stopped_cleanup_incomplete`, which proves the host
- * was destroyed but never reads the row back.
- *
- * Consumers must not re-derive this from statuses or reason strings: the
- * reasons are a lossy diagnostic channel and the same string is emitted at
- * opposite depths.
- */
-export function isSessionStopConfirmed(result: SessionStopResult): boolean {
-  return result.stopped ? true : result.stopOutcome?.status === 'already_stopped';
-}
 
 export const SessionArchiveResultSchema = z.object({
   sessionId: z.string().min(1),

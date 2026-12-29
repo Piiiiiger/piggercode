@@ -9,6 +9,7 @@ import {
   assertConnectedServiceCredentialRecordBinding,
   openConnectedServiceCredentialCiphertext,
   type ConnectedServiceCredentialRecordV1,
+  type ConnectedServiceCredentialRevisionBoundaryV1,
   type ConnectedServiceId,
 } from '@piggercode/protocol';
 
@@ -29,13 +30,6 @@ import {
   type AccountEncryptionSessionDraftMigrationCandidate,
 } from './buildAccountEncryptionSessionDraftsDirective';
 
-type ConnectedServiceCredentialMetadataInput = Readonly<{
-  kind: 'oauth' | 'token';
-  providerEmail?: string | null;
-  providerAccountId?: string | null;
-  expiresAt?: number | null;
-}>;
-
 export async function buildAccountEncryptionMigrateToPlainRequest(params: Readonly<{
   credentials: AuthCredentials;
   expectedSettingsVersion: number;
@@ -47,8 +41,7 @@ export async function buildAccountEncryptionMigrateToPlainRequest(params: Readon
   machineEncryption?: Encryption;
   fetchConnectedServiceCredentialSealed: (args: Readonly<{ serviceId: ConnectedServiceId; profileId: string }>) => Promise<Readonly<{
     sealed: Readonly<{ format: string; ciphertext: string }>;
-    metadata: ConnectedServiceCredentialMetadataInput;
-  }>>;
+  }> & ConnectedServiceCredentialRevisionBoundaryV1>;
   decryptAutomationTemplateRaw: (payloadCiphertext: string) => Promise<unknown | null>;
 }>): Promise<AccountEncryptionMigrateRequest> {
   const settingsSecretsReadKeys = (() => {
@@ -88,7 +81,7 @@ export async function buildAccountEncryptionMigrateToPlainRequest(params: Readon
         profileId: profile.profileId,
         kind: 'plain',
         record,
-        metadata: fetched.metadata,
+        ...(fetched.credentialRevision ? { expectedCredentialRevision: fetched.credentialRevision } : {}),
       });
     }
     return { action: 'migrate' as const, credentials };

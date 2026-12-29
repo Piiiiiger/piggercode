@@ -26,7 +26,6 @@ import {
   readClaudeRootConfigFile,
   reconcileClaudeAccountScopedRootConfigFile,
 } from '../claudeRootConfig';
-import { materializeClaudeWorkspaceTrust } from '../materializeClaudeWorkspaceTrust';
 import {
   buildClaudeCodeCredentialPayload,
   computeClaudeCodeCredentialFingerprint,
@@ -181,13 +180,6 @@ function logCredentialMaterializationDecision(params: Readonly<{
     },
     decidedAtMs: Date.now(),
   });
-}
-
-export function diagnoseClaudeCodeNativeAuthMaterialization(params: Readonly<{
-  record: ConnectedServiceCredentialRecordV1;
-}>): readonly ConnectedServicesMaterializationDiagnostic[] {
-  const built = buildClaudeCodeCredentialPayload(params.record);
-  return built.status === 'ok' ? [] : [diagnosticForHealth(built.health)];
 }
 
 export async function materializeClaudeCodeNativeAuth(params: Readonly<{
@@ -433,8 +425,6 @@ export async function materializeClaudeSubscriptionNativeAuthHome(params: Readon
   vendorResumeId?: string | null;
   candidatePersistedSessionFile?: string | null;
   sessionStateMode?: 'existing';
-  /** Ambient native store root for self-source sharing-policy reconciliation (RD-MAT-2). */
-  ambientStateSourceDir?: string | null;
   selectionDescriptor: ClaudeSubscriptionNativeAuthSelectionDescriptor;
   validateGroupMutationCurrentness?: (
     input: Readonly<{
@@ -550,7 +540,7 @@ export async function materializeClaudeSubscriptionNativeAuthHome(params: Readon
         identityDiagnostic,
       };
     }
-    const syncDiagnostics = params.sessionStateMode === 'existing' ? [] : (await syncClaudeConnectedServiceHome({
+    const { diagnostics: syncDiagnostics } = await syncClaudeConnectedServiceHome({
       sourceEnv: params.sourceEnv,
       targetDir: params.targetClaudeConfigDir,
       accountSettings: params.accountSettings ?? null,
@@ -558,15 +548,8 @@ export async function materializeClaudeSubscriptionNativeAuthHome(params: Readon
       preserveNativeAuthFiles: true,
       vendorResumeId: params.vendorResumeId ?? null,
       candidatePersistedSessionFile: params.candidatePersistedSessionFile ?? null,
-      ambientStateSourceDir: params.ambientStateSourceDir ?? null,
+      sessionStateMode: params.sessionStateMode,
       destinationLockAlreadyHeld: true,
-    })).diagnostics;
-    await mkdir(params.targetClaudeConfigDir, { recursive: true });
-    if (params.sessionStateMode !== 'existing') await materializeClaudeWorkspaceTrust({
-      sourceEnv: params.sourceEnv,
-      targetDir: params.targetClaudeConfigDir,
-      sessionDirectory: params.sessionDirectory ?? null,
-      preserveExistingOauthAccountProjection: true,
     });
     const credentialFileAlreadyCurrent = await isClaudeSubscriptionNativeCredentialFileCurrent({
       record: params.record,

@@ -161,10 +161,6 @@ export function resolveMissingClaudeSubscriptionClaudeCodeScopes(scope: string |
   return CLAUDE_SUBSCRIPTION_REQUIRED_CLAUDE_CODE_SCOPES.filter((requiredScope) => !scopeSet.has(requiredScope));
 }
 
-export function hasClaudeSubscriptionClaudeCodeScopes(scope: string | null | undefined): boolean {
-  return resolveMissingClaudeSubscriptionClaudeCodeScopes(scope).length === 0;
-}
-
 function resolveExpiresAtFromPayload(input: Readonly<{
   now: number;
   payload: Record<string, unknown>;

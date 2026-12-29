@@ -27,7 +27,6 @@ export type XtermTerminalHandle = Readonly<{
     focus: () => void;
     pasteFromClipboard: () => Promise<TerminalPasteOutcome>;
     hasSelection: () => boolean;
-    getSelectionText: () => string;
 }>;
 
 export type XtermTerminalViewProps = Readonly<{
@@ -431,7 +430,6 @@ export const XtermTerminalView = React.forwardRef<XtermTerminalHandle, XtermTerm
         focus: () => terminalRef.current?.focus(),
         pasteFromClipboard,
         hasSelection: () => terminalRef.current?.hasSelection() ?? false,
-        getSelectionText: () => terminalRef.current?.getSelection() ?? '',
     }), [enqueueWrite, pasteFromClipboard, resetWriteState]);
 
     React.useEffect(() => {

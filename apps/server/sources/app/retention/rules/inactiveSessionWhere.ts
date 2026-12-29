@@ -6,8 +6,7 @@ import type { Prisma } from '@prisma/client';
  * reading new messages, a stop, a restore from the trash), so `updatedAt` is when it was last used, and
  * `lastActiveAt` keeps a session that sat open in its terminal from counting as unused.
  *
- * Callers also skip sessions `activityCache.isSessionObservedActive` reports: a runner whose heartbeat is not
- * written yet. Both the inactive-session retention policy and the move of unused sessions to the trash read this.
+ * Both the inactive-session retention policy and the move of unused sessions to the trash read this.
  */
 export function inactiveSessionWhere(cutoff: Date) {
     return {

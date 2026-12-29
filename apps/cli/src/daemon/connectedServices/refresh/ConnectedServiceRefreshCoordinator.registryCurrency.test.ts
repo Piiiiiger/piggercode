@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildConnectedServiceCredentialRecord,
@@ -42,6 +46,16 @@ function activeRevision(
 }
 
 describe('ConnectedServiceRefreshCoordinator runtime-registry currency', () => {
+  let homeDir = '';
+
+  beforeEach(async () => {
+    homeDir = await mkdtemp(join(tmpdir(), 'happier-registry-currency-'));
+  });
+
+  afterEach(async () => {
+    await rm(homeDir, { recursive: true, force: true });
+  });
+
 
   it('keeps the previous session and execution-run revisions when refreshed credential distribution fails', async () => {
     const now = 2_000_000;
@@ -129,8 +143,9 @@ describe('ConnectedServiceRefreshCoordinator runtime-registry currency', () => {
       api,
       credentials,
       machineIdProvider: () => 'current-daemon',
-      activeServerDir: '/tmp/happier-registry-currency-failure-server',
-      baseDir: '/tmp/happier-registry-currency-failure',
+      activeServerDir: join(homeDir, 'server'),
+      baseDir: join(homeDir, 'materialized'),
+      processEnv: { HOME: homeDir },
       refreshWindowMs: 60_000,
       refreshLeaseMs: 30_000,
       leaseContentionWaitMaxMs: 100,
@@ -250,8 +265,9 @@ describe('ConnectedServiceRefreshCoordinator runtime-registry currency', () => {
       api,
       credentials,
       machineIdProvider: () => 'current-daemon',
-      activeServerDir: '/tmp/happier-registry-currency-group-unavailable-server',
-      baseDir: '/tmp/happier-registry-currency-group-unavailable',
+      activeServerDir: join(homeDir, 'server'),
+      baseDir: join(homeDir, 'materialized'),
+      processEnv: { HOME: homeDir },
       refreshWindowMs: 60_000,
       refreshLeaseMs: 30_000,
       leaseContentionWaitMaxMs: 100,
@@ -325,8 +341,9 @@ describe('ConnectedServiceRefreshCoordinator runtime-registry currency', () => {
       api: {} as ApiClient,
       credentials: { token: 'happy-token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(9) } },
       machineIdProvider: () => 'current-daemon',
-      activeServerDir: '/tmp/happier-registry-currency-server',
-      baseDir: '/tmp/happier-registry-currency',
+      activeServerDir: join(homeDir, 'server'),
+      baseDir: join(homeDir, 'materialized'),
+      processEnv: { HOME: homeDir },
       refreshWindowMs: 60_000,
       refreshLeaseMs: 30_000,
       now: () => 3_000_000,

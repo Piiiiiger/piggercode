@@ -71,14 +71,11 @@ export async function withRetry<T>(
     onRetry?: (attempt: number, error: Error) => void;
   },
 ): Promise<T> {
-  let failuresSoFar = 0;
-
   const backoff = createBackoff({
     minDelay: options.baseDelayMs,
     maxDelay: options.maxDelayMs,
     maxFailureCount: options.maxAttempts,
     onError: (e: unknown, failuresCount: number) => {
-      failuresSoFar = failuresCount;
       const error =
         e instanceof Error
           ? e

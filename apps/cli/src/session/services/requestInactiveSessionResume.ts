@@ -9,6 +9,7 @@ import { DEFAULT_SESSION_WEBHOOK_TIMEOUT_MS } from '@/daemon/spawn/waitForSessio
 import type { Credentials } from '@/persistence';
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 import { callMachineRpc } from '@/session/transport/rpc/machineRpc';
+import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 import { awaitSpawnedSessionId, readSpawnSessionNonceResolution } from './awaitSpawnedSessionId';
 import { requireTerminalSessionMachine } from './spawn/requireTerminalSessionMachine';
 
@@ -42,6 +43,8 @@ function buildMachineResumeRequest(
     directory: options.directory,
     // Every session is its agent's terminal. A service from before that was so opens one only when told to.
     nativeTerminal: true,
+    // Has the service look for newer account settings before the start, as it does for the app; 0 when none were read here.
+    accountSettingsVersionHint: getActiveAccountSettingsSnapshot()?.settingsVersion ?? 0,
     backendTarget: options.backendTarget,
     spawnNonce,
     ...(options.resume ? { resume: options.resume } : {}),

@@ -32,6 +32,8 @@ import {
   parseSessionConnectedServiceMaterializationIdentityJson,
 } from '@/agent/runtime/sessionConnectedServiceMaterializationIdentityEnv';
 
+import { withoutOneShotStartFields } from './sessionReopenOptions';
+
 type SnapshotValue<T extends string> = Readonly<{ value: T; updatedAt: number }>;
 
 export type SessionRuntimeSnapshot = Readonly<{
@@ -328,21 +330,9 @@ function applySnapshotToSpawnOptions(
   options: SpawnSessionOptions,
   snapshot: SessionRuntimeSnapshot,
 ): SpawnSessionOptions {
-  // The snapshot's spawn options are the DURABLE respawn/resume identity (persisted as tracked
-  // spawn options and replayed by crash/auth respawns). One-shot delivery fields from a single
-  // resume RPC must not survive into it: a stale `initialTranscriptAfterSeq` makes every later
-  // respawn replay already-processed user messages through the explicit startup catch-up
-  // (incident: session cmq7pyqkj, 2026-06-12); stale prompts/attach payloads are equally
-  // single-use.
-  const {
-    initialTranscriptAfterSeq: _initialTranscriptAfterSeq,
-    executionAuthorization: _executionAuthorization,
-    pendingFirstInput: _pendingFirstInput,
-    existingSessionAttachPayload: _existingSessionAttachPayload,
-    resume: _resume,
-    ...durableOptions
-  } = options;
-  const next: SpawnSessionOptions = { ...durableOptions };
+  // The daemon keeps these options as the session's own and starts it again with them, so nothing that was meant for
+  // this one start may stay in them.
+  const next: SpawnSessionOptions = { ...withoutOneShotStartFields(options) };
 
   if (snapshot.connectedServices) {
     next.connectedServices = snapshot.connectedServices;

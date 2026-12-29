@@ -269,7 +269,6 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             });
             return {
                 label,
-                authSource: 'connected' as const,
                 count: agyAccounts.length,
                 stabilityKey,
             };
@@ -301,7 +300,6 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             });
             return {
                 label,
-                authSource: 'connected' as const,
                 count: selectableTerminalProfiles.length,
                 stabilityKey,
             };
@@ -356,7 +354,7 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
                     const subtitleParts = [
                         disambiguator,
                         prioBadge,
-                        pct ? `${pct} remaining` : null,
+                        pct ? t('connectedServices.quota.remaining', { percent: pct }) : null,
                     ].filter(Boolean);
                     const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined;
                     options.push({
@@ -488,7 +486,6 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         return createConnectedServicesAuthActionChip({
             label: chipData.label,
             stabilityKey: chipData.stabilityKey,
-            authSource: chipData.authSource,
             connectedCount: chipData.count,
             popoverContent,
             maxHeightCap: 480,

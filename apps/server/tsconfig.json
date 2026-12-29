@@ -74,5 +74,5 @@
       ]
     }
   },
-  "include": ["sources/**/*"]
+  "include": ["sources/**/*", "scripts/**/*"]
 }

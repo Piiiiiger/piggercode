@@ -135,20 +135,9 @@ export const MentionRefV1Schema = z.object({
 
 export type MentionRefV1 = z.infer<typeof MentionRefV1Schema>;
 
-/**
- * The two directions of a built-in kind's reference, so no consumer has to know which
- * `<scheme>` belongs to which kind. `readMentionRefOpaqueForKindV1` returns `null` when the
- * scheme does not match the kind asked for, which is what keeps a mismatched or unknown
- * reference from being reinterpreted as a known kind (INV-4).
- */
+/** Builds a built-in kind's reference, so no consumer has to know which `<scheme>` belongs to which kind. */
 export function buildMentionRefForKindV1(kind: BuiltInMentionKindV1, opaque: string): string {
   return buildMentionRefV1(MENTION_REF_SCHEME_V1[kind], opaque);
-}
-
-export function readMentionRefOpaqueForKindV1(kind: BuiltInMentionKindV1, ref: string): string | null {
-  const parsed = parseMentionRefV1(ref);
-  if (!parsed || parsed.scheme !== MENTION_REF_SCHEME_V1[kind]) return null;
-  return parsed.opaque;
 }
 
 /**

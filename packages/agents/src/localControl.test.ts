@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   getAgentLocalControlCapability,
   getAgentLocalControlCapabilityForSession,
-  usesProviderAttachForLocalControl,
 } from './localControl';
 
 describe('agent local control capability', () => {
@@ -14,7 +13,6 @@ describe('agent local control capability', () => {
       topology: 'exclusive',
       attachStrategy: 'tmux',
     });
-    expect(usesProviderAttachForLocalControl('claude')).toBe(false);
   });
 
   it('projects Codex local control from the persisted runtime kind', () => {

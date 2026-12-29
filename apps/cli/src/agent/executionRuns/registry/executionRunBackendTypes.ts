@@ -1,4 +1,4 @@
-import type { AgentBackend, McpServerConfig } from '@/agent/core/AgentBackend';
+import type { AgentBackend } from '@/agent/core/AgentBackend';
 import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 
@@ -23,7 +23,7 @@ export type ExecutionRunBackendStartContext = Readonly<{
 
 export type ExecutionRunBackendIsolation = Readonly<{
   env?: Record<string, string>;
-  settingsPath?: string;
+  workingDirectory?: string;
 }>;
 
 export type ExecutionRunBackendFactoryOptions = Readonly<{
@@ -39,8 +39,6 @@ export type ExecutionRunBackendFactoryOptions = Readonly<{
   permissionMode: string;
   sharedFolderReadOnly?: boolean;
   accountSettings?: Readonly<Record<string, unknown>> | null;
-  /** Lazily resolves the run's canonical, memoized Happier MCP server set. */
-  resolveMcpServers?: () => Promise<Record<string, McpServerConfig>>;
   permissionHandler: AcpPermissionHandler;
   start?: ExecutionRunBackendStartContext | null;
   isolation?: ExecutionRunBackendIsolation;

@@ -35,27 +35,6 @@ function makeColors(keyword: string) {
     };
 }
 
-function makeHighlighter() {
-    return {
-        loadLanguage: async () => {},
-        codeToTokens: (code: string, options: any) => {
-            shikiMockState.codeToTokensCalls.push({ code, options });
-            return {
-                fg: '#111111',
-                tokens: [[{ content: String(options.theme), color: '#222222' }]],
-            };
-        },
-    };
-}
-
-function createDeferred<T>() {
-    let resolve!: (value: T) => void;
-    const promise = new Promise<T>((resolver) => {
-        resolve = resolver;
-    });
-    return { promise, resolve };
-}
-
 async function importFreshModule() {
     vi.resetModules();
     createHighlighterSpy.mockClear();
@@ -116,37 +95,6 @@ describe('shikiTokenizeLines dynamic theme cache', () => {
         await shikiTokenizeLines({ isDark: false, language: 'typescript', lines: ['const value = 9;'], colors: firstColors });
 
         expect(createHighlighterSpy).toHaveBeenCalledTimes(10);
-    });
-
-    it('does not cache an in-flight highlighter after its key is cleared', async () => {
-        const deferred = createDeferred<ReturnType<typeof makeHighlighter>>();
-        createHighlighterSpy.mockImplementationOnce(async () => await deferred.promise);
-        const {
-            clearShikiCacheForKey,
-            resolveHappierShikiThemeId,
-            shikiTokenizeLines,
-        } = await importFreshModule();
-        const colors = makeColors('#445566');
-        const oldKey = resolveHappierShikiThemeId({ isDark: false, colors });
-
-        const firstTokenize = shikiTokenizeLines({
-            isDark: false,
-            language: 'typescript',
-            lines: ['const value = 1;'],
-            colors,
-        });
-        clearShikiCacheForKey(oldKey);
-        deferred.resolve(makeHighlighter());
-        await firstTokenize;
-
-        await shikiTokenizeLines({
-            isDark: false,
-            language: 'typescript',
-            lines: ['const value = 2;'],
-            colors,
-        });
-
-        expect(createHighlighterSpy).toHaveBeenCalledTimes(2);
     });
 
     it('reuses tokenization results for identical code, language, and theme', async () => {

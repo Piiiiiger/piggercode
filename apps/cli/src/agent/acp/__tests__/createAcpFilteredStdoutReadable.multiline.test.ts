@@ -33,7 +33,6 @@ describe('createAcpFilteredStdoutReadable', () => {
     const transport: TransportHandler = {
       agentName: 'test',
       getInitTimeout: () => 0,
-      getToolPatterns: () => [],
       filterStdoutLine: (line: string) => {
         const trimmed = line.trim();
         if (!trimmed) return null;

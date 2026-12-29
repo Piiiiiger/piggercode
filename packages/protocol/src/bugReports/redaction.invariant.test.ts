@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { redactBackgroundCommand } from '../activity/backgroundTask/backgroundTaskRedaction.js';
 import { redactBugReportSensitiveText } from './redaction.js';
 
 /**
@@ -22,7 +21,7 @@ import { redactBugReportSensitiveText } from './redaction.js';
  * by. Marker presence is never a pass condition.
  */
 
-/** First eight characters of each needle: survives label truncation, still unmistakable. */
+/** First eight characters of each needle: enough to recognise what is left of it. */
 const NEEDLE_TRACES = ['zVq7Ky3T', 'Qm4Rt8Lp', 'Hd5Wc1Bz'] as const;
 const [FIRST, SECOND, THIRD] = ['zVq7Ky3TmXw9', 'Qm4Rt8Lp2Ns6', 'Hd5Wc1Bz7Yx3'] as const;
 
@@ -118,10 +117,6 @@ function tracesOn(line: string): readonly string[] {
   return NEEDLE_TRACES.filter((trace) => line.includes(trace));
 }
 
-function label(command: string): string {
-  return redactBackgroundCommand({ command, collapseAbsolutePath: (absolutePath) => absolutePath });
-}
-
 /**
  * The one shape where a needle can still outlive the marker, and why it is not a same-line
  * violation: the header sits inside a shell argument whose quote is *inferred* from the line, and
@@ -144,15 +139,11 @@ describe('redaction invariant — a marker never stands beside surviving credent
   it('holds for every generated (introducer × secret × trailing context) composition', () => {
     const violations: string[] = [];
     for (const { id, input } of compositions()) {
-      for (const [surface, output] of [
-        ['bug-report', redactBugReportSensitiveText(input)],
-        ['label', label(input)],
-      ] as const) {
-        for (const line of markerLines(output)) {
-          const survivors = tracesOn(line);
-          if (survivors.length > 0) {
-            violations.push(`${surface} · ${id}\n  in : ${JSON.stringify(input)}\n  out: ${JSON.stringify(output)}\n  survived: ${survivors.join(', ')}`);
-          }
+      const output = redactBugReportSensitiveText(input);
+      for (const line of markerLines(output)) {
+        const survivors = tracesOn(line);
+        if (survivors.length > 0) {
+          violations.push(`${id}\n  in : ${JSON.stringify(input)}\n  out: ${JSON.stringify(output)}\n  survived: ${survivors.join(', ')}`);
         }
       }
     }
@@ -165,15 +156,11 @@ describe('redaction invariant — a marker never stands beside surviving credent
     const violations: string[] = [];
     for (const { id, input } of compositions()) {
       if (CROSS_LINE_RESIDUAL.test(id)) continue;
-      for (const [surface, output] of [
-        ['bug-report', redactBugReportSensitiveText(input)],
-        ['label', label(input)],
-      ] as const) {
-        if (!output.includes('[REDACTED]')) continue;
-        const survivors = tracesOn(output);
-        if (survivors.length > 0) {
-          violations.push(`${surface} · ${id}\n  in : ${JSON.stringify(input)}\n  out: ${JSON.stringify(output)}\n  survived: ${survivors.join(', ')}`);
-        }
+      const output = redactBugReportSensitiveText(input);
+      if (!output.includes('[REDACTED]')) continue;
+      const survivors = tracesOn(output);
+      if (survivors.length > 0) {
+        violations.push(`${id}\n  in : ${JSON.stringify(input)}\n  out: ${JSON.stringify(output)}\n  survived: ${survivors.join(', ')}`);
       }
     }
     expect(violations, `\n${violations.join('\n')}\n`).toEqual([]);

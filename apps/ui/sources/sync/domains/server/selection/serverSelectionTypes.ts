@@ -54,11 +54,6 @@ export type EffectiveServerSelection = Readonly<{
     presentation: ServerSelectionPresentation;
 }>;
 
-export type NewSessionServerTargeting = Readonly<{
-    allowedServerIds: string[];
-    pickerEnabled: boolean;
-}>;
-
 export type ResolvedNewSessionServerTarget = Readonly<{
     targetServerId: string | null;
     rejectedRequestedServerId: string | null;

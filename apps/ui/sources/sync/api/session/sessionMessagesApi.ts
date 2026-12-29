@@ -68,11 +68,3 @@ export function parseSessionMessagesResponseJson(json: unknown): ApiSessionMessa
     }
     return parsed.data;
 }
-
-export async function fetchSessionMessagesPage(params: Readonly<{
-    request: (path: string) => Promise<Response>;
-    path: string;
-}>): Promise<ApiSessionMessagesResponse> {
-    const response = await params.request(params.path);
-    return parseSessionMessagesResponseJson(await response.json());
-}

@@ -20,9 +20,6 @@ export type SystemTaskRunState = Readonly<{
     result: SystemTaskResult | null;
 }>;
 
-export type SystemTaskStatus = SystemTaskRunStatus;
-export type SystemTaskSnapshot = SystemTaskRunState;
-
 export type SystemTaskBridgeListenerSet = Readonly<{
     onEvent: (payload: unknown) => void;
     onResult: (payload: unknown) => void;

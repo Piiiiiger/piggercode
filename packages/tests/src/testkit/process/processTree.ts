@@ -25,16 +25,6 @@ function tryKillPid(pid: number, signal: NodeJS.Signals): boolean {
   }
 }
 
-function tryKillGroup(pid: number, signal: NodeJS.Signals): boolean {
-  try {
-    process.kill(-pid, signal);
-    return true;
-  } catch (error: any) {
-    if (error?.code === 'ESRCH') return true;
-    return false;
-  }
-}
-
 function taskkillTree(pid: number): boolean {
   const command = process.env.COMSPEC || 'cmd.exe';
   const result = spawnSync(command, ['/d', '/s', '/c', `taskkill /PID ${pid} /T /F`], {

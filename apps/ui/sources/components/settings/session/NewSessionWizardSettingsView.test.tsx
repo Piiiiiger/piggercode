@@ -62,7 +62,6 @@ describe('NewSessionWizardSettingsView', () => {
         expect(screen.findRowByTitle('Select AI Backend')).toBeTruthy();
         expect(screen.findRowByTitle('Select AI Model')).toBeTruthy();
         expect(screen.findRowByTitle('Select Machine')).toBeTruthy();
-        expect(screen.findRowByTitle('Select Working Directory')).toBeTruthy();
         expect(screen.findRowByTitle('Select Permission Mode')).toBeTruthy();
 
         const rows = screen.findAllByType('Item' as any).filter((item) => typeof item.props.testID === 'string');
@@ -72,7 +71,6 @@ describe('NewSessionWizardSettingsView', () => {
             ['settings-new-session-wizard-backends', 'Auto'],
             ['settings-new-session-wizard-models', 'Dropdown'],
             ['settings-new-session-wizard-machines', 'Auto'],
-            ['settings-new-session-wizard-paths', 'Auto'],
             ['settings-new-session-wizard-permissions', 'Auto'],
         ]);
 

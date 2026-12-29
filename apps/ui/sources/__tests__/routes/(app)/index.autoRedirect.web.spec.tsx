@@ -32,7 +32,6 @@ vi.mock('react-native-reanimated', async () => {
     return createReanimatedModuleMock();
 });
 vi.mock('react-native-typography', () => ({ iOSUIKit: { title3: {} } }));
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({ HomeHeaderNotAuth: () => null }));
 vi.mock('@/components/navigation/shell/MainView', () => ({ MainView: () => null }));
 vi.mock('@/components/ui/buttons/RoundButton', () => ({ RoundButton: () => null }));
 vi.mock('@/agents/registry/AgentIcon', async () => {
@@ -146,8 +145,6 @@ vi.mock('@/sync/api/capabilities/serverFeaturesClient', () => ({
 }));
 
 describe('/ (welcome) auto redirect on web', () => {
-    const testTimeoutMs = 60_000;
-
     afterEach(() => {
         standardCleanup();
     });

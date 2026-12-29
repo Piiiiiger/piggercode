@@ -13,18 +13,21 @@ vi.mock('@/backends/catalog', async (importOriginal) => {
   };
 });
 
+import packageJson from '../../package.json';
 import { dispatchCli } from './dispatch';
 
 describe('dispatchCli root help', () => {
   let output = captureConsoleText();
 
   beforeEach(() => {
+    process.exitCode = undefined;
     defaultHandlerSpy.mockClear();
     output.restore();
     output = captureConsoleText();
   });
 
   afterEach(() => {
+    process.exitCode = undefined;
     output.restore();
   });
 
@@ -63,6 +66,38 @@ describe('dispatchCli root help', () => {
       terminalRuntime: null,
     });
 
+    expect(defaultHandlerSpy).not.toHaveBeenCalled();
+  });
+
+  const run = async (line: string) => {
+    const args = line.split(' ');
+    await dispatchCli({ args, rawArgv: ['piggercode', ...args], terminalRuntime: null });
+    return output.lines.join('\n').replace(/\u001b\[[0-9;]*m/gu, '');
+  };
+
+  it.each([
+    ['server list --help', 'piggercode server - '],
+    ['capabilities --help', 'piggercode capabilities - '],
+    ['mcp servers unbind --binding-id b --help', 'piggercode mcp servers unbind'],
+    ['tools call --source piggercode --tool t --args-json {} --session-id s --help', 'piggercode tools - '],
+  ])('%s explains the command and does not run it', async (line, page) => {
+    expect(await run(line)).toContain(page);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it.each([
+    'auth', 'automation', 'capabilities', 'connect', 'doctor', 'install', 'machine', 'mcp', 'plugins', 'profiles',
+    'relay', 'self', 'server', 'statusline', 'tools',
+  ])('%s has a help page', async (command) => {
+    expect(await run(`${command} help`)).toMatch(new RegExp(`^(?:Usage: )?piggercode ${command}\\b`, 'mu'));
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('answers the words "help" and "version" like the flags', async () => {
+    expect(await run('help')).toContain('Run, watch and steer your coding agents');
+    expect(await run('help server')).toContain('piggercode server - ');
+    expect(await run('help plugins list --json --')).toContain('piggercode plugins');
+    expect((await run('version')).split('\n').at(-1)).toBe(packageJson.version);
     expect(defaultHandlerSpy).not.toHaveBeenCalled();
   });
 

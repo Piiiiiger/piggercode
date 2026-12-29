@@ -111,7 +111,6 @@ describe('an agent command typed in a terminal', () => {
     vi.stubEnv('PIGGERCODE_WEBAPP_URL', 'http://127.0.0.1:3000');
     vi.stubEnv('PIGGERCODE_SESSION_AUTOSTART_DAEMON', '');
     vi.stubEnv('PIGGERCODE_SESSION_REQUESTED_DIRECTORY', undefined);
-    vi.stubEnv('PIGGERCODE_STACK_INVOKED_CWD', undefined);
     reloadConfiguration();
     await writeCredentialsLegacy({ token: 'token-test', secret: new Uint8Array(32).fill(1) });
     serviceIsRunning();
@@ -215,6 +214,8 @@ describe('an agent command typed in a terminal', () => {
     [['agy', '--auth', 'cs:work'], 'account'],
     [['claude', '--agent-mode', 'plan', '--yolo'], 'permission'],
     [['--resume'], 'piggercode resume'],
+    [['uninstall', '--yes'], 'Unknown command "uninstall". See: piggercode --help'],
+    [['claude', 'uninstall'], 'Set it inside claude'],
   ])('refuses %j by name and starts nothing', async (args, named) => {
     expect(await refusal(...args)).toContain(named);
     expect(starts).toEqual([]);

@@ -2,7 +2,6 @@ import { connectedServiceUsageRequiresOrganizationId } from '@piggercode/protoco
 import type { ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
 import { readCredentialAccountIdentity } from '../quotas/coordinator/support';
-import { getConnectedAccountDescriptor } from '../descriptors/connectedAccountDescriptors';
 
 import type { ConnectedServiceRuntimeFailureClassification } from './types';
 

@@ -273,11 +273,6 @@ function createTrayItem(
             : signals?.lastMessageSubtitle ?? null,
         activityAtMs: isLiveActivity ? null : candidate.activityAtMs,
         expiresAtMs: candidate.expiresAtMs,
-        actions: {
-            open: true,
-            dismiss: true,
-            quickReply: true,
-        },
     };
 }
 

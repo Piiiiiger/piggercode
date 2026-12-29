@@ -1,10 +1,10 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { getServerFetchUrl } from '@/dev/testkit/mocks/serverFetch';
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { renderSettingsView } from '@/dev/testkit';
 import { storage } from '@/sync/domains/state/storageStore';
-import { profileDefaults } from '@/sync/domains/profiles/profile';
+import { profileDefaults, profileParse } from '@/sync/domains/profiles/profile';
 
 import {
     createAccountFeaturesResponse,
@@ -98,8 +98,8 @@ function createReachabilityProbeResponse(): { ok: true; status: 200; json: () =>
 describe('Settings → Account (encryption mode toggle)', () => {
     beforeEach(() => {
         settingMutableMock.values = {
-            analyticsOptOut: false,
-            crashReportsOptOut: false,
+            useMachinePickerSearch: false,
+            hideInactiveSessions: false,
             clientEncryptionRequirementV1: 'follow_account',
             clientEncryptionRequirementLocalV1: 'follow_account',
         };
@@ -162,7 +162,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
             login: vi.fn(),
         });
         storage.getState().applyProfile({ ...profileDefaults, linkedProviders: [], username: null });
-        storage.getState().replaceSettings({ analyticsOptOut: false } as any, 7);
+        storage.getState().replaceSettings({ useMachinePickerSearch: false } as any, 7);
 
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
             const url = getServerFetchUrl(input).pathname;
@@ -239,7 +239,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
         });
         storage.getState().applyProfile({ ...profileDefaults, linkedProviders: [], username: null });
         storage.getState().replaceSettings({
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
             clientEncryptionRequirementV1: 'follow_account',
             clientEncryptionRequirementLocalV1: 'follow_account',
         } as any, 7);
@@ -276,7 +276,12 @@ describe('Settings → Account (encryption mode toggle)', () => {
         }
     });
 
-    it('shows an error alert when updating account encryption mode fails', async () => {
+    it.each([
+        { refusal: { status: 404, body: { error: 'not-found' } }, reason: 'settingsAccount.encryptionErrors.notAllowed' },
+        { refusal: { status: 409, body: { error: 'version-mismatch', currentVersion: 8 } }, reason: 'settingsAccount.encryptionErrors.accountChanged' },
+        { refusal: { status: 400, body: { error: 'invalid-params' } }, reason: 'settingsAccount.encryptionErrors.relayOutdated' },
+        { refusal: { status: 400, body: { error: 'machines_require_upgrade' } }, reason: 'errors.errorCode' },
+    ])('says why the relay refused the switch ($refusal.body.error)', async ({ refusal, reason }) => {
         useFeatureEnabledMock.mockImplementation((featureId: string) => featureId === 'encryption.accountOptOut');
         useAuthMock.mockReturnValue({
             isAuthenticated: true,
@@ -285,7 +290,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
             login: vi.fn(),
         });
         storage.getState().applyProfile({ ...profileDefaults, linkedProviders: [], username: null });
-        storage.getState().replaceSettings({ analyticsOptOut: false } as any, 7);
+        storage.getState().replaceSettings({ useMachinePickerSearch: false } as any, 7);
 
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
             const url = getServerFetchUrl(input).pathname;
@@ -309,11 +314,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
                 };
             }
             if (url.endsWith('/v1/account/encryption/migrate') && method === 'POST') {
-                return {
-                    ok: false,
-                    status: 404,
-                    json: async () => ({ error: 'not-found' }),
-                };
+                return { ok: false, status: refusal.status, json: async () => refusal.body };
             }
             throw new Error(`Unexpected fetch: ${url} (${method})`);
         });
@@ -338,7 +339,68 @@ describe('Settings → Account (encryption mode toggle)', () => {
 
             expect(alertSpy).toHaveBeenCalledWith(
                 expect.any(String),
-                expect.stringContaining('Encryption opt-out is not enabled on this server'),
+                `settingsAccount.encryptionUpdateFailed\n\n${reason}`,
+            );
+        } finally {
+            await screen?.unmount();
+        }
+    });
+
+    it('says why the switch failed when the request could not even be made', async () => {
+        useFeatureEnabledMock.mockImplementation((featureId: string) => featureId === 'encryption.accountOptOut');
+        useAuthMock.mockReturnValue({
+            isAuthenticated: true,
+            credentials: { token: 't', secret: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+            logout: vi.fn(),
+            login: vi.fn(),
+        });
+        storage.getState().applyProfile(profileParse({
+            id: 'account',
+            connectedServicesV2: [{ serviceId: 'anthropic', profiles: [{ profileId: 'work', status: 'connected' }] }],
+        }));
+        storage.getState().replaceSettings({ useMachinePickerSearch: false } as any, 7);
+
+        const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = getServerFetchUrl(input).pathname;
+            const method = (init?.method ?? 'GET').toUpperCase();
+            if ((url.endsWith('/health') || url.endsWith('/v1/auth/ping')) && method === 'GET') {
+                return createReachabilityProbeResponse();
+            }
+            if (isFeaturesRequest(url)) {
+                return { ok: true, json: async () => createAccountFeaturesResponse({ encryptionAccountOptOutEnabled: true }) };
+            }
+            if (url.endsWith('/v1/account/encryption') && method === 'GET') {
+                return { ok: true, json: async () => ({ mode: 'e2ee', updatedAt: 1 }) };
+            }
+            if (url.endsWith('/v2/connect/anthropic/profiles/work/credential') && method === 'GET') {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        credentialRevision: 'csr_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                        sealed: { format: 'account_scoped_v1', ciphertext: 'sealed for another key' },
+                        metadata: { kind: 'token' },
+                    }),
+                };
+            }
+            throw new Error(`Unexpected fetch: ${url} (${method})`);
+        });
+        vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+
+        const { Modal } = await import('@/modal');
+        const alertSpy = vi.spyOn(Modal, 'alertAsync').mockResolvedValue();
+        const { default: AccountScreen } = await import('@/app/(app)/settings/account');
+
+        let screen: Awaited<ReturnType<typeof renderSettingsView>> | undefined;
+        try {
+            screen = await renderSettingsView(<AccountScreen />);
+            await act(async () => {});
+            await act(async () => {
+                await findEncryptionModeSwitch(screen!)?.props.onValueChange(false);
+            });
+
+            expect(alertSpy).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.stringMatching(/^settingsAccount\.encryptionUpdateFailed\n\n.*anthropic\/work/),
             );
         } finally {
             await screen?.unmount();
@@ -355,7 +417,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
             login: loginSpy,
         });
         storage.getState().applyProfile({ ...profileDefaults, linkedProviders: [], username: null });
-        storage.getState().replaceSettings({ analyticsOptOut: false } as any, 7);
+        storage.getState().replaceSettings({ useMachinePickerSearch: false } as any, 7);
 
         const { Modal } = await import('@/modal');
         const alertSpy = vi.spyOn(Modal, 'alertAsync').mockResolvedValue();
@@ -434,7 +496,7 @@ describe('Settings → Account (encryption mode toggle)', () => {
             login: loginSpy,
         });
         storage.getState().applyProfile({ ...profileDefaults, linkedProviders: [], username: null });
-        storage.getState().replaceSettings({ analyticsOptOut: false } as any, 7);
+        storage.getState().replaceSettings({ useMachinePickerSearch: false } as any, 7);
 
         const { Modal } = await import('@/modal');
         const alertSpy = vi.spyOn(Modal, 'alertAsync').mockResolvedValue();

@@ -341,28 +341,19 @@ describe('registerCommonHandlers capabilities', () => {
         const systemTasksData = expectCapabilityData(detectResult, 'tool.systemTasks');
         expect(systemTasksData).toEqual({
             available: true,
-            kinds: [
-                'remote.ssh.bootstrapMachine.v1',
-                'relay.runtime.installOrUpdate.v1',
-                'relay.runtime.start.v1',
-                'relay.runtime.status.v1',
-                'relay.runtime.stop.v1',
-            ],
+            kinds: ['remote.ssh.bootstrapMachine.v1'],
             methods: ['start', 'poll', 'respond'],
         });
 
+        // Without a relay the task ends before it reaches any other machine.
         const startResult = await call<CapabilitiesInvokeResponse, CapabilitiesInvokeRequest>(RPC_METHODS.CAPABILITIES_INVOKE, {
             id: 'tool.systemTasks',
             method: 'start',
             params: {
                 spec: {
                     protocolVersion: 1,
-                    kind: 'relay.runtime.status.v1',
-                    params: {
-                        target: { kind: 'local' },
-                        mode: 'user',
-                        channel: 'stable',
-                    },
+                    kind: 'remote.ssh.bootstrapMachine.v1',
+                    params: {},
                 },
             },
         });
@@ -373,16 +364,6 @@ describe('registerCommonHandlers capabilities', () => {
         const startedTaskId = String((startResult.result as { taskId?: unknown }).taskId ?? '');
         expect(startedTaskId).toMatch(/^system-task:/u);
 
-        const expectedStepIds = [
-            'relay.status.inspect',
-            'relay.status.health',
-        ];
-        type SystemTasksPollPayload = {
-            events: Array<{ stepId?: string }>;
-            pendingPrompt: unknown;
-            result: null | { ok: boolean; data?: Record<string, unknown> };
-        };
-        let payload: SystemTasksPollPayload | null = null;
         await vi.waitFor(async () => {
             const pollResult = await call<CapabilitiesInvokeResponse, CapabilitiesInvokeRequest>(RPC_METHODS.CAPABILITIES_INVOKE, {
                 id: 'tool.systemTasks',
@@ -392,21 +373,10 @@ describe('registerCommonHandlers capabilities', () => {
                     cursor: 0,
                 },
             });
-            expect(pollResult.ok).toBe(true);
-            if (!pollResult.ok) return;
-            payload = pollResult.result as SystemTasksPollPayload;
-            expect(payload.pendingPrompt).toBeNull();
-            const observedStepIds = payload.events
-                .map((event) => event.stepId)
-                .filter((stepId): stepId is string => typeof stepId === 'string');
-            expect(observedStepIds).toContain('relay.status.inspect');
-            expect(observedStepIds.every((stepId) => expectedStepIds.includes(stepId))).toBe(true);
+            expect(pollResult).toMatchObject({
+                ok: true,
+                result: { pendingPrompt: null, result: { ok: false, error: { code: 'invalid_params' } } },
+            });
         }, { timeout: 5_000, interval: 50 });
-
-        expect(payload).not.toBeNull();
-        const finalResult = (payload as SystemTasksPollPayload | null)?.result;
-        if (finalResult) {
-            expect(finalResult.ok).toBe(true);
-        }
     });
 });

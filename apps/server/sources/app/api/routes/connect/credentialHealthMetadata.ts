@@ -40,11 +40,6 @@ export function withCredentialHealth<TMetadata extends object>(
     return { ...metadata, health } as Prisma.InputJsonValue;
 }
 
-export function withoutCredentialHealth<TMetadata extends object>(metadata: TMetadata): Prisma.InputJsonValue {
-    const { health: _health, ...rest } = metadata as TMetadata & { health?: unknown };
-    return rest as Prisma.InputJsonValue;
-}
-
 function changedStableIdentity(existing: string | null | undefined, incoming: string | null | undefined): boolean {
     return Boolean(existing && incoming && existing !== incoming);
 }

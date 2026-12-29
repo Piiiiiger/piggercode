@@ -5,6 +5,7 @@ import { appendFile, rename, rm, stat } from 'node:fs/promises';
 import { expandHomeDirPath } from '@piggercode/cli-common/providers';
 import { resolveWindowsCommandInvocation } from '@piggercode/cli-common/process';
 
+import { isolateCodexRuntimeAuthEnv } from '../../connectedServices/isolateCodexRuntimeAuthEnv';
 import { resolveCodexCliInvocation } from '../../utils/resolveCodexCliInvocation';
 import { withCodexNativeStartupLock } from '../../utils/withCodexNativeStartupLock';
 import { appendCodexCliConfigOverridesArgs } from '../../utils/appendCodexCliConfigOverridesArgs';
@@ -313,7 +314,7 @@ function resolveRequestTimeoutMs(defaultTimeoutMs: number | null, options?: Code
 
 export function sanitizeCodexAppServerEnv(processEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     return {
-        ...processEnv,
+        ...isolateCodexRuntimeAuthEnv(processEnv),
         CODEX_THREAD_ID: undefined,
         CODEX_INTERNAL_ORIGINATOR_OVERRIDE: undefined,
         PIGGERCODE_CODEX_APP_SERVER_RPC_LOG_PATH: undefined,

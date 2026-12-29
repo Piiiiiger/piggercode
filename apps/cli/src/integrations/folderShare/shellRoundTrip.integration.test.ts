@@ -7,6 +7,8 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hasCommand, skipWithout } from '@/testkit/machineNeeds';
+
 import { ensureComputerShellFiles, openShellLink } from './shellLink';
 import { runSharedFolderShellServe, shellSocketPath } from './shellServe';
 
@@ -16,15 +18,20 @@ import { runSharedFolderShellServe, shellSocketPath } from './shellServe';
  * `ssh <server> shell` would be, and socat as the ProxyCommand where `piggercode … connect` would be.
  */
 const SSHD = '/usr/sbin/sshd';
-const hasTools = (() => {
+const hasSshd = (() => {
   try {
     accessSync(SSHD, constants.X_OK);
+    return true;
   } catch {
     return false;
   }
-  const found = (command: string) => spawnSync('sh', ['-c', `command -v ${command}`]).status === 0;
-  return found('ssh') && found('ssh-keygen') && found('socat');
 })();
+const cannotRunHere = process.platform === 'win32' || skipWithout({
+  sshd: hasSshd,
+  ssh: hasCommand('ssh'),
+  'ssh-keygen': hasCommand('ssh-keygen'),
+  socat: hasCommand('socat'),
+});
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -42,7 +49,7 @@ function runSsh(configPath: string, label: string, command: string): Promise<{ c
   });
 }
 
-describe.skipIf(!hasTools)('ssh <computer> through a spare shared-folder connection', () => {
+describe.skipIf(cannotRunHere)('ssh <computer> through a spare shared-folder connection', () => {
   it('runs each command over its own spare with the real ssh and sshd, and stops once consent is withdrawn', async () => {
     const root = mkdtempSync(join(tmpdir(), 'pc-shell-e2e-'));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));

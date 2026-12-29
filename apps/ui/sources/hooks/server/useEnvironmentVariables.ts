@@ -5,9 +5,6 @@ import {
     parseEnvironmentVariableShellFallbackOutput,
 } from './environmentVariableShellFallback';
 
-// Re-export pure utility functions from envVarUtils for backwards compatibility
-export { resolveEnvVarSubstitution, extractEnvVarReferences } from './envVarUtils';
-
 const SECRET_NAME_REGEX = /TOKEN|KEY|SECRET|AUTH|PASS|PASSWORD|COOKIE/i;
 
 interface EnvironmentVariables {

@@ -6,10 +6,8 @@ import {
 } from './permissionProfile';
 
 describe('permissionProfile', () => {
-    it('maps PiggerCode read-only mode to the Codex built-in read-only permission profile', () => {
-        expect(buildCodexAppServerPermissionsParams({ permissionMode: 'read-only' })).toEqual({
-            permissions: { type: 'profile', id: ':read-only' },
-        });
+    it('leaves the permissions of a run that only looks to the request for its thread', () => {
+        expect(() => buildCodexAppServerPermissionsParams({ permissionMode: 'read-only' })).toThrow();
     });
 
     it('maps workspace write modes to the Codex workspace profile', () => {
@@ -35,19 +33,6 @@ describe('permissionProfile', () => {
     });
 
     it('keeps legacy thread and turn params separate from native permissions params', () => {
-        expect(buildCodexAppServerLegacyPermissionParams({
-            permissionMode: 'read-only',
-            directory: '/repo',
-            target: 'turn',
-        })).toEqual({
-            approvalPolicy: 'never',
-            sandboxPolicy: {
-                type: 'readOnly',
-                access: { type: 'fullAccess' },
-                networkAccess: true,
-            },
-        });
-
         expect(buildCodexAppServerLegacyPermissionParams({
             permissionMode: 'acceptEdits',
             directory: '/repo',

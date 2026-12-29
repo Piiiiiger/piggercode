@@ -1,5 +1,4 @@
-import * as React from 'react';
-import { Platform, Pressable } from 'react-native';
+import { Pressable } from 'react-native';
 
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';
 import type { AgentInputPopoverContent } from '@/components/sessions/agentInput/components/AgentInputContentPopover';
@@ -8,25 +7,19 @@ import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeFor
 import { Icon } from '@/components/ui/icons/Icon';
 import { AGENT_INPUT_CHIP_ICON_SIZE_PX, AGENT_INPUT_CHIP_ICON_STYLE, AGENT_INPUT_MENU_ICON_SIZE_PX } from './agentInputChipIconMetrics';
 
+const CHIP_KEY = 'new-session-connected-services-auth';
+
 export function createConnectedServicesAuthActionChip(params: Readonly<{
-    key?: string;
-    testID?: string;
-    stabilityKey?: string;
+    stabilityKey: string;
     label: string;
-    authSource?: 'native' | 'connected';
     connectedCount: number;
     popoverContent: AgentInputPopoverContent;
-    maxHeightCap?: number;
-    maxWidthCap?: number;
+    maxHeightCap: number;
+    maxWidthCap: number;
 }>): AgentInputExtraActionChip {
-    const testID = params.testID ?? 'new-session-connected-services-auth-chip';
-    const webStateProps = Platform.OS === 'web' && params.authSource
-        ? ({ dataSet: { authSource: params.authSource } } as const)
-        : undefined;
-
     return {
-        key: params.key ?? 'new-session-connected-services-auth',
-        ...(params.stabilityKey ? { stabilityKey: params.stabilityKey } : {}),
+        key: CHIP_KEY,
+        stabilityKey: params.stabilityKey,
         controlId: 'connectedServices',
         collapsedContentPopover: {
             title: params.label,
@@ -41,9 +34,8 @@ export function createConnectedServicesAuthActionChip(params: Readonly<{
         render: ({ chipStyle, iconColor, showLabel, textStyle, countTextStyle, chipAnchorRef, toggleCollapsedPopover }) => (
             <Pressable
                 ref={chipAnchorRef}
-                testID={testID}
-                {...webStateProps}
-                onPress={() => toggleCollapsedPopover?.(params.key ?? 'new-session-connected-services-auth')}
+                testID="new-session-connected-services-auth-chip"
+                onPress={() => toggleCollapsedPopover?.(CHIP_KEY)}
                 hitSlop={{ top: 5, bottom: 10, left: 0, right: 0 }}
                 style={(pressed) => chipStyle(pressed.pressed)}
             >

@@ -11,8 +11,6 @@ export const ChangeEntrySchema = z.object({
   hint: z.unknown().nullable().optional(),
 });
 
-export type ChangeEntry = z.infer<typeof ChangeEntrySchema>;
-
 export const ChangesResponseSchema = z.object({
   changes: z.array(ChangeEntrySchema),
   nextCursor: z.number().int().min(0),
@@ -24,8 +22,6 @@ export const CursorGoneErrorSchema = z.object({
   error: z.literal('cursor-gone'),
   currentCursor: z.number().int().min(0),
 });
-
-export type CursorGoneError = z.infer<typeof CursorGoneErrorSchema>;
 
 export async function fetchChangesAccountId(opts: { token: string; signal?: AbortSignal }): Promise<string> {
   const serverUrl = resolveServerHttpBaseUrl();

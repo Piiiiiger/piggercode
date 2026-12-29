@@ -52,7 +52,7 @@ export function resolveCliRuntimeRootPathFromModuleUrl(moduleUrl: string): strin
   }
 }
 
-export function resolveCliRuntimeRootPath(
+function resolveCliRuntimeRootPath(
   execPath: string = process.execPath,
   moduleUrl: string = import.meta.url,
 ): string {

@@ -21,18 +21,13 @@ export function resolveDirectBrowseSourceOptions(params: Readonly<{
     })];
 }
 
-/**
- * Providers offered in the link/open browse list. A resume-only browse source produces a vendor
- * resume id and nothing else, so it is deliberately excluded: linking it would promise takeover,
- * following and a readable transcript that the source cannot deliver.
- */
+/** Providers offered in the link/open browse list. */
 export function listDirectBrowseProviderIds(): DirectSessionsProviderId[] {
     return AGENT_IDS
         .filter((agentId) => (
             isAgentOffered(agentId)
             && getAgentCore(agentId).sessionStorage.direct === true
             && typeof getAgentBehavior(agentId).directSessions?.browse?.getSourceOptions === 'function'
-            && getAgentBehavior(agentId).directSessions?.browse?.resumeOnly !== true
         ))
         .sort((a, b) => {
             const orderA = getAgentBehavior(a).directSessions?.browse?.order ?? Number.MAX_SAFE_INTEGER;

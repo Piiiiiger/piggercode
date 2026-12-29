@@ -13,7 +13,7 @@ import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi
 import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 
 /**
- * R11 visual QA of the desktop setup surface: the real app on the fake Tauri shell, its system
+ * Pictures of the desktop setup surface for a look by eye: the real app on the fake Tauri shell, its system
  * tasks answered by a scripted hsetup (`scriptedHsetup.mjs`, driven by a scenario file), so every
  * state is the real lifecycle presenting real facts over the real Home. Desktop width, light and
  * dark. Screenshots land in `PIGGERCODE_E2E_SETUP_SCREENS_DIR` (default: the run dir).
@@ -24,7 +24,7 @@ const scriptedHsetup = join(dirname(fileURLToPath(import.meta.url)), '../../src/
 
 type Scenario = Readonly<{ relayUrl: string; status: 'hold' | 'unconfigured' | 'otherAccount'; setup: 'hold' | 'fail' }>;
 
-test.describe('ui e2e: desktop setup veil screens (R11)', () => {
+test.describe('ui e2e: desktop setup veil screens', () => {
     test.describe.configure({ mode: 'serial' });
 
     const suiteDir = run.testDir('setup-screens-suite');
@@ -43,7 +43,7 @@ test.describe('ui e2e: desktop setup veil screens (R11)', () => {
             ...process.env,
             EXPO_PUBLIC_DEBUG: '1',
             EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: `e2e-setup-screens-${run.runId}`,
-            PIGGERCODE_E2E_UI_WEB_MODE: process.env.PIGGERCODE_E2E_UI_WEB_MODE ?? 'metro',
+            PIGGERCODE_E2E_UI_WEB_MODE: 'export',
             PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS: process.env.PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS ?? '480000',
         };
         test.setTimeout(resolveUiWebBeforeAllTimeoutMs(uiWebEnv));

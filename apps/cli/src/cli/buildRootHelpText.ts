@@ -20,8 +20,8 @@ export function buildRootHelpText(): string {
   const helpEntries = listRootHelpCommands();
   const usage = helpFormatter.renderRows(
     helpEntries.map((entry) => ({
-      label: entry.rootHelpLabel ?? '',
-      description: entry.rootHelpDescription ?? '',
+      label: entry.rootHelpLabel,
+      description: entry.rootHelpDescription,
       ...(entry.rootHelpDetail ? { detail: entry.rootHelpDetail } : {}),
     })),
     { labelWidth: HELP_LABEL_WIDTH },

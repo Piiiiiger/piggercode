@@ -243,8 +243,6 @@ test.describe('ui e2e: directory path browser reuse', () => {
         EXPO_PUBLIC_DEBUG: '1',
         EXPO_PUBLIC_HAPPY_SERVER_URL: server?.baseUrl ?? '',
         EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: `e2e-${run.runId}`,
-        PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: `path-browser-directory-inputs-${run.runId}`,
-        PIGGERCODE_E2E_EXPO_CLEAR: '1',
         PIGGERCODE_E2E_UI_WEB_EXPORT_TIMEOUT_MS: '900000',
         PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS: process.env.PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS ?? '480000',
         // This suite exercises the shared path-browser contract; the Metro dev server adds
@@ -268,7 +266,6 @@ test.describe('ui e2e: directory path browser reuse', () => {
             testDir: suiteDir,
             env: {
                 ...uiWebEnv,
-                EXPO_PUBLIC_PIGGERCODE_MACHINE_ONLINE_GRACE_MS: '300000',
                 EXPO_PUBLIC_HAPPY_SERVER_URL: server.baseUrl,
             },
         });
@@ -303,9 +300,6 @@ test.describe('ui e2e: directory path browser reuse', () => {
         await ensureNewSessionBackendIsReady(page);
         await openPathBrowserFromNewSession(page);
         const selectedPath = await selectDirectoryFromPathBrowser(page);
-        // Phase 11 SelectionList migration: the legacy `path-selector-input` testID
-        // was deleted with `PathSelector.tsx`; the migrated `PathSelectionList`
-        // surface mounts its input under `path-selection-list:header:input`.
         const pathSelectionInput = page.getByTestId('path-selection-list:header:input');
         if (await pathSelectionInput.count()) {
             await expect(pathSelectionInput).toHaveValue(selectedPath, { timeout: 30_000 });

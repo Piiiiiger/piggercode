@@ -170,7 +170,7 @@ vi.mock('@/components/sessions/new/hooks/useNewSessionScreenModel', () => ({
             profiles: null,
             agent: null,
             machine: null,
-            footer: null,
+            footer: { isCreating: false },
         },
     }),
 }));

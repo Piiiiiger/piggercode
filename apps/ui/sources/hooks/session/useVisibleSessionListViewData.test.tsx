@@ -90,7 +90,6 @@ const sourceData = vi.hoisted(() => ({
     sessionFolderAssignmentSubscriptions: 0,
     settingMutableKeys: [] as string[],
     fetchAndApplySessionFolderAssignments: vi.fn(async () => undefined),
-    deprecatedFetchAndApplySessionFolderAssignments: vi.fn(async () => undefined),
     getCredentialsForServerUrl: vi.fn(async () => ({ token: 'token-a', secret: 'secret-a' })),
 }));
 
@@ -110,10 +109,6 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
             useOpenApprovalSessionIds: () => {
                 sourceData.openApprovalSessionIdCalls += 1;
                 return sourceData.openApprovalSessionIds;
-            },
-            useSessionFolderAssignmentsBySessionKey: () => {
-                sourceData.sessionFolderAssignmentSubscriptions += 1;
-                return sourceData.sessionFolderAssignmentsBySessionKey;
             },
             useSessionOrganizationProjection: () => sourceData.sessionOrganizationProjection,
             useSetting: (key: string) => {
@@ -158,10 +153,6 @@ vi.mock('@/auth/storage/tokenStorage', () => ({
 
 vi.mock('@/sync/ops/sessionOrganization', () => ({
     fetchAndApplySessionFolderAssignments: sourceData.fetchAndApplySessionFolderAssignments,
-}));
-
-vi.mock('@/sync/ops/sessionFolders', () => ({
-    fetchAndApplySessionFolderAssignments: sourceData.deprecatedFetchAndApplySessionFolderAssignments,
 }));
 
 vi.mock('@/sync/store/hooks', async (importOriginal) => {
@@ -225,7 +216,6 @@ describe('useVisibleSessionListViewData', () => {
         sourceData.sessionFolderAssignmentSubscriptions = 0;
         sourceData.settingMutableKeys = [];
         sourceData.fetchAndApplySessionFolderAssignments.mockClear();
-        sourceData.deprecatedFetchAndApplySessionFolderAssignments.mockClear();
         sourceData.getCredentialsForServerUrl.mockClear();
         vi.useRealTimers();
         syncPerformanceTelemetry.configure({ enabled: false });
@@ -830,51 +820,6 @@ describe('useVisibleSessionListViewData', () => {
         await hook.unmount();
     });
 
-    it('does not compute hidden-session availability when the sidebar list is not empty', async () => {
-        sourceData.hideInactiveSessions = true;
-        sourceData.activeData = [
-            {
-                type: 'header',
-                title: 'Today',
-                headerKind: 'date',
-                groupKey: 'server:server-a:day:2026-05-04',
-                serverId: 'server-a',
-            },
-            {
-                type: 'session',
-                session: makeRenderableSession('session-active', { active: true }),
-                section: 'active',
-                groupKey: 'server:server-a:day:2026-05-04',
-                groupKind: 'date',
-                serverId: 'server-a',
-            },
-            {
-                type: 'session',
-                session: makeRenderableSession('session-inactive'),
-                section: 'inactive',
-                groupKey: 'server:server-a:day:2026-05-04',
-                groupKind: 'date',
-                serverId: 'server-a',
-            },
-        ];
-        syncPerformanceTelemetry.configure({
-            enabled: true,
-            slowThresholdMs: 1_000_000,
-            flushIntervalMs: 60_000,
-        });
-        syncPerformanceTelemetry.reset();
-
-        const { useHasHiddenInactiveSessions } = await import('./useVisibleSessionListViewData');
-        const hook = await renderHook(() => useHasHiddenInactiveSessions());
-
-        expect(hook.getCurrent()).toBe(false);
-        const visibleComputeEvent = syncPerformanceTelemetry.snapshot().events.find((event) =>
-            event.name === 'sync.sessions.list.visible.compute',
-        );
-        expect(visibleComputeEvent?.count).toBe(1);
-        await hook.unmount();
-    });
-
     it('does not fetch synced folder assignments for the Direct storage filter', async () => {
         sourceData.sessionFoldersEnabled = true;
         sourceData.sessionFolderViewModeV1 = 'tree';
@@ -1031,7 +976,6 @@ describe('useVisibleSessionListViewData', () => {
                 fetchPolicy: 'missing',
             }));
         });
-        expect(sourceData.deprecatedFetchAndApplySessionFolderAssignments).not.toHaveBeenCalled();
         await hook.unmount();
     });
 

@@ -1,7 +1,3 @@
-export type SessionControlJsonEnvelope =
-  | Readonly<{ v: 1; ok: true; kind: string; data: unknown }>
-  | Readonly<{ v: 1; ok: false; kind: string; error: unknown }>;
-
 export function wantsJson(argv: readonly string[]): boolean {
   return argv.includes('--json');
 }

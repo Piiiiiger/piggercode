@@ -8,7 +8,6 @@ import type { PendingMessage } from '@/sync/domains/state/storageTypes';
 import {
     enqueuePendingMessageV2,
     fetchAndApplyPendingMessagesV2,
-    updatePendingRequestedActionV2,
 } from './pendingQueueV2';
 import {
     buildSession,
@@ -250,130 +249,6 @@ describe('pending snapshot re-addition after a committed twin', () => {
         await Promise.all([first, second]);
 
         expect(publishedLocalIds()).toEqual([ACCEPTED_LOCAL_ID]);
-    });
-
-
-    it('keeps a localId accepted in flight when a requested-action PATCH invalidates the refresh', async () => {
-        const scope = armSession();
-        setActiveServerId(scope.serverId, { scope: 'tab' });
-        storage.getState().activateProfileScope(scope);
-        const encryption = await Encryption.create(new Uint8Array(32).fill(6));
-
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => { release = resolve; });
-        const sharedRead = (async () => { await gate; return queuedRowResponse(SEED_LOCAL_ID); })();
-        let reads = 0;
-        const request = async (_path: string, init?: RequestInit) => {
-            expect(init?.cache).toBe('no-store');
-            return ++reads === 1 ? (await sharedRead).clone() : queuedRowResponse(ACCEPTED_LOCAL_ID);
-        };
-
-        const first = fetchAndApplyPendingMessagesV2({
-            sessionId: SESSION_ID,
-            encryption,
-            outboxScope: scope,
-            isOutboxScopeCurrent: () => true,
-            request,
-        });
-
-        await enqueuePendingMessageV2({
-            sessionId: SESSION_ID,
-            localId: ACCEPTED_LOCAL_ID,
-            text: 'accepted while the snapshot read was outstanding',
-            encryption,
-            outboxScope: scope,
-            requestedAction: { v: 1, kind: 'enqueue' },
-            wireMode: 'pending_input_v1',
-            request: withExactPendingEnqueueAckIdentityForTest(
-                async () => Response.json({ requestedAction: { v: 1, kind: 'enqueue' } }),
-            ),
-        });
-        expect(publishedLocalIds()).toEqual([ACCEPTED_LOCAL_ID]);
-
-        // The user changes the queued row's requested action while that read is still outstanding.
-        await updatePendingRequestedActionV2({
-            sessionId: SESSION_ID,
-            localId: ACCEPTED_LOCAL_ID,
-            requestedAction: { v: 1, kind: 'steer_now' },
-            outboxScope: scope,
-            wireMode: 'pending_input_v1',
-            request: async () => Response.json({ didUpdate: true }),
-        });
-
-        const second = fetchAndApplyPendingMessagesV2({
-            sessionId: SESSION_ID,
-            encryption,
-            outboxScope: scope,
-            isOutboxScopeCurrent: () => true,
-            request,
-        });
-        release();
-        await Promise.all([first, second]);
-
-        expect(publishedLocalIds()).toContain(ACCEPTED_LOCAL_ID);
-    });
-
-
-    it('withholds a settled row for a refresh registered after a requested-action PATCH', async () => {
-        const scope = armSession();
-        setActiveServerId(scope.serverId, { scope: 'tab' });
-        storage.getState().activateProfileScope(scope);
-        const encryption = await Encryption.create(new Uint8Array(32).fill(6));
-
-        // Accepted BEFORE any refresh is registered, so nothing is recorded on a refresh token and
-        // the accepted-localId fence stays out of this ordering entirely.
-        await enqueuePendingMessageV2({
-            sessionId: SESSION_ID,
-            localId: LOCAL_ID,
-            text: 'queued before the refresh',
-            encryption,
-            outboxScope: scope,
-            requestedAction: { v: 1, kind: 'enqueue' },
-            wireMode: 'pending_input_v1',
-            request: withExactPendingEnqueueAckIdentityForTest(
-                async () => Response.json({ requestedAction: { v: 1, kind: 'enqueue' } }),
-            ),
-        });
-
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => { release = resolve; });
-        const sharedRead = (async () => { await gate; return queuedRowResponse(LOCAL_ID); })();
-        let reads = 0;
-        const request = async (_path: string, init?: RequestInit) => {
-            expect(init?.cache).toBe('no-store');
-            return ++reads === 1 ? (await sharedRead).clone() : Response.json({ pending: [] });
-        };
-
-        const first = fetchAndApplyPendingMessagesV2({
-            sessionId: SESSION_ID,
-            encryption,
-            outboxScope: scope,
-            isOutboxScopeCurrent: () => true,
-            request,
-        });
-
-        await updatePendingRequestedActionV2({
-            sessionId: SESSION_ID,
-            localId: LOCAL_ID,
-            requestedAction: { v: 1, kind: 'steer_now' },
-            outboxScope: scope,
-            wireMode: 'pending_input_v1',
-            request: async () => Response.json({ didUpdate: true }),
-        });
-
-        // The settlement lands while that read is still outstanding.
-        storage.getState().applyMessages(SESSION_ID, [committedTwin(LOCAL_ID)]);
-        const second = fetchAndApplyPendingMessagesV2({
-            sessionId: SESSION_ID,
-            encryption,
-            outboxScope: scope,
-            isOutboxScopeCurrent: () => true,
-            request,
-        });
-        release();
-        await Promise.all([first, second]);
-
-        expect(publishedPending()).toEqual([]);
     });
 
     it('preserves durable coexistence when an older transcript page triggers a fresh read', async () => {

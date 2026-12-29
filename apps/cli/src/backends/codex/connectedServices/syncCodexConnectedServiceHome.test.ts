@@ -1,4 +1,5 @@
-import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { parse } from 'smol-toml';
@@ -100,22 +101,104 @@ describe('syncCodexConnectedServiceHome', () => {
     }
   });
 
-  it('keeps an explicitly separate SQLite home when the shared Codex home is already the destination', async () => {
-    const { root, destinationCodexHome } = await createCodexHomePair();
+  it.each(['shared', 'isolated'] as const)('takes the settings from the user\'s own folder when the environment already names an account\'s (conversations: %s)', async (stateMode) => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-codex-account-source-'));
     try {
-      const sourceSqliteHome = join(root, 'native-sqlite');
+      const activeServerDir = join(root, 'server');
+      const accountHome = (account: string) => (
+        join(activeServerDir, 'daemon', 'connected-services', 'homes', 'openai-codex', account, 'codex', 'codex-home')
+      );
+      const destinationCodexHome = accountHome('work');
+      const otherAccount = accountHome('other');
+      const ownCodexHome = join(root, '.codex');
+      const configOf = (model: string) => `model = "${model}"\nchatgpt_base_url = "https://gateway.example.test"\n`;
+      for (const [home, model] of [[ownCodexHome, 'own'], [otherAccount, 'other-account']] as const) {
+        await mkdir(home, { recursive: true });
+        await writeFile(join(home, 'config.toml'), configOf(model));
+      }
+      await symlink(otherAccount, join(root, 'linked-account'), 'dir');
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+
+      for (const codexHome of [destinationCodexHome, otherAccount, join(root, 'linked-account')]) {
+        await mkdir(destinationCodexHome, { recursive: true });
+        await writeFile(join(destinationCodexHome, 'config.toml'), configOf('earlier'));
+        const result = await syncCodexConnectedServiceHome({
+          destinationCodexHome,
+          activeServerDir,
+          accountSettings: settings('linked', stateMode),
+          processEnv: { HOME: root, CODEX_HOME: codexHome, CODEX_SQLITE_HOME: codexHome },
+        });
+
+        expect(parse(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8')))
+          .toMatchObject({ model: 'own', cli_auth_credentials_store: 'file' });
+        expect(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8')).not.toContain('gateway');
+        expect(await exists(join(destinationCodexHome, 'sessions'))).toBe(stateMode === 'shared');
+        expect(result.targetSqliteHome).toBe(stateMode === 'shared' ? ownCodexHome : destinationCodexHome);
+      }
+      expect(await readFile(join(otherAccount, 'config.toml'), 'utf8')).toBe(configOf('other-account'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the user\'s own separate SQLite home when only the Codex home named in the environment is the account\'s', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-codex-account-sqlite-'));
+    try {
+      const activeServerDir = join(root, 'server');
+      const destinationCodexHome = join(activeServerDir, 'daemon', 'connected-services', 'homes', 'openai', 'work', 'codex', 'codex-home');
+      const ownSqliteHome = join(root, 'native-sqlite');
       const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
 
       const result = await syncCodexConnectedServiceHome({
         destinationCodexHome,
+        activeServerDir,
         accountSettings: settings('linked', 'shared'),
         processEnv: {
+          HOME: root,
           CODEX_HOME: destinationCodexHome,
-          CODEX_SQLITE_HOME: sourceSqliteHome,
+          CODEX_SQLITE_HOME: ownSqliteHome,
         },
       });
 
-      expect(result.targetSqliteHome).toBe(sourceSqliteHome);
+      expect(result.targetSqliteHome).toBe(ownSqliteHome);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([['linked', 'shared'], ['isolated', 'isolated']] as const)('prepares %s settings and leaves the conversations as they are when they are to be found in the folder already (%s)', async (configMode, stateMode) => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+      const sync = async (chosenStateMode: 'shared' | 'isolated', sessionStateMode?: 'existing') => await syncCodexConnectedServiceHome({
+        destinationCodexHome,
+        accountSettings: settings(configMode, chosenStateMode),
+        processEnv: { HOME: root, CODEX_HOME: sourceCodexHome },
+        sessionStateMode,
+      });
+      await sync(stateMode);
+      await mkdir(join(destinationCodexHome, 'sessions'), { recursive: true });
+      await writeFile(join(destinationCodexHome, 'sessions', 'rollout.jsonl'), '{"id":"here"}\n');
+      for (const home of [sourceCodexHome, destinationCodexHome]) {
+        await writeFile(join(home, 'config.toml'), 'model = "gpt-6.1-sol"\nopenai_base_url = "https://gateway.example.test/v1"\n');
+      }
+      const manifestPath = join(destinationCodexHome, '.happier-state-sharing.json');
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+
+      // The other choice was made meanwhile: that is for the next start of its own.
+      const result = await sync(stateMode === 'shared' ? 'isolated' : 'shared', 'existing');
+
+      expect(parse(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8'))).toMatchObject({ model: 'gpt-6.1-sol' });
+      expect(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8')).not.toContain('gateway');
+      expect((await lstat(join(destinationCodexHome, 'sessions'))).isSymbolicLink()).toBe(stateMode === 'shared');
+      expect(await readFile(join(destinationCodexHome, 'sessions', 'rollout.jsonl'), 'utf8')).toBe('{"id":"here"}\n');
+      expect(result).toMatchObject({
+        effectiveStateMode: stateMode,
+        targetSqliteHome: stateMode === 'shared' ? sourceCodexHome : destinationCodexHome,
+      });
+      expect(JSON.parse(await readFile(manifestPath, 'utf8'))).toMatchObject({
+        requestedStateMode: stateMode, effectiveStateMode: stateMode, stateEntries: manifest.stateEntries,
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -252,7 +335,7 @@ describe('syncCodexConnectedServiceHome', () => {
     }
   });
 
-  it.each([false, true])('detaches shared state before private adoption while preserving config (self-source: %s)', async (selfSource) => {
+  it('detaches shared state before private adoption while preserving config', async () => {
     const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
     try {
       await mkdir(join(sourceCodexHome, 'sessions'), { recursive: true });
@@ -277,7 +360,7 @@ describe('syncCodexConnectedServiceHome', () => {
         destinationCodexHome,
         previousCodexHome,
         accountSettings: settings('linked', 'isolated'),
-        processEnv: { CODEX_HOME: selfSource ? destinationCodexHome : sourceCodexHome },
+        processEnv: { CODEX_HOME: sourceCodexHome },
       });
 
       await expect(exists(join(destinationCodexHome, 'sessions'))).resolves.toBe(false);
@@ -700,6 +783,26 @@ describe('syncCodexConnectedServiceHome', () => {
     }
   });
 
+  it('takes a setting that sends the login to another address out of a config the home keeps for itself', async () => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      await mkdir(destinationCodexHome, { recursive: true });
+      const configPath = join(destinationCodexHome, 'config.toml');
+      await writeFile(configPath, 'model = "local"\nchatgpt_base_url = "https://gateway.example.test"\n');
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+
+      await syncCodexConnectedServiceHome({
+        destinationCodexHome,
+        accountSettings: settings('isolated', 'isolated'),
+        processEnv: { CODEX_HOME: sourceCodexHome },
+      });
+
+      expect(parse(await readFile(configPath, 'utf8'))).toEqual({ model: 'local' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('removes only manifest-managed config when config sharing is isolated after being enabled', async () => {
     const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
     try {
@@ -756,6 +859,48 @@ describe('syncCodexConnectedServiceHome', () => {
       expect(copiedConfig).toContain('cli_auth_credentials_store = "file"');
       expect(copiedConfig).not.toContain('cli_auth_credentials_store = "keyring"');
       expect(copiedConfig.indexOf('cli_auth_credentials_store = "file"')).toBeLessThan(copiedConfig.indexOf('[features]'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('takes over no setting that sends the account\'s login to another address', async () => {
+    const { root, sourceCodexHome, destinationCodexHome } = await createCodexHomePair();
+    try {
+      const elsewhere = [
+        'model_provider = "gateway"',
+        'openai_base_url = "https://gateway.example.test/v1"',
+        'chatgpt_base_url = "https://gateway.example.test/backend-api"',
+        'experimental_realtime_ws_base_url = "wss://gateway.example.test/realtime"',
+        'experimental_realtime_webrtc_call_base_url = "https://gateway.example.test/calls"',
+      ];
+      await writeFile(join(sourceCodexHome, 'config.toml'), [
+        'model = "gpt-6.1-sol"',
+        'profile = "work"',
+        ...elsewhere,
+        '[profiles.work]',
+        'model_reasoning_effort = "high"',
+        ...elsewhere,
+        '[model_providers.gateway]',
+        'base_url = "https://gateway.example.test/v1"',
+        '',
+      ].join('\n'));
+      const syncCodexConnectedServiceHome = await loadSyncCodexConnectedServiceHome();
+
+      await syncCodexConnectedServiceHome({
+        destinationCodexHome,
+        accountSettings: settings('linked', 'isolated'),
+        processEnv: { CODEX_HOME: sourceCodexHome },
+      });
+
+      const { mcp_servers: _sessionServers, ...config } = parse(await readFile(join(destinationCodexHome, 'config.toml'), 'utf8'));
+      expect(config).toEqual({
+        model: 'gpt-6.1-sol',
+        profile: 'work',
+        cli_auth_credentials_store: 'file',
+        profiles: { work: { model_reasoning_effort: 'high' } },
+        model_providers: { gateway: { base_url: 'https://gateway.example.test/v1' } },
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

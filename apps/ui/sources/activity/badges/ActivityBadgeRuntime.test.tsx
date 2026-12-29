@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import renderer, { act } from 'react-test-renderer';
 import { flushHookEffects, renderScreen } from '@/dev/testkit';
@@ -25,12 +24,10 @@ let localSettingsValue: Record<string, unknown> = {
     activityBadgeShowUnread: true,
     activityBadgeShowPendingPermissionRequests: true,
     activityBadgeShowPendingUserActionRequests: true,
-    activityBadgeShowQueuedUserInput: true,
     activityBadgeShowFriendRequestsInboxCount: true,
     activityBadgeShowDesktopNonNumericDot: true,
 };
 let updateAvailableValue = false;
-let changelogUnreadValue = false;
 let rejectBroadLocalSettingsRead = false;
 
 function indexFixturesById<T extends { id: string }>(items: readonly T[]): Record<string, T> {
@@ -70,8 +67,6 @@ installActivityBadgeRuntimeCommonModuleMocks({
                 }),
                 useAllSessions: () => sessionsValue,
                 useAllSessionListRenderables: () => sessionListRenderablesValue,
-                useAllSessionsForAttention: () => sessionsValue,
-                useAllSessionListRenderablesForAttention: () => sessionListRenderablesValue,
                 useIsDataReady: () => isDataReadyValue,
                 useFriendRequestCount: () => friendRequestsValue.length,
                 useLocalSettings: () => {
@@ -91,10 +86,6 @@ installActivityBadgeRuntimeCommonModuleMocks({
 
 vi.mock('@/hooks/inbox/useUpdates', () => ({
     useUpdates: () => ({ updateAvailable: updateAvailableValue }),
-}));
-
-vi.mock('@/hooks/inbox/useChangelog', () => ({
-    useChangelog: () => ({ hasUnread: changelogUnreadValue }),
 }));
 
 vi.mock('@/utils/platform/tauri', () => ({
@@ -130,12 +121,10 @@ describe('ActivityBadgeRuntime', () => {
             activityBadgeShowUnread: true,
             activityBadgeShowPendingPermissionRequests: true,
             activityBadgeShowPendingUserActionRequests: true,
-            activityBadgeShowQueuedUserInput: true,
             activityBadgeShowFriendRequestsInboxCount: true,
             activityBadgeShowDesktopNonNumericDot: true,
         };
         updateAvailableValue = false;
-        changelogUnreadValue = false;
         rejectBroadLocalSettingsRead = false;
         applyExpoNativeBadgeState.mockClear();
         applyTauriBadgeState.mockClear();
@@ -157,7 +146,6 @@ describe('ActivityBadgeRuntime', () => {
                 hasPendingPermissionRequests: true,
                 pendingUserActionRequestCount: 0,
                 hasUnreadMessages: true,
-                pendingCount: 1,
                 metadata: { path: '', host: '' },
             },
         ];
@@ -211,53 +199,6 @@ describe('ActivityBadgeRuntime', () => {
         await act(async () => {
             tree?.unmount();
         });
-    });
-
-    it('applies the queued-input badge setting', async () => {
-        sessionListRenderablesValue = [
-            {
-                id: 'session-queued',
-                seq: 1,
-                createdAt: 1,
-                updatedAt: 10,
-                active: true,
-                activeAt: 10,
-                metadataVersion: 1,
-                agentStateVersion: 0,
-                metadata: null,
-                thinking: false,
-                thinkingAt: 0,
-                presence: 1,
-                hasUnreadMessages: false,
-                pendingCount: 1,
-                pendingBlockedCount: 0,
-            },
-        ];
-        localSettingsValue = {
-            ...localSettingsValue,
-            activityBadgeShowUnread: false,
-            activityBadgeShowPendingPermissionRequests: false,
-            activityBadgeShowPendingUserActionRequests: false,
-            activityBadgeShowQueuedUserInput: true,
-        };
-
-        const { ActivityBadgeRuntime } = await import('./ActivityBadgeRuntime');
-        const screen = await renderScreen(<ActivityBadgeRuntime />);
-
-        expect(applyExpoNativeBadgeState).toHaveBeenLastCalledWith({
-            count: 1,
-            showNonNumericDot: false,
-        });
-
-        localSettingsValue.activityBadgeShowQueuedUserInput = false;
-        await screen.update(<ActivityBadgeRuntime />);
-
-        expect(applyExpoNativeBadgeState).toHaveBeenLastCalledWith({
-            count: 0,
-            showNonNumericDot: false,
-        });
-
-        await screen.unmount();
     });
 
     it('counts a canonical unread session when the renderable unread flag is stale', async () => {
@@ -524,8 +465,12 @@ describe('ActivityBadgeRuntime', () => {
         });
     });
 
-    it('does not use the server snapshot while queued-input badges are enabled', async () => {
+    it('does not use the server snapshot when local settings count less than its fixed policy', async () => {
         isDataReadyValue = false;
+        localSettingsValue = {
+            ...localSettingsValue,
+            activityBadgeShowUnread: false,
+        };
         serverFetch.mockResolvedValue({
             ok: true,
             json: async () => ({ badgeCount: 4 }),
@@ -547,10 +492,6 @@ describe('ActivityBadgeRuntime', () => {
 
     it('seeds the native badge from the server snapshot when its fixed policy matches local settings', async () => {
         isDataReadyValue = false;
-        localSettingsValue = {
-            ...localSettingsValue,
-            activityBadgeShowQueuedUserInput: false,
-        };
         serverFetch.mockResolvedValue({
             ok: true,
             json: async () => ({ badgeCount: 4 }),

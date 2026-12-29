@@ -1,103 +1,35 @@
-import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { type Dirent, readdirSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-import { buildConnectedServiceCredentialRecord, sealAccountScopedBlobCiphertext } from '@piggercode/protocol';
-
+import { patchAccountSettingsV2 } from './accountSettings';
 import { createTestAuth, type TestAuth } from './auth';
-import { seedCliAuthForServer, seedCliDataKeyAuthForServer } from './cliAuth';
-import { daemonControlPostJson } from './daemon/controlServerClient';
+import { seedCliDataKeyAuthForServer } from './cliAuth';
+import { buildSubscriptionLogin, managedByMachine, storeProviderAccount } from './connectedAccounts';
 import { startTestDaemon, type StartedDaemon } from './daemon/daemon';
-import { fetchJson } from './http';
-import { writeTestManifestForServer } from './manifestForServer';
-import { repoRootDir } from './paths';
 import { ensureCliSharedDepsBuilt } from './process/cliDist';
 import { startServerLight, type StartedServer } from './process/serverLight';
-import { waitFor } from './timing';
-
-export type FakeTokenServerRequest = Readonly<{
-  path: string;
-  method: string;
-  body: string;
-}>;
-
-export async function startFakeTokenServer(params: Readonly<{
-  respond: (request: FakeTokenServerRequest) => Readonly<{ status: number; body: unknown }>;
-}>): Promise<Readonly<{
-  tokenUrl: string;
-  requests: () => readonly FakeTokenServerRequest[];
-  stop: () => Promise<void>;
-}>> {
-  const requests: FakeTokenServerRequest[] = [];
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    let body = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      const request = { path: url.pathname, method: req.method ?? 'GET', body };
-      requests.push(request);
-      const response = params.respond(request);
-      res.statusCode = response.status;
-      res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify(response.body));
-    });
-  });
-
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address !== 'object') throw new Error('fake token server missing address');
-
-  return {
-    tokenUrl: `http://127.0.0.1:${address.port}/oauth/token`,
-    requests: () => [...requests],
-    stop: async () => {
-      server.close();
-      await once(server, 'close');
-    },
-  };
-}
 
 export type StartedConnectedServicesCodexDaemonFixture = Readonly<{
   server: StartedServer;
   serverBaseUrl: string;
-  daemonServerBaseUrl: string;
   auth: TestAuth;
-  accountSecret: Uint8Array;
   machineId: string;
-  machineKey: Uint8Array | null;
-  daemonEnv: NodeJS.ProcessEnv;
+  machineKey: Uint8Array;
+  serverId: string;
   daemon: StartedDaemon;
   daemonHomeDir: string;
   workspaceDir: string;
-  serverId: string;
-  daemonPort: number;
-  controlToken: string | undefined;
-  acpStubProvider: string;
 }>;
 
+/** A relay, and the daemon of an account with one Codex login: the profile `work`, valid long enough that nobody renews it. */
 export async function startConnectedServicesCodexDaemon(params: Readonly<{
   testDir: string;
-  testName: string;
-  tokenUrl: string;
-  accessToken: string;
-  refreshToken: string;
-  idToken: string | null;
-  expiresAt: number;
-  authMode?: 'legacy' | 'dataKey';
   /** Names this daemon's machine as the managing machine before the daemon starts. */
   managedByThisMachine?: boolean;
   serverExtraEnv?: Record<string, string>;
   daemonExtraEnv?: Record<string, string>;
-  resolveDaemonServerBaseUrl?: (serverBaseUrl: string) => Promise<string>;
 }>): Promise<StartedConnectedServicesCodexDaemonFixture> {
-  const startedAt = new Date().toISOString();
   const server = await startServerLight({
     testDir: params.testDir,
     dbProvider: 'sqlite',
@@ -105,153 +37,42 @@ export async function startConnectedServicesCodexDaemon(params: Readonly<{
   });
   const serverBaseUrl = server.baseUrl;
   const auth = await createTestAuth(serverBaseUrl);
-  const daemonServerBaseUrl = params.resolveDaemonServerBaseUrl
-    ? await params.resolveDaemonServerBaseUrl(serverBaseUrl)
-    : serverBaseUrl;
-  const daemonHomeDir = resolve(join(params.testDir, 'daemon-home'));
-  const workspaceDir = resolve(join(params.testDir, 'workspace'));
+  const daemonHomeDir = join(params.testDir, 'daemon-home');
+  const workspaceDir = join(params.testDir, 'workspace');
   await mkdir(daemonHomeDir, { recursive: true });
   await mkdir(workspaceDir, { recursive: true });
 
-  const authMode = params.authMode ?? 'legacy';
-  const secret = Uint8Array.from(randomBytes(32));
-  let machineKey: Uint8Array | null = null;
-  const seeded = await (async () => {
-    if (authMode === 'dataKey') {
-      machineKey = Uint8Array.from(randomBytes(32));
-      return await seedCliDataKeyAuthForServer({
-        cliHome: daemonHomeDir,
-        serverUrl: daemonServerBaseUrl,
-        token: auth.token,
-        machineKey,
-      });
-    }
-
-    return await seedCliAuthForServer({
-      cliHome: daemonHomeDir,
-      serverUrl: daemonServerBaseUrl,
-      token: auth.token,
-      secret,
-    });
-  })();
-  const { serverId, machineId } = seeded;
-
-  writeTestManifestForServer({
-    testDir: params.testDir,
-    server,
-    startedAt,
-    runId: params.testName,
-    testName: params.testName,
-    sessionIds: [],
-    env: {
-      CI: process.env.CI,
-      PIGGERCODE_HOME_DIR: daemonHomeDir,
-      PIGGERCODE_SERVER_URL: daemonServerBaseUrl,
-      PIGGERCODE_WEBAPP_URL: daemonServerBaseUrl,
-    },
+  const machineKey = Uint8Array.from(randomBytes(32));
+  const { serverId, machineId } = await seedCliDataKeyAuthForServer({
+    cliHome: daemonHomeDir,
+    serverUrl: serverBaseUrl,
+    token: auth.token,
+    machineKey,
   });
-
-  const now = Date.now();
-  const record = buildConnectedServiceCredentialRecord({
-    now,
-    serviceId: 'openai-codex',
-    profileId: 'work',
-    kind: 'oauth',
-    expiresAt: params.expiresAt,
-    oauth: {
-      accessToken: params.accessToken,
-      refreshToken: params.refreshToken,
-      idToken: params.idToken,
-      scope: null,
-      tokenType: null,
-      providerAccountId: 'acct-1',
-      providerEmail: 'user@example.test',
-    },
+  const material = { type: 'dataKey', machineKey } as const;
+  await storeProviderAccount({
+    serverBaseUrl,
+    token: auth.token,
+    material,
+    record: buildSubscriptionLogin({ serviceId: 'openai-codex', profileId: 'work', expiresAt: Date.now() + 6 * 60 * 60_000 }),
   });
-  const ciphertext = sealAccountScopedBlobCiphertext({
-    kind: 'connected_service_credential',
-    material: machineKey ? { type: 'dataKey', machineKey } : { type: 'legacy', secret },
-    payload: record,
-    randomBytes: (length) => randomBytes(length),
-  });
-  const putHolder: {
-    current: Awaited<ReturnType<typeof fetchJson<{ success?: boolean }>>> | null;
-  } = { current: null };
-  await waitFor(async () => {
-    try {
-      putHolder.current = await fetchJson<{ success?: boolean }>(`${serverBaseUrl}/v2/connect/openai-codex/profiles/work/credential`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${auth.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sealed: { format: 'account_scoped_v1', ciphertext },
-          metadata: {
-            kind: 'oauth',
-            providerEmail: 'user@example.test',
-            providerAccountId: 'acct-1',
-            expiresAt: record.expiresAt,
-          },
-        }),
-        timeoutMs: 20_000,
-      });
-      return putHolder.current.status === 200 && putHolder.current.data?.success === true;
-    } catch {
-      return false;
-    }
-  }, { timeoutMs: 30_000 });
-  const put = putHolder.current;
-  if (!put) throw new Error('failed to seed connected service credential');
-
   if (params.managedByThisMachine) {
-    const settings = await fetchJson<{ version?: number }>(`${serverBaseUrl}/v2/account/settings`, {
-      headers: { Authorization: `Bearer ${auth.token}` },
-      timeoutMs: 20_000,
+    await patchAccountSettingsV2({
+      baseUrl: serverBaseUrl,
+      token: auth.token,
+      material,
+      settingsPatch: managedByMachine(machineId),
     });
-    const written = await fetchJson<{ success?: boolean }>(`${serverBaseUrl}/v2/account/settings`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        expectedVersion: settings.data?.version ?? 0,
-        content: {
-          t: 'encrypted',
-          c: sealAccountScopedBlobCiphertext({
-            kind: 'account_settings',
-            material: machineKey ? { type: 'dataKey', machineKey } : { type: 'legacy', secret },
-            payload: { connectedServicesManagementV1: { v: 1, managingMachineId: machineId, poolsPaused: false } },
-            randomBytes: (length) => randomBytes(length),
-          }),
-        },
-      }),
-      timeoutMs: 20_000,
-    });
-    if (written.status !== 200 || written.data?.success !== true) {
-      throw new Error(`failed to set the managing machine (status=${written.status})`);
-    }
   }
 
-  const acpStubProvider = resolve(
-    join(repoRootDir(), 'packages', 'tests', 'fixtures', 'acp-stub-provider', 'acp-stub-provider.mjs'),
-  );
   const daemonEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    CI: '1',
     PIGGERCODE_VARIANT: 'dev',
-    PIGGERCODE_DISABLE_CAFFEINATE: '1',
-    PIGGERCODE_HOME_DIR: daemonHomeDir,
-    PIGGERCODE_SERVER_URL: daemonServerBaseUrl,
-    PIGGERCODE_WEBAPP_URL: daemonServerBaseUrl,
-    PIGGERCODE_EXPERIMENTAL_CODEX_ACP: '1',
-    PIGGERCODE_CODEX_ACP_BIN: acpStubProvider,
-    PIGGERCODE_DAEMON_HEARTBEAT_INTERVAL: '5000',
-    PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED: '1',
-    PIGGERCODE_CONNECTED_SERVICES_REFRESH_TICK_MS: '300000',
-    PIGGERCODE_CONNECTED_SERVICES_OPENAI_CODEX_OAUTH_TOKEN_URL: params.tokenUrl,
+    PIGGERCODE_SERVER_URL: serverBaseUrl,
+    PIGGERCODE_WEBAPP_URL: serverBaseUrl,
     PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
     ...(params.daemonExtraEnv ?? {}),
   };
-
   await ensureCliSharedDepsBuilt({ testDir: params.testDir, env: daemonEnv });
   const daemon = await startTestDaemon({
     testDir: params.testDir,
@@ -259,156 +80,6 @@ export async function startConnectedServicesCodexDaemon(params: Readonly<{
     env: daemonEnv,
     startupTimeoutMs: 120_000,
   });
-  const daemonPort = daemon.state.httpPort;
-  const controlToken = daemon.state.controlToken;
-  await waitFor(async () => {
-    const res = await daemonControlPostJson({ port: daemonPort, path: '/list', body: {}, controlToken });
-    return res.status === 200;
-  }, { timeoutMs: 20_000 });
 
-  return {
-    server,
-    serverBaseUrl,
-    daemonServerBaseUrl,
-    auth,
-    accountSecret: secret,
-    machineId,
-    machineKey,
-    daemonEnv,
-    daemon,
-    daemonHomeDir,
-    workspaceDir,
-    serverId,
-    daemonPort,
-    controlToken,
-    acpStubProvider,
-  };
-}
-
-export async function spawnConnectedCodexSession(
-  fixture: StartedConnectedServicesCodexDaemonFixture,
-  sessionId: string,
-  opts?: Readonly<{ environmentVariables?: NodeJS.ProcessEnv }>,
-) {
-  return await daemonControlPostJson<{ success?: boolean; sessionId?: string; error?: string; errorCode?: string }>({
-    port: fixture.daemonPort,
-    path: '/spawn-session',
-    controlToken: fixture.controlToken,
-    body: {
-      directory: fixture.workspaceDir,
-      agent: 'codex',
-      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-      sessionId,
-      terminal: { mode: 'plain' },
-      experimentalCodexAcp: true,
-      environmentVariables: {
-        PIGGERCODE_HOME_DIR: fixture.daemonHomeDir,
-        PIGGERCODE_SERVER_URL: fixture.daemonServerBaseUrl,
-        PIGGERCODE_WEBAPP_URL: fixture.daemonServerBaseUrl,
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_EXPERIMENTAL_CODEX_ACP: '1',
-        PIGGERCODE_CODEX_ACP_BIN: fixture.acpStubProvider,
-        ...(opts?.environmentVariables ?? {}),
-      },
-      connectedServices: {
-        v: 1,
-        bindingsByServiceId: {
-          'openai-codex': { source: 'connected', profileId: 'work' },
-        },
-      },
-    },
-    timeoutMs: 150_000,
-  });
-}
-
-export async function spawnConnectedCodexGroupAppServerSession(
-  fixture: StartedConnectedServicesCodexDaemonFixture,
-  params: Readonly<{
-    sessionId: string;
-    groupId: string;
-    fakeAppServerPath: string;
-    profileId?: string;
-    environmentVariables?: NodeJS.ProcessEnv;
-  }>,
-) {
-  return await daemonControlPostJson<{ success?: boolean; sessionId?: string; error?: string; errorCode?: string }>({
-    port: fixture.daemonPort,
-    path: '/spawn-session',
-    controlToken: fixture.controlToken,
-    body: {
-      directory: fixture.workspaceDir,
-      agent: 'codex',
-      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-      sessionId: params.sessionId,
-      terminal: { mode: 'plain' },
-      codexBackendMode: 'appServer',
-      environmentVariables: {
-        CI: '1',
-        PIGGERCODE_HOME_DIR: fixture.daemonHomeDir,
-        PIGGERCODE_SERVER_URL: fixture.daemonServerBaseUrl,
-        PIGGERCODE_WEBAPP_URL: fixture.daemonServerBaseUrl,
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_CODEX_APP_SERVER_BIN: params.fakeAppServerPath,
-        PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS: '2000',
-        PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'appServer',
-        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        ...(params.environmentVariables ?? {}),
-      },
-      connectedServices: {
-        v: 1,
-        bindingsByServiceId: {
-          'openai-codex': {
-            source: 'connected',
-            selection: 'group',
-            groupId: params.groupId,
-            ...(params.profileId ? { profileId: params.profileId } : {}),
-          },
-        },
-      },
-    },
-    timeoutMs: 150_000,
-  });
-}
-
-export function codexAuthPath(
-  fixture: Pick<StartedConnectedServicesCodexDaemonFixture, 'daemonHomeDir' | 'serverId'>,
-): string {
-  const materializedBase = resolve(
-    join(fixture.daemonHomeDir, 'daemon', 'connected-services', 'materialized'),
-  );
-  let materializedEntries: Dirent[];
-  try {
-    materializedEntries = readdirSync(materializedBase, { withFileTypes: true });
-  } catch {
-    materializedEntries = [];
-  }
-  const materializedAuthPaths = materializedEntries.flatMap((entry) => {
-    if (!entry.isDirectory() || !entry.name.startsWith('csm_')) return [];
-    const authPath = resolve(join(materializedBase, entry.name, 'codex', 'codex-home', 'auth.json'));
-    try {
-      return statSync(authPath).isFile() ? [authPath] : [];
-    } catch {
-      return [];
-    }
-  });
-  if (materializedAuthPaths.length === 1) {
-    return materializedAuthPaths[0]!;
-  }
-
-  return resolve(
-    join(
-      fixture.daemonHomeDir,
-      'servers',
-      fixture.serverId,
-      'daemon',
-      'connected-services',
-      'homes',
-      'openai-codex',
-      'work',
-      'codex',
-      'codex-home',
-      'auth.json',
-    ),
-  );
+  return { server, serverBaseUrl, auth, machineId, machineKey, serverId, daemon, daemonHomeDir, workspaceDir };
 }

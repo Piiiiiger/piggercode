@@ -152,7 +152,6 @@ import {
 import { preloadEnrichedMarkdownRuntime } from '@/components/markdown/enriched/preloadEnrichedMarkdownRuntime';
 import { SyncPerformanceReactProfiler } from '@/components/ui/performance/SyncPerformanceReactProfiler';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
-import { runRefreshDiagnosticAction } from '@/utils/system/userInteractionDiagnostics';
 import { useIsTablet } from '@/utils/platform/responsive';
 import type {
     SessionBulkActionExecutionContext,
@@ -660,7 +659,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     });
     const sessionListWorkingIndicatorStyle = useSetting('sessionListNarrowWorkingIndicatorStyle');
     const backgroundWorkAttentionMode = normalizeSessionListBackgroundWorkAttentionMode(useSetting('sessionListBackgroundWorkAttentionModeV1'));
-    const sessionListAgentActivityCountEnabled = useSetting('sessionListAgentActivityCountEnabled');
     const sessionListIdentityDisplay = useSessionListIdentityDisplay();
     const sessionListActiveColorMode = useSetting('sessionListActiveColorModeV1');
     const sessionListSectionModeRaw = useSetting('sessionListSectionModeV1');
@@ -955,7 +953,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
             hideInactiveSessions,
             showServerBadge,
             showPinnedServerBadge,
-            agentActivityCountEnabled: sessionListAgentActivityCountEnabled === true,
             tagsEnabled: sessionTagsEnabled === true,
             sessionTagsByKey: sessionTagsV1 ?? EMPTY_SESSION_TAGS_BY_KEY,
             allKnownTags,
@@ -983,7 +980,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         hideInactiveSessions,
         pinnedKeyList,
         reachableSessionDisplayByKeyRecord,
-        sessionListAgentActivityCountEnabled,
         sessionListActiveColorMode,
         sessionListIdentityDisplay,
         sessionListWorkingIndicatorStyle,
@@ -1009,10 +1005,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         refreshingSessionsRef.current = true;
         setRefreshingSessions(true);
         try {
-            await runRefreshDiagnosticAction(
-                { action: 'pull_to_refresh', screen: 'session_list' },
-                () => sync.refreshSessions(),
-            );
+            await sync.refreshSessions();
         } finally {
             refreshingSessionsRef.current = false;
             setRefreshingSessions(false);
@@ -2365,7 +2358,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         reachableDisplaySignature,
         rowLabelsSignature,
         sessionListActiveColorMode: rowPresentationSettings.activeColorMode,
-        sessionListAgentActivityCountEnabled: rowPresentationSettings.agentActivityCountEnabled,
         sessionListHideInactiveSessions: rowPresentationSettings.hideInactiveSessions,
         sessionListIdentityDisplay: rowPresentationSettings.identityDisplay,
         sessionListOrderingMode,
@@ -2408,7 +2400,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         reachableDisplaySignature,
         rowLabelsSignature,
         rowPresentationSettings.activeColorMode,
-        rowPresentationSettings.agentActivityCountEnabled,
         rowPresentationSettings.hideInactiveSessions,
         rowPresentationSettings.identityDisplay,
         rowPresentationSettings.statusColors,

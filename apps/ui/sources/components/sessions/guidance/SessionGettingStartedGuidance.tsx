@@ -20,6 +20,7 @@ import {
     resolveCurrentAppVariant,
     resolvePreferredPublicReleaseRingLabelForCurrentApp,
 } from '@/sync/runtime/currentAppVariant';
+import { resolveConfiguredRepositoryUrl } from '@/sync/runtime/appBrand';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 
 import type { SessionGettingStartedDecisionKind } from './gettingStartedModel';
@@ -282,9 +283,19 @@ function buildDeferredCliFollowUpKey(params: Readonly<{
 function buildSteps(model: SessionGettingStartedGuidanceViewModel): SessionGettingStartedGuidanceStep[] {
     switch (model.kind) {
         case 'connect_machine': {
-            // The steps start at setup: PiggerCode does not point people at upstream's installer (happier.dev/install).
             const steps: SessionGettingStartedGuidanceStep[] = [];
             const cliCommandName = buildCliCommandName();
+            // Where the app can set this computer up itself, it has installed the command line too.
+            const repositoryUrl = model.onOpenSetup ? null : resolveConfiguredRepositoryUrl();
+            if (repositoryUrl) {
+                steps.push({
+                    id: 'install_cli',
+                    title: t('sessionGettingStarted.steps.installCli.title'),
+                    description: t('sessionGettingStarted.steps.installCli.description'),
+                    command: `curl -fsSL ${repositoryUrl}/raw/HEAD/install.sh | sh`,
+                    copyLabel: t('sessionGettingStarted.steps.installCli.copyLabel'),
+                });
+            }
             steps.push({
                 id: 'auth_login',
                 title: t('sessionGettingStarted.steps.authLogin.title'),

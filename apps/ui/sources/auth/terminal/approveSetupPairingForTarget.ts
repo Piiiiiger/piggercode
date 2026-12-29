@@ -38,7 +38,7 @@ import {
  * layout or from an env/repo override. That is an ownership record, not a verified publisher
  * identity: the marker behind it is a plain text file under the user's own home (`current.version`,
  * `packages/cli-common/src/firstPartyRuntime/versionMarkers.ts`), so it says "this app's install
- * path put it there", never "this binary was cryptographically proven to be official Happier".
+ * path put it there", never "this binary was cryptographically proven to be official PiggerCode".
  * Ownership is still the right signal for choosing between two behaviours:
  *
  *   - **desktop-managed** — approve silently. First-run onboarding stays zero-interaction.

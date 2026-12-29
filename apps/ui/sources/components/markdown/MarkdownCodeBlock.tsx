@@ -11,7 +11,7 @@ import { buildDiffBlocks, buildDiffFileEntries, type DiffFileEntry } from '@/com
 import { useSetting } from '@/sync/domains/state/storage';
 import { settingsDefaults } from '@/sync/domains/settings/settings';
 import { t } from '@/text';
-import { useMarkdownCodeBlockWrap } from './MarkdownCodeBlockWrapState';
+import { useCodeBlockWrap } from './useCodeBlockWrap';
 
 function normalizeFenceLanguage(language: string | null | undefined): string | null {
     const raw = typeof language === 'string' ? language.trim().toLowerCase() : '';
@@ -40,7 +40,7 @@ export const MarkdownCodeBlock = React.memo((props: Readonly<{
 
     const [mode, setMode] = React.useState<'diff' | 'code'>(canRenderDiff ? 'diff' : 'code');
 
-    const [wrapLines, setWrapLines] = useMarkdownCodeBlockWrap();
+    const [wrapLines, setWrapLines] = useCodeBlockWrap();
     const wrapLinesInDiffs = useSetting('wrapLinesInDiffs');
     const showWrapControls = useSetting('showChatCodeBlockWrapControls');
     const showLineNumbersInToolViews = useSetting('showLineNumbersInToolViews');

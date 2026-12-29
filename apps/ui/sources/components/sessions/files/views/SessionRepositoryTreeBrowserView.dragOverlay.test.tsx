@@ -99,10 +99,6 @@ vi.mock('@/components/sessions/files/content/RepositoryTreeList', () => ({
     RepositoryTreeList: (props: any) => React.createElement('View', { ...props, testID: 'repository-tree-list' }),
 }));
 
-vi.mock('@/components/sessions/files/content/ChangedFilesTreeList', () => ({
-    ChangedFilesTreeList: () => React.createElement('ChangedFilesTreeList'),
-}));
-
 vi.mock('@/components/sessions/files/repositoryTree/WebDropTargetView', () => ({
     WebDropTargetView: (props: any) => React.createElement('View', props),
 }));

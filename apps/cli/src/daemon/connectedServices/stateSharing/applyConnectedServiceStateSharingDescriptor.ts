@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:p
 
 import { parse, stringify, TomlError, type TomlTable } from 'smol-toml';
 
-import type { ConnectedServiceStateSharingDescriptor, ConnectedServiceStateSharingDescriptorEntry } from '@/backends/types';
+import type { ConnectedServiceStateSharingDescriptor } from '@/backends/types';
 import type { ConnectedServicesMaterializationDiagnostic } from '@/daemon/connectedServices/materialize/providerMaterializerTypes';
 import type {
   ConnectedServiceStateSharingManifestV1,
@@ -25,43 +25,24 @@ import { createConnectedServiceSharedStateLink, ConnectedServiceSharedStateLinkU
 import { importConnectedServiceSessionFiles, type ConnectedServiceSessionFileImportDetail, type ConnectedServiceSessionFileImportRoot } from './importConnectedServiceSessionFiles';
 import { removeConnectedServiceStateSharingManifestEntries } from './connectedServiceStateSharingManifest';
 
-export type NativeSourceContext = Readonly<{
-  sourceRoot: string;
-  sourceEnv: Readonly<Record<string, string>>;
-}>;
-
-export type ExistingMaterializedStateContext = Readonly<{
-  previousMaterializedRoot: string;
-  allowedRelativePaths: readonly string[];
-  expiresAfterRelease: string;
-}>;
-
-export type TargetMaterializationContext = Readonly<{
-  targetMaterializedRoot: string;
-  targetMaterializedEnv: Record<string, string>;
-}>;
-
 export type ApplyConnectedServiceStateSharingDescriptorInput = Readonly<{
   descriptor: ConnectedServiceStateSharingDescriptor;
-  nativeSourceContext: NativeSourceContext;
-  existingMaterializedStateContext?: ExistingMaterializedStateContext;
-  target: TargetMaterializationContext;
+  /** The home the settings and the shared state are taken from. */
+  sourceRoot: string;
+  /** The home that is prepared. */
+  targetRoot: string;
   configMode: 'linked' | 'copied' | 'isolated';
   requestedStateMode: ConnectedServiceStateSharingMode;
   effectiveStateMode: ConnectedServiceStateSharingMode;
-  cwd: string;
   existingManifest?: ConnectedServiceStateSharingManifestV1;
   configEntryNames?: readonly string[];
-  stateEntryNames?: readonly string[];
-  /** Overrides the source root only for link preflight; actual state links use resolveStateSourceRoot. */
-  resolveStatePreflightSourceRoot?: (entryName: string) => string;
-  resolveStateSourceRoot?: (entryName: string) => string;
-  allowHardLinkFallbackForStateEntry?: (entryName: string) => boolean;
-  preserveDestinationWhenStateSourceMissing?: (entryName: string) => boolean;
-  symlinkUnavailableDegradePolicy?: 'block_continuity' | 'degrade_to_isolated';
-  mapStateSymlinkUnavailableDiagnostic?: (error: ConnectedServiceSharedStateLinkUnavailableError) => ConnectedServicesMaterializationDiagnostic;
+  /** A home in which links to state are tried before anything is changed; without one the source itself. */
+  statePreflightSourceRoot?: string;
   copyTransformByEntry?: Readonly<Record<string, (content: string) => string>>;
-  forceCopiedEntries?: readonly string[];
+  /** Rewrites a settings file of the home's own, one that is not made from the source, where it lies. */
+  ownConfigTransformByEntry?: Readonly<Record<string, (content: string) => string>>;
+  /** Prepares the settings only: the state, and what the manifest says of it, stays as it is, whatever mode is chosen. */
+  leaveState?: boolean;
   /** Runs after shared-state link preflight succeeds and before state is imported or linked. */
   prepareSharedStateSource?: () => Promise<void>;
   sessionImportRoots?: readonly ConnectedServiceSessionFileImportRoot[];
@@ -70,10 +51,8 @@ export type ApplyConnectedServiceStateSharingDescriptorInput = Readonly<{
 }>;
 
 export type ApplyConnectedServiceStateSharingDescriptorResult = Readonly<{
-  envOverrides: Record<string, string>;
   diagnostics: readonly ConnectedServicesMaterializationDiagnostic[];
   manifest: ConnectedServiceStateSharingManifestV1;
-  importedSessionFileMappings: readonly ConnectedServiceStateSharingSessionFileMappingV1[];
 }>;
 
 function isWin32ShapedPath(path: string): boolean {
@@ -112,90 +91,14 @@ function isPathWithin(path: string, root: string): boolean {
   return !rel.startsWith('..') && !isAbsolute(rel) && !rel.includes(`..${sep}`);
 }
 
-function normalizeRelativePath(path: string): string {
-  return path.split(/[\\/]+/).filter(Boolean).join('/');
+function assertSourceRootInvariant(input: ApplyConnectedServiceStateSharingDescriptorInput): void {
+  if (!isPathWithin(input.sourceRoot, input.targetRoot)) return;
+  throw new Error('sourceRoot must not be nested under targetRoot');
 }
 
-function isAllowedMigrationSource(params: Readonly<{
-  sourceRoot: string;
-  existingMaterializedStateContext?: ExistingMaterializedStateContext;
-}>): boolean {
-  if (!params.existingMaterializedStateContext) return false;
-  const previousRoot = params.existingMaterializedStateContext.previousMaterializedRoot;
-  if (!isPathWithin(params.sourceRoot, previousRoot)) return false;
-  const relativeToPrevious = normalizeRelativePath(relativeForPathComparison(previousRoot, params.sourceRoot));
-  if (!relativeToPrevious || relativeToPrevious.startsWith('..') || relativeToPrevious.startsWith('/')) return false;
-  return params.existingMaterializedStateContext.allowedRelativePaths.some((allowed) => {
-    const normalizedAllowed = normalizeRelativePath(allowed);
-    if (!normalizedAllowed || normalizedAllowed.startsWith('..') || normalizedAllowed.startsWith('/')) return false;
-    return relativeToPrevious === normalizedAllowed || relativeToPrevious.startsWith(`${normalizedAllowed}/`);
-  });
-}
-
-function assertNativeSourceRootInvariant(input: ApplyConnectedServiceStateSharingDescriptorInput): void {
-  const sourceRoot = input.nativeSourceContext.sourceRoot;
-  const targetRoot = input.target.targetMaterializedRoot;
-  if (resolve(sourceRoot) === resolve(targetRoot)
-    && input.requestedStateMode === 'isolated' && input.effectiveStateMode === 'isolated') return;
-  if (!isPathWithin(sourceRoot, targetRoot)) return;
-  if (isAllowedMigrationSource({ sourceRoot, existingMaterializedStateContext: input.existingMaterializedStateContext })) return;
-  throw new Error('nativeSourceContext.sourceRoot must not be nested under target.targetMaterializedRoot');
-}
-
-function resolveEntryMode(params: Readonly<{
-  descriptorEntry: ConnectedServiceStateSharingDescriptorEntry;
-  entryName: string;
-  configMode: 'linked' | 'copied' | 'isolated';
-  forceCopiedEntries?: readonly string[];
-}>): 'linked' | 'copied' | 'env_redirect' {
-  if (params.forceCopiedEntries?.includes(params.entryName)) return 'copied';
-  const mode = params.descriptorEntry.mode;
-  if (mode === 'force_copied') return 'copied';
-  if (mode === 'linked_or_copied') return params.configMode === 'linked' ? 'linked' : 'copied';
-  if (mode === 'linked') return 'linked';
-  if (mode === 'copied') return 'copied';
-  return 'env_redirect';
-}
-
-function resolveDescriptorEntryForPath(
-  descriptor: ConnectedServiceStateSharingDescriptor,
-  scope: 'config' | 'state',
-  path: string,
-): ConnectedServiceStateSharingDescriptorEntry | null {
-  const entries = scope === 'config' ? descriptor.config.entries : descriptor.state.entries;
-  const exact = entries.find((entry) => entry.path === path);
-  if (exact) return exact;
-  const wildcard = entries.find((entry) => {
-    if (!entry.path.includes('*')) return false;
-    const escaped = entry.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-    const withSqliteCompanionSuffix = entry.path.endsWith('.sqlite')
-      ? escaped.replace(/\\\.sqlite$/, '\\.sqlite(?:-(?:wal|shm))?')
-      : escaped;
-    return new RegExp(`^${withSqliteCompanionSuffix}$`).test(path);
-  });
-  if (wildcard) return wildcard;
-  const parent = entries.find((entry) => !entry.path.includes('*') && path.startsWith(`${entry.path}/`));
-  if (parent) return parent;
-
-  for (const dynamicPattern of Object.values(descriptor.dynamicEntryPatterns ?? {})) {
-    if (dynamicPattern.scope !== scope) continue;
-    let matcher: RegExp;
-    try {
-      matcher = new RegExp(dynamicPattern.pattern);
-    } catch {
-      continue;
-    }
-    if (!matcher.test(path)) continue;
-    return {
-      path,
-      mode: dynamicPattern.mode ?? 'linked',
-      ...(dynamicPattern.envVar ? { envVar: dynamicPattern.envVar } : {}),
-      ...(dynamicPattern.allowHardLinkFallback !== undefined
-        ? { allowHardLinkFallback: dynamicPattern.allowHardLinkFallback }
-        : {}),
-    };
-  }
-  return null;
+/** An entry named one by one ('skills/review') belongs to the described one that holds it. */
+function isDescribedBy(described: string, entryName: string): boolean {
+  return entryName === described || entryName.startsWith(`${described}/`);
 }
 
 async function copyEntryWithOptionalTransform(params: Readonly<{
@@ -233,7 +136,6 @@ async function preflightStateLink(params: Readonly<{
   entryName: string;
   sourcePath: string;
   destinationPath: string;
-  allowHardLinkFallback: boolean;
 }>): Promise<void> {
   const sourceStat = await tryStatConnectedServiceHomeEntry(params.sourcePath);
   if (!sourceStat) return;
@@ -246,7 +148,6 @@ async function preflightStateLink(params: Readonly<{
       sourcePath: params.sourcePath,
       destinationPath: tempLinkPath,
       sourceStat,
-      allowHardLinkFallback: params.allowHardLinkFallback,
     });
   } finally {
     await rm(tempLinkPath, { recursive: true, force: true });
@@ -258,12 +159,10 @@ async function materializeLinkedStateEntry(params: Readonly<{
   entryName: string;
   sourcePath: string;
   destinationPath: string;
-  allowHardLinkFallback: boolean;
-  preserveDestinationWhenSourceMissing: boolean;
 }>): Promise<boolean> {
   const sourceStat = await tryStatConnectedServiceHomeEntry(params.sourcePath);
   if (!sourceStat) {
-    if (!params.preserveDestinationWhenSourceMissing && (await tryLstatConnectedServiceHomeEntry(params.destinationPath))?.isSymbolicLink()) {
+    if ((await tryLstatConnectedServiceHomeEntry(params.destinationPath))?.isSymbolicLink()) {
       await prepareManagedConnectedServiceHomeDestination(params.destinationPath);
     }
     return false;
@@ -283,7 +182,6 @@ async function materializeLinkedStateEntry(params: Readonly<{
       sourcePath: params.sourcePath,
       destinationPath: tempLinkPath,
       sourceStat,
-      allowHardLinkFallback: params.allowHardLinkFallback,
     });
 
     // A live provider can recreate its state directory after the preflight/removal above but before
@@ -326,20 +224,6 @@ async function materializeLinkedStateEntry(params: Readonly<{
   }
 }
 
-function defaultSymlinkUnavailableDiagnostic(params: Readonly<{
-  providerId: ConnectedServiceStateSharingDescriptor['providerId'];
-  requestedStateMode: ConnectedServiceStateSharingMode;
-}>): (error: ConnectedServiceSharedStateLinkUnavailableError) => ConnectedServicesMaterializationDiagnostic {
-  return (error) => ({
-    code: 'state_symlink_unavailable',
-    providerId: params.providerId,
-    requestedStateMode: params.requestedStateMode,
-    effectiveStateMode: 'isolated',
-    entryName: error.entryName,
-    reason: 'symlink_unavailable',
-  });
-}
-
 function isConnectedServiceSharedStateLinkUnavailableError(error: unknown): error is ConnectedServiceSharedStateLinkUnavailableError {
   if (error instanceof ConnectedServiceSharedStateLinkUnavailableError) return true;
   if (!error || typeof error !== 'object') return false;
@@ -376,15 +260,10 @@ function buildDescriptorCopyTransformByEntry(
   descriptor: ConnectedServiceStateSharingDescriptor,
   sourceRoot: string,
 ): Readonly<Record<string, (content: string) => string>> {
-  const transforms: Record<string, (content: string) => string> = {};
-  for (const transform of descriptor.transforms ?? []) {
-    if (transform.kind === 'rewrite_toml') {
-      transforms[transform.entry] = (content) => applyRewriteTomlSetStringValues(content, transform.spec.setStringValues, join(sourceRoot, transform.entry));
-      continue;
-    }
-    throw new Error(`Unsupported connected-service descriptor transform kind: ${transform.kind}`);
-  }
-  return transforms;
+  return Object.fromEntries((descriptor.transforms ?? []).map(({ entry, spec }) => [
+    entry,
+    (content) => applyRewriteTomlSetStringValues(content, spec.setStringValues, join(sourceRoot, entry)),
+  ]));
 }
 
 function dedupeManifestEntries(entries: readonly string[]): string[] {
@@ -427,15 +306,11 @@ function buildSessionFileMappings(params: Readonly<{
 export async function applyConnectedServiceStateSharingDescriptor(
   input: ApplyConnectedServiceStateSharingDescriptorInput,
 ): Promise<ApplyConnectedServiceStateSharingDescriptorResult> {
-  assertNativeSourceRootInvariant(input);
+  assertSourceRootInvariant(input);
 
   const providerLabel = input.providerLabel ?? input.descriptor.providerId;
-  const targetRoot = resolve(input.target.targetMaterializedRoot);
-  const sourceRoot = resolve(input.nativeSourceContext.sourceRoot);
-  // An already-selected private home has no external configuration source. Preserve its
-  // existing config contract while still detaching borrowed state through the normal owner.
-  const selfSource = sourceRoot === targetRoot;
-  const envOverrides: Record<string, string> = {};
+  const targetRoot = resolve(input.targetRoot);
+  const sourceRoot = resolve(input.sourceRoot);
   const diagnostics: ConnectedServicesMaterializationDiagnostic[] = [];
   const descriptorCopyTransformByEntry = buildDescriptorCopyTransformByEntry(input.descriptor, sourceRoot);
   const previousManifest = input.existingManifest ? {
@@ -444,7 +319,7 @@ export async function applyConnectedServiceStateSharingDescriptor(
     stateEntries: dedupeManifestEntries(input.existingManifest.stateEntries),
   } : undefined;
   const configEntryNames = dedupeManifestEntries(input.configEntryNames ?? input.descriptor.config.entries.map((entry) => entry.path));
-  const stateEntryNames = dedupeManifestEntries(input.stateEntryNames ?? input.descriptor.state.entries.map((entry) => entry.path));
+  const stateEntryNames = input.descriptor.state.entries;
   const configRemovalCandidates = dedupeManifestEntries([
     ...(previousManifest?.configEntries ?? []),
     ...input.descriptor.config.entries.map((entry) => entry.path),
@@ -452,38 +327,28 @@ export async function applyConnectedServiceStateSharingDescriptor(
   ]);
   const stateRemovalCandidates = dedupeManifestEntries([
     ...(previousManifest?.stateEntries ?? []),
-    ...input.descriptor.state.entries.map((entry) => entry.path),
     ...stateEntryNames,
   ]);
-  const configEntries: string[] = selfSource ? [...(previousManifest?.configEntries ?? [])] : [];
-  let stateEntries: string[] = [];
+  const configEntries: string[] = [];
+  const stateEntries: string[] = [];
   let effectiveStateMode = input.effectiveStateMode;
-  let importedSessionFileMappings: ConnectedServiceStateSharingSessionFileMappingV1[] = [];
+  let sessionFileMappings: readonly ConnectedServiceStateSharingSessionFileMappingV1[] = [];
 
   await mkdir(targetRoot, { recursive: true });
 
   const activeConfigEntries = input.configMode === 'isolated' ? [] : configEntryNames;
-  if (!selfSource) await removeConnectedServiceStateSharingManifestEntries(targetRoot,
+  await removeConnectedServiceStateSharingManifestEntries(targetRoot,
     (previousManifest?.configEntries ?? []).filter((entry) => !activeConfigEntries.includes(entry)));
-  if (!selfSource) await removeLinkedConnectedServiceHomeEntries(targetRoot,
+  await removeLinkedConnectedServiceHomeEntries(targetRoot,
     configRemovalCandidates.filter((entry) => !activeConfigEntries.some((active) => active === entry || active.startsWith(`${entry}/`))));
 
-  if (!selfSource && input.configMode !== 'isolated') {
+  if (input.configMode !== 'isolated') {
     for (const entryName of configEntryNames) {
-      const descriptorEntry = resolveDescriptorEntryForPath(input.descriptor, 'config', entryName);
-      if (!descriptorEntry) continue;
-      const entryMode = resolveEntryMode({
-        descriptorEntry,
-        entryName,
-        configMode: input.configMode,
-        forceCopiedEntries: input.forceCopiedEntries,
-      });
+      const described = input.descriptor.config.entries.find((entry) => isDescribedBy(entry.path, entryName));
+      if (!described) continue;
+      const linked = input.configMode === 'linked' && described.mode === 'linked_or_copied';
       const sourcePath = join(sourceRoot, entryName);
       const destinationPath = join(targetRoot, entryName);
-      if (entryMode === 'env_redirect') {
-        if (descriptorEntry.envVar) envOverrides[descriptorEntry.envVar] = destinationPath;
-        continue;
-      }
       const sourceStat = await tryStatConnectedServiceHomeEntry(sourcePath);
       const descriptorTransform = descriptorCopyTransformByEntry[entryName];
       const profileTransform = input.copyTransformByEntry?.[entryName];
@@ -494,6 +359,8 @@ export async function applyConnectedServiceStateSharingDescriptor(
         if (!transform) {
           if (previousManifest?.configEntries.includes(entryName)) {
             await removeConnectedServiceStateSharingManifestEntries(targetRoot, [entryName]);
+          } else {
+            await removeLinkedConnectedServiceHomeEntries(targetRoot, [entryName]);
           }
           continue;
         }
@@ -505,7 +372,7 @@ export async function applyConnectedServiceStateSharingDescriptor(
         configEntries.push(entryName);
         continue;
       }
-      if (entryMode === 'linked' && await isConnectedServiceHomeEntryLinkedToSource(sourcePath, destinationPath)) {
+      if (linked && await isConnectedServiceHomeEntryLinkedToSource(sourcePath, destinationPath)) {
         configEntries.push(entryName);
         continue;
       }
@@ -513,12 +380,12 @@ export async function applyConnectedServiceStateSharingDescriptor(
       const destinationNeedsReplacement = destinationStat && (
         destinationStat.isSymbolicLink() || destinationStat.isDirectory() !== sourceStat.isDirectory()
       );
-      const replaceManagedDestination = entryMode === 'linked' && Boolean(destinationStat)
+      const replaceManagedDestination = linked && Boolean(destinationStat)
         && !destinationNeedsReplacement && previousManifest?.configEntries.includes(entryName);
       if (destinationNeedsReplacement || !previousManifest?.configEntries.includes(entryName)) {
         await prepareManagedConnectedServiceHomeDestination(destinationPath);
       }
-      if (entryMode === 'copied') {
+      if (!linked) {
         await copyEntryWithOptionalTransform({
           sourcePath,
           destinationPath,
@@ -541,40 +408,57 @@ export async function applyConnectedServiceStateSharingDescriptor(
     }
   }
 
+  // What was not made from the user's settings is the home's own, and is cleaned where it lies.
+  for (const [entryName, transform] of Object.entries(input.ownConfigTransformByEntry ?? {})) {
+    if (configEntries.includes(entryName)) continue;
+    const path = join(targetRoot, entryName);
+    if (!(await tryLstatConnectedServiceHomeEntry(path))?.isFile()) continue;
+    await writeConfigContentIfChanged(path, transform(await readFile(path, 'utf8')));
+  }
+
+  if (input.leaveState) {
+    return {
+      diagnostics,
+      manifest: {
+        v: 1,
+        requestedStateMode: previousManifest?.requestedStateMode ?? 'isolated',
+        effectiveStateMode: previousManifest?.effectiveStateMode ?? 'isolated',
+        lastSyncAtMs: Date.now(),
+        configEntries: dedupeManifestEntries(configEntries),
+        stateEntries: previousManifest?.stateEntries ?? [],
+        sessionFileMappings: previousManifest?.sessionFileMappings ?? [],
+        diagnostics: previousManifest?.diagnostics ?? [],
+      },
+    };
+  }
+
   if (input.requestedStateMode === 'shared' && effectiveStateMode === 'shared') {
-    const resolveStateSourceRoot = input.resolveStateSourceRoot ?? (() => sourceRoot);
-    const resolveStatePreflightSourceRoot = input.resolveStatePreflightSourceRoot ?? resolveStateSourceRoot;
-    const degradePolicy = input.symlinkUnavailableDegradePolicy ?? input.descriptor.state.symlinkUnavailableDegradePolicy;
     try {
       for (const entryName of stateEntryNames) {
-        const descriptorEntry = resolveDescriptorEntryForPath(input.descriptor, 'state', entryName);
-        if (!descriptorEntry || (descriptorEntry.mode !== 'linked' && descriptorEntry.mode !== 'linked_or_copied')) continue;
-        if (await isConnectedServiceHomeEntryLinkedToSource(
-          join(resolve(resolveStateSourceRoot(entryName)), entryName), join(targetRoot, entryName),
-        )) continue;
+        const destinationPath = join(targetRoot, entryName);
+        if (await isConnectedServiceHomeEntryLinkedToSource(join(sourceRoot, entryName), destinationPath)) continue;
         await preflightStateLink({
           providerLabel,
           entryName,
-          sourcePath: join(resolve(resolveStatePreflightSourceRoot(entryName)), entryName),
-          destinationPath: join(targetRoot, entryName),
-          allowHardLinkFallback:
-            input.allowHardLinkFallbackForStateEntry?.(entryName)
-            ?? descriptorEntry.allowHardLinkFallback
-            ?? true,
+          sourcePath: join(input.statePreflightSourceRoot ?? sourceRoot, entryName),
+          destinationPath,
         });
       }
     } catch (error) {
-      if (!isConnectedServiceSharedStateLinkUnavailableError(error) || degradePolicy !== 'degrade_to_isolated') {
+      if (!isConnectedServiceSharedStateLinkUnavailableError(error)
+        || input.descriptor.state.symlinkUnavailableDegradePolicy !== 'degrade_to_isolated') {
         throw error;
       }
       effectiveStateMode = 'isolated';
-      diagnostics.push(
-        (input.mapStateSymlinkUnavailableDiagnostic
-          ?? defaultSymlinkUnavailableDiagnostic({
-            providerId: input.descriptor.providerId,
-            requestedStateMode: input.requestedStateMode,
-          }))(error),
-      );
+      diagnostics.push({
+        code: 'state_symlink_unavailable',
+        providerId: input.descriptor.providerId,
+        requestedStateMode: input.requestedStateMode,
+        effectiveStateMode,
+        entryName: error.entryName,
+        reason: 'symlink_unavailable',
+        ...(error.fsCode ? { fsCode: error.fsCode } : {}),
+      });
     }
   }
 
@@ -585,9 +469,7 @@ export async function applyConnectedServiceStateSharingDescriptor(
   await removeLinkedConnectedServiceHomeEntries(targetRoot, inactiveStateEntries);
   for (const entryName of inactiveStateEntries) {
     if (!previousManifest?.stateEntries.includes(entryName)) continue;
-    const sourcePath = join(resolve(input.resolveStateSourceRoot?.(entryName) ?? sourceRoot), entryName);
-    if (resolve(sourcePath) === resolve(join(targetRoot, entryName))) continue;
-    if (await isConnectedServiceHomeEntryLinkedToSource(sourcePath, join(targetRoot, entryName))) {
+    if (await isConnectedServiceHomeEntryLinkedToSource(join(sourceRoot, entryName), join(targetRoot, entryName))) {
       await rm(join(targetRoot, entryName), { force: true });
     }
   }
@@ -596,66 +478,33 @@ export async function applyConnectedServiceStateSharingDescriptor(
     await input.prepareSharedStateSource?.();
     if (input.sessionImportRoots && input.sessionImportRoots.length > 0) {
       const importResult = await importConnectedServiceSessionFiles({ roots: input.sessionImportRoots });
-      importedSessionFileMappings = buildSessionFileMappings({
+      sessionFileMappings = buildSessionFileMappings({
         details: importResult.details,
         resolveVendorResumeIdFromImportedFile: input.resolveVendorResumeIdFromImportedFile,
       });
     }
 
-    const resolveStateSourceRoot = input.resolveStateSourceRoot ?? (() => sourceRoot);
     for (const entryName of stateEntryNames) {
-      const descriptorEntry = resolveDescriptorEntryForPath(input.descriptor, 'state', entryName);
-      if (!descriptorEntry) continue;
-      const sourcePath = join(resolve(resolveStateSourceRoot(entryName)), entryName);
-      const destinationPath = join(targetRoot, entryName);
-      if (descriptorEntry.mode === 'env_redirect') {
-        await mkdir(destinationPath, { recursive: true });
-        if (descriptorEntry.envVar) envOverrides[descriptorEntry.envVar] = destinationPath;
-        stateEntries.push(entryName);
-        continue;
-      }
-      if (descriptorEntry.mode === 'copied') {
-        const sourceStat = await tryStatConnectedServiceHomeEntry(sourcePath);
-        if (!sourceStat) continue;
-        await copyConnectedServiceHomeEntry(sourcePath, destinationPath);
-        stateEntries.push(entryName);
-        continue;
-      }
-      if (descriptorEntry.mode === 'linked' || descriptorEntry.mode === 'linked_or_copied') {
-        if (!await materializeLinkedStateEntry({
-          providerLabel,
-          entryName,
-          sourcePath,
-          destinationPath,
-          allowHardLinkFallback:
-            input.allowHardLinkFallbackForStateEntry?.(entryName)
-            ?? descriptorEntry.allowHardLinkFallback
-            ?? true,
-          preserveDestinationWhenSourceMissing:
-            input.preserveDestinationWhenStateSourceMissing?.(entryName) ?? false,
-        })) continue;
-        stateEntries.push(entryName);
-      }
+      if (await materializeLinkedStateEntry({
+        providerLabel,
+        entryName,
+        sourcePath: join(sourceRoot, entryName),
+        destinationPath: join(targetRoot, entryName),
+      })) stateEntries.push(entryName);
     }
-  } else {
-    stateEntries = [];
   }
 
-  const manifest: ConnectedServiceStateSharingManifestV1 = {
-    v: 1,
-    requestedStateMode: input.requestedStateMode,
-    effectiveStateMode,
-    lastSyncAtMs: Date.now(),
-    configEntries: dedupeManifestEntries(configEntries),
-    stateEntries: dedupeManifestEntries(stateEntries),
-    sessionFileMappings: importedSessionFileMappings,
-    diagnostics,
-  };
-
   return {
-    envOverrides,
     diagnostics,
-    manifest,
-    importedSessionFileMappings,
+    manifest: {
+      v: 1,
+      requestedStateMode: input.requestedStateMode,
+      effectiveStateMode,
+      lastSyncAtMs: Date.now(),
+      configEntries: dedupeManifestEntries(configEntries),
+      stateEntries,
+      sessionFileMappings,
+      diagnostics,
+    },
   };
 }

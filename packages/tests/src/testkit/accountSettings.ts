@@ -2,21 +2,53 @@ import { randomBytes } from 'node:crypto';
 
 import {
   AccountSettingsV2UpdateResponseSchema,
+  openAccountScopedBlobCiphertext,
   sealAccountScopedBlobCiphertext,
+  type AccountScopedCryptoMaterial,
+  type AccountSettingsV2UpdateRequest,
   type AccountSettingsV2UpdateResponse,
 } from '@piggercode/protocol';
 
 import { fetchJson } from './http';
 
 type AccountSettingsV2GetResponse = Readonly<{
-  content?: Readonly<{ t: 'plain'; v: unknown }> | Readonly<{ t: 'encrypted'; c: string }> | null;
+  content?: AccountSettingsV2UpdateRequest['content'];
   version?: unknown;
 }>;
 
-async function tryWritePlainAccountSettingsV2(params: Readonly<{
+function sealSettings(material: AccountScopedCryptoMaterial, settings: unknown): AccountSettingsV2UpdateRequest['content'] {
+  return {
+    t: 'encrypted',
+    c: sealAccountScopedBlobCiphertext({
+      kind: 'account_settings',
+      material,
+      payload: settings,
+      randomBytes: (length) => Uint8Array.from(randomBytes(length)),
+    }),
+  };
+}
+
+function openSettings(
+  material: AccountScopedCryptoMaterial | null,
+  content: AccountSettingsV2UpdateRequest['content'],
+): Record<string, unknown> {
+  if (!content) return {};
+  let value: unknown;
+  if (content.t === 'plain') {
+    value = content.v;
+  } else {
+    if (!material) throw new Error('The settings of this account are sealed: name the key that opens them');
+    const opened = openAccountScopedBlobCiphertext({ kind: 'account_settings', material, ciphertext: content.c });
+    if (!opened) throw new Error('The settings of this account cannot be opened with this key');
+    value = opened.value;
+  }
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+async function tryWriteAccountSettingsV2(params: Readonly<{
   baseUrl: string;
   token: string;
-  settings: unknown;
+  content: AccountSettingsV2UpdateRequest['content'];
   expectedVersion: number;
 }>): Promise<AccountSettingsV2UpdateResponse> {
   const postRes = await fetchJson<unknown>(`${params.baseUrl}/v2/account/settings`, {
@@ -27,31 +59,27 @@ async function tryWritePlainAccountSettingsV2(params: Readonly<{
     },
     body: JSON.stringify({
       expectedVersion: params.expectedVersion,
-      content: { t: 'plain', v: params.settings },
+      content: params.content,
     }),
     timeoutMs: 20_000,
   });
 
   if (postRes.status !== 200) {
-    throw new Error(`Failed to update plain account settings (status=${postRes.status})`);
+    throw new Error(`Failed to update account settings (status=${postRes.status})`);
   }
   const parsed = AccountSettingsV2UpdateResponseSchema.safeParse(postRes.data);
   if (!parsed.success) {
-    throw new Error('Failed to parse plain account settings update response');
+    throw new Error('Failed to parse account settings update response');
   }
   return parsed.data;
 }
 
-async function writePlainAccountSettingsV2(params: Readonly<{
-  baseUrl: string;
-  token: string;
-  settings: unknown;
-  expectedVersion: number;
-}>): Promise<number> {
-  const result = await tryWritePlainAccountSettingsV2(params);
+/** Returns the version the settings have now. */
+async function writeAccountSettingsV2(params: Parameters<typeof tryWriteAccountSettingsV2>[0]): Promise<number> {
+  const result = await tryWriteAccountSettingsV2(params);
   if (!result.success) {
     throw new Error(
-      `Failed to update plain account settings due to version mismatch (expected=${params.expectedVersion}, current=${result.currentVersion})`,
+      `Failed to update account settings due to version mismatch (expected=${params.expectedVersion}, current=${result.currentVersion})`,
     );
   }
   return result.version;
@@ -60,7 +88,7 @@ async function writePlainAccountSettingsV2(params: Readonly<{
 export async function upsertPlainAccountSettingsV2(params: Readonly<{
   baseUrl: string;
   token: string;
-  settings: unknown;
+  settings: Record<string, unknown>;
   expectedVersion?: number;
 }>): Promise<number> {
   const getRes = await fetchJson<AccountSettingsV2GetResponse>(`${params.baseUrl}/v2/account/settings`, {
@@ -75,19 +103,22 @@ export async function upsertPlainAccountSettingsV2(params: Readonly<{
   }
 
   const expectedVersion = params.expectedVersion ?? getRes.data.version;
-  return writePlainAccountSettingsV2({
+  return writeAccountSettingsV2({
     baseUrl: params.baseUrl,
     token: params.token,
-    settings: params.settings,
+    content: { t: 'plain', v: params.settings },
     expectedVersion,
   });
 }
 
-export async function patchPlainAccountSettingsV2(params: Readonly<{
+/** Changes single settings and keeps the others, also when the app writes at the same time. Without a key the account keeps its settings readable. */
+export async function patchAccountSettingsV2(params: Readonly<{
   baseUrl: string;
   token: string;
+  material?: AccountScopedCryptoMaterial | null;
   settingsPatch: Readonly<Record<string, unknown>>;
 }>): Promise<number> {
+  const material = params.material ?? null;
   const getRes = await fetchJson<AccountSettingsV2GetResponse>(`${params.baseUrl}/v2/account/settings`, {
     headers: { Authorization: `Bearer ${params.token}` },
     timeoutMs: 20_000,
@@ -99,30 +130,19 @@ export async function patchPlainAccountSettingsV2(params: Readonly<{
   let currentVersion = getRes.data.version;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (currentContent?.t === 'encrypted') {
-      throw new Error('Cannot patch plain account settings over encrypted account settings');
-    }
-    const currentSettings = currentContent?.t === 'plain'
-      && typeof currentContent.v === 'object'
-      && currentContent.v !== null
-      && !Array.isArray(currentContent.v)
-      ? currentContent.v as Record<string, unknown>
-      : {};
-    const result = await tryWritePlainAccountSettingsV2({
+    const settings = { ...openSettings(material, currentContent), ...params.settingsPatch };
+    const result = await tryWriteAccountSettingsV2({
       baseUrl: params.baseUrl,
       token: params.token,
       expectedVersion: currentVersion,
-      settings: {
-        ...currentSettings,
-        ...params.settingsPatch,
-      },
+      content: material ? sealSettings(material, settings) : { t: 'plain', v: settings },
     });
     if (result.success) return result.version;
     currentContent = result.currentContent;
     currentVersion = result.currentVersion;
   }
 
-  throw new Error(`Failed to patch plain account settings after repeated version conflicts (current=${currentVersion})`);
+  throw new Error(`Failed to patch the account settings after repeated version conflicts (current=${currentVersion})`);
 }
 
 export async function upsertEncryptedAccountSettingsV2(params: Readonly<{
@@ -130,8 +150,8 @@ export async function upsertEncryptedAccountSettingsV2(params: Readonly<{
   token: string;
   secret: Uint8Array;
   settings: unknown;
-}>): Promise<void> {
-  const getRes = await fetchJson<any>(`${params.baseUrl}/v2/account/settings`, {
+}>): Promise<number> {
+  const getRes = await fetchJson<AccountSettingsV2GetResponse>(`${params.baseUrl}/v2/account/settings`, {
     headers: { Authorization: `Bearer ${params.token}` },
     timeoutMs: 20_000,
   });
@@ -139,28 +159,10 @@ export async function upsertEncryptedAccountSettingsV2(params: Readonly<{
     throw new Error(`Failed to fetch current account settings version (status=${getRes.status})`);
   }
 
-  const postRes = await fetchJson<any>(`${params.baseUrl}/v2/account/settings`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      expectedVersion: getRes.data.version,
-      content: {
-        t: 'encrypted',
-        c: sealAccountScopedBlobCiphertext({
-          kind: 'account_settings',
-          material: { type: 'legacy', secret: params.secret },
-          payload: params.settings,
-          randomBytes: (length) => Uint8Array.from(randomBytes(length)),
-        }),
-      },
-    }),
-    timeoutMs: 20_000,
+  return writeAccountSettingsV2({
+    baseUrl: params.baseUrl,
+    token: params.token,
+    expectedVersion: getRes.data.version,
+    content: sealSettings({ type: 'legacy', secret: params.secret }, params.settings),
   });
-
-  if (postRes.status !== 200 || postRes.data?.success !== true) {
-    throw new Error(`Failed to update encrypted account settings (status=${postRes.status})`);
-  }
 }

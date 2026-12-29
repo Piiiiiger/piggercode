@@ -17,6 +17,8 @@ export const AgyAccountLoginErrorCodeSchema = z.enum([
   /** Only Linux keeps a second agy login apart: elsewhere agy may keep it in the system keyring. */
   'unsupported_platform',
   'agy_not_installed',
+  /** Every added login runs in a user namespace of its own, which this machine's kernel or tools do not allow. */
+  'namespace_unavailable',
   /** The attempt ended (finished, cancelled, or left too long), or this machine restarted. */
   'login_not_found',
   /** agy did not show its Google sign-in page. */

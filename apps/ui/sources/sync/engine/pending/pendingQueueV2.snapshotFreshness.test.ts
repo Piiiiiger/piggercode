@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Encryption } from '@/sync/encryption/encryption';
 import { storage } from '@/sync/domains/state/storage';
 import { upsertServerProfile } from '@/sync/domains/server/serverProfiles';
-import { filterCommittedTranscriptMessageIdsForPendingState } from '@/sync/domains/pending/pendingTranscriptProjection';
 
 import { fetchAndApplyPendingMessagesV2 } from './pendingQueueV2';
 import { buildSession, createPendingQueueEncryption, getSessionEncryptionOrThrow, resetPendingQueueState } from './pendingQueueV2.testHelpers';
@@ -55,13 +54,6 @@ describe('pending snapshot freshness on a newly opened session', () => {
         await Promise.all([oldRefresh, freshRefresh]);
         const state = storage.getState();
         expect(state.sessionPending[sessionId].messages).toEqual([]);
-        const transcript = state.sessionMessages[sessionId];
-        const visibleIds = filterCommittedTranscriptMessageIdsForPendingState({
-            messageIdsOldestFirst: transcript.messageIdsOldestFirst,
-            messagesById: transcript.messagesById,
-            pendingMessages: state.sessionPending[sessionId].messages,
-        });
-        expect(visibleIds.some((id) => transcript.messagesById[id]?.localId === localId)).toBe(true);
     });
 
     it('rejects an older snapshot after a receipt updates a cache-only session', async () => {

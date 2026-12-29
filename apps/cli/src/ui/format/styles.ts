@@ -57,24 +57,8 @@ export function bold(text: string): string {
   return chalk.bold(text);
 }
 
-export function warning(text: string): string {
-  return severity.action(text);
-}
-
 export function success(text: string): string {
   return severity.success(text);
-}
-
-/** Status glyph on entry cards: green when running/healthy, yellow when drifted, gray when stopped. */
-export function statusGlyph(kind: 'running' | 'drifted' | 'stopped'): string {
-  if (kind === 'running') return chalk.green('●');
-  if (kind === 'drifted') return chalk.yellow('●');
-  return chalk.gray('●');
-}
-
-/** Indent-arrow used for the secondary muted sub-line under a card. */
-export function subLineArrow(): string {
-  return chalk.gray('↳');
 }
 
 // ─── Value formatters (unchanged) ────────────────────────────────────────────

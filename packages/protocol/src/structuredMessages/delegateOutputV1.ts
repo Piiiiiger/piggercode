@@ -22,8 +22,3 @@ export const DelegateOutputV1Schema = z.object({
   generatedAtMs: z.number().int().nonnegative(),
 }).passthrough();
 export type DelegateOutputV1 = z.infer<typeof DelegateOutputV1Schema>;
-
-export function parseDelegateOutputV1(input: unknown): DelegateOutputV1 | null {
-  const parsed = DelegateOutputV1Schema.safeParse(input);
-  return parsed.success ? parsed.data : null;
-}

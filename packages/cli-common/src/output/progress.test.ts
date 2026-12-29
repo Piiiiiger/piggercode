@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import chalk from 'chalk';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
-import { createStepPrinter, runCommandLogged } from './progress';
+import { createStepPrinter } from './progress';
 
 describe('createStepPrinter', () => {
   const writeSpy = vi.spyOn(process.stdout, 'write');
@@ -177,7 +174,7 @@ describe('createStepPrinter', () => {
     });
   });
 
-  it.each(['message', 'no-motion', 'resize', 'resize-before-pause', 'dumb', 'child-output', 'spawn-error'] as const)('respects terminal ownership and motion controls: %s', async (scenario) => {
+  it.each(['message', 'no-motion', 'resize', 'resize-before-pause', 'dumb'] as const)('respects terminal ownership and motion controls: %s', (scenario) => {
     vi.useFakeTimers();
     writeSpy.mockImplementation(() => true);
     const outTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
@@ -191,36 +188,6 @@ describe('createStepPrinter', () => {
     if (scenario === 'no-motion') vi.stubEnv('PIGGERCODE_NO_ANIMATION', '1');
     if (scenario === 'dumb') vi.stubEnv('TERM', 'dumb');
     try {
-      if (scenario === 'spawn-error') {
-        const directory = await mkdtemp(join(tmpdir(), 'happier-progress-'));
-        try {
-          await expect(runCommandLogged({
-            label: 'Missing child', cmd: join(directory, 'missing-command'), args: [],
-            logPath: join(directory, 'command.log'),
-          })).rejects.toThrow();
-          expect(vi.getTimerCount()).toBe(0);
-          const writesAfterFailure = writeSpy.mock.calls.length;
-          vi.advanceTimersByTime(1000);
-          expect(writeSpy.mock.calls).toHaveLength(writesAfterFailure);
-        } finally {
-          await rm(directory, { recursive: true, force: true });
-        }
-        return;
-      }
-      if (scenario === 'child-output') {
-        const pending = runCommandLogged({
-          label: 'Child command', cmd: process.execPath,
-          args: ['-e', 'process.stdout.write("child output\\n")'],
-          logPath: '', quiet: false,
-        });
-        try {
-          // A real child owns inherited output until it exits.
-          expect(vi.getTimerCount()).toBe(0);
-        } finally {
-          await pending;
-        }
-        return;
-      }
       const printer = createStepPrinter({ appearance: 'planet' });
       printer.start('Waiting');
       vi.advanceTimersByTime(600);
@@ -257,26 +224,6 @@ describe('createStepPrinter', () => {
         if (descriptor) Object.defineProperty(stream, key, descriptor);
         else Reflect.deleteProperty(stream, key);
       }
-    }
-  });
-});
-
-describe('runCommandLogged', () => {
-  it('stays silent when steps are hidden but still logs the child output', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'happier-progress-silent-'));
-    const writes = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    try {
-      const logPath = join(directory, 'command.log');
-      const result = await runCommandLogged({
-        label: 'noop', cmd: process.execPath, args: ['-e', "process.stdout.write('hello')"],
-        logPath, showSteps: false,
-      });
-      expect(result.ok).toBe(true);
-      expect(writes).not.toHaveBeenCalled();
-      expect(await readFile(logPath, 'utf8')).toContain('hello');
-    } finally {
-      writes.mockRestore();
-      await rm(directory, { recursive: true, force: true });
     }
   });
 });

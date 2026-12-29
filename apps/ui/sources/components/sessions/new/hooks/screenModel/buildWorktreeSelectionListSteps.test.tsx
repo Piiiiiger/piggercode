@@ -7,17 +7,14 @@ installNewSessionScreenModelCommonModuleMocks();
 type RepoScmBranchServiceMockShape = {
     repoScmBranchService: {
         fetchBranchesForMachinePath: ReturnType<typeof vi.fn>;
-        readCachedBranchesForMachinePath: ReturnType<typeof vi.fn>;
     };
 };
 
 vi.mock('@/scm/repository/repoScmBranchService', () => {
     const fetchBranchesForMachinePath = vi.fn(async () => []);
-    const readCachedBranchesForMachinePath = vi.fn(() => []);
     return {
         repoScmBranchService: {
             fetchBranchesForMachinePath,
-            readCachedBranchesForMachinePath,
         },
     } satisfies RepoScmBranchServiceMockShape;
 });
@@ -700,7 +697,7 @@ describe('buildWorktreeSelectionListSteps', () => {
         const row = existing.options.find((o) => o.id === 'checkout:/repo/.worktrees/feature');
         expect(row).toBeDefined();
         const accessory = row!.rightAccessory as React.ReactElement;
-        // The accessory is a fragment containing <RelativeTimeText/> and <StatusPill/>.
+        // The accessory is a fragment containing <WorktreeRelativeTimeText/> and <StatusPill/>.
         // Walk children to find the StatusPill and read its props.
         const fragmentChildren = React.Children.toArray((accessory.props as { children: React.ReactNode }).children);
         const pillElement = fragmentChildren.find(
@@ -1420,7 +1417,7 @@ describe('buildWorktreeSelectionListSteps', () => {
         const accessory = row?.rightAccessory as React.ReactElement;
         const fragmentChildren = React.Children.toArray((accessory.props as { children: React.ReactNode }).children);
 
-        // The age accessory (RelativeTimeText) MAY still render because age is independent of porcelain.
+        // The age accessory (WorktreeRelativeTimeText) MAY still render because age is independent of porcelain.
         // But the status pill MUST NOT render — clean/stale is meaningless if changeCount is unknown.
         const statusPill = fragmentChildren.find(
             (child): child is React.ReactElement<Record<string, unknown>> =>

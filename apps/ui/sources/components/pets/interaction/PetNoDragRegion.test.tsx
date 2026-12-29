@@ -9,7 +9,6 @@ import {
     PetNoDragRegion,
     PetNoDragRegionProvider,
     type PetNoDragRegionRect,
-    pointIntersectsPetNoDragRegions,
     usePetNoDragRegions,
 } from './PetNoDragRegion';
 
@@ -52,15 +51,6 @@ describe('PetNoDragRegion', () => {
             width: 80,
             height: 36,
         }));
-    });
-
-    it('detects whether a touch point is inside a registered no-drag region', () => {
-        const regions = [{ id: 'menu', x: 24, y: 32, width: 80, height: 36 }] as const;
-
-        expect(pointIntersectsPetNoDragRegions({ x: 24, y: 32 }, regions)).toBe(true);
-        expect(pointIntersectsPetNoDragRegions({ x: 103, y: 67 }, regions)).toBe(true);
-        expect(pointIntersectsPetNoDragRegions({ x: 104.1, y: 67 }, regions)).toBe(false);
-        expect(pointIntersectsPetNoDragRegions({ x: 60, y: 80 }, regions)).toBe(false);
     });
 
     it('defaults container pointerEvents to box-none and unregisters disabled regions', async () => {

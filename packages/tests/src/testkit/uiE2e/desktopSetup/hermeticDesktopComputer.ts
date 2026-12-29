@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { installVersionedPayload } from '@piggercode/cli-common/firstPartyRuntime';
+import { getFirstPartyComponentCatalogEntry, installVersionedPayload } from '@piggercode/cli-common/firstPartyRuntime';
 
 import { repoRootDir } from '../../paths';
 import { resolveCliTestLaunchSpec, type CliTestLaunchSpec } from '../../process/cliLaunchSpec';
@@ -17,9 +17,10 @@ import type { HsetupLaunch } from './desktopSystemTaskHost';
  * A computer the desktop app can set up for real, without touching the machine running the test.
  *
  * - its own HOME (`~/.piggercode`, shell profiles, `~/.config/systemd/user`) in the OS temp dir;
- * - a PATH holding only the Node runtime, the system tool dirs and a `systemctl` test double of
- *   the systemd user manager (`fakeSystemdUser.mjs`) — the one OS boundary a CI runner lacks;
- * - the Happier CLI built from this checkout, installed as the desktop-managed CLI through the
+ * - a PATH holding only the Node runtime, the system tool dirs and test doubles of `systemctl`
+ *   (the systemd user manager, `fakeSystemdUser.mjs`) and `loginctl` (the login manager, whose
+ *   lingering switch belongs to the whole machine whatever HOME says);
+ * - the PiggerCode CLI built from this checkout, installed as the desktop-managed CLI through the
  *   real install owner (`installVersionedPayload`, the path the app's acquisition promotes a
  *   verified download through), so provenance is `managed` exactly as after a first-run install;
  * - hsetup from source (`apps/bootstrap/src/bin/hsetup.ts`, the entry the desktop bundle compiles).
@@ -42,26 +43,31 @@ export type HermeticDesktopComputer = Readonly<{
     hsetup: HsetupLaunch;
     managedCli: Readonly<{ ring: HermeticDesktopRing; version: string; command: string }>;
     /**
-     * R12 — a `happier` this app did not install (the same local build, placed the way a global
-     * npm install puts it on PATH), or `null` when the computer was created without one.
+     * A `piggercode` this app did not install (the same local build, placed the way a global npm
+     * install puts it on PATH), or `null` when the computer was created without one.
      */
     foreignCli: Readonly<{ command: string; remove: () => void }> | null;
     /** Runs the managed CLI from a terminal on this computer. */
     runCli: (args: readonly string[], options?: Readonly<{ timeoutMs?: number; allowFailure?: boolean }>) => Promise<CliRunResult>;
     /** Every `systemctl` invocation this computer's user manager received. */
     systemctlInvocations: () => string[][];
+    /** Whether this computer's login manager keeps the user's services after logout ("lingering"). */
+    servicesOutliveLogout: () => boolean;
     /**
      * Fault at the OS boundary: `false` makes every `systemctl --user` call fail the way it does in a
      * login session without a user manager (SSH without lingering, most containers).
      */
     setUserManagerAvailable: (available: boolean) => void;
-    /** Digest of the files that describe this computer's Happier state, for "nothing changed" checks. */
+    /** Digest of the files that describe this computer's PiggerCode state, for "nothing changed" checks. */
     stateFingerprint: () => Record<string, string>;
     /** Stops every daemon and service this computer started, then deletes its HOME. */
     destroy: () => Promise<void>;
 }>;
 
 export type CliRunResult = Readonly<{ status: number; stdout: string; stderr: string }>;
+
+const CLI_COMPONENT = 'happier-cli';
+const CLI_PROGRAM = getFirstPartyComponentCatalogEntry(CLI_COMPONENT).executableBaseName;
 
 const FAKE_SYSTEMD_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'fakeSystemdUser.mjs');
 
@@ -122,7 +128,7 @@ async function resolveLocalCliBuild(testDir: string): Promise<CliTestLaunchSpec>
 }
 
 /**
- * A release-shaped payload for the local CLI build: `happier` plus the `package-dist/index.mjs`
+ * A release-shaped payload for the local CLI build: the program plus the `package-dist/index.mjs`
  * node entry of a release payload. The entry loads the local build, so once the desktop's managed
  * install owner promotes the payload into `~/.piggercode/<channel root>/versions/<version>` (writing
  * the `current.version` record and shims, as for a verified download) the CLI runs from inside its
@@ -145,13 +151,13 @@ function writeLocalCliPayload(params: Readonly<{ payloadRoot: string; launch: Cl
         .filter(([, value]) => typeof value === 'string')
         .map(([key, value]) => `export ${key}=${shellQuote(String(value))}`);
     const command = [params.launch.command, ...nodeArgs].map(shellQuote).join(' ');
-    writeExecutable(join(params.payloadRoot, 'happier'), [
+    writeExecutable(join(params.payloadRoot, CLI_PROGRAM), [
         '#!/bin/sh',
         ...envLines,
         // The managed shims (`~/.piggercode/bin/*`) link here; resolve them like a real binary would.
         'self="$(readlink -f "$0")"',
         // A compiled release binary is argv[0]/argv[1] itself; this launcher's argv[1] is the entry
-        // script, so name the command the way the binary would be named (`happier`, `hdev`, ...).
+        // script, so name the command the way the binary would be named (`piggercode`, `hdev`, ...).
         'export PIGGERCODE_CLI_INVOKER_NAME="$(basename "$0")"',
         `exec ${command} "$(dirname "$self")/package-dist/index.mjs" "$@"`,
         '',
@@ -162,12 +168,12 @@ const FOREIGN_CLI_PACKAGE = '@piggercode/cli';
 
 /**
  * The local CLI build laid out as a global npm install: the package under
- * `<prefix>/lib/node_modules/@piggercode/cli` and a `<prefix>/bin/happier` link to its bin, so
+ * `<prefix>/lib/node_modules/@piggercode/cli` and a `<prefix>/bin/piggercode` link to its bin, so
  * the CLI's origin owner names it `npm` with its removal and update commands. The node entry is
- * `bin/piggercode.mjs`, the package's `bin.happier`: like a real install, the CLI's `argv[1]` is
- * `happier`-named, so it derives its release ring from the invoker name and the default-channel
- * record, never from a release payload's layout. (The small `bin/happier` shell launcher only adds
- * the node flags a source-entry build needs; npm links straight to the `.mjs`.)
+ * `bin/piggercode.mjs`, the package's `bin.piggercode`: like a real install, the CLI's `argv[1]` is
+ * `piggercode`-named, so it derives its release ring from the invoker name and the default-channel
+ * record, never from a release payload's layout. (The small `bin/piggercode` shell launcher only
+ * adds the node flags a source-entry build needs; npm links straight to the `.mjs`.)
  */
 function writeForeignCli(params: Readonly<{ npmPrefixDir: string; launch: CliTestLaunchSpec; userHomeDir: string }>): void {
     const entry = params.launch.args.at(-1);
@@ -185,10 +191,10 @@ function writeForeignCli(params: Readonly<{ npmPrefixDir: string; launch: CliTes
         .filter(([, value]) => typeof value === 'string')
         .map(([key, value]) => `export ${key}=${shellQuote(String(value))}`);
     const node = [params.launch.command, ...params.launch.args.slice(0, -1)].map(shellQuote).join(' ');
-    writeExecutable(join(packageDir, 'bin', 'happier'), ['#!/bin/sh', ...envLines, `exec ${node} ${shellQuote(binEntry)} "$@"`, ''].join('\n'));
-    writeFileSync(join(packageDir, 'package.json'), `${JSON.stringify({ name: FOREIGN_CLI_PACKAGE, version: readCliPackageVersion(), bin: { happier: './bin/piggercode.mjs' } })}\n`, 'utf8');
+    writeExecutable(join(packageDir, 'bin', CLI_PROGRAM), ['#!/bin/sh', ...envLines, `exec ${node} ${shellQuote(binEntry)} "$@"`, ''].join('\n'));
+    writeFileSync(join(packageDir, 'package.json'), `${JSON.stringify({ name: FOREIGN_CLI_PACKAGE, version: readCliPackageVersion(), bin: { [CLI_PROGRAM]: './bin/piggercode.mjs' } })}\n`, 'utf8');
     mkdirSync(join(params.npmPrefixDir, 'bin'), { recursive: true });
-    symlinkSync(join(packageDir, 'bin', 'happier'), join(params.npmPrefixDir, 'bin', 'happier'));
+    symlinkSync(join(packageDir, 'bin', CLI_PROGRAM), join(params.npmPrefixDir, 'bin', CLI_PROGRAM));
 }
 
 export async function createHermeticDesktopComputer(params: Readonly<{
@@ -196,7 +202,7 @@ export async function createHermeticDesktopComputer(params: Readonly<{
     testDir: string;
     ring?: HermeticDesktopRing;
     /**
-     * Also put a user-installed `happier` on PATH (R12). The managed shim dir leads PATH then, as
+     * Also put a user-installed `piggercode` on PATH. The managed shim dir leads PATH then, as
      * in a shell whose profile already carries the PATH line, so a discovery that does not skip
      * the managed shim finds the shim instead of the user's copy.
      */
@@ -216,6 +222,7 @@ export async function createHermeticDesktopComputer(params: Readonly<{
     const logDir = resolve(params.testDir, `computer-${params.label}`);
     const binDir = join(homeDir, '.hermetic-bin');
     const fakeSystemdStateDir = join(homeDir, '.hermetic-systemd');
+    const lingeringPath = join(fakeSystemdStateDir, 'lingering');
     const unitDir = join(homeDir, '.config', 'systemd', 'user');
     const npmPrefixDir = join(homeDir, '.npm-global');
     mkdirSync(logDir, { recursive: true });
@@ -230,9 +237,18 @@ export async function createHermeticDesktopComputer(params: Readonly<{
         `exec ${shellQuote(process.execPath)} ${shellQuote(FAKE_SYSTEMD_SCRIPT)} "$@"`,
         '',
     ].join('\n'));
+    writeExecutable(join(binDir, 'loginctl'), [
+        '#!/bin/sh',
+        `lingering=${shellQuote(lingeringPath)}`,
+        'case "$*" in',
+        '    *show-user*) [ -e "$lingering" ] && echo yes || echo no ;;',
+        '    *enable-linger*) : >"$lingering" ;;',
+        'esac',
+        '',
+    ].join('\n'));
 
     // Built from an allowlist, never from process.env: the runner's PIGGERCODE_*/XDG/D-Bus variables
-    // would point hsetup and the CLI at the host's own Happier home or systemd session.
+    // would point hsetup and the CLI at the host's own PiggerCode home or systemd session.
     const env: NodeJS.ProcessEnv = {
         HOME: homeDir,
         USER: process.env.USER ?? 'happier-e2e',
@@ -269,11 +285,11 @@ export async function createHermeticDesktopComputer(params: Readonly<{
 
     const version = readCliPackageVersion();
     const payloadRoot = join(homeDir, 'tmp', 'cli-payload');
-    const managedCommand = join(happierHomeDir, ring === 'stable' ? 'cli' : ring === 'preview' ? 'cli-preview' : 'cli-dev', 'current', 'happier');
+    const managedCommand = join(happierHomeDir, ring === 'stable' ? 'cli' : ring === 'preview' ? 'cli-preview' : 'cli-dev', 'current', CLI_PROGRAM);
     try {
         writeLocalCliPayload({ payloadRoot, launch: cliBuild, userHomeDir: homeDir });
         await installVersionedPayload({
-            componentId: 'happier-cli',
+            componentId: CLI_COMPONENT,
             releaseRing: ring,
             versionId: version,
             payloadRoot,
@@ -324,6 +340,8 @@ export async function createHermeticDesktopComputer(params: Readonly<{
         return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
     };
 
+    const servicesOutliveLogout = () => existsSync(lingeringPath);
+
     const setUserManagerAvailable = (available: boolean) => {
         const faultPath = join(fakeSystemdStateDir, 'fault-no-user-bus');
         if (available) rmSync(faultPath, { force: true });
@@ -360,16 +378,17 @@ export async function createHermeticDesktopComputer(params: Readonly<{
         managedCli: { ring, version, command: managedCommand },
         foreignCli: params.foreignCli
             ? {
-                command: join(npmPrefixDir, 'bin', 'happier'),
+                command: join(npmPrefixDir, 'bin', CLI_PROGRAM),
                 remove: () => {
                     // What `npm uninstall -g` removes: the package and its PATH link.
-                    rmSync(join(npmPrefixDir, 'bin', 'happier'), { force: true });
+                    rmSync(join(npmPrefixDir, 'bin', CLI_PROGRAM), { force: true });
                     rmSync(join(npmPrefixDir, 'lib', 'node_modules', FOREIGN_CLI_PACKAGE), { recursive: true, force: true });
                 },
             }
             : null,
         runCli,
         systemctlInvocations,
+        servicesOutliveLogout,
         setUserManagerAvailable,
         stateFingerprint,
         destroy,

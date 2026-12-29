@@ -328,17 +328,6 @@ async function applySlashCommandSelection(
     });
 }
 
-/**
- * Per-trigger row budget (D-22).
- *
- * `CommandMenu` renders its sections with `virtualization: 'never'`, so the sum
- * of the limits a single trigger can produce is the real ceiling on mounted rows.
- * A global `slice(0, 40)` is forbidden: it would let an earlier section starve a
- * later one, which is INV-2 again by another route. `suggestions.sectioned.test.ts`
- * enforces the bound per trigger.
- */
-export const COMPOSER_SUGGESTION_TRIGGER_ROW_BUDGET = 40;
-
 const COMPOSER_SUGGESTION_KIND_DEFINITIONS = {
     file: {
         id: 'file',

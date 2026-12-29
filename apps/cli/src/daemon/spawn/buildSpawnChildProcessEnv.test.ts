@@ -101,7 +101,7 @@ describe('buildSpawnChildProcessEnv', () => {
     expect(env.PIGGERCODE_WEBAPP_URL).toBe('http://127.0.0.1:13155');
   });
 
-  it('promotes an old stack daemon active scope into the child lifecycle scope', () => {
+  it('promotes the active scope of an older daemon into the child lifecycle scope', () => {
     const env = buildSpawnChildProcessEnv({
       processEnv: {
         PATH: '/bin',
@@ -121,7 +121,7 @@ describe('buildSpawnChildProcessEnv', () => {
     );
   });
 
-  it('strips the legacy self-migration flag before launching a pinned runner', () => {
+  it('strips the legacy self-migration flag before launching a runner', () => {
     const env = buildOnLinux({
       processEnv: {
         PATH: '/bin',
@@ -178,20 +178,7 @@ describe('buildSpawnChildProcessEnv', () => {
     expect(resolveFileLogLevel({ env, isDaemonProcess: false })).toBe('info');
   });
 
-  it('defaults stack daemon-spawned runners to debug file logging so headless stack runners leave forensics logs (RC-RESUMEFLAP)', () => {
-    const env = buildSpawnChildProcessEnv({
-      processEnv: {
-        PATH: '/bin',
-        PIGGERCODE_STACK_ENV_FILE: '/tmp/repo-remote-dev/env',
-        PIGGERCODE_STACK_PROCESS_KIND: 'infra',
-      },
-      extraEnv: {},
-    });
-
-    expect(env.PIGGERCODE_LOG_LEVEL).toBe('debug');
-  });
-
-  it('honors an explicit file log level override instead of forcing debug on daemon children or stack children', () => {
+  it('honors an explicit file log level override', () => {
     const inherited = buildSpawnChildProcessEnv({
       processEnv: { PATH: '/bin', PIGGERCODE_LOG_LEVEL: 'silent' },
       extraEnv: {},
@@ -203,31 +190,5 @@ describe('buildSpawnChildProcessEnv', () => {
       extraEnv: { PIGGERCODE_LOG_LEVEL: 'warn' },
     });
     expect(explicit.PIGGERCODE_LOG_LEVEL).toBe('warn');
-
-    const stackExplicit = buildSpawnChildProcessEnv({
-      processEnv: {
-        PATH: '/bin',
-        PIGGERCODE_STACK_ENV_FILE: '/tmp/repo-remote-dev/env',
-        PIGGERCODE_LOG_LEVEL: 'info',
-      },
-      extraEnv: {},
-    });
-    expect(stackExplicit.PIGGERCODE_LOG_LEVEL).toBe('info');
-  });
-
-  it('marks daemon-spawned stack child runners as session processes', () => {
-    const env = buildSpawnChildProcessEnv({
-      processEnv: {
-        PATH: '/bin',
-        PIGGERCODE_STACK_STACK: 'repo-remote-dev',
-        PIGGERCODE_STACK_ENV_FILE: '/tmp/repo-remote-dev/env',
-        PIGGERCODE_STACK_PROCESS_KIND: 'infra',
-      },
-      extraEnv: {},
-    });
-
-    expect(env.PIGGERCODE_STACK_STACK).toBe('repo-remote-dev');
-    expect(env.PIGGERCODE_STACK_ENV_FILE).toBe('/tmp/repo-remote-dev/env');
-    expect(env.PIGGERCODE_STACK_PROCESS_KIND).toBe('session');
   });
 });

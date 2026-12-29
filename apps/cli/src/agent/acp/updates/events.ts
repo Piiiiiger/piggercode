@@ -1,5 +1,4 @@
 import type { HandlerContext, HandlerResult, SessionUpdate } from './types';
-import { normalizeAcpPlan } from '../plans';
 import {
   ProviderSessionTitleSchema,
   ProviderSessionUpdatedAtSchema,
@@ -85,76 +84,6 @@ export function handleSessionInfoUpdate(
   if (Object.keys(payload).length > 0) {
     ctx.emit({ type: 'event', name: 'session_info_update', payload });
   }
-  return { handled: true };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
-function readOpaquePlanId(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
-/**
- * Standard ACP plan updates are complete snapshots. Route them into the same
- * replace/merge/fingerprint owner used by proprietary plan adapters; presentation
- * happens through canonical session work state, never synthetic TodoWrite history.
- */
-export async function handlePlanUpdate(
-  update: SessionUpdate,
-  ctx: HandlerContext,
-): Promise<HandlerResult> {
-  if (!ctx.turnId || !ctx.plans) return { handled: false };
-
-  if (update.sessionUpdate === 'plan_removed') {
-    const correlationId = readOpaquePlanId(update.planId);
-    if (!correlationId) return { handled: false };
-    await ctx.plans.remove({
-      providerId: ctx.transport.agentName,
-      turnId: ctx.turnId,
-      correlationId,
-      source: 'standard',
-    });
-    return { handled: true };
-  }
-
-  let correlationId: string | undefined;
-  let markdown: string | undefined;
-  let fileUri: string | undefined;
-  let entries: unknown[] | null = null;
-
-  if (update.sessionUpdate === 'plan') {
-    entries = Array.isArray(update.entries) ? update.entries : null;
-  } else if (update.sessionUpdate === 'plan_update') {
-    const plan = asRecord(update.plan);
-    correlationId = readOpaquePlanId(plan?.planId) ?? undefined;
-    if (!plan || !correlationId) return { handled: false };
-    if (plan.type === 'items' && Array.isArray(plan.entries)) {
-      entries = plan.entries;
-    } else if (plan.type === 'markdown' && typeof plan.content === 'string') {
-      markdown = plan.content;
-      entries = [];
-    } else if (plan.type === 'file' && typeof plan.uri === 'string') {
-      fileUri = plan.uri;
-      entries = [];
-    }
-  }
-  if (!entries) return { handled: false };
-
-  const normalized = normalizeAcpPlan({
-    providerId: ctx.transport.agentName,
-    turnId: ctx.turnId,
-    ...(correlationId ? { correlationId } : {}),
-    source: 'standard',
-    merge: false,
-    ...(markdown !== undefined ? { markdown } : {}),
-    ...(fileUri !== undefined ? { fileUri } : {}),
-    items: entries,
-  });
-  if (normalized) await ctx.plans.project(normalized);
   return { handled: true };
 }
 

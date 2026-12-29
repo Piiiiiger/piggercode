@@ -7,96 +7,6 @@ async function loadNormalizationHelpers() {
 }
 
 describe('quota normalization helpers', () => {
-  it('parses retry and provider reset evidence from common headers and bodies', async () => {
-    const helpers = await loadNormalizationHelpers();
-    const nowMs = Date.parse('2026-05-17T12:00:00.000Z');
-
-    expect(helpers.parseRetryAfterHeader('30', { nowMs })).toEqual({
-      retryAfterMs: 30_000,
-      resetAtMs: null,
-    });
-    expect(helpers.parseRetryAfterHeader('Sun, 17 May 2026 12:00:10 GMT', { nowMs })).toEqual({
-      retryAfterMs: 10_000,
-      resetAtMs: Date.parse('2026-05-17T12:00:10.000Z'),
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      headers: {
-        'x-ratelimit-reset-after': '2m',
-      },
-    })).toEqual({
-      retryAfterMs: 120_000,
-      resetAtMs: nowMs + 120_000,
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: {
-        quotaResetDelay: '1h30m',
-      },
-    })).toEqual({
-      retryAfterMs: 5_400_000,
-      resetAtMs: nowMs + 5_400_000,
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: {
-        quotaResetTimeStamp: '2026-05-17T13:00:00.000Z',
-      },
-    })).toEqual({
-      retryAfterMs: 3_600_000,
-      resetAtMs: Date.parse('2026-05-17T13:00:00.000Z'),
-    });
-  });
-
-  it('parses numeric reset-delay fields as seconds while preserving retry-after-ms milliseconds', async () => {
-    const helpers = await loadNormalizationHelpers();
-    const nowMs = Date.parse('2026-05-17T12:00:00.000Z');
-
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      headers: { 'x-ratelimit-reset-after': '120' },
-    })).toEqual({
-      retryAfterMs: 120_000,
-      resetAtMs: nowMs + 120_000,
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: { quotaResetDelay: 120 },
-    })).toEqual({
-      retryAfterMs: 120_000,
-      resetAtMs: nowMs + 120_000,
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: { retryDelay: '120' },
-    })).toEqual({
-      retryAfterMs: 120_000,
-      resetAtMs: nowMs + 120_000,
-    });
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: { 'retry-after-ms': '120' },
-    })).toEqual({
-      retryAfterMs: 120,
-      resetAtMs: null,
-    });
-  });
-
-  it('parses Claude TUI reset text with an IANA time zone', async () => {
-    const helpers = await loadNormalizationHelpers();
-    const nowMs = Date.parse('2026-05-17T12:00:00.000Z');
-
-    expect(helpers.parseProviderResetAt({
-      nowMs,
-      body: {
-        message: 'Claude AI usage limit reached. Your limit resets 8pm (Europe/Zurich).',
-      },
-    })).toEqual({
-      retryAfterMs: 21_600_000,
-      resetAtMs: Date.parse('2026-05-17T18:00:00.000Z'),
-    });
-  });
-
   it('keeps explicit null meter values unknown and unrankable', async () => {
     const helpers = await loadNormalizationHelpers();
     const nullMeter = helpers.normalizeQuotaMeter({
@@ -115,6 +25,20 @@ describe('quota normalization helpers', () => {
       reliable: false,
     });
     expect(helpers.selectEffectiveQuotaMeter([nullMeter])).toBeNull();
+  });
+
+  it('reads a Retry-After header as seconds or as a date', async () => {
+    const helpers = await loadNormalizationHelpers();
+    const nowMs = Date.parse('2026-05-17T12:00:00.000Z');
+
+    expect(helpers.parseRetryAfterHeader('30', { nowMs })).toEqual({
+      retryAfterMs: 30_000,
+      resetAtMs: null,
+    });
+    expect(helpers.parseRetryAfterHeader('Sun, 17 May 2026 12:00:10 GMT', { nowMs })).toEqual({
+      retryAfterMs: 10_000,
+      resetAtMs: Date.parse('2026-05-17T12:00:10.000Z'),
+    });
   });
 
   it('classifies provider limit evidence without collapsing capacity or eligibility into quota', async () => {

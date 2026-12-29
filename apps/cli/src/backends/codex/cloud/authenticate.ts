@@ -53,40 +53,6 @@ async function exchangeCodeForTokens(
     });
 }
 
-export async function exchangeCodexAuthorizationCodeForTokens(params: Readonly<{
-  code: string;
-  verifier: string;
-  redirectUri: string;
-  now: number;
-}>): Promise<Readonly<{
-  accessToken: string;
-  refreshToken: string;
-  idToken: string;
-  accountId: string;
-  expiresAt: number | null;
-}>> {
-  const redirectUrl = new URL(params.redirectUri);
-  const port = Number.parseInt(redirectUrl.port || '80', 10);
-  const tokens = await exchangeCodexAuthorizationGrant({
-    code: params.code,
-    verifier: params.verifier,
-    redirectUri: params.redirectUri,
-    now: params.now,
-  });
-
-  const expiresAt = typeof tokens.expires_in === 'number' && Number.isFinite(tokens.expires_in) && tokens.expires_in > 0
-    ? params.now + Math.trunc(tokens.expires_in) * 1000
-    : null;
-
-  return {
-    idToken: tokens.id_token,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    accountId: tokens.account_id,
-    expiresAt,
-  };
-}
-
 /**
  * Authenticate with Codex/OpenAI and return tokens
  * 

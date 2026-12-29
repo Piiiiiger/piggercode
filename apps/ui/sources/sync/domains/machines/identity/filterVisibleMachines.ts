@@ -7,7 +7,3 @@ export function isMachineVisibleForLaunchSelection(machine: Machine): boolean {
     if (typeof revokedAt === 'number' && Number.isFinite(revokedAt) && revokedAt > 0) return false;
     return !isMachineReplaced(machine);
 }
-
-export function filterVisibleMachinesForLaunchSelection(machines: ReadonlyArray<Machine>): Machine[] {
-    return machines.filter(isMachineVisibleForLaunchSelection);
-}

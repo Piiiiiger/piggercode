@@ -9,7 +9,6 @@ export const FIRST_PARTY_COMPONENT_IDS = [
   'happier-cli',
   'happier-daemon',
   'happier-server',
-  'hstack',
   'happier-memory-runtime',
   'happier-difftastic',
 ] as const;
@@ -86,19 +85,6 @@ export const firstPartyComponentCatalog = {
     nodeEntrypointRelativePath: null,
     binaryRelativePath: 'happier-server',
     installShims: ['happier-server'],
-    prefersManagedNodeFallback: false,
-  },
-  hstack: {
-    id: 'hstack',
-    runtimeKind: 'binary',
-    executableBaseName: 'hstack',
-    releaseProductName: 'hstack',
-    rollingReleasePrefix: 'stack',
-    installRootName: 'stack',
-    retainVersions: SHARED_VERSION_RETENTION,
-    nodeEntrypointRelativePath: null,
-    binaryRelativePath: 'hstack',
-    installShims: ['hstack'],
     prefersManagedNodeFallback: false,
   },
   'happier-memory-runtime': {

@@ -177,16 +177,8 @@ describe('hasActivityAttention', () => {
         expect(hasActivityAttention(decryptable, attentionOptions())).toBe(true);
     });
 
-    it('treats queued user input as attention only when the badge option is enabled', () => {
-        const session = createLiveCaughtUpSession({ pendingCount: 4 });
-
-        const enabledOptions = { ...attentionOptions(), showQueuedUserInput: true };
-        const disabledOptions = { ...attentionOptions(), showQueuedUserInput: false };
-        const flags = deriveActivityAttentionFlags(session, enabledOptions);
-
-        expect(flags.hasQueuedUserInput).toBe(true);
-        expect(hasActivityAttention(session, enabledOptions)).toBe(true);
-        expect(hasActivityAttention(session, disabledOptions)).toBe(false);
+    it('does not treat queued user input as attention', () => {
+        expect(hasActivityAttention(createLiveCaughtUpSession({ pendingCount: 4 }), attentionOptions())).toBe(false);
     });
 
     it('treats blocked pending delivery as attention even alongside ordinary queued input', () => {

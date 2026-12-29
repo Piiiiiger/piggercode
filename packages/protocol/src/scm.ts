@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { FailureReasonFieldSchema } from './failureReason.js';
 import {
   ScmBackendIdSchema,
-  ScmBackendPreferenceSchema,
   ScmRequestBaseSchema,
 } from './scmRequestBase.js';
 import {

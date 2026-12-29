@@ -74,9 +74,6 @@ const disabledReasons = [
 ] as const;
 
 describe('session runner planned restart contract', () => {
-  it('exports the session runner runtime state metadata field id', () => {
-    expect(protocolExport('SESSION_RUNNER_RUNTIME_STATE_FIELD_ID')).toBe('runtime.sessionRunner');
-  });
 
   it('accepts valid planned restart requests', () => {
     const schema = protocolSchema('RestartSessionRunnerRequestV1Schema');

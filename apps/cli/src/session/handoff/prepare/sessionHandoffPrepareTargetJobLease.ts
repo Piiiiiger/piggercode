@@ -28,7 +28,6 @@ export type SessionHandoffPrepareTargetJobLeaseHeartbeatState =
 export type SessionHandoffPrepareTargetJobLeaseProof = Readonly<{
   ownerId: string;
   leaseId: string;
-  validate: () => Promise<boolean>;
   runIfValid: <T>(operation: () => Promise<T>) => Promise<Readonly<
     | { valid: true; value: T }
     | { valid: false }
@@ -359,20 +358,6 @@ export function startSessionHandoffPrepareTargetJobLeaseHeartbeat(input: Readonl
   const proof: SessionHandoffPrepareTargetJobLeaseProof = {
     ownerId: input.ownerId,
     leaseId: input.leaseId,
-    validate: async () => await runSerialized(async () => {
-      if (stopped || state.status !== 'active') return false;
-      const valid = await validateExactLiveLease({
-        activeServerDir: input.activeServerDir,
-        jobId: input.jobId,
-        ownerId: input.ownerId,
-        leaseId: input.leaseId,
-        nowMs: input.nowMs(),
-      });
-      if (!valid) {
-        state = { status: 'lost' };
-      }
-      return valid;
-    }),
     runIfValid: async <T>(operation: () => Promise<T>) => await runSerialized(async () => {
       if (stopped || state.status !== 'active') return { valid: false };
       return await withSessionHandoffPrepareTargetJobLeaseOperationLock(input, async () => {

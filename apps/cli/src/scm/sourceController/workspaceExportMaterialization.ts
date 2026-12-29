@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { access, rename, rm } from 'node:fs/promises';
-import { dirname, join, parse } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { ScmBackendRegistry } from '../registry';
 import { cleanupWorkspaceStaging } from './workspaceExportStaging/cleanupWorkspaceStaging';

@@ -10,7 +10,6 @@ import {
     standardCleanup,
 } from '@/dev/testkit';
 import {
-    TREE_DROP_OVERLAY_KIND_LINE,
     TREE_DROP_OVERLAY_KIND_NONE,
     type TreeDropOverlayKind,
     type TreeDropOverlaySharedValues,
@@ -158,7 +157,6 @@ installSessionShellCommonModuleMocks({
         return createStorageModuleMock({
             importOriginal,
             overrides: {
-                useHasUnreadMessages: () => false,
                 useProfile: () => ({
                     id: 'u1',
                     timestamp: 0,

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import type { AgentId } from '@/agents/catalog/catalog';
 import type { ActionListItem } from '@/components/ui/lists/ActionListSection';
 import { resolveAgentInputControlLines } from './controls/resolveAgentInputControlLines';
@@ -28,8 +27,6 @@ export function buildAgentInputActionMenuActions(opts: {
     onPathClick?: () => void;
     onResumeClick?: () => void;
     onFileViewerPress?: () => void;
-    canStop?: boolean;
-    onStop?: () => void;
     extraControlActions?: Partial<Record<AgentInputControlId, ActionListItem | ReadonlyArray<ActionListItem>>>;
     dismiss: () => void;
     blurInput: () => void;

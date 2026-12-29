@@ -84,8 +84,7 @@ export interface AccountBlockProps {
 
 /**
  * Real `t()`-backed gauge formatter so the USAGE rows carry localized
- * remaining/used/reset labels. Mirrors the canonical formatter in
- * `ConnectedServiceQuotaMeterRow` (single duration vocabulary).
+ * remaining/used/reset labels.
  */
 export const GAUGE_LABEL_FORMATTER: ConnectedServiceQuotaGaugeLabelFormatter = {
     unavailable: () => t('common.unavailable'),
@@ -100,10 +99,6 @@ export const GAUGE_LABEL_FORMATTER: ConnectedServiceQuotaGaugeLabelFormatter = {
         t('connectedServices.quota.duration.hoursMinutes', { hours, minutes }),
     durationHours: ({ hours }) => t('connectedServices.quota.duration.hours', { hours }),
     durationMinutes: ({ minutes }) => t('connectedServices.quota.duration.minutes', { minutes }),
-    subscriptionEnds: ({ date }) => t('connectedServices.subscription.ends', { date }),
-    subscriptionEndsInDays: ({ days }) => t('connectedServices.subscription.endsInDays', { days }),
-    subscriptionRenews: ({ date }) => t('connectedServices.subscription.renews', { date }),
-    subscriptionRenewsInDays: ({ days }) => t('connectedServices.subscription.renewsInDays', { days }),
     windowLabel: (window) => (window.kind === 'session'
         ? t('connectedServices.quota.windowLabels.hours', { hours: window.hours })
         : window.kind === 'daily'

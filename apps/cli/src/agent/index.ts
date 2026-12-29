@@ -11,21 +11,16 @@ export type {
   AgentMessage,
   AgentMessageHandler,
   AgentBackend,
-  AgentBackendConfig,
-  AcpAgentConfig,
   McpServerConfig,
-  AgentTransport,
   AgentId,
   SessionId,
   ToolCallId,
   StartSessionResult,
-  AgentFactory,
   AgentFactoryOptions,
   SessionMediaMessage,
   SessionMediaSource,
 } from './core';
 
 // ACP backend (low-level)
-export * from './acp';
 
 // Note: ACP backend creation is catalog-driven (see `@/agent/acp/createCatalogAcpBackend`).

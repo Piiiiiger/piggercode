@@ -316,45 +316,6 @@ export function readNpmDistTagVersion(params: Readonly<{
   }
 }
 
-export function installRuntimeFromNpm(params: Readonly<{
-  runtimeDir: string;
-  spec: string;
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-}>): { ok: true } | { ok: false; errorMessage: string } {
-  const spec = String(params.spec ?? '').trim();
-  if (!spec) return { ok: false, errorMessage: 'Missing spec' };
-  try {
-    mkdirSync(params.runtimeDir, { recursive: true });
-  } catch {
-    // ignore
-  }
-  try {
-    const invocation = resolveWindowsCommandInvocation({
-      command: 'npm',
-      args: ['install', '--no-audit', '--no-fund', '--silent', '--prefix', params.runtimeDir, spec],
-      env: params.env,
-      resolveCommandOnPath: true,
-    });
-    const res = spawnSync(invocation.command, invocation.args, {
-      cwd: params.cwd,
-      env: params.env,
-      stdio: 'inherit',
-      windowsHide: true,
-      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-    });
-    if (typeof res.status === 'number' && res.status !== 0) {
-      return { ok: false, errorMessage: `npm install exited with status ${res.status}` };
-    }
-    if (res.error) {
-      return { ok: false, errorMessage: String(res.error.message || res.error) };
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, errorMessage: e instanceof Error ? e.message : String(e) };
-  }
-}
-
 export function formatUpdateNotice(params: Readonly<{
   toolName: string;
   from: string;

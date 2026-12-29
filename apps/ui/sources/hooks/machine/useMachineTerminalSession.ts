@@ -32,7 +32,6 @@ import {
 import { useTerminalSurfaceState } from '@/components/sessions/terminal/useTerminalSurfaceState';
 import type { EmbeddedTerminalRendererHandle } from '@/components/sessions/terminal/embeddedTerminalRendererHandle';
 import {
-    machineTerminalClose,
     machineTerminalEnsure,
     machineTerminalRepaint,
     machineTerminalRestart,
@@ -73,8 +72,6 @@ export function useMachineTerminalSession(params: Readonly<{
     machineRpcTargetAvailable?: boolean;
     terminalKey: string;
     terminalRef: React.MutableRefObject<EmbeddedTerminalRendererHandle | null>;
-    initialCommand?: string | null;
-    closeOnUnmount?: boolean;
     /** Whether this view's screen is the one shown in the app (not covered by another screen or surface). */
     viewFocused?: boolean;
 }>) {
@@ -494,7 +491,6 @@ export function useMachineTerminalSession(params: Readonly<{
                     cwd: params.cwd!,
                     cols: terminalSize.cols,
                     rows: terminalSize.rows,
-                    initialCommand: params.initialCommand ?? undefined,
                 };
             let ensured;
             if (restartRequestedRef.current) {
@@ -715,7 +711,6 @@ export function useMachineTerminalSession(params: Readonly<{
         latestTerminalSizeRef,
         onResize,
         params.cwd,
-        params.initialCommand,
         params.launch,
         params.machineId,
         params.machineRpcTargetAvailable,
@@ -741,13 +736,6 @@ export function useMachineTerminalSession(params: Readonly<{
         waitingForMachineRef.current = false;
         bumpConnectionNonce();
     }, [params.machineReachable]);
-
-    React.useEffect(() => {
-        return () => {
-            if (!params.closeOnUnmount || !params.machineId || !terminalIdRef.current) return;
-            void machineTerminalClose(params.machineId, { terminalId: terminalIdRef.current }).catch(() => undefined);
-        };
-    }, [params.closeOnUnmount, params.machineId]);
 
     const dismissDetectedUrl = React.useCallback(() => {
         syncDetectedUrl(null);

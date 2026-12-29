@@ -1,5 +1,3 @@
-export type PaneId = 'right' | 'details' | 'bottom';
-
 export type DetailsTabOpenMode = 'preview' | 'pinned';
 
 export type DetailsTab = Readonly<{

@@ -1,4 +1,4 @@
-import { reloadConfiguration, configuration } from '@/configuration';
+import { reloadConfiguration } from '@/configuration';
 import { addServerProfile, getServerProfile, useServerProfile } from '@/server/serverProfiles';
 import { deriveServerIdFromUrl } from '@/server/serverId';
 
@@ -57,9 +57,6 @@ function deriveProfileNameFromServerUrl(serverUrl: string): string {
 }
 
 function deriveDefaultWebappUrl(serverUrl: string): string {
-  if (serverUrl.replace(/\/+$/, '') === 'https://api.happier.dev') {
-    return 'https://cloud.happier.dev';
-  }
   return new URL(serverUrl).origin;
 }
 

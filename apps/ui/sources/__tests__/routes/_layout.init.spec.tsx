@@ -14,9 +14,6 @@ const hideAsyncMock = vi.fn(async () => {});
 let mockedPlatformOS: string = 'web';
 let mockedPathname = '/';
 let mockedConfigVariant: string = '';
-const sentryInitMock = vi.fn();
-const sentryMobileReplayIntegrationMock = vi.fn(() => ({ name: 'mobileReplayIntegration' }));
-const sentryWrapMock = vi.fn((Component: any) => Component);
 const routerPushMock = vi.fn();
 const bootCredentialsState = vi.hoisted(() => ({
     value: null as null | { token: string; secret: string },
@@ -37,15 +34,8 @@ const notificationNativeState = vi.hoisted(() => ({
 const chromeSafeAreaWarmupMock = vi.hoisted(() => vi.fn(() => ({ top: 0, bottom: 0, left: 0, right: 0 })));
 const desktopSetupInspectMock = vi.hoisted(() => vi.fn(async () => ({ status: 'pending' as const })));
 
-const { fromModuleMock, trackingState, fontAwesomeFontMock, ioniconsFontMock } = vi.hoisted(() => ({
+const { fromModuleMock, fontAwesomeFontMock, ioniconsFontMock } = vi.hoisted(() => ({
     fromModuleMock: vi.fn(),
-    trackingState: {
-        client: null as null | {
-            identify?: ReturnType<typeof vi.fn>;
-            group?: ReturnType<typeof vi.fn>;
-            capture?: ReturnType<typeof vi.fn>;
-        },
-    },
     fontAwesomeFontMock: { FontAwesome: 101 },
     ioniconsFontMock: { Ionicons: 202 },
 }));
@@ -80,12 +70,6 @@ vi.mock('@/config', () => ({
             return mockedConfigVariant;
         },
     },
-}));
-
-vi.mock('@sentry/react-native', () => ({
-    init: (...args: any[]) => (sentryInitMock as any).apply(undefined, args),
-    mobileReplayIntegration: (...args: any[]) => (sentryMobileReplayIntegrationMock as any).apply(undefined, args),
-    wrap: (...args: any[]) => (sentryWrapMock as any).apply(undefined, args),
 }));
 
 vi.mock('expo-splash-screen', () => ({
@@ -134,9 +118,8 @@ vi.mock('@/boot/resolveBootCredentials', () => ({
 
 vi.mock('@/utils/platform/tauri', () => ({
     isTauriDesktop: () => shellChromeState.isTauriDesktop,
-    invokeTauri: vi.fn(),
-    // Mirrors the real contract: `listenTauriEvent` is async, so it always resolves an unlisten
-    // function. A bare `vi.fn()` resolves nothing and breaks every listener registered at boot.
+    // Both are async in the real module: a bare `vi.fn()` returns nothing and breaks every caller at boot.
+    invokeTauri: vi.fn(async () => undefined),
     listenTauriEvent: vi.fn(async () => () => {}),
 }));
 
@@ -302,33 +285,8 @@ vi.mock('@/encryption/libsodium.lib', () => ({
     },
 }));
 
-vi.mock('posthog-react-native', () => {
-    const React = require('react');
-    return {
-        PostHogProvider: ({ children }: { children: React.ReactNode }) =>
-            React.createElement('PostHogProvider', { testID: 'posthog-provider' }, children),
-    };
-});
-
-vi.mock('@/track/tracking', () => ({
-    get tracking() {
-        return trackingState.client;
-    },
-}));
-
-vi.mock('@/track/settingsAnalytics/SettingsAnalyticsRuntime', () => {
-    const React = require('react');
-    return {
-        SettingsAnalyticsRuntime: () => React.createElement('SettingsAnalyticsRuntime', { testID: 'settings-analytics-runtime' }),
-    };
-});
-
 vi.mock('@/sync/sync', () => ({
     syncRestore: syncRestoreMock,
-}));
-
-vi.mock('@/track/useTrackScreens', () => ({
-    useTrackScreens: () => {},
 }));
 
 vi.mock('@/components/web/FaviconPermissionIndicator', () => {
@@ -401,11 +359,6 @@ describe('app/_layout init resilience', () => {
         // Exercise real boot/draft preparation against the browser database boundary.
         vi.stubGlobal('indexedDB', new IDBFactory());
     });
-    const previousSentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
-    const previousSentryLogs = process.env.EXPO_PUBLIC_SENTRY_ENABLE_LOGS;
-    const previousSentryReplay = process.env.EXPO_PUBLIC_SENTRY_ENABLE_REPLAY;
-    const previousSentryReplaySessionRate = process.env.EXPO_PUBLIC_SENTRY_REPLAYS_SESSION_SAMPLE_RATE;
-    const previousSentryReplayOnErrorRate = process.env.EXPO_PUBLIC_SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE;
 
     afterEach(async () => {
         const { standardCleanup } = await import('@/dev/testkit');
@@ -421,8 +374,6 @@ describe('app/_layout init resilience', () => {
         desktopPetOverlayWindowState.value = false;
         authContextState.liveIsAuthenticated = null;
         notificationNativeState.unavailable = false;
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete (globalThis as any).__PIGGERCODE_SENTRY_INIT__;
         // Clean up any navigator overrides from tests.
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete (globalThis as any).navigator;
@@ -430,23 +381,9 @@ describe('app/_layout init resilience', () => {
         delete (globalThis as any).document;
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete (globalThis as any).window;
-        sentryInitMock.mockClear();
-        sentryMobileReplayIntegrationMock.mockClear();
-        sentryWrapMock.mockClear();
         routerPushMock.mockClear();
         chromeSafeAreaWarmupMock.mockClear();
         desktopSetupInspectMock.mockClear();
-        if (previousSentryDsn === undefined) delete process.env.EXPO_PUBLIC_SENTRY_DSN;
-        else process.env.EXPO_PUBLIC_SENTRY_DSN = previousSentryDsn;
-        if (previousSentryLogs === undefined) delete process.env.EXPO_PUBLIC_SENTRY_ENABLE_LOGS;
-        else process.env.EXPO_PUBLIC_SENTRY_ENABLE_LOGS = previousSentryLogs;
-        if (previousSentryReplay === undefined) delete process.env.EXPO_PUBLIC_SENTRY_ENABLE_REPLAY;
-        else process.env.EXPO_PUBLIC_SENTRY_ENABLE_REPLAY = previousSentryReplay;
-        if (previousSentryReplaySessionRate === undefined) delete process.env.EXPO_PUBLIC_SENTRY_REPLAYS_SESSION_SAMPLE_RATE;
-        else process.env.EXPO_PUBLIC_SENTRY_REPLAYS_SESSION_SAMPLE_RATE = previousSentryReplaySessionRate;
-        if (previousSentryReplayOnErrorRate === undefined) delete process.env.EXPO_PUBLIC_SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE;
-        else process.env.EXPO_PUBLIC_SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE = previousSentryReplayOnErrorRate;
-        trackingState.client = null;
         vi.resetModules();
         vi.clearAllMocks();
     });
@@ -465,19 +402,6 @@ describe('app/_layout init resilience', () => {
         await flushHookEffects();
         return screen;
     }
-
-    it('wraps the root layout with Sentry.wrap', async () => {
-        process.env.EXPO_PUBLIC_SENTRY_DSN = 'https://examplePublicKey@o0.ingest.sentry.io/0';
-        await import('@/app/_layout');
-        expect(sentryWrapMock).toHaveBeenCalledTimes(1);
-        expect(typeof sentryWrapMock.mock.calls[0]?.[0]).toBe('function');
-    });
-
-    it('does not wrap the root layout with Sentry.wrap when EXPO_PUBLIC_SENTRY_DSN is unset', async () => {
-        delete process.env.EXPO_PUBLIC_SENTRY_DSN;
-        await import('@/app/_layout');
-        expect(sentryWrapMock).toHaveBeenCalledTimes(0);
-    });
 
     it('does not fail root layout import when expo notifications are unavailable on Android', async () => {
         mockedPlatformOS = 'android';
@@ -526,37 +450,6 @@ describe('app/_layout init resilience', () => {
         }));
     });
 
-    it('uses app variant as the default Sentry environment when EXPO_PUBLIC_SENTRY_ENVIRONMENT is unset', async () => {
-        process.env.EXPO_PUBLIC_SENTRY_DSN = 'https://examplePublicKey@o0.ingest.sentry.io/0';
-        mockedConfigVariant = 'preview';
-
-        await renderRootLayout();
-
-        expect(sentryInitMock).toHaveBeenCalledTimes(1);
-        expect(sentryInitMock.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
-            environment: 'preview',
-        }));
-    });
-
-    it('initializes Sentry when EXPO_PUBLIC_SENTRY_DSN is configured', async () => {
-        process.env.EXPO_PUBLIC_SENTRY_DSN = 'https://examplePublicKey@o0.ingest.sentry.io/0';
-        process.env.EXPO_PUBLIC_SENTRY_ENABLE_LOGS = '1';
-        process.env.EXPO_PUBLIC_SENTRY_ENABLE_REPLAY = '1';
-        process.env.EXPO_PUBLIC_SENTRY_REPLAYS_SESSION_SAMPLE_RATE = '0.1';
-        process.env.EXPO_PUBLIC_SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE = '1';
-
-        await renderRootLayout();
-
-        expect(sentryMobileReplayIntegrationMock).toHaveBeenCalledTimes(1);
-        expect(sentryInitMock).toHaveBeenCalledTimes(1);
-        expect(sentryInitMock.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
-            dsn: 'https://examplePublicKey@o0.ingest.sentry.io/0',
-            enableLogs: true,
-            replaysSessionSampleRate: 0.1,
-            replaysOnErrorSampleRate: 1,
-        }));
-    });
-
     it('continues boot when native font loading fails', async () => {
         mockedPlatformOS = 'ios';
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -592,19 +485,6 @@ describe('app/_layout init resilience', () => {
         await renderSettledRootLayout();
 
         expect(chromeSafeAreaWarmupMock).toHaveBeenCalled();
-    });
-
-    it('mounts the settings analytics runtime inside PostHogProvider when tracking is enabled', async () => {
-        mockedPlatformOS = 'ios';
-        trackingState.client = {
-            identify: vi.fn(),
-            group: vi.fn(),
-            capture: vi.fn(),
-        };
-        const screen = await renderSettledRootLayout();
-
-        expect(screen.findByTestId('posthog-provider')).toBeTruthy();
-        expect(screen.findByTestId('settings-analytics-runtime')).toBeTruthy();
     });
 
     it('loads every injected web font family before completing startup', async () => {

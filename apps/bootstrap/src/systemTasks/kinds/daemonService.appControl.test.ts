@@ -85,7 +85,7 @@ describe('desktop control of the background service', () => {
     vi.stubEnv('PIGGERCODE_HOME_DIR', home);
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_CLI_PATH', '');
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', '');
-    vi.stubEnv('PIGGERCODE_STACK_REPO_DIR', join(home, 'elsewhere'));
+    vi.stubEnv('PIGGERCODE_BOOTSTRAP_REPO_DIR', join(home, 'elsewhere'));
     vi.stubEnv('PATH', '');
     cliVersionResponseMock.mockReturnValue('0.2.13');
     await installManagedCliFixture({ processEnv: process.env });

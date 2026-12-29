@@ -18,18 +18,18 @@ describe('systemd user resource governor', () => {
     vi.mocked(getPriority).mockReturnValue(0);
   });
 
-  it('wraps an admitted runner in the disposable jobs slice, keeping it alive when one of its tools is OOM-killed, without imposing a CPU or memory cap', () => {
+  it('wraps a runner in the disposable jobs slice, keeping it alive when one of its tools is OOM-killed, without imposing a CPU or memory cap', () => {
     const spec = buildSystemdUserScopedLaunchSpec({
       launchSpec: {
         filePath: '/opt/happier/runtime/bin/happier-js-runtime',
         args: [
           '--no-warnings',
-          '/opt/happier/.runner-snapshots/immutable/index.mjs',
+          '/opt/happier/package-dist/index.mjs',
           'codex',
           '--happy-starting-mode',
           'remote',
         ],
-        env: { PIGGERCODE_TEST_ADMITTED_CLOSURE: 'immutable' },
+        env: { PIGGERCODE_TEST_RUNNER_ENV: 'retained' },
       },
     });
 
@@ -45,12 +45,12 @@ describe('systemd user resource governor', () => {
         '--',
         '/opt/happier/runtime/bin/happier-js-runtime',
         '--no-warnings',
-        '/opt/happier/.runner-snapshots/immutable/index.mjs',
+        '/opt/happier/package-dist/index.mjs',
         'codex',
         '--happy-starting-mode',
         'remote',
       ],
-      env: { PIGGERCODE_TEST_ADMITTED_CLOSURE: 'immutable' },
+      env: { PIGGERCODE_TEST_RUNNER_ENV: 'retained' },
     });
     expect(spec.args.join(' ')).not.toMatch(/CPUQuota|MemoryMax|MemoryHigh|TasksMax/u);
   });

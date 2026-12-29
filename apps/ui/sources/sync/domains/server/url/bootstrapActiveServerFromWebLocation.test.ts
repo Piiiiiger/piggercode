@@ -33,15 +33,12 @@ async function importFreshServerProfiles() {
 
 describe('bootstrapActiveServerFromWebLocation', () => {
     const previousEnv = process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
-    const previousContext = process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
     const previousPreconfigured = process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS;
     const previousScope = process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;
 
     afterEach(() => {
         vi.unstubAllGlobals();
         process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = previousEnv;
-        if (previousContext === undefined) delete process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
-        else process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = previousContext;
         if (previousPreconfigured === undefined) delete process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS;
         else process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS = previousPreconfigured;
         if (previousScope === undefined) delete process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;

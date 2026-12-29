@@ -463,7 +463,7 @@ describe('maybeUpdateCodexSessionIdMetadata', () => {
     ]);
   });
 
-  it('publishes connected-service Codex source affinity from child selection env for isolated materialized homes', () => {
+  it.each(['openai-codex', 'openai'])('publishes the %s account of the child selection env as the source of an isolated materialized home', (serviceId) => {
     const lastPublished = { value: null as string | null };
     const updates: Metadata[] = [];
     const codexHome = '/Users/test/.piggercode/servers/cloud/daemon/connected-services/materialized/csm_session_1/codex/codex-home';
@@ -477,7 +477,7 @@ describe('maybeUpdateCodexSessionIdMetadata', () => {
         CODEX_SQLITE_HOME: '/Users/test/.codex-state',
         [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{
           kind: 'profile',
-          serviceId: 'openai-codex',
+          serviceId,
           profileId: 'profile-1',
         }]),
       },
@@ -493,13 +493,13 @@ describe('maybeUpdateCodexSessionIdMetadata', () => {
         backendMode: 'appServer',
         vendorSessionId: 'thread-materialized-connected',
         home: 'connectedService',
-        connectedServiceId: 'openai-codex',
+        connectedServiceId: serviceId,
         connectedServiceProfileId: 'profile-1',
         homePath: codexHome,
         providerExtra: {
           runtimeAffinity: {
             home: 'connectedService',
-            connectedServiceId: 'openai-codex',
+            connectedServiceId: serviceId,
             connectedServiceProfileId: 'profile-1',
             homePath: codexHome,
             sqliteHomePath: '/Users/test/.codex-state',

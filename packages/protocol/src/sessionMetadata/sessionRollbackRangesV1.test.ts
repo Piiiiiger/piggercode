@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildSessionRollbackRangesV1,
   readSessionRollbackRangesV1FromMetadata,
   SessionRollbackRangesV1Schema,
 } from './sessionRollbackRangesV1.js';
 
 describe('sessionRollbackRangesV1', () => {
   it('parses latest-turn rollback transcript ranges from metadata', () => {
-    const built = buildSessionRollbackRangesV1({
+    const parsed = SessionRollbackRangesV1Schema.parse({
+      v: 1,
       updatedAt: 123,
       ranges: [
         {
@@ -18,9 +18,8 @@ describe('sessionRollbackRangesV1', () => {
           rolledBackAt: 122,
         },
       ],
+      extra: 'ok',
     });
-
-    const parsed = SessionRollbackRangesV1Schema.parse({ ...built, extra: 'ok' });
     expect(parsed).toMatchObject({
       v: 1,
       updatedAt: 123,

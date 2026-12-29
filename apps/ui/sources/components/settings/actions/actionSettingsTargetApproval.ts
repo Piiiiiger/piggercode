@@ -14,15 +14,7 @@ export function isActionSettingsApprovalAction(actionId: ActionId): boolean {
 
 export function resolveActionSettingsApprovalSurface(actionId: ActionId, targetId: ActionSettingsTargetId): keyof ActionSurfaces | null {
     const target = getActionSettingsTargetDefinition(actionId, targetId);
-    if (target.kind === 'surface') {
-        return target.surface;
-    }
-
-    if (target.kind === 'placement' && target.placement === 'slash_command') {
-        return 'ui_slash_command';
-    }
-
-    return null;
+    return target.asksForApproval ? target.surface : null;
 }
 
 export function getActionTargetApprovalRequired(params: Readonly<{

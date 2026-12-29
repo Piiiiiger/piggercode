@@ -33,9 +33,10 @@ import { automationRoutes } from "./routes/automations/automationRoutes";
 import { V2_SESSION_LIST_SERVER_TIMING_REQUEST_HEADER } from "./routes/session/v2SessionListServerTiming";
 import { resolveApiRateLimitPluginOptions, resolveApiTrustProxy } from "./utils/apiRateLimitPolicy";
 
+/** Only this machine unless an address is named: whoever reaches a new relay first gets its one account. */
 export function resolveApiListenHost(env: Record<string, string | undefined>): string {
     const host = (env.PIGGERCODE_SERVER_HOST ?? env.HAPPY_SERVER_HOST ?? '').toString().trim();
-    return host.length > 0 ? host : '0.0.0.0';
+    return host.length > 0 ? host : '127.0.0.1';
 }
 
 export const DEFAULT_API_CORS_MAX_AGE_SECONDS = 600;

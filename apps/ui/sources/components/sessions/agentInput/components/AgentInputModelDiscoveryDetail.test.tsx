@@ -1,10 +1,10 @@
 import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushHookEffects, renderScreen } from '@/dev/testkit';
+import { renderScreen, flushHookEffects } from '@/dev/testkit';
 import { installCapabilitiesOpsModuleMock } from '@/dev/testkit/mocks/capabilities';
 import { resetDynamicModelProbeCacheForTests } from '@/sync/domains/models/dynamicModelProbeCache';
-import { getModelOptionsForSession, isModelSelectableForSession } from '@/sync/domains/models/modelOptions';
+import { getModelOptionsForSession } from '@/sync/domains/models/modelOptions';
 import { AgentInputModelDiscoveryDetail, type AgentInputModelDetailState } from './AgentInputModelDiscoveryDetail';
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -19,6 +19,7 @@ const discovery = {
     } },
 };
 const models = getModelOptionsForSession('codex', null);
+
 const result = (id: string) => ({ supported: true, response: { ok: true, result: { availableModels: [{ id, name: id }], supportsFreeform: false } } });
 
 describe('AgentInputModelDiscoveryDetail', () => {
@@ -35,7 +36,6 @@ describe('AgentInputModelDiscoveryDetail', () => {
         await flushHookEffects();
         expect(invoke).toHaveBeenCalledTimes(1);
         expect(state?.modelOptions.some((option) => option.value === 'fresh-1')).toBe(true);
-        expect(isModelSelectableForSession('codex', null, 'fresh-1', state?.modelOptionsContext)).toBe(true);
         await act(async () => { state?.probe?.onRefresh?.(); });
         expect(state?.modelOptions.some((option) => option.value === 'fresh-1')).toBe(true);
         expect(invoke.mock.calls[1]?.[1].params.bypassCache).toBe(true);
@@ -49,6 +49,7 @@ describe('AgentInputModelDiscoveryDetail', () => {
         expect(invoke.mock.calls[0]?.[2]).toEqual({ serverId: 'server-session' });
         await screen.unmount();
     });
+
     it('stops transient retries when the detail closes and leaves read-only discovery idle', async () => {
         vi.useFakeTimers();
         try {

@@ -64,7 +64,6 @@ import {
 } from './petSettingsCommandEvents';
 import type {
     CodexDetectionState,
-    DetectedPet,
     LocalPetImportDiagnostic,
     LocalPetRemovalDiagnostic,
     LocalDevicePetRow,

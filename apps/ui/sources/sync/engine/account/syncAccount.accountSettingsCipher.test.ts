@@ -36,7 +36,7 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         const ciphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey },
-            payload: { analyticsOptOut: true },
+            payload: { useMachinePickerSearch: true },
             randomBytes: () => new Uint8Array(24).fill(1),
         });
 
@@ -64,7 +64,7 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         });
 
         expect(encryption.decryptRaw).not.toHaveBeenCalled();
-        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ analyticsOptOut: true }), 7);
+        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ useMachinePickerSearch: true }), 7);
     });
 
     it('applies settingsV2 plain content without calling decryptRaw', async () => {
@@ -85,7 +85,7 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         await handleUpdateAccountSocketUpdate({
             accountUpdate: {
                 settingsV2: {
-                    content: { t: 'plain', v: { analyticsOptOut: true } },
+                    content: { t: 'plain', v: { useMachinePickerSearch: true } },
                     version: 9,
                 },
             },
@@ -98,7 +98,7 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         });
 
         expect(encryption.decryptRaw).not.toHaveBeenCalled();
-        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ analyticsOptOut: true }), 9);
+        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ useMachinePickerSearch: true }), 9);
     });
 
     it('opens canonical account_scoped_v1 settingsV2 encrypted content without calling decryptRaw', async () => {
@@ -110,7 +110,7 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         const ciphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey },
-            payload: { analyticsOptOut: true },
+            payload: { useMachinePickerSearch: true },
             randomBytes: () => new Uint8Array(24).fill(1),
         });
 
@@ -138,6 +138,6 @@ describe('handleUpdateAccountSocketUpdate account settings ciphertext', () => {
         });
 
         expect(encryption.decryptRaw).not.toHaveBeenCalled();
-        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ analyticsOptOut: true }), 11);
+        expect(applySettings).toHaveBeenCalledWith(expect.objectContaining({ useMachinePickerSearch: true }), 11);
     });
 });

@@ -111,6 +111,11 @@ export const codexDirectSessionProviderOps: DirectSessionProviderOps = {
       isRunning: false,
     };
   },
+  getWorkingDirectory: async ({ source, remoteSessionId }) => await getCodexDirectSessionWorkingDirectory({
+    source,
+    activeServerDir: configuration.activeServerDir,
+    remoteSessionId,
+  }),
   pageTranscript: async ({ source, remoteSessionId, direction, cursor, maxBytes, maxItems }) => {
     const res = await pageCodexTranscript({
       source,

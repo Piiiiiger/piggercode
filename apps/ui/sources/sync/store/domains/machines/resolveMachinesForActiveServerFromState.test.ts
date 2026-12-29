@@ -28,32 +28,6 @@ describe('resolveMachinesForActiveServerFromState', () => {
         expect(machines).toEqual([]);
     });
 
-    it('rejects direct machine lookups outside the active server machine list', async () => {
-        activeServerId = 'server-b';
-        const { resolveMachineForActiveServerFromState } = await import('./resolveMachinesForActiveServerFromState');
-
-        const machine = resolveMachineForActiveServerFromState({
-            machines: {
-                'machine-a': {
-                    id: 'machine-a',
-                    active: true,
-                    createdAt: 1,
-                    revokedAt: null,
-                },
-            },
-            machineListByServerId: {
-                'server-b': [{
-                    id: 'machine-b',
-                    active: true,
-                    createdAt: 2,
-                    revokedAt: null,
-                }],
-            },
-        }, 'machine-a');
-
-        expect(machine).toBe(null);
-    });
-
     it('applies canonical replacement fields from machine records before filtering active server lists', async () => {
         activeServerId = 'server-b';
         const { resolveVisibleMachinesForActiveServerFromState } = await import('./resolveMachinesForActiveServerFromState');

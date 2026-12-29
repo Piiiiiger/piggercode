@@ -2,7 +2,6 @@ import { readStoredSessionMessages } from '@/sync/domains/messages/readStoredSes
 import type { Message } from '@/sync/domains/messages/messageTypes';
 import { readRegisteredStorageState } from '@/sync/domains/state/storageStateReaderBridge';
 import type { AgentState, Session } from '@/sync/domains/state/storageTypes';
-import { buildStableJsonSignature } from '@/sync/domains/session/metadata/sessionMetadataStability';
 import { isRequestInterruptedPlaceholder } from './requestInterruptedPlaceholder';
 import {
     CLAUDE_LOCAL_PERMISSION_BRIDGE_REQUEST_SOURCE,
@@ -27,11 +26,6 @@ export type SessionPendingRequest = Readonly<{
 type PendingRequestFlags = Readonly<{
     hasPendingPermissionRequests: boolean;
     hasPendingUserActionRequests: boolean;
-}>;
-
-export type SessionPendingRequestLists = Readonly<{
-    permissionRequests: readonly SessionPendingRequest[];
-    userActionRequests: readonly SessionPendingRequest[];
 }>;
 
 type AgentRequestRecord = NonNullable<AgentState['requests']>;
@@ -261,14 +255,6 @@ function getTranscriptRequestStates(
     return states;
 }
 
-export function listPendingTranscriptRequests(
-    session: Session,
-    messages?: ReadonlyArray<Message>,
-): SessionPendingRequest[] {
-    return Array.from(getTranscriptRequestStates(session, messages).values())
-        .flatMap((state) => (state.status === 'pending' ? [state.request] : []));
-}
-
 function listPendingAgentStateRequests(agentState: AgentState | null | undefined): SessionPendingRequest[] {
     const requests = agentState?.requests;
     if (!requests) return [];
@@ -359,23 +345,6 @@ function readProjectedPendingRequestObservedAt(session: Session): number | null 
     return typeof value === 'number' && Number.isFinite(value) && value >= 0
         ? Math.trunc(value)
         : null;
-}
-
-function buildProjectedPendingRequestCountSignature(value: unknown): string | number {
-    if (typeof value !== 'number') return 'absent';
-    return Number.isFinite(value) ? Math.trunc(value) : 'nonfinite';
-}
-
-export function buildPendingSessionRequestsSourceSignature(session: Session): string {
-    return buildStableJsonSignature({
-        active: session.active === true,
-        agentStateCompletedRequests: session.agentState?.completedRequests ?? null,
-        agentStateRequests: session.agentState?.requests ?? null,
-        pendingPermissionRequestCount: buildProjectedPendingRequestCountSignature(session.pendingPermissionRequestCount),
-        pendingRequestObservedAt: readProjectedPendingRequestObservedAt(session),
-        pendingUserActionRequestCount: buildProjectedPendingRequestCountSignature(session.pendingUserActionRequestCount),
-        sessionId: session.id,
-    });
 }
 
 function hasProjectedPendingRequests(session: Session): boolean {
@@ -510,26 +479,6 @@ export function deriveLatestPendingRequestObservedAtFromSession(
     }
 
     return latestPendingRequestCreatedAt(listPendingSessionRequests(session, messages, statesCache));
-}
-
-export function listPendingRequestListsFromSession(
-    session: Session,
-    messages?: ReadonlyArray<Message>,
-): SessionPendingRequestLists {
-    const requests = listPendingSessionRequests(session, messages);
-    if (requests.length === 0) {
-        return {
-            permissionRequests: [],
-            userActionRequests: [],
-        };
-    }
-
-    return {
-        permissionRequests: requests.filter((request) =>
-            shouldShowGenericPermissionPromptForRequest({ toolName: request.tool, requestKind: request.kind })
-        ),
-        userActionRequests: requests.filter((request) => request.kind === 'user_action'),
-    };
 }
 
 export function derivePendingRequestFlagsFromSession(

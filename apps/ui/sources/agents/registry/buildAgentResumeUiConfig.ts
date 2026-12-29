@@ -16,7 +16,5 @@ export function buildAgentResumeUiConfig(params: Readonly<{
         vendorResumeIdField,
         uiVendorResumeIdLabelKey: params.uiVendorResumeIdLabelKey,
         uiVendorResumeIdCopiedKey: params.uiVendorResumeIdCopiedKey,
-        supportsVendorResume: resume?.vendorResume === 'supported' || resume?.vendorResume === 'experimental',
-        experimental: resume?.vendorResume === 'experimental',
     };
 }

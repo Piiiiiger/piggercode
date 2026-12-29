@@ -6,17 +6,17 @@ import { runYarnCommand } from './lib/runYarnCommand.ts';
 
 const commands = {
   unit: [
+    { id: 'policy', args: ['-s', 'test:policy'] },
+    { id: 'scripts', args: ['-s', 'test:scripts'] },
     { id: 'shared-packages', args: ['-s', 'test:shared-packages:local'] },
     { id: 'ui', args: ['workspace', '@piggercode/app', 'test'] },
     { id: 'cli', args: ['workspace', '@piggercode/cli', 'test:unit'] },
-    { id: 'server', args: ['--cwd', 'apps/server', 'test:unit'] },
-    { id: 'stack', args: ['--cwd', 'apps/stack', 'test:unit'] },
+    { id: 'server', args: ['--cwd', 'apps/server', 'test'] },
   ],
   integration: [
     { id: 'ui', args: ['workspace', '@piggercode/app', 'test:integration'] },
     { id: 'cli', args: ['workspace', '@piggercode/cli', 'test:integration'] },
     { id: 'server', args: ['--cwd', 'apps/server', 'test:integration'] },
-    { id: 'stack', args: ['--cwd', 'apps/stack', 'test:integration'] },
   ],
 } as const satisfies Record<string, readonly CommandSuiteEntry[]>;
 

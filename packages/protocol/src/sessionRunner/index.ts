@@ -3,7 +3,6 @@ export {
   SESSION_RUNNER_RESTART_MODES_V1,
   SESSION_RUNNER_RESTART_REASONS_V1,
   SESSION_RUNNER_RESTART_STATUSES_V1,
-  SESSION_RUNNER_RUNTIME_STATE_FIELD_ID,
   RestartAllSessionRunnersRequestV1Schema,
   RestartAllSessionRunnersResultV1Schema,
   RestartSessionRunnerRequestV1Schema,

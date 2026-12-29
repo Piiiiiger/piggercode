@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 
 import { Item } from '@/components/ui/lists/Item';
@@ -7,25 +6,17 @@ import { ItemList } from '@/components/ui/lists/ItemList';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
-import { useLocalSettingMutable, useSocketStatus } from '@/sync/domains/state/storage';
+import { useSocketStatus } from '@/sync/domains/state/storage';
 import { Modal } from '@/modal';
-import { sync } from '@/sync/sync';
 import { getServerUrl, setServerUrl, validateServerUrl } from '@/sync/domains/server/serverConfig';
-import { Switch } from '@/components/ui/forms/Switch';
 import { useUnistyles } from 'react-native-unistyles';
-import { setLastViewedVersion, getLatestVersion } from '@/changelog';
-import { t } from '@/text';
 import { MotionPreviewDevSection } from '@/components/devSettings/MotionPreviewDevSection';
-import { StoryDeckPreviewDevSection } from '@/components/devSettings/StoryDeckPreviewDevSection';
 import { WebHmrDevSettingsSection } from '@/components/devSettings/WebHmrDevSettingsSection';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export default function DevScreen() {
     const router = useRouter();
-    const [debugMode, setDebugMode] = useLocalSettingMutable('debugMode');
-    const [verboseLogging, setVerboseLogging] = React.useState(false);
     const socketStatus = useSocketStatus();
-    const anonymousId = sync.encryption!.anonID;
     const { theme } = useUnistyles();
 
     const handleEditServerUrl = async () => {
@@ -48,18 +39,6 @@ export default function DevScreen() {
             } else {
                 Modal.alert('Invalid URL', validation.error || 'Please enter a valid URL');
             }
-        }
-    };
-
-    const handleClearCache = async () => {
-        const confirmed = await Modal.confirm(
-            'Clear Cache',
-            'Are you sure you want to clear all cached data?',
-            { confirmText: 'Clear', destructive: true }
-        );
-        if (confirmed) {
-            console.log('Cache cleared');
-            Modal.alert('Success', 'Cache has been cleared');
         }
     };
 
@@ -136,35 +115,10 @@ export default function DevScreen() {
                     title="Platform"
                     detail={`${Constants.platform?.ios ? 'iOS' : 'Android'} ${Constants.systemVersion || ''}`}
                 />
-                <Item
-                    title="Anonymous ID"
-                    detail={anonymousId ?? undefined}
-                />
             </ItemGroup>
 
             {/* Debug Options */}
             <ItemGroup title="Debug Options">
-                <Item
-                    title="Debug Mode"
-                    rightElement={
-                        <Switch
-                            value={debugMode}
-                            onValueChange={setDebugMode}
-                        />
-                    }
-                    showChevron={false}
-                />
-                <Item
-                    title="Verbose Logging"
-                    subtitle="Log all network requests and responses"
-                    rightElement={
-                        <Switch
-                            value={verboseLogging}
-                            onValueChange={setVerboseLogging}
-                        />
-                    }
-                    showChevron={false}
-                />
                 <Item
                     title="View Logs"
                     icon={<Icon name="file-text" size={29} color="#007AFF" />}
@@ -199,22 +153,10 @@ export default function DevScreen() {
                     onPress={() => router.push('/dev/colors')}
                 />
                 <Item
-                    title="Message Demos"
-                    subtitle="Various message types and components"
-                    icon={<Icon name="chats-circle" size={29} color="#007AFF" />}
-                    onPress={() => router.push('/dev/messages-demo')}
-                />
-                <Item
                     title="Inverted List Test"
                     subtitle="Test inverted FlatList with keyboard"
                     icon={<Icon name="arrows-down-up" size={29} color="#007AFF" />}
                     onPress={() => router.push('/dev/inverted-list')}
-                />
-                <Item
-                    title="Tool Views"
-                    subtitle="Tool call visualization components"
-                    icon={<Icon name="wrench" size={29} color="#007AFF" />}
-                    onPress={() => router.push('/dev/tools2')}
                 />
                 <Item
                     title="Shimmer View"
@@ -247,12 +189,6 @@ export default function DevScreen() {
                     onPress={() => router.push('/dev/tests')}
                 />
                 <Item
-                    title={t('devVoiceQa.menuTitle')}
-                    subtitle={t('devVoiceQa.menuSubtitle')}
-                    icon={<Icon name="microphone" size={29} color="#AF52DE" />}
-                    onPress={() => router.push('/dev/voice-qa')}
-                />
-                <Item
                     title="Unistyles Demo"
                     subtitle="React Native Unistyles features and capabilities"
                     icon={<Icon name="paint-brush" size={29} color="#FF6B6B" />}
@@ -264,15 +200,7 @@ export default function DevScreen() {
                     icon={<Icon name="qr-code" size={29} color="#007AFF" />}
                     onPress={() => router.push('/dev/qr-test')}
                 />
-                <Item
-                    title="Todo Demo"
-                    subtitle="Wunderlist-style todo list with inline editing and reordering"
-                    icon={<Icon name="check-square" size={29} color="#34C759" />}
-                    onPress={() => router.push('/dev/todo-demo')}
-                />
             </ItemGroup>
-
-            <StoryDeckPreviewDevSection />
 
             <MotionPreviewDevSection />
 
@@ -300,50 +228,10 @@ export default function DevScreen() {
                         }
                     }}
                 />
-                <Item
-                    title="Clear Cache"
-                    subtitle="Remove all cached data"
-                    icon={<Icon name="trash" size={29} color="#FF9500" />}
-                    onPress={handleClearCache}
-                />
-                <Item
-                    title="Reset Changelog"
-                    subtitle="Show 'What's New' banner again"
-                    icon={<Icon name="sparkle" size={29} color="#007AFF" />}
-                    onPress={() => {
-                        // Set to latest - 1 so it shows as unread
-                        // (setting to 0 triggers first-install logic that auto-marks as read)
-                        const latest = getLatestVersion();
-                        setLastViewedVersion(Math.max(0, latest - 1));
-                        Modal.alert('Done', 'Changelog reset. Restart app to see the banner.');
-                    }}
-                />
-                <Item
-                    title="Reset App State"
-                    subtitle="Clear all user data and preferences"
-                    destructive={true}
-                    icon={<Icon name="arrow-clockwise" size={29} color="#FF3B30" />}
-                    onPress={async () => {
-                        const confirmed = await Modal.confirm(
-                            'Reset App',
-                            'This will delete all data. Are you sure?',
-                            { confirmText: 'Reset', destructive: true }
-                        );
-                        if (confirmed) {
-                            console.log('App state reset');
-                        }
-                    }}
-                />
             </ItemGroup>
 
             {/* System */}
             <ItemGroup title="System">
-                <Item
-                    title="Purchases"
-                    subtitle="View subscriptions and entitlements"
-                    icon={<Icon name="credit-card" size={29} color="#007AFF" />}
-                    onPress={() => router.push('/dev/purchases')}
-                />
                 <Item
                     title="Expo Constants"
                     subtitle="View expoConfig, manifests, and system constants"

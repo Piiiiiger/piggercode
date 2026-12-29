@@ -1,7 +1,6 @@
 import type { AgentCoreConfig } from '@/agents/registry/registryCore';
 import { buildCatalogProviderCliUiConfig } from '@/agents/providers/shared/buildCatalogProviderCliUiConfig';
 import { buildAgentConnectedServicesUiConfig } from '@/agents/registry/buildAgentConnectedServicesUiConfig';
-import { buildAgentLocalControlUiConfig } from '@/agents/registry/buildAgentLocalControlUiConfig';
 import { buildAgentResumeUiConfig } from '@/agents/registry/buildAgentResumeUiConfig';
 import { buildAgentSessionStorageUiConfig } from '@/agents/registry/buildAgentSessionStorageUiConfig';
 import { buildAgentToolsUiConfig } from '@/agents/registry/buildAgentToolsUiConfig';
@@ -20,7 +19,6 @@ export const CLAUDE_CORE: AgentCoreConfig = {
     cli: buildCatalogProviderCliUiConfig('claude'),
     permissions: {
         modeGroup: 'claude',
-        promptProtocol: 'claude',
     },
     sessionModes: {
         kind: getAgentSessionModesKind('claude'),
@@ -62,15 +60,10 @@ export const CLAUDE_CORE: AgentCoreConfig = {
         uiVendorResumeIdLabelKey: 'sessionInfo.claudeCodeSessionId',
         uiVendorResumeIdCopiedKey: 'sessionInfo.claudeCodeSessionIdCopied',
     }),
-    localControl: buildAgentLocalControlUiConfig({ agentId: 'claude' }),
-    toolRendering: {
-        hideUnknownToolsByDefault: false,
-    },
     tools: buildAgentToolsUiConfig({ agentId: 'claude' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'claude' }),
     ui: {
         agentPickerIconName: 'sparkles-outline',
-        cliGlyphScale: 1.0,
         profileCompatibilityGlyphScale: 1.14,
     },
 };

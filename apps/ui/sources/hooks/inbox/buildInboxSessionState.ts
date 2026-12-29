@@ -334,10 +334,6 @@ export function buildInboxSessionState(input: BuildInboxSessionStateInput): Inbo
     };
 }
 
-export function hasInboxSessionContent(input: BuildInboxSessionStateInput): boolean {
-    return buildInboxSessionSummary(input).hasContent;
-}
-
 function buildInboxSessionSummaryFromNormalizedInput(input: Readonly<{
     sessions: readonly Session[];
     sessionListViewDataByServerId: Readonly<Record<string, readonly SessionListViewItem[] | null>>;

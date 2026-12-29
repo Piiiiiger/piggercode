@@ -115,15 +115,6 @@ function appendConfigOverridesArgs(spec: SpawnSpec, opts: ResolveCodexAcpSpawnOp
 }
 
 /**
- * Resolve the Codex ACP binary.
- *
- * Codex ACP is provided by the optional `codex-acp` capability install.
- */
-export function resolveCodexAcpCommand(): string {
-  return resolveCodexAcpSpawn().command;
-}
-
-/**
  * Resolve the Codex ACP spawn spec (command + args).
  *
  * Order:

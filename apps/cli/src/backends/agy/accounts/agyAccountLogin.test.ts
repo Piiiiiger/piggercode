@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createAgyAccountLogins, readAuthorizationCode } from './agyAccountLogin';
+import { createAgyAccountUsageOwner } from './agyAccountUsageOwner';
+import { isAgyHomeAdopted } from './agyHomeAdoption';
 
 const AGY = { command: 'agy', args: [] };
 const PANE_PID = 5151;
@@ -219,6 +221,8 @@ describe('createAgyAccountLogins', () => {
     const agy = fakeAgy();
     await expect(create(agy, { platform: 'darwin' }).logins.start()).resolves.toEqual({ ok: false, errorCode: 'unsupported_platform' });
     await expect(create(agy, { resolveAgy: () => null }).logins.start()).resolves.toEqual({ ok: false, errorCode: 'agy_not_installed' });
+    await expect(create(agy, { namespaceSupport: async () => ({ ok: false, reason: 'userns off' }) }).logins.start())
+      .resolves.toEqual({ ok: false, errorCode: 'namespace_unavailable' });
     expect(agy.calls).toEqual([]);
     expect(await folders()).toEqual([]);
   });
@@ -377,6 +381,20 @@ describe("agy's real home joining the logins", () => {
     await signInRealHome();
   });
 
+  /** The machine's own list of logins, as the daemon hands it over. */
+  const realList = () => {
+    const owner = createAgyAccountUsageOwner({
+      storePath: join(dirname(accountsDir), 'usage.json'),
+      defaultHomeDir: realHome,
+      accountsDir,
+      platform: 'linux',
+      isAgyInstalled: () => true,
+      isHomeAdopted: () => isAgyHomeAdopted(accountsDir),
+      probe: async () => null,
+    });
+    return { listLogins: owner.listLoginsForMatch };
+  };
+
   it('joins once, as a link named like any login, and hands over what was known of it', async () => {
     const adopted: string[] = [];
     const { logins } = create(fakeAgy(), { onAdopted: async (accountId, how) => { adopted.push(`${accountId}:${how.linkedNow}`); } });
@@ -410,15 +428,49 @@ describe("agy's real home joining the logins", () => {
     expect((await stat(join(realHome, '.config', 'antigravity'))).isDirectory()).toBe(true);
   });
 
-  it('only marks the machine when its real home has no login, so a later sign-in there never joins', async () => {
+  it("leaves a machine without any login to agy's own sign-in, which joins at the next start", async () => {
     await rm(join(realHome, ...TOKEN));
-    const { logins } = create(fakeAgy());
+    const { logins } = create(fakeAgy(), realList());
+
+    await expect(logins.adoptRealHome()).resolves.toBeNull();
+    expect(await folders()).toEqual([]);
+
+    await signInRealHome();
+    await expect(logins.adoptRealHome()).resolves.toBe('a');
+    expect(await folders()).toEqual(['.home-adopted', 'a']);
+  });
+
+  it('only marks a machine that has other logins when its real home has none, so a later sign-in there never joins', async () => {
+    await rm(join(realHome, ...TOKEN));
+    await mkdir(join(accountsDir, 'a'), { recursive: true });
+    const { logins } = create(fakeAgy(), realList());
 
     await expect(logins.adoptRealHome()).resolves.toBeNull();
     await signInRealHome();
     await expect(logins.adoptRealHome()).resolves.toBeNull();
 
-    expect(await folders()).toEqual(['.home-adopted']);
+    expect(await folders()).toEqual(['.home-adopted', 'a']);
+  });
+
+  it('takes a real home without a login off the list as soon as a login is added, and leaves one that has a login for the next start', async () => {
+    const signInOne = () => signInWith(create(fakeAgy({ acceptCode: '4/0Abc-123' }), realList()).logins);
+    await expect(signInOne()).resolves.toEqual({ ok: true, accountId: 'a' });
+    expect(await folders()).toEqual(['a']);
+
+    await rm(join(realHome, ...TOKEN));
+    await expect(signInOne()).resolves.toEqual({ ok: true, accountId: 'b' });
+    expect(await folders()).toEqual(['.home-adopted', 'a', 'b']);
+  });
+
+  it('goes by the logins that are listed: a link that leads nowhere is none', async () => {
+    await rm(join(realHome, ...TOKEN));
+    await mkdir(accountsDir, { recursive: true });
+    await symlink(join(accountsDir, 'gone'), join(accountsDir, 'a'));
+    const { logins } = create(fakeAgy(), realList());
+
+    await expect(logins.adoptRealHome()).resolves.toBeNull();
+
+    expect(await folders()).toEqual(['a']);
   });
 
   it("leaves the real home the machine's one login where the namespace does not work, or off Linux", async () => {

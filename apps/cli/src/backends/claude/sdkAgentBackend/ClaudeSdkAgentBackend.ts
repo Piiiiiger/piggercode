@@ -6,6 +6,7 @@ import { query } from '@/backends/claude/sdk/query';
 import type { CanCallToolCallback, SDKAssistantMessage, SDKMessage, SDKResultMessage, SDKSystemMessage } from '@/backends/claude/sdk/types';
 import { createSubprocessStderrAppender, type BoundedTextFileAppender } from '@/agent/runtime/subprocessArtifacts';
 import { emitCanonicalTurnDiffTool } from '@/agent/runtime/emitCanonicalTurnDiffTool';
+import { isFolderTrusted } from '@/agent/permissions/isFolderTrusted';
 import { ensureClaudeJsRuntimeExecutable } from '@/backends/claude/utils/ensureClaudeJsRuntimeExecutable';
 import { ClaudeTurnChangeTracker } from '../utils/ClaudeTurnChangeTracker';
 import { isClaudeExplicitDiffToolInput } from '../utils/isClaudeExplicitDiffToolInput';
@@ -20,7 +21,6 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
   private readonly listeners: AgentMessageHandler[] = [];
   private readonly promptStream = new PushableAsyncIterable<SDKMessage>();
   private readonly abortController = new AbortController();
-  private readonly env: NodeJS.ProcessEnv;
   private stderrAppender: BoundedTextFileAppender | null = null;
   private readonly toolNameByCallId = new Map<string, string>();
   private readonly suppressedExplicitDiffCallIds = new Set<string>();
@@ -54,12 +54,10 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       cwd: string;
       modelId: string;
       permissionHandler: AcpPermissionHandler;
-      settingsPath?: string;
       extraArgs?: string[];
       env?: NodeJS.ProcessEnv;
     }>,
   ) {
-    this.env = this.opts.env ?? {};
     this.acceptedSessionIds.add(this.localSessionId);
     this.vendorSessionIdPromise = new Promise<SessionId>((resolve) => {
       this.resolveVendorSessionId = resolve;
@@ -121,6 +119,10 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       label: 'claude-sdk',
     });
     const runtimeExecutable = await ensureClaudeJsRuntimeExecutable();
+    const extraArgs = [
+      ...(this.opts.extraArgs ?? []),
+      ...(await isFolderTrusted(this.opts.cwd) ? [] : ['--setting-sources', 'user']),
+    ];
     const q = query({
       prompt: this.promptStream,
       options: {
@@ -133,11 +135,8 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
         permissionMode: 'default',
         forcePermissionMode: true,
         canCallTool,
-        settingsPath: this.opts.settingsPath,
-        ...(this.opts.extraArgs && this.opts.extraArgs.length > 0
-          ? { extraArgs: this.opts.extraArgs }
-          : {}),
-        env: this.env,
+        extraArgs,
+        env: this.opts.env,
         ...(params.resume ? { resume: params.resume } : {}),
         abort: this.abortController.signal,
         stderr: (data) => {
@@ -342,11 +341,12 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
         if (result.decision === 'denied' || result.decision === 'abort') {
           return {
             behavior: 'deny',
-            message: `Tool denied by execution-run policy: ${toolName}`,
+            message: result.reason ?? `Tool denied by execution-run policy: ${toolName}`,
             interrupt: result.decision === 'abort',
           };
         }
-        const updatedInput = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+        const updatedInput = result.updatedInput
+          ?? (input && typeof input === 'object' ? (input as Record<string, unknown>) : {});
         return { behavior: 'allow', updatedInput };
       } finally {
         options.signal.removeEventListener('abort', cancelPendingRequest);

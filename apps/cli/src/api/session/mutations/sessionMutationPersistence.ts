@@ -311,11 +311,6 @@ export function parseQueuedSessionMutation(value: unknown, sessionId: string): Q
         && value.admissionOrder > 0
         ? value.admissionOrder
         : null;
-    const unknownGuardSegment = typeof value.unknownGuardSegment === 'number'
-        && Number.isSafeInteger(value.unknownGuardSegment)
-        && value.unknownGuardSegment >= 0
-        ? value.unknownGuardSegment
-        : null;
     const mutationId = typeof value.mutationId === 'string' ? value.mutationId : undefined;
     if (value.kind === 'agent_state_request_settlement') {
         const parsed = z.object({
@@ -757,7 +752,6 @@ export async function recoverAuthoritativeSessionMutationDeadLetters(
     persistRecovered: (mutations: readonly QueuedSessionMutation[]) => Promise<void>,
     limit = 100,
 ): Promise<QueuedSessionMutation[]> {
-    const { sessionId } = context;
     const filePath = context.paths.deadLetterPath;
     const existing = await loadDeadLetterFile(filePath);
     if (existing.length === 0) return [];

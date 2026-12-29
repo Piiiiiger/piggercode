@@ -1,4 +1,3 @@
-import { ProviderUsageGaugeSettingsGroup } from './ProviderUsageGaugeSettingsGroup';
 import * as React from 'react';
 import { Platform, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
@@ -318,7 +317,6 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
           );
         })}
       </ItemGroup>
-      <ProviderUsageGaugeSettingsGroup />
       <ConnectedServicesManagementGroup />
       <ConnectedServicesProviderStateSharingDefaultsGroup
         settings={normalizedProviderStateSharingSettings}

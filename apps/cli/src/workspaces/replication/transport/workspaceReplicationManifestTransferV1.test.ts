@@ -9,7 +9,6 @@ import { disposeTransferPayloadSource } from '@/machines/transfer/transferPayloa
 import {
   WORKSPACE_REPLICATION_MANIFEST_STREAM_MAGIC,
   createWorkspaceReplicationManifestPayloadSource,
-  readWorkspaceReplicationManifestDigestIndexFromFile,
   readWorkspaceReplicationManifestFromFile,
 } from './workspaceReplicationManifestTransferV1';
 
@@ -60,54 +59,6 @@ describe('workspaceReplicationManifestTransferV1', () => {
         kind: 'file',
         relativePath: 'README.md',
       });
-    } finally {
-      await disposeTransferPayloadSource(source);
-    }
-  });
-
-  it('can read a digest index from the streaming manifest file without requiring a full manifest object', async () => {
-    const digest1 = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-    const digest2 = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const source = await createWorkspaceReplicationManifestPayloadSource({
-      manifest: {
-        entries: [
-          {
-            relativePath: 'README.md',
-            kind: 'file',
-            digest: digest1,
-            sizeBytes: 6,
-            executable: false,
-          },
-          {
-            relativePath: 'src/main.ts',
-            kind: 'file',
-            digest: digest2,
-            sizeBytes: 10,
-            executable: true,
-          },
-          {
-            relativePath: 'src',
-            kind: 'directory',
-          },
-        ],
-      },
-    });
-
-    try {
-      expect(source.kind).toBe('file');
-      if (source.kind !== 'file') {
-        throw new Error('Expected file payload source');
-      }
-
-      const index = await readWorkspaceReplicationManifestDigestIndexFromFile({
-        transferId: 'transfer_digest_index_1',
-        filePath: source.filePath,
-        sizeBytes: source.sizeBytes,
-      });
-
-      expect(index.get(digest1)).toEqual({ relativePath: 'README.md', sizeBytes: 6 });
-      expect(index.get(digest2)).toEqual({ relativePath: 'src/main.ts', sizeBytes: 10 });
-      expect(index.size).toBe(2);
     } finally {
       await disposeTransferPayloadSource(source);
     }

@@ -130,8 +130,3 @@ export async function resolveCodexPetRootsWithDiagnostics(input: Readonly<{
 
   return { roots, diagnostics, partial };
 }
-
-export async function resolveCodexPetRoots(input: Parameters<typeof resolveCodexPetRootsWithDiagnostics>[0] = {}): Promise<CodexPetRoot[]> {
-  const resolved = await resolveCodexPetRootsWithDiagnostics(input);
-  return resolved.roots;
-}

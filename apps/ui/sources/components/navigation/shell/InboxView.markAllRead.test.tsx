@@ -134,12 +134,7 @@ installNavigationShellCommonModuleMocks({
             useFeedLoaded: () => true,
             useFriendsLoaded: () => true,
             useAllSessions: () => [serverSession, localSession],
-            useAllSessionsForAttention: () => [serverSession, localSession],
             useAllSessionListRenderables: () => [
-                unreadRenderableRow('session-a', 'Server session'),
-                unreadRenderableRow('session-local', 'Local session'),
-            ],
-            useAllSessionListRenderablesForAttention: () => [
                 unreadRenderableRow('session-a', 'Server session'),
                 unreadRenderableRow('session-local', 'Local session'),
             ],
@@ -226,7 +221,6 @@ vi.mock('react-native-gesture-handler', () => ({
     )),
 }));
 vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons', Octicons: 'Octicons' }));
-vi.mock('@/track', () => ({ trackFriendsProfileView: vi.fn() }));
 vi.mock('@/components/ui/text/Text', () => ({ Text: 'Text' }));
 vi.mock('@/components/ui/icons/Icon', () => ({ Icon: 'Icon' }));
 vi.mock('@/components/sessions/shell/SessionListIdentity', () => ({

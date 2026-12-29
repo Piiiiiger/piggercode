@@ -3,18 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { buildVisibleSessionNavigationEntries } from '@/sync/domains/session/navigation/sessionNavigationOrder';
 
 import {
-    buildSessionListSelectionKey,
     buildSessionListSelectionScopeKey,
     readSessionListSelectionKeysFromVisibleEntries,
 } from './sessionListSelectionKeys';
 
 describe('sessionListSelectionKeys', () => {
-    it('uses server-scoped session keys so duplicate session ids do not collide', () => {
-        expect(buildSessionListSelectionKey({ sessionId: 'alpha', serverId: 'server-a' })).toBe('server-a:alpha');
-        expect(buildSessionListSelectionKey({ sessionId: 'alpha', serverId: 'server-b' })).toBe('server-b:alpha');
-        expect(buildSessionListSelectionKey({ sessionId: 'alpha', serverId: null })).toBe('alpha');
-    });
-
     it('reads visible selection keys from session-only navigation entries', () => {
         const visibleEntries = buildVisibleSessionNavigationEntries([
             { type: 'header' },

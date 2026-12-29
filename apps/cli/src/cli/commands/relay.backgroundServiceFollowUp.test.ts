@@ -38,11 +38,11 @@ vi.mock('@piggercode/cli-common/relayHost', async (importOriginal) => {
         ...actual,
         createRelayHostEngine: () => ({
             readStatus: async () => ({
-                installed: true,
-                version: 'preview-release-0.2.1',
-                service: { active: true, enabled: true },
+                installed: false,
+                version: null,
+                service: { active: null, enabled: null },
                 baseUrl: mockedRelayUrl,
-                healthy: true,
+                healthy: null,
             }),
             installOrUpdate: async () => ({ relayUrl: mockedRelayUrl, mode: 'user' }),
             control: async () => undefined,

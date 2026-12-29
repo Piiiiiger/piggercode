@@ -12,8 +12,8 @@ import { assertProviderSettingKeysCompatible } from '@/sync/domains/settings/reg
 function makePlugin(overrides: Partial<ProviderSettingsPlugin>): ProviderSettingsPlugin {
     const settings = {
         foo: {
-            schema: z.string(),
-            default: '',
+            schema: z.boolean(),
+            default: false,
             description: 'Foo',
             storageScope: 'account',
         },
@@ -27,10 +27,9 @@ function makePlugin(overrides: Partial<ProviderSettingsPlugin>): ProviderSetting
             {
                 id: 'main',
                 title: { key: 'settingsProviders.cliConnection' },
-                fields: [{ key: 'foo', kind: 'text', title: { key: 'settingsProviders.targetMachineTitle' } }],
+                fields: [{ key: 'foo', kind: 'boolean', title: { key: 'settingsProviders.targetMachineTitle' } }],
             },
         ],
-        buildOutgoingMessageMetaExtras: () => ({}),
     };
     return { ...base, ...overrides };
 }
@@ -67,33 +66,11 @@ describe('assertProviderSettingsPluginsValid', () => {
                 {
                     id: 'main',
                     title: 'Main',
-                    fields: [{ key: 'b', kind: 'text', title: 'B' }],
+                    fields: [{ key: 'b', kind: 'boolean', title: 'B' }],
                 },
             ],
         });
         expect(() => assertProviderSettingsPluginsValid([a])).toThrow(/missing from settings/i);
-    });
-
-    it('rejects json fields that accept invalid JSON', () => {
-        const a = makePlugin({
-            providerId: 'claude' as any,
-            settings: {
-                jsonData: {
-                    schema: z.string(),
-                    default: '',
-                    description: 'JSON data',
-                    storageScope: 'account',
-                },
-            },
-            uiSections: [
-                {
-                    id: 'main',
-                    title: 'Main',
-                    fields: [{ key: 'jsonData', kind: 'json', title: 'JSON data' }],
-                },
-            ],
-        });
-        expect(() => assertProviderSettingsPluginsValid([a])).toThrow(/json/i);
     });
 
     it('rejects raw strings for user-visible provider settings text', () => {
@@ -103,28 +80,7 @@ describe('assertProviderSettingsPluginsValid', () => {
                 {
                     id: 'main',
                     title: { key: 'settingsProviders.cliConnection' },
-                    fields: [{ key: 'foo', kind: 'text', title: 'Raw field title' }],
-                },
-            ],
-        });
-
-        expect(() => assertProviderSettingsPluginsValid([plugin])).toThrow(/translation key/i);
-    });
-
-    it('rejects raw textual number placeholders', () => {
-        const plugin = makePlugin({
-            uiSections: [
-                {
-                    id: 'main',
-                    title: { key: 'settingsProviders.cliConnection' },
-                    fields: [{
-                        key: 'foo',
-                        kind: 'number',
-                        title: { key: 'settingsProviders.targetMachineTitle' },
-                        numberSpec: {
-                            placeholder: 'Default',
-                        },
-                    }],
+                    fields: [{ key: 'foo', kind: 'boolean', title: 'Raw field title' }],
                 },
             ],
         });
@@ -157,21 +113,13 @@ describe('getProviderSettingsPlugin', () => {
         }
     });
 
-    it('exposes Claude model discovery and unified terminal provider settings in UI sections', () => {
-        const claudePlugin = getProviderSettingsPlugin('claude');
-        const visibleFields = claudePlugin?.uiSections.flatMap((section) => section.fields) ?? [];
-        const visibleFieldKeys = new Set(visibleFields.map((field) => field.key));
-        const resumeChoiceField = visibleFields.find((field) => field.key === 'claudeUnifiedTerminalResumeChoice');
+    it('offers only the Claude settings that something still reads', () => {
+        const fields = getProviderSettingsPlugin('claude')?.uiSections.flatMap((section) => section.fields) ?? [];
 
-        expect(visibleFieldKeys.has('claudeDynamicModelProbeEnabled')).toBe(true);
-        expect(visibleFieldKeys.has('claudeUnifiedTerminalEnabled')).toBe(true);
-        expect(visibleFieldKeys.has('claudeUnifiedTerminalHost')).toBe(true);
-        expect(visibleFieldKeys.has('claudeUnifiedTerminalResumeChoice')).toBe(true);
-        expect(resumeChoiceField?.kind).toBe('enum');
-        expect(resumeChoiceField?.enumOptions?.map((option) => option.id)).toEqual([
-            'ask_every_time',
-            'resume_from_summary',
-            'resume_full_session',
+        expect(fields.map((field) => field.key)).toEqual([
+            'claudeDynamicModelProbeEnabled',
+            'claudeRemoteSettingSourcesV2',
+            'claudeCodeIncludeInNativeHistory',
         ]);
     });
 
@@ -197,16 +145,6 @@ describe('getProviderSettingsPlugin', () => {
                     }
                 }
             }
-
-            for (const section of plugin.subagentSettingsSections ?? []) {
-                expectTranslationRef(section.title);
-                if (section.footer) expectTranslationRef(section.footer);
-
-                for (const item of section.items) {
-                    expectTranslationRef(item.title);
-                    if (item.subtitle) expectTranslationRef(item.subtitle);
-                }
-            }
         }
     });
 
@@ -220,7 +158,7 @@ describe('assertProviderSettingKeysCompatible', () => {
     it('rejects provider settings that collide with canonical core account settings', () => {
         const plugin = makePlugin({
             settings: {
-                analyticsOptOut: {
+                useMachinePickerSearch: {
                     schema: z.boolean(),
                     default: false,
                     description: 'Shadowed key',
@@ -231,14 +169,14 @@ describe('assertProviderSettingKeysCompatible', () => {
                 {
                     id: 'main',
                     title: 'Main',
-                    fields: [{ key: 'analyticsOptOut', kind: 'boolean', title: 'Analytics opt-out' }],
+                    fields: [{ key: 'useMachinePickerSearch', kind: 'boolean', title: 'Machine search' }],
                 },
             ],
         });
 
         expect(() =>
             assertProviderSettingKeysCompatible({
-                coreSettingKeys: ['analyticsOptOut'],
+                coreSettingKeys: ['useMachinePickerSearch'],
                 plugins: [plugin],
             }),
         ).toThrow(/collides with core setting/i);

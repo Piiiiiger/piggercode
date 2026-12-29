@@ -4,7 +4,6 @@ import { serializerCompiler, validatorCompiler, ZodTypeProvider } from "fastify-
 
 import { db } from "@/storage/db";
 import { connectRoutes } from "./connectRoutes";
-import { auth } from "@/app/auth/auth";
 import tweetnacl from "tweetnacl";
 import * as privacyKit from "privacy-kit";
 

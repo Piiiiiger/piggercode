@@ -1,18 +1,15 @@
-import { getAgentLocalCliConfig, type AgentId } from '@piggercode/agents';
+import { getProviderCliInstallGuideUrl, getProviderCliRuntimeSpec, type AgentId } from '@piggercode/agents';
 
 import type { AgentCoreConfig } from '@/agents/registry/registryCore';
-
-import { buildProviderCliInstallBanner } from './buildProviderCliInstallBanner';
 
 export function buildCatalogProviderCliUiConfig(
   agentId: AgentId,
 ): AgentCoreConfig['cli'] {
-  const localCliConfig = getAgentLocalCliConfig(agentId);
+  const runtimeSpec = getProviderCliRuntimeSpec(agentId);
 
   return {
-    detectKey: localCliConfig.detectKey,
-    machineLoginKey: localCliConfig.machineLoginKey,
-    installBanner: buildProviderCliInstallBanner(agentId),
+    detectKey: runtimeSpec.binaryName,
+    installGuideUrl: getProviderCliInstallGuideUrl(agentId) ?? runtimeSpec.docsUrl ?? undefined,
     spawnAgent: agentId,
   };
 }

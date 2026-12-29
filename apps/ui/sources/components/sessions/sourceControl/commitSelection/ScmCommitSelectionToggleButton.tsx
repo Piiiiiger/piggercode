@@ -22,7 +22,6 @@ export type ScmCommitSelectionToggleButtonProps = Readonly<{
     commitStrategy: ScmCommitStrategy;
     file: ScmFileStatus;
     selectedForCommit: boolean;
-    surface: 'file' | 'files';
     onAfterToggle?: () => void | Promise<void>;
 }>;
 
@@ -65,7 +64,6 @@ export const ScmCommitSelectionToggleButton = React.memo((props: ScmCommitSelect
                             scmWriteEnabled: props.scmWriteEnabled,
                             commitStrategy: props.commitStrategy,
                             stage: !props.selectedForCommit,
-                            surface: props.surface,
                         });
                         await props.onAfterToggle?.();
                     } finally {

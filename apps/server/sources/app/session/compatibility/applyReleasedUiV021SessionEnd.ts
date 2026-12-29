@@ -5,7 +5,6 @@ import {
     buildUpdateSessionUpdate,
     eventRouter,
 } from "@/app/events/eventRouter";
-import { activityCache } from "@/app/presence/sessionCache";
 import { markSessionParticipantsChanged } from "@/app/session/changeTracking/markSessionParticipantsChanged";
 import { writeSessionRuntimeActivityObserverLossInTx } from "@/app/session/runtimeActivity/writeProjection";
 import { applyLatestSessionTurnEndInTx } from "@/app/session/sessionWriteService";
@@ -164,9 +163,6 @@ export async function applyReleasedUiV021SessionEnd(params: Readonly<{
     });
 
     if (result.status !== "applied") return result;
-    if (result.activeChanged) {
-        activityCache.markSessionInactive(params.sessionId, params.accountId, params.observedAt);
-    }
     await Promise.all(result.participantCursors.map(async ({ accountId, cursor }) => {
         eventRouter.emitUpdate({
             userId: accountId,

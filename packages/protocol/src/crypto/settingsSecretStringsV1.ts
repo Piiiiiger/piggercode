@@ -113,10 +113,6 @@ export function decryptSecretStringWithKeysV1(
   return null;
 }
 
-export function decryptSecretValueV1(input: SecretStringV1 | null | undefined, key: Uint8Array | null): string | null {
-  return decryptSecretValueWithKeysV1(input, key ? [key] : []);
-}
-
 export function decryptSecretValueWithKeysV1(
   input: SecretStringV1 | null | undefined,
   keys: ReadonlyArray<Uint8Array | null | undefined>,
@@ -185,10 +181,6 @@ export function sealSecretsDeepV1<T>(
     }
   }
   return out;
-}
-
-export function unsealSecretsDeepV1<T>(input: T, key: Uint8Array | null): T {
-  return unsealSecretsDeepWithKeysV1(input, key ? [key] : []);
 }
 
 export function unsealSecretsDeepWithKeysV1<T>(

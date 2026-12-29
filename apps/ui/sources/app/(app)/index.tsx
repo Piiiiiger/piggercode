@@ -3,10 +3,9 @@ import { View, Platform, Linking } from 'react-native';
 import * as React from 'react';
 import { encodeBase64 } from "@/encryption/base64";
 import { authGetToken } from "@/auth/flows/getToken";
-import { router, useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { StyleSheet } from "react-native-unistyles";
 import { getRandomBytesAsync } from "@/platform/cryptoRandom";
-import { trackAccountCreated, trackAccountRestored } from '@/track';
 import { EmptyPageBar } from "@/components/navigation/PageBarLine";
 import { MainView } from "@/components/navigation/shell/MainView";
 import { t } from '@/text';
@@ -277,7 +276,6 @@ function NotAuthenticated() {
             const token = await authGetToken(secret);
             if (token && secret) {
                 await auth.login(token, encodeBase64(secret, 'base64url'));
-                trackAccountCreated();
             }
         } catch (error) {
             if (error instanceof HappyError && error.code === 'signup-disabled') {
@@ -444,7 +442,6 @@ function NotAuthenticated() {
         hasPendingSetupIntent: isDesktopShell && getPendingSetupIntent()?.phase === 'awaiting_auth',
     });
     const handleRestore = () => {
-        trackAccountRestored();
         router.push('/restore');
     };
     const renderDecisionPanel = () => (

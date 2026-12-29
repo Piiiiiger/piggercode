@@ -20,9 +20,19 @@ describe('resolveWebAppOAuthReturnUrlFromEnv', () => {
       PIGGERCODE_WEBAPP_URL: 'https://app.example.test',
     }, 'okta')).toBe('https://app.example.test/oauth/okta');
   });
-  it('uses the preferred hosted client when no web app URL is configured', () => {
+  it('returns to the pages this relay serves on its own machine when no web app URL is configured', () => {
     expect(resolveWebAppOAuthReturnUrlFromEnv({}, 'github'))
-      .toBe('https://cloud.happier.dev/oauth/github');
+      .toBe('http://localhost:3005/oauth/github');
+    expect(resolveWebAppOAuthReturnUrlFromEnv({
+      PORT: '4100',
+      PIGGERCODE_SERVER_UI_PREFIX: '/ui/',
+    }, 'github')).toBe('http://localhost:4100/ui/oauth/github');
+  });
+
+  it('never sends the browser to a configured address that is neither https nor on this machine', () => {
+    expect(resolveWebAppOAuthReturnUrlFromEnv({
+      PIGGERCODE_WEBAPP_URL: 'http://192.0.2.10:3005',
+    }, 'github')).toBe('http://localhost:3005/oauth/github');
   });
 
   it('derives the web app base URL from the canonical public server URL when local UI is served and PIGGERCODE_WEBAPP_URL is unset', () => {

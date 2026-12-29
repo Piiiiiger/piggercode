@@ -8,17 +8,6 @@ export function forEachRecordValue<T>(
     }
 }
 
-export function forEachRecordValueById<T>(
-    record: Readonly<Record<string, T>>,
-    ids: readonly string[],
-    visit: (value: T, id: string) => void,
-): void {
-    for (const id of ids) {
-        if (!Object.prototype.hasOwnProperty.call(record, id)) continue;
-        visit(record[id], id);
-    }
-}
-
 export function collectRecordIds<T>(record: Readonly<Record<string, T>>): string[] {
     const ids: string[] = [];
     for (const id in record) {

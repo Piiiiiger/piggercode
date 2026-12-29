@@ -11,7 +11,6 @@ import {
   runHookForwarder,
 } from '../../src/fixtures/fake-claude-code-cli.helpers.cjs';
 import {
-  countFakeClaudeEventsAfterCurrentRunSentinel,
   fakeClaudeEchoResponseText,
   fakeClaudeFixturePath,
 } from '../../src/testkit/fakeClaude';
@@ -203,34 +202,6 @@ describe('fake Claude fixture helpers', () => {
         '/tmp/permission-hook-secret',
       ],
     }]);
-  });
-
-  it('does not treat missing fake Claude logs as zero matching events', async () => {
-    await withTempDir({ prefix: 'fake-claude-fixture-' }, async ({ path: dir }) => {
-      await expect(countFakeClaudeEventsAfterCurrentRunSentinel({
-        logPath: join(dir, 'missing.jsonl'),
-        sinceMs: 1_000,
-        predicate: (event) => event.type === 'local_stdin_turn_completed',
-      })).rejects.toThrow(/Expected readable fake Claude log/);
-    });
-  });
-
-  it('allows zero matching events only after a current-run fake Claude sentinel is readable', async () => {
-    await withTempDir({ prefix: 'fake-claude-fixture-' }, async ({ path: dir }) => {
-      const logPath = join(dir, 'fixture-log.jsonl');
-      await writeFile(
-        logPath,
-        `${JSON.stringify({ type: 'invocation', invocationId: 'inv-current', ts: 900 })}\n`
-        + `${JSON.stringify({ type: 'local_turn_started', invocationId: 'inv-current', ts: 950 })}\n`,
-        'utf8',
-      );
-
-      await expect(countFakeClaudeEventsAfterCurrentRunSentinel({
-        logPath,
-        sinceMs: 1_000,
-        predicate: (event) => event.type === 'local_stdin_turn_completed',
-      })).resolves.toBe(0);
-    });
   });
 
   it('returns the fake Claude JavaScript wrapper entrypoint path', () => {

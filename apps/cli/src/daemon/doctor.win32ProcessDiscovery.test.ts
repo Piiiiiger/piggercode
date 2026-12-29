@@ -7,7 +7,8 @@ vi.mock('ps-list', () => ({
     default: psListMock,
 }));
 
-vi.mock('node:child_process', () => ({
+vi.mock('node:child_process', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('node:child_process')>()),
     execFileSync: execFileSyncMock,
 }));
 
@@ -64,6 +65,7 @@ describe('doctor win32 process discovery', () => {
                 command:
                     '"C:\\hq\\windetachedfix-007\\happier-v0.2.4-windows-x64\\piggercode.exe" "C:\\hq\\windetachedfix-007\\happier-v0.2.4-windows-x64\\package-dist\\index.mjs" codex --happy-starting-mode remote --started-by daemon',
                 type: 'daemon-spawned-session',
+                ownerUnknown: true,
             },
         ]);
     });
@@ -124,6 +126,7 @@ describe('doctor win32 process discovery', () => {
             command:
                 '"C:\\hq\\windetachedfix-007\\happier-v0.2.4-windows-x64\\piggercode.exe" "C:\\hq\\windetachedfix-007\\happier-v0.2.4-windows-x64\\package-dist\\index.mjs" codex --happy-starting-mode remote --started-by daemon --existing-session session-123',
             type: 'daemon-spawned-session',
+            ownerUnknown: true,
         });
     });
 });

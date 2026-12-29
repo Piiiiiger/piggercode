@@ -535,7 +535,7 @@ describe('bootstrapAccountSettingsContext', () => {
     const scopeKey = createAccountSettingsScopeKey({ cachePath, token: credentials.token });
     const settingsContent = {
       t: 'plain' as const,
-      v: { schemaVersion: 6, claudeUnifiedTerminalEnabled: true },
+      v: { schemaVersion: 6, claudeCodeIncludeInNativeHistory: true },
     };
     const writeCache = vi.fn(async () => {});
     setActiveAccountSettingsSnapshot({
@@ -558,7 +558,7 @@ describe('bootstrapAccountSettingsContext', () => {
         readCache: async () => ({
           version: 2,
           cachedAt: 800,
-          settingsContent: { t: 'plain', v: { schemaVersion: 6, claudeUnifiedTerminalEnabled: false } },
+          settingsContent: { t: 'plain', v: { schemaVersion: 6, claudeCodeIncludeInNativeHistory: false } },
           settingsVersion: 2,
         }),
         fetchFromServer: async () => ({ settingsContent, settingsVersion: 3 }),

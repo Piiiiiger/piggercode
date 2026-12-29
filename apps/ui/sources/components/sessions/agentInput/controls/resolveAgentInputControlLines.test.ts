@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_INPUT_CONTROL_REGISTRY } from './agentInputControlRegistry';
 import { resolveAgentInputControlLines } from './resolveAgentInputControlLines';
 
 describe('resolveAgentInputControlLines', () => {
     it('keeps primary and secondary controls on separate lines in wrap layout', () => {
         const lines = resolveAgentInputControlLines({
             layout: 'wrap',
-            controlIds: ['engine', 'permission', 'stop', 'files', 'reviewComments', 'machine', 'path', 'resume'],
+            controlIds: ['engine', 'permission', 'files', 'reviewComments', 'machine', 'path', 'resume'],
         });
 
-        expect(lines.primary).toEqual(['engine', 'permission', 'stop', 'files', 'reviewComments']);
+        expect(lines.primary).toEqual(['engine', 'permission', 'files', 'reviewComments']);
         expect(lines.secondary).toEqual(['machine', 'path', 'resume']);
         expect(lines.collapsed).toEqual([]);
     });
@@ -18,10 +17,10 @@ describe('resolveAgentInputControlLines', () => {
     it('keeps primary and secondary controls on separate lines in scroll layout', () => {
         const lines = resolveAgentInputControlLines({
             layout: 'scroll',
-            controlIds: ['engine', 'permission', 'stop', 'files', 'reviewComments', 'machine', 'path', 'resume'],
+            controlIds: ['engine', 'permission', 'files', 'reviewComments', 'machine', 'path', 'resume'],
         });
 
-        expect(lines.primary).toEqual(['engine', 'permission', 'stop', 'files', 'reviewComments']);
+        expect(lines.primary).toEqual(['engine', 'permission', 'files', 'reviewComments']);
         expect(lines.secondary).toEqual(['machine', 'path', 'resume']);
         expect(lines.collapsed).toEqual([]);
     });
@@ -29,12 +28,12 @@ describe('resolveAgentInputControlLines', () => {
     it('moves all controls into the collapsed action menu in collapsed layout', () => {
         const lines = resolveAgentInputControlLines({
             layout: 'collapsed',
-            controlIds: ['engine', 'permission', 'stop', 'files', 'reviewComments', 'machine', 'path', 'resume'],
+            controlIds: ['engine', 'permission', 'files', 'reviewComments', 'machine', 'path', 'resume'],
         });
 
         expect(lines.primary).toEqual([]);
         expect(lines.secondary).toEqual([]);
-        expect(lines.collapsed).toEqual(['engine', 'permission', 'stop', 'files', 'reviewComments', 'machine', 'path', 'resume']);
+        expect(lines.collapsed).toEqual(['engine', 'permission', 'files', 'reviewComments', 'machine', 'path', 'resume']);
     });
 
     it('keeps connected services on the primary line ahead of secondary machine/path controls', () => {
@@ -95,36 +94,5 @@ describe('resolveAgentInputControlLines', () => {
 
         expect(lines.primary).toEqual(['engine', 'automation']);
         expect(lines.secondary).toEqual(['machine', 'path']);
-    });
-
-    it('keeps stop pinned in the early primary order defined by the canonical registry', () => {
-        expect(AGENT_INPUT_CONTROL_REGISTRY.map((control) => control.id)).toEqual([
-            'engine',
-            'mode',
-            'goal',
-            'permission',
-            'actionMenu',
-            'profile',
-            'env',
-            'server',
-            'connectedServices',
-            'mcp',
-            'checkout',
-            'automation',
-            'stop',
-            'recipient',
-            'delivery',
-            'attachments',
-            'linkedFiles',
-            'files',
-            'reviewComments',
-            'storage',
-            'windowsRemoteSessionMode',
-            'providerOption',
-            'shortcuts',
-            'machine',
-            'path',
-            'resume',
-        ]);
     });
 });

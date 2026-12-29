@@ -1,10 +1,8 @@
-import type { CustomerInfo } from '../../domains/purchases/types';
 import type { Machine, Session } from '../../domains/state/storageTypes';
 import type { SessionListViewItem } from '../../domains/session/listing/sessionListViewData';
 import type { SessionListRenderableSession } from '../../domains/session/listing/sessionListRenderable';
 import type { MachineDisplayRenderable } from '../../domains/machines/machineDisplayRenderable';
 import { applyLocalSettings, type LocalSettings } from '../../domains/settings/localSettings';
-import { customerInfoToPurchases, purchasesDefaults, type Purchases } from '../../domains/purchases/purchases';
 import { applySettings, settingsDefaults, settingsParse, type Settings } from '../../domains/settings/settings';
 import { reconcileSettingsReferences } from '../../domains/settings/reconcileSettingsReferences';
 import {
@@ -16,16 +14,10 @@ import {
     areAccountSettingsScopesEqual,
     type AccountSettingsScope,
 } from '../../domains/settings/scope/accountSettingsScope';
-import {
-    loadAccountPurchases,
-    prepareAccountProfileScopeForActivation,
-    saveAccountPurchases,
-} from '../../domains/state/accountProfilePersistence';
-import { loadLocalSettings, loadPurchases, loadSettings, saveLocalSettings, savePurchases, saveSettings } from '../../domains/state/persistence';
+import { prepareAccountProfileScopeForActivation } from '../../domains/state/accountProfilePersistence';
+import { loadLocalSettings, loadSettings, saveLocalSettings, saveSettings } from '../../domains/state/persistence';
 import { buildSessionListViewDataWithServerScope } from '../buildSessionListViewDataWithServerScope';
 import { setActiveServerSessionListCache } from '../sessionListCache';
-import { emitLocalSettingChangedEvents } from '@/track/settingsAnalytics/emitSettingChangedEvent';
-import type { SettingsAnalyticsSource } from '@/track/settingsAnalytics/types';
 import { setPreferredLanguageFromSettings } from '@/text/i18n';
 
 import type { StoreGet, StoreSet } from './_shared';
@@ -44,7 +36,6 @@ export type SettingsDomain = {
     settingsVersion: number | null;
     settingsScope: AccountSettingsScope | null;
     localSettings: LocalSettings;
-    purchases: Purchases;
     applySettingsLocal: (delta: Partial<Settings>) => void;
     applySettings: (settings: Settings, version: number) => void;
     replaceSettings: (settings: Settings, version: number) => void;
@@ -52,14 +43,13 @@ export type SettingsDomain = {
     clearSettingsScope: () => void;
     applySettingsForScope: (scope: AccountSettingsScope, settings: Settings, version: number) => void;
     replaceSettingsForScope: (scope: AccountSettingsScope, settings: Settings, version: number) => void;
-    applyLocalSettings: (delta: Partial<LocalSettings>, options?: { source?: SettingsAnalyticsSource }) => void;
+    applyLocalSettings: (delta: Partial<LocalSettings>) => void;
     /**
      * Local settings merged with another desktop window's changes (`desktop/window/desktopLocalStateSync.ts`). Not
-     * saved, counted or announced: the window that made the change saved it, and a window writes storage only for its
+     * saved or announced: the window that made the change saved it, and a window writes storage only for its
      * own changes (whose save then carries what it has taken). Unchanged keys keep their references.
      */
     replaceLocalSettingsFromOtherWindow: (settings: LocalSettings) => void;
-    applyPurchases: (customerInfo: CustomerInfo) => void;
 };
 
 type SettingsDomainDependencies = Readonly<{
@@ -80,7 +70,6 @@ function shouldRebuildSessionListViewData(previous: Settings, next: Settings): b
         next.sessionListAttentionPromotionModeV1 !== previous.sessionListAttentionPromotionModeV1 ||
         next.sessionListWorkingPlacementModeV1 !== previous.sessionListWorkingPlacementModeV1 ||
         next.sessionListBackgroundWorkAttentionModeV1 !== previous.sessionListBackgroundWorkAttentionModeV1 ||
-        next.sessionListSeparateBackgroundWork !== previous.sessionListSeparateBackgroundWork ||
         next.sessionListAttentionStandingDefaultV1 !== previous.sessionListAttentionStandingDefaultV1 ||
         next.workspacePathDisplayModeV1 !== previous.workspacePathDisplayModeV1;
 }
@@ -148,14 +137,12 @@ export function createSettingsDomain<S extends SettingsDomain & SettingsDomainDe
     const settings = settingsParse(rawSettings);
     safeSetPreferredLanguageFromSettings(settings.preferredLanguage);
     const localSettings = loadLocalSettings();
-    const purchases = loadPurchases();
 
     return {
         settings,
         settingsVersion: version,
         settingsScope: null,
         localSettings,
-        purchases,
         applySettingsLocal: (delta) =>
             set((state) => {
                 const newSettings = applySettings(state.settings, delta);
@@ -196,16 +183,10 @@ export function createSettingsDomain<S extends SettingsDomain & SettingsDomainDe
                 prepareAccountSettingsScopeForActivation(scope, legacyScopes);
                 prepareAccountProfileScopeForActivation(scope, legacyScopes);
                 const loaded = loadParsedAccountSettings(scope);
-                return {
-                    ...buildSettingsProjectionState(state, loaded.settings, loaded.version, scope),
-                    purchases: loadAccountPurchases(scope),
-                };
+                return buildSettingsProjectionState(state, loaded.settings, loaded.version, scope);
             }),
         clearSettingsScope: () =>
-            set((state) => ({
-                ...buildSettingsProjectionState(state, { ...settingsDefaults }, null, null),
-                purchases: { ...purchasesDefaults },
-            })),
+            set((state) => buildSettingsProjectionState(state, { ...settingsDefaults }, null, null)),
         applySettingsForScope: (scope, nextSettings, nextVersion) =>
             set((state) => {
                 if (!shouldAcceptScopedSettings(scope, nextVersion)) {
@@ -225,16 +206,10 @@ export function createSettingsDomain<S extends SettingsDomain & SettingsDomainDe
                 }
                 return buildSettingsProjectionState(state, nextSettings, nextVersion, scope);
             }),
-        applyLocalSettings: (delta, options) =>
+        applyLocalSettings: (delta) =>
             set((state) => {
-                const previousLocalSettings = state.localSettings;
                 const updatedLocalSettings = applyLocalSettings(state.localSettings, delta);
                 saveLocalSettings(updatedLocalSettings);
-                emitLocalSettingChangedEvents({
-                    previousSettings: previousLocalSettings,
-                    nextSettings: updatedLocalSettings,
-                    source: options?.source,
-                });
                 return {
                     ...state,
                     localSettings: updatedLocalSettings,
@@ -244,19 +219,6 @@ export function createSettingsDomain<S extends SettingsDomain & SettingsDomainDe
             set((state) => {
                 const nextLocalSettings = reconcileSettingsReferences(state.localSettings, settings);
                 return nextLocalSettings === state.localSettings ? state : { ...state, localSettings: nextLocalSettings };
-            }),
-        applyPurchases: (customerInfo) =>
-            set((state) => {
-                const nextPurchases = customerInfoToPurchases(customerInfo);
-                if (state.settingsScope) {
-                    saveAccountPurchases(state.settingsScope, nextPurchases);
-                } else {
-                    savePurchases(nextPurchases);
-                }
-                return {
-                    ...state,
-                    purchases: nextPurchases,
-                };
             }),
     };
 }

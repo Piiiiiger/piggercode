@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 
-import { configuration, reloadConfiguration } from '@/configuration';
+import { reloadConfiguration } from '@/configuration';
 import {
   addServerProfile,
   getActiveServerProfile,
@@ -11,6 +11,7 @@ import {
   upsertServerProfileByUrl,
   useServerProfile,
 } from '@/server/serverProfiles';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { probeServerVersion, type ProbeServerVersionResult } from '@/server/serverTest';
 
 import {
@@ -24,6 +25,7 @@ import {
   runCliAction,
 } from './commandUtilities';
 import { wantsJson, printJsonEnvelope } from '@/cli/output/jsonEnvelope';
+import { printNoRelayYet } from '@/cli/output/noRelayYet';
 import { tailscaleServeHttpsUrlForInternalServerUrl } from '@/integrations/tailscale/tailscaleServe';
 import { fetchServerAdvertisedUrls } from '@/server/serverCapabilities';
 import { promptForCurrentMachineReachableServerUrl } from '@/server/reachability/promptCurrentMachineReachableServerUrl';
@@ -36,8 +38,9 @@ import { createServerUrlComparableKey } from '@piggercode/protocol';
 import {
   resolveServerSelectionBackgroundServiceOutcomeForCurrentRelay,
   runServerSelectionBackgroundServiceFollowUp,
+  shouldDeferServerSelectionFollowUp,
 } from '../backgroundServiceFollowUp.js';
-import { ACCENT_HEX, cmd, definitionList, fail, neutral, ok, sectionTitle } from '@piggercode/cli-common/output';
+import { ACCENT_HEX, cmd, definitionList, fail, ok, sectionTitle } from '@piggercode/cli-common/output';
 
 export async function runServerSubcommand(subcommand: string, args: string[]): Promise<boolean> {
   switch (subcommand) {
@@ -178,7 +181,7 @@ async function cmdList(args: string[]): Promise<void> {
     return;
   }
   if (profiles.length === 0) {
-    console.log(neutral('No relay profiles configured'));
+    printNoRelayYet();
     return;
   }
 
@@ -203,6 +206,10 @@ async function cmdCurrent(args: string[]): Promise<void> {
       kind: 'server_current',
       data: { active: summarizeProfile(active) },
     });
+    return;
+  }
+  if (isUnsetRelayUrl(active.serverUrl)) {
+    printNoRelayYet();
     return;
   }
   console.log(sectionTitle('Active relay profile'));
@@ -371,7 +378,7 @@ async function cmdAdd(args: string[]): Promise<void> {
     }
   }
 
-  if (!interactive || shouldUse) {
+  if ((!interactive || shouldUse) && !shouldDeferServerSelectionFollowUp()) {
     console.log('');
     console.log(sectionTitle('Next steps (optional)'));
     console.log(definitionList([
@@ -433,6 +440,10 @@ async function cmdRemove(args: string[]): Promise<void> {
     return;
   }
   console.log(ok(`Removed relay profile: ${out.removed.name} (${out.removed.id})`));
+  if (isUnsetRelayUrl(out.active.serverUrl)) {
+    printNoRelayYet();
+    return;
+  }
   console.log(chalk.gray(`  Active relay: ${out.active.name} (${out.active.id})`));
 }
 
@@ -441,6 +452,10 @@ async function cmdTest(args: string[]): Promise<void> {
   const nonFlagArgs = args.filter((a) => !String(a).startsWith('-'));
   const identifier = String(nonFlagArgs[0] ?? '').trim();
   const profile = identifier ? await getServerProfile(identifier) : await getActiveServerProfile();
+  if (!json && isUnsetRelayUrl(profile.serverUrl)) {
+    printNoRelayYet();
+    process.exit(1);
+  }
   const result = await probeServerVersion(profile.localServerUrl ?? profile.serverUrl);
   if (json) {
     await printJsonEnvelope(

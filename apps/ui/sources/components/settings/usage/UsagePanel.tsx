@@ -4,7 +4,6 @@ import * as Localization from 'expo-localization';
 import { Text } from '@/components/ui/text/Text';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { useAuth } from '@/auth/context/AuthContext';
-import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { useSetting } from '@/sync/store/hooks';
 import { UsageChart } from './UsageChart';

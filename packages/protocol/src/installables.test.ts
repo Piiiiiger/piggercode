@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CODEX_ACP_DIST_TAG,
   GH_DEP_ID,
   INSTALLABLES_CATALOG,
   INSTALLABLE_KEYS,
@@ -16,10 +15,6 @@ describe('installables catalog', () => {
   it('has unique capability ids', () => {
     const ids = INSTALLABLES_CATALOG.map((e) => e.capabilityId);
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('preserves the legacy dist-tag export for public consumers', () => {
-    expect(CODEX_ACP_DIST_TAG).toBe('latest');
   });
 
   it('registers GitHub CLI as an optional installable dependency', () => {

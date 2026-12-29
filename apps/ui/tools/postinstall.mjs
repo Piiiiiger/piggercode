@@ -82,13 +82,6 @@ function findReactNativeEnrichedMarkdownPackageDirs() {
     ].filter((packageDir) => fs.existsSync(packageDir));
 }
 
-function findSentryReactNativePackageDirs() {
-    return [
-        path.resolve(repoRootNodeModulesDir, '@sentry', 'react-native'),
-        path.resolve(expoAppNodeModulesDir, '@sentry', 'react-native'),
-    ].filter((packageDir) => fs.existsSync(packageDir));
-}
-
 if (wants('patch-package')) {
     // Note: this repo uses Yarn workspaces, so some dependencies are hoisted to the repo root.
     // patch-package only patches packages present in the current working directory's
@@ -290,50 +283,6 @@ if (wants('verify-expo-router-web-modal-patch')) {
     }
 }
 
-if (wants('verify-sentry-react-native-replay-post-init-patch')) {
-    const packageDirs = findSentryReactNativePackageDirs();
-
-    if (packageDirs.length === 0) {
-        console.error('Could not find @sentry/react-native under repo or UI node_modules.');
-        process.exit(1);
-    }
-
-    const unpatchedPaths = [];
-    for (const packageDir of packageDirs) {
-        const nativeStartPath = path.resolve(packageDir, 'ios', 'RNSentryStart.m');
-        if (!fs.existsSync(nativeStartPath)) {
-            unpatchedPaths.push(nativeStartPath);
-            continue;
-        }
-
-        const contents = fs.readFileSync(nativeStartPath, 'utf8');
-        const postInitIndex = contents.indexOf('[RNSentryReplay postInit]');
-        const precedingSource = postInitIndex >= 0 ? contents.slice(0, postInitIndex) : '';
-        const guardIndex = Math.max(
-            precedingSource.lastIndexOf('if (options.sessionReplay.sessionSampleRate > 0'),
-            precedingSource.lastIndexOf('if (isSessionReplayEnabled)'),
-        );
-
-        if (
-            !contents.includes('HAPPIER PATCH(sentry-replay-post-init-guard)')
-            || postInitIndex < 0
-            || guardIndex < 0
-            || !contents.includes('sessionReplay.onErrorSampleRate > 0')
-        ) {
-            unpatchedPaths.push(nativeStartPath);
-        }
-    }
-
-    if (unpatchedPaths.length > 0) {
-        console.error(
-            `@sentry/react-native replay postInit guard patch does not appear to be applied to:\n${unpatchedPaths
-                .map((p) => `- ${p}`)
-                .join('\n')}`,
-        );
-        process.exit(1);
-    }
-}
-
 if (wants('setup-skia-web')) {
     const skiaSetupCliCandidatePaths = [
         path.resolve(expoAppNodeModulesDir, '@shopify', 'react-native-skia', 'scripts', 'setup-canvaskit.js'),
@@ -378,51 +327,6 @@ if (wants('vendor-monaco')) {
         }
     } catch (e) {
         // Best-effort: Monaco is an experimental feature and should not break installs.
-    }
-}
-
-// Vendor Kokoro JS runtime for web. Metro can't bundle kokoro-js reliably (it contains `import.meta` and other
-// ESM-only patterns), so we load it as a separate ESM module from `public/` at runtime.
-if (wants('vendor-kokoro-web')) {
-    try {
-        const kokoroCandidateDirs = [
-            path.resolve(expoAppDir, 'node_modules', 'kokoro-js'),
-            path.resolve(repoRootDir, 'node_modules', 'kokoro-js'),
-        ];
-        const kokoroDir = kokoroCandidateDirs.find((p) => fs.existsSync(p));
-        if (kokoroDir) {
-            const src = path.resolve(kokoroDir, 'dist', 'kokoro.web.js');
-            const dst = path.resolve(expoAppDir, 'public', 'vendor', 'kokoro', 'kokoro.web.js');
-            if (fs.existsSync(src)) {
-                fs.mkdirSync(path.dirname(dst), { recursive: true });
-                fs.cpSync(src, dst, { force: true });
-            }
-        }
-
-        const ortCandidateDirs = [
-            path.resolve(expoAppDir, 'node_modules', 'onnxruntime-web', 'dist'),
-            path.resolve(repoRootDir, 'node_modules', 'onnxruntime-web', 'dist'),
-        ];
-        const ortDistDir = ortCandidateDirs.find((p) => fs.existsSync(p));
-        if (ortDistDir) {
-            const dstDir = path.resolve(expoAppDir, 'public', 'vendor', 'kokoro', 'onnxruntime-web');
-            fs.mkdirSync(dstDir, { recursive: true });
-            const files = [
-                'ort-wasm-simd-threaded.jsep.mjs',
-                'ort-wasm-simd-threaded.jsep.wasm',
-                'ort-wasm-simd-threaded.mjs',
-                'ort-wasm-simd-threaded.wasm',
-            ];
-            for (const fileName of files) {
-                const src = path.resolve(ortDistDir, fileName);
-                const dst = path.resolve(dstDir, fileName);
-                if (fs.existsSync(src)) {
-                    fs.cpSync(src, dst, { force: true });
-                }
-            }
-        }
-    } catch (e) {
-        // Best-effort: Kokoro GS is optional and should not break installs.
     }
 }
 

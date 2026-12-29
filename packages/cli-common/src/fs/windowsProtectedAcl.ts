@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { win32 } from 'node:path';
 
 export type WindowsProtectedPathKind = 'directory' | 'file';
@@ -14,19 +14,9 @@ export type WindowsProtectedAclCommandRunner = (
   args: readonly string[],
 ) => Promise<WindowsProtectedAclCommandResult>;
 
-export type WindowsProtectedAclCommandRunnerSync = (
-  command: string,
-  args: readonly string[],
-) => WindowsProtectedAclCommandResult;
-
 export type WindowsProtectedAclBoundary = Readonly<{
   applyAndVerify(input: Readonly<{ path: string; kind: WindowsProtectedPathKind }>): Promise<void>;
   verify(input: Readonly<{ path: string; kind: WindowsProtectedPathKind }>): Promise<void>;
-}>;
-
-export type WindowsProtectedAclBoundarySync = Readonly<{
-  applyAndVerify(input: Readonly<{ path: string; kind: WindowsProtectedPathKind }>): void;
-  verify(input: Readonly<{ path: string; kind: WindowsProtectedPathKind }>): void;
 }>;
 
 type WindowsAclSnapshot = Readonly<{
@@ -153,24 +143,6 @@ function defaultRunCommand(command: string, args: readonly string[]): Promise<Wi
   });
 }
 
-function defaultRunCommandSync(command: string, args: readonly string[]): WindowsProtectedAclCommandResult {
-  const nativeCommand = resolveWindowsProtectedAclCommand(command);
-  const result = spawnSync(nativeCommand, [...args], {
-    encoding: 'utf8',
-    env: resolveWindowsProtectedAclCommandEnvironment(command, nativeCommand),
-    windowsHide: true,
-    maxBuffer: 1024 * 1024,
-  });
-  if (result.error) {
-    throw new Error(`Windows protected ACL command could not start: ${nativeCommand}`);
-  }
-  return {
-    exitCode: result.status ?? 1,
-    stdout: String(result.stdout ?? ''),
-    stderr: String(result.stderr ?? ''),
-  };
-}
-
 function parseCurrentUserSid(stdout: string): string {
   const match = stdout.match(/S-\d(?:-\d+)+/u);
   if (!match || !WINDOWS_SID_PATTERN.test(match[0])) {
@@ -265,35 +237,6 @@ export function createWindowsProtectedAclBoundary(params: Readonly<{
       await runChecked('icacls.exe', [input.path, '/setowner', `*${sid}`]);
       await runChecked('powershell.exe', applyArgs(input, sid));
       await verify(input);
-    },
-    verify,
-  });
-}
-
-export function createWindowsProtectedAclBoundarySync(params: Readonly<{
-  runCommand?: WindowsProtectedAclCommandRunnerSync;
-}> = {}): WindowsProtectedAclBoundarySync {
-  const runCommand = params.runCommand ?? defaultRunCommandSync;
-  let currentUserSid: string | null = null;
-  const runChecked = (command: string, args: readonly string[]) => {
-    const result = runCommand(command, args);
-    if (result.exitCode !== 0) throw commandFailure(command, result);
-    return result;
-  };
-  const resolveSid = () => currentUserSid ??= parseCurrentUserSid(
-    runChecked('whoami.exe', ['/user', '/fo', 'csv', '/nh']).stdout,
-  );
-  const verify = (input: Readonly<{ path: string; kind: WindowsProtectedPathKind }>) => {
-    const sid = resolveSid();
-    const result = runChecked('powershell.exe', inspectionArgs(input.path));
-    verifyWindowsAclSnapshot(parseWindowsAclSnapshot(result), sid, input.path);
-  };
-  return Object.freeze({
-    applyAndVerify(input) {
-      const sid = resolveSid();
-      runChecked('icacls.exe', [input.path, '/setowner', `*${sid}`]);
-      runChecked('powershell.exe', applyArgs(input, sid));
-      verify(input);
     },
     verify,
   });

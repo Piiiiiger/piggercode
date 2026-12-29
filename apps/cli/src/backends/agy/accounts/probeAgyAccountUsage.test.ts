@@ -142,19 +142,22 @@ describe('probeAgyAccountUsage', () => {
       ['XDG_CONFIG_HOME', '/home/main/.config'],
       ['GEMINI_API_KEY', 'key'],
       ['GOOGLE_APPLICATION_CREDENTIALS', '/home/main/key.json'],
+      ['CLOUD_CODE_URL', 'https://other.example'],
       ['HTTPS_PROXY', 'http://proxy.example:8080'],
+      ['AGY_LLM_GATEWAY_PROXY_URL', 'http://proxy.example:8081'],
     ] as const) vi.stubEnv(name, value);
 
     const separate = fakeTmux(writesStatus);
     await probeAgyAccountUsage({ ...options, runTmux: separate.runTmux, isRunning: separate.isRunning });
     const { env } = separate.calls[0]!;
-    for (const name of ['DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME', 'GEMINI_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS']) {
+    for (const name of ['DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME', 'GEMINI_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'CLOUD_CODE_URL']) {
       expect(env[name]).toBeUndefined();
     }
     expect(env.XDG_RUNTIME_DIR).not.toBe('/run/user/1000');
     expect(env.XDG_RUNTIME_DIR?.startsWith(dirname(String(env[AGY_STATE_FILE_ENV_VAR])))).toBe(true);
     expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
     expect(env.HTTPS_PROXY).toBe('http://proxy.example:8080');
+    expect(env.AGY_LLM_GATEWAY_PROXY_URL).toBe('http://proxy.example:8081');
     expect(env.PATH).toBe(process.env.PATH);
 
     const realHome = fakeTmux(writesStatus);

@@ -52,6 +52,15 @@ export async function handleAuthLogin(args: string[]): Promise<void> {
   }
   if (method) process.env.PIGGERCODE_AUTH_METHOD = method;
 
+  /** The mobile app cannot reach a relay that listens only here, so there is no method to choose. */
+  const signInWithBrowserHere = (): void => {
+    process.env.PIGGERCODE_AUTH_METHOD = 'web';
+    // Setup installed that relay a moment ago and has said the same.
+    if (callerIntent === 'setup-managed') return;
+    console.log(warn(`The selected relay (${configuration.serverUrl}) is only reachable from this computer.`));
+    console.log(chalk.gray("Using this computer's browser for the new sign-in request.\n"));
+  };
+
   if (noOpen) {
     process.env.PIGGERCODE_NO_BROWSER_OPEN = '1';
   }
@@ -128,15 +137,9 @@ export async function handleAuthLogin(args: string[]): Promise<void> {
       console.log(chalk.gray('  This can happen if the --auth flag was used previously. Registering it now.\n'));
     }
 
-    if (!existingCreds && !method && isLoopbackServerHost(configuration.serverUrl)) {
-      process.env.PIGGERCODE_AUTH_METHOD = 'web';
-      console.log(warn(`The selected relay (${configuration.serverUrl}) is only reachable from this computer.`));
-      console.log(chalk.gray("Using this computer's browser for the new sign-in request.\n"));
-    }
+    if (!existingCreds && !method && isLoopbackServerHost(configuration.serverUrl)) signInWithBrowserHere();
   } else if (!method && isLoopbackServerHost(configuration.serverUrl)) {
-    process.env.PIGGERCODE_AUTH_METHOD = 'web';
-    console.log(warn(`The selected relay (${configuration.serverUrl}) is only reachable from this computer.`));
-    console.log(chalk.gray("Using this computer's browser for the new sign-in request.\n"));
+    signInWithBrowserHere();
   }
 
   try {

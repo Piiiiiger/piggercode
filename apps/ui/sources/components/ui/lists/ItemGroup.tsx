@@ -3,7 +3,7 @@ import { View, StyleProp, ViewStyle, TextStyle, Platform, useWindowDimensions } 
 import { shadowLevelStyle } from '@/shadowElevation';
 import { Typography } from '@/constants/Typography';
 import { useLayoutMaxWidth } from '@/components/ui/layout/layout';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { StyleSheet } from 'react-native-unistyles';
 import { withItemGroupDividers, withItemGroupStandaloneRows } from './ItemGroup.dividers';
 import { countSelectableItems } from './ItemGroup.selectableCount';
 import { Eyebrow } from '@/components/ui/text/Eyebrow';
@@ -229,7 +229,6 @@ const ItemGroupColumnedBody = React.memo(function ItemGroupColumnedBody(props: R
 });
 
 export const ItemGroup = React.memo<ItemGroupProps>((props) => {
-    const { theme } = useUnistyles();
     const styles = stylesheet;
     const maxWidth = useLayoutMaxWidth();
 

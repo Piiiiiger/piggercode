@@ -89,44 +89,6 @@ describe('apiSocket reachability supervision', () => {
         expect(subscribeSpy).toHaveBeenCalledTimes(2);
     });
 
-    it('restarts reachability supervision when the token changes before the socket is created', async () => {
-        const startSpy = vi.fn(async () => {});
-
-        vi.doMock('@/sync/runtime/connectivity/serverReachabilitySupervisorPool', async (importOriginal) => {
-            const actual = await importOriginal<typeof import('@/sync/runtime/connectivity/serverReachabilitySupervisorPool')>();
-            return {
-                ...actual,
-                subscribeServerReachabilityState: (_serverUrl: string, listener: (state: any) => void) => {
-                    listener({
-                        phase: 'offline',
-                        reason: 'initial_connect',
-                        attempt: 0,
-                        nextRetryAt: null,
-                        lastConnectedAt: null,
-                        lastDisconnectedAt: Date.now(),
-                        lastErrorMessage: null,
-                    });
-                    return () => {};
-                },
-                startServerReachabilitySupervisor: startSpy,
-            };
-        });
-
-        vi.doMock('@/sync/api/session/connection/createSyncSocketTransport', () => ({
-            createSyncSocketTransport: () => {
-                throw new Error('createSyncSocketTransport should not be called in this test');
-            },
-        }));
-
-        const { apiSocket } = await import('./apiSocket');
-        const encryption = { getSessionEncryption: () => null } as unknown as Encryption;
-        apiSocket.initialize({ endpoint: 'https://api.example.test', token: 'token-a' }, encryption);
-        expect(startSpy).toHaveBeenCalledTimes(1);
-
-        apiSocket.updateToken('token-b');
-        expect(startSpy).toHaveBeenCalledTimes(2);
-    });
-
     it('fires onReconnected after reachability outage cycles', async () => {
         const reachability = {
             listener: (_state: any): void => {},

@@ -61,8 +61,7 @@ export type NewSessionPathSelectionContentProps = Readonly<{
     /**
      * RUX-8: forwarded to `PathSelectionList` (then to `SelectionList`) so the
      * popover body clamps to the available height (header + body + footer fit
-     * inside `maxHeight`). When omitted (e.g. full-screen embed in
-     * `/new/pick/path`), the list is unconstrained.
+     * inside `maxHeight`). When omitted, the list is unconstrained.
      */
     maxHeight?: number;
 }>;

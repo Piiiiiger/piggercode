@@ -20,14 +20,9 @@ vi.mock("@/app/events/eventRouter", () => ({
 vi.mock("@/utils/keys/randomKeyNaked", () => ({ randomKeyNaked: vi.fn(() => "id") }));
 vi.mock("@/utils/logging/log", () => ({ log: vi.fn() }));
 vi.mock("@/app/monitoring/metrics2", () => ({
-    sessionAliveEventsCounter: { inc: vi.fn() },
     socketMessageAckCounter: { inc: vi.fn() },
     websocketEventsCounter: { inc: vi.fn() },
 }));
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: { isSessionValid: vi.fn(async () => true), queueSessionUpdate: vi.fn() },
-}));
-
 describe("sessionUpdateHandler version-mismatch responses", () => {
     beforeEach(() => {
         vi.clearAllMocks();

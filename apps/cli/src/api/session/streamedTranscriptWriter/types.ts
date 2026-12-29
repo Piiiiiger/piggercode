@@ -2,19 +2,12 @@ import type { ACPMessageData, ACPProvider } from '../sessionMessageTypes';
 import type { StreamedTranscriptSegmentKind } from './segmentKey';
 import type { StreamedTranscriptSegmentState } from './segmentRuntime';
 import type { EphemeralSendResult } from '../ephemeralSendOutcome';
-import type { SessionTranscriptObservationProvenanceV1 } from '@piggercode/protocol';
-import type { SessionMessageCommitResult } from '../sessionMessageCommitResult';
 import type { ManagedConnectionState } from '@piggercode/connection-supervisor';
 
 export type StreamedTranscriptCommitOptions = {
   localId: string;
   meta?: Record<string, unknown>;
-  provenance?: SessionTranscriptObservationProvenanceV1;
 };
-
-export type StreamedTranscriptEnqueueOptions = StreamedTranscriptCommitOptions & Readonly<{
-  provenance: SessionTranscriptObservationProvenanceV1;
-}>;
 
 export type StreamedTranscriptWriterSession = Readonly<{
   subscribeToSessionConnectionState?: (listener: (state: ManagedConnectionState) => void) => () => void;
@@ -28,16 +21,6 @@ export type StreamedTranscriptWriterSession = Readonly<{
     body: ACPMessageData,
     opts: StreamedTranscriptCommitOptions,
   ) => Promise<void>;
-  sendAgentMessageCommittedExact?: (
-    provider: ACPProvider,
-    body: ACPMessageData,
-    opts: StreamedTranscriptCommitOptions,
-  ) => Promise<SessionMessageCommitResult>;
-  enqueueAgentMessageCommitted?: (
-    provider: ACPProvider,
-    body: ACPMessageData,
-    opts: StreamedTranscriptEnqueueOptions,
-  ) => Promise<Readonly<{ persisted: boolean; delivered: boolean }>>;
   sendAgentMessageEphemeral?: (
     provider: ACPProvider,
     body: ACPMessageData,
@@ -76,12 +59,10 @@ export type StreamedTranscriptWriterSession = Readonly<{
 
 export type StreamedTranscriptWriter = Readonly<{
   appendAssistantDelta: (deltaText: string, opts?: { sidechainId?: string | null }) => void;
-  appendAssistantDeltaExact: (deltaText: string, opts: { localId: string; sidechainId?: string | null }) => void;
   appendThinkingDelta: (deltaText: string, opts?: { sidechainId?: string | null }) => void;
   overrideAssistantText: (text: string, opts?: { sidechainId?: string | null }) => boolean;
   overrideThinkingText: (text: string, opts?: { sidechainId?: string | null }) => boolean;
   mergeAssistantMeta: (meta: Record<string, unknown>, opts?: { sidechainId?: string | null }) => boolean;
-  setCommitProvenance: (provenance: SessionTranscriptObservationProvenanceV1 | null) => void;
   enableDurableCommits: () => void;
   discard: () => void;
   hasPendingSegments: () => boolean;
@@ -102,7 +83,6 @@ export type StreamedTranscriptSegmentFlushSummary = Readonly<{
   sawText: boolean;
   didDurablyFlush: boolean;
   lastCommittedState: StreamedTranscriptSegmentState | null;
-  commitResult: SessionMessageCommitResult | null;
 }>;
 
 export type StreamedTranscriptFlushSummary = Readonly<{

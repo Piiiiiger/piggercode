@@ -1,7 +1,7 @@
 import { isLoopbackHostname } from "@/utils/network/urlSafety";
 import { isServerFeatureEnabledForRequest } from "@/app/features/catalog/serverFeatureGate";
 import { resolveUiConfig } from "@/app/api/uiConfig";
-import { DEFAULT_WEBAPP_URL, resolveEffectiveWebappBaseUrl } from "../../../../serverUrls/effectiveServerUrls";
+import { resolveEffectiveWebappBaseUrl, resolveLocalWebappUrl } from "../../../../serverUrls/effectiveServerUrls";
 
 export function isProviderResetEnabled(env: NodeJS.ProcessEnv): boolean {
     return isServerFeatureEnabledForRequest("auth.recovery.providerReset", env);
@@ -53,13 +53,9 @@ function tryNormalizeSafeWebRedirectUrl(env: NodeJS.ProcessEnv, raw: string): st
     }
 }
 
-function resolveWebAppBaseUrlFromEnv(env: NodeJS.ProcessEnv): string {
-    return resolveEffectiveWebappBaseUrl(env).trim() || DEFAULT_WEBAPP_URL;
-}
-
 function resolveConfiguredWebAppBasePath(env: NodeJS.ProcessEnv): string {
     try {
-        const pathname = new URL(resolveWebAppBaseUrlFromEnv(env)).pathname.replace(/\/+$/, "");
+        const pathname = new URL(resolveEffectiveWebappBaseUrl(env)).pathname.replace(/\/+$/, "");
         return pathname || "/";
     } catch {
         return "/";
@@ -172,9 +168,8 @@ export function resolveWebAppOAuthReturnUrlFromEnv(env: NodeJS.ProcessEnv, provi
         if (normalized) return normalized;
     }
 
-    const base = resolveWebAppBaseUrlFromEnv(env).trim();
+    const base = resolveEffectiveWebappBaseUrl(env);
     const suffix = `/oauth/${encodedProvider}`;
-    if (!base) return `${DEFAULT_WEBAPP_URL}${suffix}`;
     let candidate: string;
     if (new RegExp(`${suffix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\/?$`).test(base)) {
         candidate = base;
@@ -187,7 +182,7 @@ export function resolveWebAppOAuthReturnUrlFromEnv(env: NodeJS.ProcessEnv, provi
     const normalized = tryNormalizeSafeWebRedirectUrl(env, candidate);
     if (normalized) return normalized;
 
-    return `${DEFAULT_WEBAPP_URL}${suffix}`;
+    return `${resolveLocalWebappUrl(env)}${suffix}`;
 }
 
 export function buildRedirectUrl(baseUrl: string, params: Record<string, string>): string {

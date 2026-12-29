@@ -1,5 +1,4 @@
 import {
-    isActionSettingsOptInPlacement,
     ACTION_TOOL_EXPOSURE_SURFACES,
     type ActionId,
     type ActionSurfaces,
@@ -104,17 +103,8 @@ export function getActionSettingsTargetPreferenceSelected(params: Readonly<{
     targetId: ActionSettingsTargetId;
 }>): boolean {
     const target = getActionSettingsTargetDefinition(params.actionId, params.targetId);
-    const entry = normalizeActionsSettings(params.settings);
-    const actionEntry = entry.actions[params.actionId];
-
-    if (target.kind === 'placement') {
-        if (isActionSettingsOptInPlacement(target.placement)) {
-            return actionEntry?.enabledPlacements.includes(target.placement) === true;
-        }
-        return actionEntry?.disabledPlacements.includes(target.placement) !== true;
-    }
-
-    return actionEntry?.disabledSurfaces.includes(target.surface) !== true;
+    const entry = normalizeActionsSettings(params.settings).actions[params.actionId];
+    return entry?.disabledSurfaces.includes(target.surface) !== true;
 }
 
 export function getActionSettingsTargetSelected(params: Readonly<{
@@ -150,21 +140,6 @@ export function setActionTargetSelected(params: Readonly<{
     const normalizedSettings = normalizeActionsSettings(params.settings);
     const entry = getMutableActionSettingsEntry(normalizedSettings, params.actionId);
     const target = getActionSettingsTargetDefinition(params.actionId, params.targetId);
-
-    if (target.kind === 'placement') {
-        if (isActionSettingsOptInPlacement(target.placement)) {
-            entry.disabledPlacements = entry.disabledPlacements.filter((placement) => placement !== target.placement);
-            entry.enabledPlacements = params.selected
-                ? sortUniqueActionSettingsValues([...entry.enabledPlacements, target.placement])
-                : entry.enabledPlacements.filter((placement) => placement !== target.placement);
-            return writeActionSettingsEntry(normalizedSettings, params.actionId, entry);
-        }
-
-        entry.disabledPlacements = params.selected
-            ? entry.disabledPlacements.filter((placement) => placement !== target.placement)
-            : sortUniqueActionSettingsValues([...entry.disabledPlacements, target.placement]);
-        return writeActionSettingsEntry(normalizedSettings, params.actionId, entry);
-    }
 
     entry.disabledSurfaces = params.selected
         ? entry.disabledSurfaces.filter((surface) => surface !== target.surface)

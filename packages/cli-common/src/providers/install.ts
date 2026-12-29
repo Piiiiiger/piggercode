@@ -29,7 +29,6 @@ import { buildManagedPnpmEnvironment, ensureManagedPnpmCommand, readRawPnpmOverr
 import { resolveHappyHomeDirFromEnvironment } from './resolveHappyHomeDir.js';
 import {
   resolveProviderCliCommand,
-  resolveProviderCliManagedCommandPath,
   resolveProviderCliManagedCommandRelativePath,
   type ProviderCliCommandResolution,
 } from './resolution.js';

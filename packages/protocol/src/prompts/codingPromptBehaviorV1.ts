@@ -43,10 +43,6 @@ export function isCodingPromptSessionTitleUpdatesEnabled(settingsLike: unknown):
   return resolveCodingPromptSessionTitleUpdatesModeV1(settingsLike) !== 'disabled';
 }
 
-export function isCodingPromptResponseOptionsEnabled(settingsLike: unknown): boolean {
-  return resolveCodingPromptBehaviorV1(settingsLike).responseOptions === 'agent';
-}
-
 // Override schema for per-profile overrides (partial, no field defaults)
 export const CodingPromptBehaviorOverrideV1Schema = z.object({
   v: z.literal(1).default(1),

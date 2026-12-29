@@ -20,7 +20,6 @@ export const BUG_REPORT_DEFAULT_ACCEPTED_ARTIFACT_KINDS = [
   'cli',
   'daemon',
   'server',
-  'stack-service',
   'user-note',
   'session-log',
   'provider-transcript',

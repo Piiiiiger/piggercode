@@ -7,12 +7,11 @@ const releaseRings = require(path.resolve(__dirname, '..', '..', 'packages', 're
 // The identity this fork's app shows: the name in titles, menus and copy, the command people type, the
 // version in Settings, the coding agents it offers and its source repository (Settings > About).
 // The production Android package is this fork's own (dev.piggercode.app, the desktop identifier), so upstream
-// store updates never replace it and no upstream deep-link domains are claimed. iOS bundle ids and the other
-// rings keep upstream's values.
+// store updates never replace it. iOS bundle ids and the other rings keep upstream's values.
 const APP_BRAND = Object.freeze({
     productName: 'PiggerCode',
     cliCommandName: 'piggercode',
-    version: '0.4.4',
+    version: '0.4.5',
     agentIds: Object.freeze(['claude', 'codex', 'agy']),
     repositoryUrl: 'https://github.com/Piiiiiger/piggercode',
 });
@@ -36,7 +35,6 @@ function buildRingBackedConfig(ringId, overrides) {
         scheme: ring.appScheme,
         updatesChannel: ring.expoUpdatesChannel,
         featurePolicyEnv: ring.embeddedPolicyEnv,
-        enableAssociatedDomains: overrides.enableAssociatedDomains,
     };
 }
 
@@ -51,7 +49,6 @@ function buildProductionConfig(overrides) {
         scheme: ring.appScheme,
         updatesChannel: ring.expoUpdatesChannel,
         featurePolicyEnv: ring.embeddedPolicyEnv,
-        enableAssociatedDomains: overrides.enableAssociatedDomains,
     };
 }
 
@@ -60,31 +57,26 @@ const APP_ENVIRONMENT_CONFIGS = {
         name: `${productName} (internal dev)`,
         iosBundleId: 'dev.happier.app.dev.internal',
         androidPackage: 'dev.happier.app.internaldev',
-        enableAssociatedDomains: false,
     }),
     internalpreview: buildRingBackedConfig('internalpreview', {
         name: `${productName} (internal preview)`,
         iosBundleId: 'dev.happier.app.internalpreview',
         androidPackage: 'dev.happier.app.internalpreview',
-        enableAssociatedDomains: false,
     }),
     publicdev: buildRingBackedConfig('publicdev', {
         name: `${productName} (dev)`,
         iosBundleId: 'dev.happier.app.publicdev',
         androidPackage: 'dev.happier.app.publicdev',
-        enableAssociatedDomains: false,
     }),
     preview: buildRingBackedConfig('preview', {
         name: `${productName} (preview)`,
         iosBundleId: 'dev.happier.app.preview',
         androidPackage: 'dev.happier.app.preview',
-        enableAssociatedDomains: false,
     }),
     production: buildProductionConfig({
         name: productName,
         iosBundleId: 'dev.happier.app',
         androidPackage: 'dev.piggercode.app',
-        enableAssociatedDomains: false,
     }),
 };
 

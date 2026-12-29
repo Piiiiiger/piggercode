@@ -1,3 +1,4 @@
+import { readProcessInstanceFingerprintSync } from '@piggercode/cli-common/processInstance';
 import { sealAccountScopedBlobCiphertext } from '@piggercode/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configuration } from '@/configuration';
@@ -7,7 +8,6 @@ import { findAllHappyProcesses, findHappyProcessByPid } from '../doctor';
 import { adoptSessionsFromMarkers } from '../reattach';
 import {
   clearSessionMarkerConnectedServiceRestartIntent,
-  hashProcessCommand,
   listSessionMarkers,
   removeSessionMarker,
   writeSessionMarker,
@@ -17,6 +17,7 @@ import type { HappyProcessInfo } from '../doctor';
 import type { TrackedSession } from '../types';
 import type { Credentials } from '@/persistence';
 import type { TerminalHostAdapter, TerminalHostHandle } from '@/integrations/terminalHost/_types';
+import { spawnUncollectedProgram } from '@/testkit/process/spawn';
 import {
   removeTerminalAttachmentInfo,
   type TerminalAttachmentInfo,
@@ -142,6 +143,30 @@ describe('reattachTrackedSessionsFromMarkers', () => {
       happyProcesses: [],
       pidToTrackedSession,
     });
+  });
+
+  it.skipIf(process.platform === 'win32')('takes a program that has ended for dead, although its parent has not collected it', async () => {
+    vi.restoreAllMocks();
+    const { parent, pid } = await spawnUncollectedProgram();
+    try {
+      vi.mocked(listSessionMarkers).mockResolvedValue([{
+        pid,
+        happySessionId: 'session-uncollected',
+        happyHomeDir: '/tmp/happy',
+        createdAt: 1,
+        updatedAt: 1,
+        startedBy: 'daemon',
+        cwd: '/tmp/project',
+        activeTurnId: 'turn-1',
+      } satisfies DaemonSessionMarker]);
+      mockHappyProcessesForDiscovery([]);
+
+      const result = await reattachTrackedSessionsFromMarkers({ pidToTrackedSession: new Map<number, TrackedSession>() });
+
+      expect(result.orphanedDeadDaemonSessions).toEqual([{ sessionId: 'session-uncollected', pid, activeTurnId: 'turn-1' }]);
+    } finally {
+      parent.kill('SIGKILL');
+    }
   });
 
   it('keeps cold-start reconstruction passive across many dead terminal markers', async () => {
@@ -1201,6 +1226,44 @@ describe('reattachTrackedSessionsFromMarkers', () => {
         modelUpdatedAt: 620,
       }),
     }));
+  });
+
+  it.each([
+    ['takes over the turn a recovered process is in', (fingerprint: string) => fingerprint, 'turn-7'],
+    ['takes over no turn when the pid went to another process', (fingerprint: string) => `${fingerprint}-earlier`, undefined],
+  ])('%s', async (_name, markerFingerprint, expectedTurn) => {
+    // This test's own process stands for the session's: its fingerprint can be read.
+    const pid = process.pid;
+    const fingerprint = readProcessInstanceFingerprintSync(pid);
+    if (!fingerprint) throw new Error('Expected a fingerprint of the running process');
+    vi.mocked(listSessionMarkers).mockResolvedValue([
+      {
+        pid,
+        happySessionId: 'session-456',
+        happyHomeDir: '/tmp/happy',
+        createdAt: 1,
+        updatedAt: 1,
+        startedBy: 'daemon',
+        cwd: '/tmp/project',
+        processInstanceFingerprint: markerFingerprint(fingerprint),
+        activeTurnId: 'turn-7',
+      } satisfies DaemonSessionMarker,
+    ]);
+    mockHappyProcessesForDiscovery([
+      {
+        pid,
+        type: 'daemon-spawned-session',
+        cwd: '/tmp/project',
+        command: '/home/guest/.piggercode/cli/current/piggercode codex --started-by daemon --existing-session session-456',
+      } satisfies HappyProcessInfo,
+    ]);
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+    const pidToTrackedSession = new Map<number, TrackedSession>();
+    await reattachTrackedSessionsFromMarkers({ pidToTrackedSession });
+
+    expect(pidToTrackedSession.get(pid)).toMatchObject({ happySessionId: 'session-456', processInstanceFingerprint: fingerprint });
+    expect(pidToTrackedSession.get(pid)?.activeTurnId).toBe(expectedTurn);
   });
 
   it('recovers a live daemon-spawned process from its marker when the live command lacks --existing-session', async () => {

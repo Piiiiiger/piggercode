@@ -6,7 +6,6 @@ import {
   resolveHappierRuntimeContextEnv,
   type HappierRuntimeServerContext,
 } from '@/utils/env/resolveHappierRuntimeContextEnv';
-import { resolveStackProcessKindOverrideForSessionSpawn } from './resolveStackProcessKindOverrideForSessionSpawn';
 
 type ChildServerSelectionEnv = HappierRuntimeServerContext;
 
@@ -37,32 +36,17 @@ export function buildSpawnChildProcessEnv(params: {
 }): NodeJS.ProcessEnv {
   const env = stripNestedSessionDetectionEnv({ ...params.processEnv, ...params.extraEnv });
   for (const key of DAEMON_ONLY_ENV_KEYS) delete env[key];
-  const stackProcessKindOverride = resolveStackProcessKindOverrideForSessionSpawn(env);
-
-  // Stack-spawned session runners are headless: their file log is the ONLY forensic artifact
-  // (session-exit records reference it and crashed-log retention preserves it). Product session
-  // processes retain the logger's default 'info' level; stack context keeps runner forensics.
-  // Explicit operator overrides always win.
-  if (
-    String(env.PIGGERCODE_LOG_LEVEL ?? '').trim().length === 0 &&
-    stackProcessKindOverride.PIGGERCODE_STACK_PROCESS_KIND === 'session'
-  ) {
-    env.PIGGERCODE_LOG_LEVEL = 'debug';
-  }
-
-  delete env.PIGGERCODE_STACK_PROCESS_KIND;
-  Object.assign(env, stackProcessKindOverride);
   Object.assign(env, resolveHappierRuntimeContextEnv({ homeDir: params.homeDir }));
 
   if (params.serverSelectionEnv) {
     // Clear any stale inherited split URLs, then apply the authoritative selection
     // via the shared runtime-context resolver (single source of truth shared with
-    // the coding-agent spawn seam). For a non-split stack the resolver omits the
+    // the coding-agent spawn seam). For a relay with one address the resolver omits the
     // local/public URLs, so they must be cleared here first.
     delete env.PIGGERCODE_PUBLIC_SERVER_URL;
     delete env.PIGGERCODE_LOCAL_SERVER_URL;
     Object.assign(env, resolveHappierRuntimeContextEnv({
-      // Older stack daemons used the stable active-server id for both credentials and daemon
+      // Older daemons used the stable active-server id for both credentials and daemon
       // lifecycle. Promote that already-resolved daemon selection for children when the explicit
       // lifecycle variable is absent; current daemons keep the two scopes independent.
       daemonLifecycleScopeId:

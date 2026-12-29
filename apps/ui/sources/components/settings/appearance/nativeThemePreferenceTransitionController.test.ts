@@ -22,9 +22,6 @@ describe('native theme preference transition controller', () => {
             waitForFrame: async () => {
                 events.push('frame');
             },
-            recordBreadcrumb: (breadcrumb) => {
-                events.push(`breadcrumb:${breadcrumb.phase}`);
-            },
         });
 
         await controller.run(() => {
@@ -33,9 +30,7 @@ describe('native theme preference transition controller', () => {
 
         expect(events).toEqual([
             'capture',
-            'breadcrumb:mutation-before-overlay',
             'mutation',
-            'breadcrumb:overlay-shown',
             'show:file://theme-before.png',
             'frame',
             'animate',

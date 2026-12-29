@@ -87,6 +87,10 @@ function runWith(params: Readonly<{
 
 const LOOPS_UNTIL_STOPPED = 'trap "echo stopped > \\"$OUT\\"; exit 0" TERM; while :; do sleep 0.1; done';
 
+const lines = async (cwd: string) => (await readFile(join(cwd, 'out.txt'), 'utf8')).trim().split('\n');
+/** A CLI writes its first line once it handles being stopped: what stops it earlier leaves no line. */
+const hasLine = (cwd: string, line: string) => vi.waitFor(async () => expect(await lines(cwd)).toContain(line), { timeout: 10_000 });
+
 describe('runNativeTerminalSession', () => {
   it('runs the CLI in the session folder, follows its process, and ends the session when the CLI exits', async () => {
     const cwd = await tempDir();
@@ -116,11 +120,11 @@ describe('runNativeTerminalSession', () => {
     const { done, exit, push } = runWith({
       server,
       cwd,
-      script: 'trap "echo stopped > \\"$OUT\\"; exit 0" TERM; while :; do sleep 0.1; done',
+      script: 'trap "echo stopped > \\"$OUT\\"; exit 0" TERM; echo start > "$OUT"; while :; do sleep 0.1; done',
     });
 
     await vi.waitFor(() => expect(server.handlers.has(RPC_METHODS.KILL_SESSION)).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await hasLine(cwd, 'start');
     await server.handlers.get(RPC_METHODS.KILL_SESSION)!({});
     await done;
 
@@ -138,10 +142,10 @@ describe('runNativeTerminalSession', () => {
       server,
       cwd,
       // Takes a moment to quit once told to, as a CLI ending its background work does.
-      script: 'trap "sleep 0.4; exit 0" TERM; while :; do sleep 0.05; done',
+      script: 'trap "sleep 0.4; exit 0" TERM; echo start > "$OUT"; while :; do sleep 0.05; done',
     });
     await vi.waitFor(() => expect(server.handlers.has(RPC_METHODS.KILL_SESSION)).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await hasLine(cwd, 'start');
     report({ kind: 'working' });
     report({ kind: 'idle', background: true });
 
@@ -319,7 +323,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
   const logging = (name: string, cwd: string): NativeTerminalCliSpec => ({
     cli: {
       command: '/bin/sh',
-      args: ['-c', `echo ${name}-start >> "$OUT"; trap 'echo ${name}-stopped >> "$OUT"; exit 0' TERM; while :; do sleep 0.05; done`],
+      args: ['-c', `trap 'echo ${name}-stopped >> "$OUT"; exit 0' TERM; echo ${name}-start >> "$OUT"; while :; do sleep 0.05; done`],
     },
     env: { ...process.env, OUT: join(cwd, 'out.txt') },
     follow: ({ childPid, reportStarted }) => {
@@ -334,7 +338,6 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     env: { ...process.env, OUT: join(cwd, 'out.txt') },
     follow: () => async () => undefined,
   });
-  const lines = async (cwd: string) => (await readFile(join(cwd, 'out.txt'), 'utf8')).trim().split('\n');
 
   /** A switcher that runs `act` once with the session's control, and tells when it is done. */
   function switcherThat(act: (control: NativeTerminalCliControl) => Promise<void>) {
@@ -356,7 +359,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const next = logging('second', cwd);
     const started: boolean[] = [];
     const { switcher, done } = switcherThat(async (control) => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await hasLine(cwd, 'first-start');
       const result = await control.replace(next);
       if (result.kind !== 'running') throw new Error('not running');
       started.push(await result.cli.started);
@@ -365,7 +368,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const { done: finished, exit, push } = runWith({
       server,
       cwd,
-      script: 'echo first-start >> "$OUT"; trap "echo first-stopped >> \\"$OUT\\"; exit 0" TERM; while :; do sleep 0.05; done',
+      script: 'trap "echo first-stopped >> \\"$OUT\\"; exit 0" TERM; echo first-start >> "$OUT"; while :; do sleep 0.05; done',
       switcher,
     });
 
@@ -374,6 +377,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     // The first CLI's exit did not end the session: only its follower was stopped.
     expect(server.calls).toEqual(['stop-following']);
     expect(exit).not.toHaveBeenCalled();
+    await hasLine(cwd, 'second-start');
     await server.handlers.get(RPC_METHODS.KILL_SESSION)!({});
     await finished;
 
@@ -425,7 +429,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const server = fakeServerSession();
     const results: string[] = [];
     const { switcher, done } = switcherThat(async (control) => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await hasLine(cwd, 'first-start');
       const result = await control.replace({
         ...logging('second', cwd),
         beforeStart: async () => {
@@ -437,7 +441,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const { done: finished } = runWith({
       server,
       cwd,
-      script: 'echo first-start >> "$OUT"; trap "echo first-stopped >> \\"$OUT\\"; exit 0" TERM; while :; do sleep 0.05; done',
+      script: 'trap "echo first-stopped >> \\"$OUT\\"; exit 0" TERM; echo first-start >> "$OUT"; while :; do sleep 0.05; done',
       switcher,
     });
     await done();
@@ -486,7 +490,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const seen: string[] = [];
     let stop: Promise<unknown> = Promise.resolve();
     const { switcher, done } = switcherThat(async (control) => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await hasLine(cwd, 'first-start');
       stop = Promise.resolve(server.handlers.get(RPC_METHODS.KILL_SESSION)!({}));
       const result = await control.replace(logging('second', cwd));
       seen.push(result.kind);
@@ -494,7 +498,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const { done: finished } = runWith({
       server,
       cwd,
-      script: 'echo first-start >> "$OUT"; trap "exit 0" TERM; while :; do sleep 0.05; done',
+      script: 'trap "exit 0" TERM; echo first-start >> "$OUT"; while :; do sleep 0.05; done',
       switcher,
     });
     await finished;
@@ -527,7 +531,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const cwd = await tempDir();
     const server = fakeServerSession();
     const { switcher, done } = switcherThat(async (control) => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await hasLine(cwd, 'first-start');
       const result = await control.replace({
         ...logging("second", cwd),
         cli: { command: "/bin/sh", args: ["-c", "trap \"\" TERM; while :; do sleep 0.05; done"] },
@@ -537,7 +541,7 @@ describe('runNativeTerminalSession replacing the CLI', () => {
     const { done: finished } = runWith({
       server,
       cwd,
-      script: "echo first-start >> \"$OUT\"; trap \"\" TERM; while :; do sleep 0.05; done",
+      script: "trap \"\" TERM; echo first-start >> \"$OUT\"; while :; do sleep 0.05; done",
       switcher,
       stopGraceMs: 60,
     } as any);

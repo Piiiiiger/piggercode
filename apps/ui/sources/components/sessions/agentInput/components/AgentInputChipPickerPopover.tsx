@@ -9,7 +9,6 @@ export type AgentInputChipPickerPopoverProps = Readonly<{
     open: boolean;
     anchorRef: React.RefObject<any>;
     boundaryRef?: React.RefObject<any> | null;
-    title: string;
     showCloseButton?: boolean;
     options: ReadonlyArray<AgentInputChipPickerOption>;
     selectedOptionId?: string | null;

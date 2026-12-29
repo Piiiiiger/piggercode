@@ -1,6 +1,4 @@
 import type { AgentId, PermissionMode } from './types.js';
-import { AGENTS_CORE } from './manifest.js';
-import { getProviderCliRuntimeSpec } from './providers/providerCliRuntime.js';
 
 export type BuiltInAcpTransportProfile = 'generic';
 export type BuiltInAcpYesNoAuto = 'yes' | 'no' | 'auto';
@@ -22,16 +20,8 @@ export type BuiltInAcpConfig = Readonly<{
   permissionModeMapping?: Readonly<Partial<Record<PermissionMode, string | null>>>;
 }>;
 
-function providerLauncherCommand(agentId: AgentId): string {
-  return getProviderCliRuntimeSpec(agentId).binaryName;
-}
-
 export const BUILT_IN_ACP_CONFIG: Readonly<Partial<Record<AgentId, BuiltInAcpConfig>>> = Object.freeze({
 });
-
-export function hasBuiltInAcpConfig(agentId: AgentId): boolean {
-  return BUILT_IN_ACP_CONFIG[agentId] != null;
-}
 
 export function getBuiltInAcpConfig(agentId: AgentId): BuiltInAcpConfig | null {
   return BUILT_IN_ACP_CONFIG[agentId] ?? null;

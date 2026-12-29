@@ -39,7 +39,6 @@ export type NativeCryptoWorkerBatchQueueOptions<T, R> = Readonly<{
 
 export type NativeCryptoWorkerBatchQueue<T, R> = Readonly<{
     enqueue(item: T, options?: NativeCryptoWorkerBatchQueueEnqueueOptions): Promise<R>;
-    getQueueDepth(): number;
 }>;
 
 export type RunNativeCryptoWorkerQueuedBatchOptions<T, R> = Readonly<{
@@ -446,9 +445,6 @@ export function createNativeCryptoWorkerBatchQueue<T, R>(
                 }
                 schedule();
             });
-        },
-        getQueueDepth(): number {
-            return pending.length;
         },
     };
 }

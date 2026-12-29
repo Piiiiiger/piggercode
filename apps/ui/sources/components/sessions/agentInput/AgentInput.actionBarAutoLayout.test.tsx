@@ -48,7 +48,6 @@ let storageSettings: Settings = {
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'auto',
     agentInputChipDensity: 'labels',
-    sessionPermissionModeApplyTiming: 'immediate',
 };
 
 installAgentInputCommonModuleMocks({

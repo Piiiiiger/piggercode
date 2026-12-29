@@ -6,9 +6,9 @@
  * - Records invocations (argv + parsed --mcp-config) to a JSONL log for assertions.
  * - In SDK mode (`--output-format stream-json --input-format stream-json`), reads user messages from stdin until EOF,
  *   and for each user turn emits a small stream-json transcript (system:init once → assistant → result).
- * - In local/interactive mode, appends deterministic user → assistant/end_turn transcript
- *   records for submitted stdin lines, can optionally append signal-file driven turns, then
- *   stays alive until SIGTERM (mode-switch abort).
+ * - In a terminal, answers each submitted line with a user → assistant/end_turn pair in its transcript, shows a new
+ *   conversation on `/clear`, and works as long as the file PIGGERCODE_E2E_FAKE_CLAUDE_WORKING_FILE exists. Like Claude
+ *   Code it records what it shows in `<config dir>/sessions/<pid>.json`. It stays alive until SIGTERM.
  *
  * This file is used via `PIGGERCODE_CLAUDE_PATH` so the real user-installed Claude Code is not required.
  */
@@ -34,11 +34,11 @@ const invocationId =
   process.env.PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID ||
   process.env.HAPPY_E2E_FAKE_CLAUDE_INVOCATION_ID ||
   `fake-claude-${randomUUID()}`;
-const resumeSessionId = findArgValue(argv, '--resume');
-const sessionId =
+let sessionId =
   process.env.PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID ||
   process.env.HAPPY_E2E_FAKE_CLAUDE_SESSION_ID ||
-  (typeof resumeSessionId === 'string' && resumeSessionId.length > 0 ? resumeSessionId : '') ||
+  findArgValue(argv, '--resume') ||
+  findArgValue(argv, '--session-id') ||
   `fake-claude-session-${randomUUID()}`;
 const processNonce = randomUUID();
 const logPath = process.env.PIGGERCODE_E2E_FAKE_CLAUDE_LOG || process.env.HAPPY_E2E_FAKE_CLAUDE_LOG || '';
@@ -106,13 +106,12 @@ function inspectNativeOauthContract() {
   const hasCredentialFile = fs.existsSync(credentialsPath);
   const hasAccessToken = typeof claudeAiOauth?.accessToken === 'string' && claudeAiOauth.accessToken.length > 0;
   const hasRefreshToken = typeof claudeAiOauth?.refreshToken === 'string' && claudeAiOauth.refreshToken.length > 0;
-  // Agent SDK auth leases intentionally materialize access-only native credentials.
-  const allowAccessOnly = process.env.PIGGERCODE_E2E_FAKE_CLAUDE_ALLOW_ACCESS_ONLY_NATIVE_OAUTH === '1';
+  // PiggerCode renews the login itself: a refresh token here would be used up by a second holder.
   const ok =
     hasClaudeConfigDirEnv &&
     hasCredentialFile &&
     hasAccessToken &&
-    (hasRefreshToken || allowAccessOnly) &&
+    !hasRefreshToken &&
     missingScopes.length === 0 &&
     !hasOauthEnvToken &&
     !hasSetupEnvToken;
@@ -160,10 +159,13 @@ function resolveClaudeProjectDirForCwd(cwd) {
   return path.join(resolveClaudeConfigDir(), 'projects', resolveClaudeProjectId(cwd));
 }
 
-const transcriptPath = path.join(resolveClaudeProjectDirForCwd(process.cwd()), `${sessionId}.jsonl`);
+function resolveTranscriptPath() {
+  return path.join(resolveClaudeProjectDirForCwd(process.cwd()), `${sessionId}.jsonl`);
+}
 
 function safeAppendTranscriptJsonl(obj) {
   try {
+    const transcriptPath = resolveTranscriptPath();
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
     fs.appendFileSync(transcriptPath, `${JSON.stringify(obj)}\n`, 'utf8');
   } catch {
@@ -309,23 +311,7 @@ if (argv.includes('--help') || argv.includes('-h')) {
 if (requireNativeOauth) {
   const nativeAuthContract = inspectNativeOauthContract();
   safeAppendJsonl(logPath, nativeAuthContract);
-  if (!nativeAuthContract.ok) {
-    safeAppendJsonl(logPath, {
-      type: 'native_auth_contract_failed',
-      invocationId,
-      ts: Date.now(),
-      missingScopes: nativeAuthContract.missingScopes,
-      hasClaudeConfigDirEnv: nativeAuthContract.hasClaudeConfigDirEnv,
-      hasHappierClaudeConfigDirEnv: nativeAuthContract.hasHappierClaudeConfigDirEnv,
-      hasCredentialFile: nativeAuthContract.hasCredentialFile,
-      hasClaudeAiOauth: nativeAuthContract.hasClaudeAiOauth,
-      hasAccessToken: nativeAuthContract.hasAccessToken,
-      hasRefreshToken: nativeAuthContract.hasRefreshToken,
-      hasOauthEnvToken: nativeAuthContract.hasOauthEnvToken,
-      hasSetupEnvToken: nativeAuthContract.hasSetupEnvToken,
-    });
-    process.exit(42);
-  }
+  if (!nativeAuthContract.ok) process.exit(42);
 }
 
 // Ensure the transcript path exists even if this process is terminated before any SDK output is emitted.
@@ -350,7 +336,7 @@ function emitHookEvent(hookEventName, payload = {}) {
       hookEventName,
       session_id: sessionId,
       // Match the real Claude transcript location expected by the CLI handoff export path.
-      transcript_path: transcriptPath,
+      transcript_path: resolveTranscriptPath(),
     },
     logPath,
     invocationId,
@@ -360,7 +346,7 @@ function emitHookEvent(hookEventName, payload = {}) {
 void emitHookEvent('SessionStart', {
     session_id: sessionId,
     // Match the real Claude transcript location expected by the CLI handoff export path.
-    transcript_path: transcriptPath,
+    transcript_path: resolveTranscriptPath(),
 });
 
 async function runSdkStreamUntilEof() {
@@ -1083,6 +1069,24 @@ if (isSdkStreamJson) {
   let localStdinTurn = 0;
   let localComposerBuffer = '';
   let skipNextLfAfterCr = false;
+  const workingFile = process.env.PIGGERCODE_E2E_FAKE_CLAUDE_WORKING_FILE || '';
+  let working = false;
+  const statusRecordPath = path.join(resolveClaudeConfigDir(), 'sessions', `${process.pid}.json`);
+  const writeStatusRecord = () => {
+    fs.mkdirSync(path.dirname(statusRecordPath), { recursive: true });
+    fs.writeFileSync(statusRecordPath, JSON.stringify({
+      pid: process.pid,
+      sessionId,
+      cwd: process.cwd(),
+      status: working ? 'busy' : 'idle',
+    }));
+  };
+  const showNewConversation = () => {
+    sessionId = randomUUID();
+    safeAppendTranscriptJsonl(createLocalUserTurn('/clear'));
+    writeStatusRecord();
+    safeAppendJsonl(logPath, { type: 'local_conversation_cleared', invocationId, ts: Date.now(), sessionId });
+  };
   const renderLocalIdleComposer = () => {
     // Keep the new composer on a distinct terminal row from the submitted prompt. The real Claude
     // TUI renders turn output between them; a single shared newline makes two composer-shaped rows
@@ -1096,12 +1100,18 @@ if (isSdkStreamJson) {
     });
   };
 
+  writeStatusRecord();
   renderLocalIdleComposer();
 
   function submitLocalComposerBuffer() {
     const promptText = localComposerBuffer.trim();
     localComposerBuffer = '';
     if (!promptText) return;
+    if (promptText === '/clear') {
+      showNewConversation();
+      renderLocalIdleComposer();
+      return;
+    }
     localStdinTurn += 1;
     if (shouldFailLocalStdinWhileTokenIsStale()) {
       safeAppendJsonl(logPath, {
@@ -1168,9 +1178,15 @@ if (isSdkStreamJson) {
   }
   process.stdin.resume();
 
-  const interval = setInterval(() => {}, 1000);
+  const interval = setInterval(() => {
+    const worksNow = workingFile !== '' && fs.existsSync(workingFile);
+    if (worksNow === working) return;
+    working = worksNow;
+    writeStatusRecord();
+  }, 100);
   const stop = () => {
     clearInterval(interval);
+    fs.rmSync(statusRecordPath, { force: true });
     safeAppendJsonl(logPath, { type: 'local_exited', invocationId, ts: Date.now(), stdinTurns: localStdinTurn });
     process.exit(0);
   };

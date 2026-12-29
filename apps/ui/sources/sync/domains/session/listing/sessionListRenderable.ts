@@ -9,7 +9,6 @@ import type {
 } from '@piggercode/protocol';
 import {
     deriveLatestPendingRequestObservedAtFromSession,
-    derivePendingRequestFlagsFromAgentState,
     derivePendingRequestFlagsFromSession,
     type TranscriptRequestStatesCache,
 } from '@/sync/domains/session/pending/listPendingSessionRequests';
@@ -21,11 +20,6 @@ import {
 } from '@/sync/domains/messages/transcriptRenderableAggregate';
 import { resolveLastViewedSessionSeq } from '@/sync/domains/session/readCursor/resolveLastViewedSessionSeq';
 import { resolveSessionReadableSeq } from '@/sync/domains/session/readCursor/resolveSessionReadableSeq';
-import { deriveAgentActivityCounts } from '@/sync/domains/session/agentActivity/deriveAgentActivityCounts';
-import { toAgentActivityCountable } from '@/sync/domains/session/agentActivity/deriveAgentActivityEntries';
-import type { AgentActivityEntry } from '@/sync/domains/session/agentActivity/types';
-import { readSessionAgentActivityEntriesFromMetadata } from '@/sync/domains/session/agentActivity/countSessionAgentActivityFromMetadata';
-import type { AgentActivityCounts } from '@/sync/domains/session/agentActivity/deriveAgentActivityCounts';
 import { resolveSessionProjectGroupingKeyParts } from './sessionListProjectGroupingKeys';
 import { deriveSessionListMeaningfulActivityAt } from './deriveSessionListActivity';
 import type { SessionListAttentionPromotionReason } from './attentionPromotion/sessionListAttentionPromotionTypes';
@@ -37,7 +31,6 @@ import {
 import { didSessionListWorkingRetentionInputsChange } from './placement/sessionListWorkingRetention';
 import { reconcileSessionSnapshot } from '../sessionLifecycleProjection';
 import {
-    deriveSessionRuntimePresentationState,
     resolveSessionRuntimePresenceFields,
 } from '../attention/deriveSessionRuntimePresentationState';
 
@@ -63,23 +56,6 @@ export interface SessionListRenderableMetadata {
         pendingActivityAt: number;
         updatedAt: number;
     } | null;
-    /**
-     * What agent work is live in this session, projected once from the published agent-activity
-     * headline.
-     *
-     * It lives on the PROJECTION rather than being read per row because a list row never holds a
-     * session's real metadata — only this narrow copy — and a row that had to reach for the full
-     * object to draw a number would put an O(sessions) metadata read back on the session list, which
-     * is a shape this repository has already measured as a freeze. Projected here it is computed
-     * once per metadata version, and it goes stale exactly when the rest of this object does.
-     *
-     * The whole tally rather than one scalar: the row says the same sentence the composer chip says,
-     * and a lone integer is what let the row understate a five-agent workflow as "1 agent working"
-     * while the chip named the workflow.
-     */
-    agentActivityCounts?: AgentActivityCounts;
-    /** Bounded headline evidence, retained so runtime loss can reconcile counts without transcript reads. */
-    agentActivityEntries?: readonly AgentActivityEntry[];
     hiddenSystemSession?: boolean;
     terminalControlServiceabilityV1?: {
         v: 1;
@@ -239,7 +215,6 @@ export function deriveSessionListRenderableHasUnreadMessagesFromPatch(params: Re
 
 export function buildSessionListRenderableMetadata(metadata: Metadata | null | undefined): SessionListRenderableMetadata | null {
     if (!metadata) return null;
-    const agentActivityEntries = readSessionAgentActivityEntriesFromMetadata(metadata);
     const directSessionV1 = (() : DirectSessionRenderableMetadata | null => {
         const candidate = metadata.directSessionV1;
         if (!candidate || typeof candidate !== 'object') return null;
@@ -284,8 +259,6 @@ export function buildSessionListRenderableMetadata(metadata: Metadata | null | u
         ...(metadata.nativeTerminal === true ? { nativeTerminal: true } : {}),
         directSessionV1,
         readStateV1,
-        agentActivityCounts: deriveAgentActivityCounts(agentActivityEntries.map(toAgentActivityCountable)),
-        agentActivityEntries,
         hiddenSystemSession: metadata.systemSessionV1?.hidden === true,
         terminalControlServiceabilityV1: metadata.terminal?.controlServiceabilityV1 ?? null,
     };
@@ -624,16 +597,6 @@ export function applySessionListRenderablePatch(
     // existing entry time so an unread row does not move on every message.
     patched.unreadSince = resolveSessionListRenderableUnreadSince(renderable, patched);
     return preserveSessionListRenderableMissingPendingFlags(renderable, reconcileSessionListRenderableSnapshot(renderable, patched, options));
-}
-
-export function isSessionListRenderablePatchNoop(
-    renderable: SessionListRenderableSession,
-    patch: SessionListRenderablePatchFields,
-): boolean {
-    return areSessionListRenderablesEqual(
-        renderable,
-        applySessionListRenderablePatch(renderable, patch),
-    );
 }
 
 function readSessionLatestTurnId(session: Session): string | null {

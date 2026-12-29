@@ -1,10 +1,6 @@
 import { z } from 'zod';
-import { WorkspaceAnchorResolutionV1Schema } from '@piggercode/protocol';
 
 import { isLineContentHash, type LineContentHash } from '@/utils/text/lineContentHash';
-
-import type { ReviewCommentDraft } from './reviewCommentTypes';
-import { normalizeReviewCommentDrafts } from './reviewCommentDraftBody';
 
 const LineContentHashSchema = z.custom<LineContentHash>(isLineContentHash);
 
@@ -55,49 +51,7 @@ export const ReviewCommentDraftSchema = z.object({
     filePath: z.string(),
     source: z.enum(['file', 'diff']),
     anchor: ReviewCommentAnchorSchema,
-    anchorResolution: WorkspaceAnchorResolutionV1Schema.optional(),
     snapshot: ReviewCommentSnapshotSchema,
     body: z.string(),
-    includeInPrompt: z.boolean().optional(),
     createdAt: z.number(),
 });
-
-export const ReviewCommentsV1Schema = z.object({
-    sessionId: z.string(),
-    comments: z.array(ReviewCommentDraftSchema),
-});
-
-export type ReviewCommentsV1 = z.infer<typeof ReviewCommentsV1Schema>;
-
-export function buildReviewCommentsV1MetaPayload(params: {
-    sessionId: string;
-    drafts: readonly ReviewCommentDraft[];
-}): ReviewCommentsV1 {
-    const drafts = normalizeReviewCommentDrafts(params.drafts);
-    return {
-        sessionId: params.sessionId,
-        comments: drafts.map((d) => {
-            const comment = {
-                id: d.id,
-                filePath: d.filePath,
-                source: d.source,
-                anchor: d.anchor,
-                ...(d.anchorResolution ? { anchorResolution: d.anchorResolution } : {}),
-                snapshot: {
-                    selectedLines: [...d.snapshot.selectedLines],
-                    beforeContext: [...d.snapshot.beforeContext],
-                    afterContext: [...d.snapshot.afterContext],
-                },
-                body: d.body,
-                createdAt: d.createdAt,
-            };
-            return d.includeInPrompt === undefined ? comment : { ...comment, includeInPrompt: d.includeInPrompt };
-        }),
-    };
-}
-
-export function parseReviewCommentsV1(payload: unknown): ReviewCommentsV1 | null {
-    const parsed = ReviewCommentsV1Schema.safeParse(payload);
-    if (!parsed.success) return null;
-    return parsed.data;
-}

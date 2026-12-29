@@ -129,8 +129,8 @@ test.describe('ui e2e: add your phone (desktop QR → mobile scan)', () => {
         `Expected pairing link to be a valid URL (got: ${pairingLinkRaw.slice(0, 64)}...): ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    if (!pairingUrl.protocol.startsWith('happier')) {
-      throw new Error(`Expected pairing link to use a Happier deep-link scheme (got protocol: ${pairingUrl.protocol})`);
+    if (!pairingUrl.protocol.startsWith('piggercode')) {
+      throw new Error(`Expected pairing link to use a PiggerCode deep-link scheme (got protocol: ${pairingUrl.protocol})`);
     }
     if (pairingUrl.pathname !== '/pair') {
       throw new Error(`Expected pairing link pathname to be /pair (got: ${pairingUrl.pathname})`);
@@ -138,7 +138,6 @@ test.describe('ui e2e: add your phone (desktop QR → mobile scan)', () => {
 
     const pairId = pairingUrl.searchParams.get('pairId') ?? '';
     const secret = pairingUrl.searchParams.get('secret') ?? '';
-    const serverUrl = pairingUrl.searchParams.get('server');
     if (!pairId || !secret) {
       throw new Error(`Pairing link missing params (pairId=${pairId.length}, secret=${secret.length})`);
     }

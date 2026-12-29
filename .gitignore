@@ -17,7 +17,6 @@ apps/*/dist/
 
 # Native
 .kotlin/
-/packages/sherpa-native/ios/vendor/
 *.orig.*
 *.jks
 *.p8
@@ -41,9 +40,6 @@ yarn-error.*
 /apps/ui/.vite-node/
 
 # local build/log artifacts
-apps/stack/resume-invocations.log
-apps/stack/*.tgz
-packages/relay-server/*.tgz
 apps/server/output/
 
 # Local browser QA authentication state
@@ -135,14 +131,12 @@ _.env.pipeline.production.local
 /transcript-anchor-qa-*
 /ui-postfix-review-snapshot.md
 /.codex-tmp
-/apps/stack/output
 
 /packages/cli-common/.dist*
 /.playwright-mcp
 /.clawpatch
 /apply_fix.py
 /apps/cli/.restore.*
-/apps/cli/.runner-snapshots/
 /apps/cli/package.yaml
 /evidence/
 /liveqa_*.mjs
@@ -155,5 +149,5 @@ _.env.pipeline.production.local
 /apps/ui/scripts/icons/scanner.mjs
 /apps/ui/scripts/icons/snapSizes.mjs
 
-# Leftovers of an interrupted apps/stack atomic_dir_swap
+# Leftovers of an interrupted scripts/workspaces/replaceDirectory.mjs
 **/.backup.*/

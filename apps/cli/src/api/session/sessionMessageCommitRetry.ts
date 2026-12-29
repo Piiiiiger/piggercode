@@ -22,10 +22,6 @@ export type SessionMessageCommitRetry<Payload> = Readonly<{
         token: SessionMessageCommitRetryToken,
         onReady: (token: SessionMessageCommitRetryToken) => void,
     ): boolean;
-    rescheduleCurrent(
-        localId: string,
-        onReady: (token: SessionMessageCommitRetryToken) => void,
-    ): boolean;
     readCurrent(token: SessionMessageCommitRetryToken): SessionMessageCommitRetryCurrent<Payload> | null;
     complete(token: SessionMessageCommitRetryToken): boolean;
     completeCurrent(localId: string): boolean;
@@ -100,11 +96,6 @@ export function createSessionMessageCommitRetry<Payload, TimerHandle>(params: Re
         },
         schedule(token, onReady) {
             return arm(token, onReady, true);
-        },
-        rescheduleCurrent(localId, onReady) {
-            const record = records.get(localId);
-            if (!record) return false;
-            return arm({ localId, generation: record.generation }, onReady, false);
         },
         readCurrent(token) {
             const record = readRecord(token);

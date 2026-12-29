@@ -20,6 +20,7 @@ import type { PublishedDaemonOwnerObservation } from './controlClient';
 import { resolveDaemonServiceInstallationSnapshotFromEnv } from '@/daemon/service/cli';
 import { resolveDaemonStateCandidatePaths } from '@/daemon/ownership/daemonOwnershipPaths';
 import { resolveMachineIdForServerFromSettings } from '@/daemon/resolveMachineIdForServerFromSettings';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { sanitizeServerIdForFilesystem } from '@/server/serverId';
 import type { DaemonStartupSource } from '@/daemon/ownership/daemonOwnershipMetadata';
 type NormalizedDaemonState = Readonly<{
@@ -262,6 +263,7 @@ export async function listDaemonStatusesForAllKnownServers(): Promise<DaemonStat
       (serverId === activeServerId ? (configuration.serverUrl ?? '').toString().trim() : '');
     const { daemonStatePath, state, presence } = await resolveDaemonPublicationForServerId(serverId);
     const running = presence.status === 'running';
+    if (isUnsetRelayUrl(serverUrl) && !running) continue; // the stand-in for a relay this computer has not got yet
     const serviceManagedDaemonRunning = running
       && resolveDaemonStartupSourceServiceManagedState(state?.startupSource, state?.serviceLabel) === true;
     const staleStateFile = Boolean(state && presence.status === 'not_running');

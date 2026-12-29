@@ -14,8 +14,6 @@ import { renderScreen } from '@/dev/testkit';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const capturedSelectionLists: SelectionListProps[] = [];
-const machineRpc = vi.hoisted(() => vi.fn());
-vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({ machineRpcWithServerScope: machineRpc }));
 
 vi.mock('react-native', () => createReactNativeWebMock({
     View: createPassThroughComponent('View'),
@@ -132,15 +130,6 @@ describe('NewSessionConnectedServicesSelectionContent', () => {
     });
 });
 
-/**
- * The popover hosts build this content through
- * `renderContent({ requestClose, maxHeight })`, which the floating overlay
- * re-invokes with a freshly created element on every render while the popover
- * is open (at minimum once more when the measured placement lands). Two of the
- * three hosts cannot hoist their handlers — `useSessionConnectedServicesAuthSwitch`
- * closes each one over the per-invocation `requestClose` — so the handler props
- * arrive with new identities on every one of those passes.
- */
 const STABLE_SERVICE_IDS = ['anthropic'] as const;
 const STABLE_PROFILE_OPTIONS: ConnectedServicesProfileOptionsByServiceId = {
     anthropic: [

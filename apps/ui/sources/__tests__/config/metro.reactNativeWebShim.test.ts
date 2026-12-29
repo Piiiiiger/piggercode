@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -40,13 +40,13 @@ function loadMetroConfig(envOverrides: Record<string, string | undefined> = {}) 
     }
 }
 
-async function loadMetroConfigWithSentryFactory(
+async function loadMetroConfigWithModuleIdFactory(
     createModuleIdFactory: () => (moduleName: string) => number,
     envOverrides: Record<string, string | undefined> = {},
 ) {
     vi.resetModules();
-    vi.doMock('@sentry/react-native/metro', () => ({
-        getSentryExpoConfig: () => ({
+    vi.doMock('expo/metro-config', () => ({
+        getDefaultConfig: () => ({
             resolver: {
                 assetExts: [],
                 resolveRequest: (_context: unknown, moduleName: string) => ({
@@ -63,7 +63,7 @@ async function loadMetroConfigWithSentryFactory(
     try {
         return loadMetroConfig(envOverrides);
     } finally {
-        vi.doUnmock('@sentry/react-native/metro');
+        vi.doUnmock('expo/metro-config');
         vi.resetModules();
     }
 }
@@ -140,24 +140,6 @@ describe('metro.config.js (web)', () => {
         } finally {
             rmSync(fixture, { recursive: true, force: true });
         }
-    });
-
-    it('blocks generated CLI runner snapshots without hiding CLI source', () => {
-        const uiDir = getUiDir();
-        const repoRoot = resolve(uiDir, '..', '..');
-        const config = loadMetroConfig();
-        const blockList = Array.isArray(config.resolver.blockList)
-            ? config.resolver.blockList
-            : [config.resolver.blockList];
-        const isBlocked = (candidatePath: string) => (
-            blockList.some((entry: unknown) => entry instanceof RegExp && entry.test(candidatePath))
-        );
-        const cliRoot = resolve(repoRoot, 'apps/cli');
-
-        expect(isBlocked(join(cliRoot, '.runner-snapshots', 'current', 'tools', 'unpacked', 'zellij'))).toBe(true);
-        expect(isBlocked(String.raw`C:\repo\apps\cli\.runner-snapshots\current\tools\unpacked\zellij`)).toBe(true);
-        expect(isBlocked(join(cliRoot, 'src/index.ts'))).toBe(false);
-        expect(isBlocked(join(cliRoot, '.runner-snapshot-scratch', 'src/index.ts'))).toBe(false);
     });
 
     it('shims react-native to provide unstable_batchedUpdates (LegendList compatibility)', () => {
@@ -268,7 +250,7 @@ describe('metro.config.js (web)', () => {
 
     it('avoids collisions between generated worklet ids and ordinary module ids', async () => {
         const uiDir = getUiDir();
-        const config = await loadMetroConfigWithSentryFactory(
+        const config = await loadMetroConfigWithModuleIdFactory(
             () => (moduleName) => moduleName.endsWith('ordinary-collision.js') ? 123 : 7,
             { PIGGERCODE_UI_WORKLETS_BUNDLE_MODE: '1' },
         );
@@ -316,7 +298,6 @@ describe('metro.config.js (web)', () => {
     it('allows local native profiling runs to disable Watchman without CI mode', () => {
         const config = loadMetroConfig({
             CI: undefined,
-            PIGGERCODE_STACK_STACK: undefined,
             PIGGERCODE_UI_METRO_DISABLE_WATCHMAN: '1',
         });
 

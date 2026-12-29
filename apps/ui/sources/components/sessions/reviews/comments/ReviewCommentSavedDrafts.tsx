@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Pressable, type StyleProp, View, type ViewStyle } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 

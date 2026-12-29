@@ -577,6 +577,8 @@ export function planDaemonServiceUninstall(params: Readonly<{
   userHomeDir: string;
   happierHomeDir?: string;
   installedPath?: string;
+  /** Leaves services under earlier names alone: the undo of a failed installation takes back only what it made. */
+  exactTargetOnly?: boolean;
   uid?: number;
 }>): DaemonServiceUninstallPlan {
   const instanceId = sanitizeServiceInstanceId(params.instanceId);
@@ -584,8 +586,11 @@ export function planDaemonServiceUninstall(params: Readonly<{
   const targetMode: DaemonServiceTargetMode = params.targetMode ?? 'pinned';
   const label = resolveDaemonServiceLaunchdLabel(instanceId, channel, targetMode);
   const unitLabel = resolveDaemonServiceSystemdUnitLabel(instanceId, channel, targetMode);
-  const unitName = resolveDaemonServiceSystemdUnitName(instanceId, channel, targetMode);
   const installedPath = String(params.installedPath ?? '').trim() || null;
+  const removesChannelScopedLegacyDefault = params.exactTargetOnly !== true
+    && shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode });
+  const removesRawLegacyDefault = params.exactTargetOnly !== true
+    && shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode });
 
   if (params.platform === 'darwin') {
     const plistPath = installedPath || resolveLaunchAgentPlistPath({ userHomeDir: params.userHomeDir, instanceId, channel, targetMode });
@@ -597,7 +602,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
     if (typeof uid === 'number' && uid > 0) {
       commands.push({ cmd: 'launchctl', args: ['bootout', `gui/${uid}/${installedLabel}`] });
       commands.push({ cmd: 'launchctl', args: ['disable', `gui/${uid}/${installedLabel}`] });
-      if (shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode })) {
+      if (removesChannelScopedLegacyDefault) {
         const legacyIdentitySegment = resolveLegacyChannelScopedDefaultFollowingIdentitySegment(channel);
         const legacyLabel = legacyIdentitySegment
           ? `${DAEMON_SERVICE_LAUNCHD_LABEL_PREFIX}.${legacyIdentitySegment}`
@@ -607,7 +612,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
           commands.push({ cmd: 'launchctl', args: ['disable', `gui/${uid}/${legacyLabel}`], ignoreFailure: true });
         }
       }
-      if (shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })) {
+      if (removesRawLegacyDefault) {
         commands.push({ cmd: 'launchctl', args: ['bootout', `gui/${uid}/${LEGACY_DAEMON_SERVICE_LAUNCHD_LABEL}`] });
         commands.push({ cmd: 'launchctl', args: ['disable', `gui/${uid}/${LEGACY_DAEMON_SERVICE_LAUNCHD_LABEL}`] });
       }
@@ -615,7 +620,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
 
     const filesToRemove = [
       plistPath,
-      ...(shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode })
+      ...(removesChannelScopedLegacyDefault
         ? (() => {
             const legacyIdentitySegment = resolveLegacyChannelScopedDefaultFollowingIdentitySegment(channel);
             const legacyPath = legacyIdentitySegment
@@ -626,7 +631,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
               : [];
           })()
         : []),
-      ...(shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })
+      ...(removesRawLegacyDefault
         ? [join(params.userHomeDir, 'Library', 'LaunchAgents', `${LEGACY_DAEMON_SERVICE_LAUNCHD_LABEL}.plist`)]
         : []),
     ];
@@ -650,7 +655,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
       persistent: true,
     });
     const commands: DaemonServicePlannedCommand[] = [];
-    if (shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode })) {
+    if (removesChannelScopedLegacyDefault) {
       const legacyIdentitySegment = resolveLegacyChannelScopedDefaultFollowingIdentitySegment(channel);
       const legacyUnitLabel = legacyIdentitySegment
         ? `${DAEMON_SERVICE_SYSTEMD_UNIT_PREFIX}.${legacyIdentitySegment}`
@@ -660,14 +665,14 @@ export function planDaemonServiceUninstall(params: Readonly<{
         commands.push({ cmd: 'schtasks', args: ['/Delete', '/F', '/TN', `PiggerCode\\${legacyUnitLabel}`], ignoreFailure: true });
       }
     }
-    if (shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })) {
+    if (removesRawLegacyDefault) {
       const legacyUnitLabel = DAEMON_SERVICE_SYSTEMD_UNIT_PREFIX;
       commands.push({ cmd: 'schtasks', args: ['/End', '/TN', `PiggerCode\\${legacyUnitLabel}`] });
       commands.push({ cmd: 'schtasks', args: ['/Delete', '/F', '/TN', `PiggerCode\\${legacyUnitLabel}`] });
     }
     commands.push(...plan.commands.map((c) => ({ cmd: c.cmd, args: c.args })));
     const filesToRemove = [wrapperPath];
-    if (shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode })) {
+    if (removesChannelScopedLegacyDefault) {
       const legacyIdentitySegment = resolveLegacyChannelScopedDefaultFollowingIdentitySegment(channel);
       if (legacyIdentitySegment) {
         const legacyPath = win32Path.join(happierHomeDir, 'services', `${DAEMON_SERVICE_SYSTEMD_UNIT_PREFIX}.${legacyIdentitySegment}.ps1`);
@@ -676,7 +681,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
         }
       }
     }
-    if (shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })) {
+    if (removesRawLegacyDefault) {
       filesToRemove.push(win32Path.join(happierHomeDir, 'services', `${DAEMON_SERVICE_SYSTEMD_UNIT_PREFIX}.ps1`));
     }
     return {
@@ -692,7 +697,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
     ? resolveSystemdSystemUnitPath({ instanceId, channel, targetMode })
     : resolveSystemdUserUnitPath({ userHomeDir: params.userHomeDir, instanceId, channel, targetMode }));
   const installedUnitName = basename(unitPath);
-  const legacyScopedDefaultUnitName = shouldApplyLegacyChannelScopedDefaultFollowingCleanup({ channel, targetMode })
+  const legacyScopedDefaultUnitName = removesChannelScopedLegacyDefault
     ? (() => {
         const legacyIdentitySegment = resolveLegacyChannelScopedDefaultFollowingIdentitySegment(channel);
         return legacyIdentitySegment ? `${DAEMON_SERVICE_SYSTEMD_UNIT_PREFIX}.${legacyIdentitySegment}.service` : null;
@@ -711,7 +716,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
     filesToRemove: [
       unitPath,
       ...(legacyScopedDefaultUnitPath && legacyScopedDefaultUnitPath !== unitPath ? [legacyScopedDefaultUnitPath] : []),
-      ...(shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })
+      ...(removesRawLegacyDefault
         ? [legacyUnitPath]
         : []),
     ],
@@ -732,7 +737,7 @@ export function planDaemonServiceUninstall(params: Readonly<{
             },
           ]
         : []),
-      ...(shouldApplyRawLegacyDefaultFollowingCleanup({ targetMode })
+      ...(removesRawLegacyDefault
         ? [
             {
               cmd: 'systemctl',

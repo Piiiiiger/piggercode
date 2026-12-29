@@ -64,7 +64,6 @@ describe('applyFileStageAction (daemon unavailable)', () => {
       scmWriteEnabled: true,
       commitStrategy: 'git_staging',
       stage: true,
-      surface: 'file',
     });
 
     expect(modalAlert).toHaveBeenCalled();
@@ -95,7 +94,6 @@ describe('applyFileStageAction (daemon unavailable)', () => {
       scmWriteEnabled: true,
       commitStrategy: 'git_staging',
       stage: true,
-      surface: 'file',
       shouldContinue: () => false,
     } as any);
 

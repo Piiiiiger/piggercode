@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { DesktopOnlySetupNotice } from '@/components/settings/machines/DesktopOnlySetupNotice';
 import { MachineSetupFlowScreen } from '@/components/settings/machines/MachineSetupFlowScreen';

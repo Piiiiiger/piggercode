@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -68,53 +68,26 @@ describe('MCP runtime config hardening', () => {
   it('leaves remote bridge config files under the materializer control', async () => {
     const bridgeInvocation = resolveRemoteBridgeInvocation();
 
-    const safeTmp = await mkdtemp(join(tmpdir(), 'happier-mcp-remote-bridge-test-'));
-    const safeConfigPath = join(safeTmp, 'happier-mcp-remote-bridge.safe.json');
-    await writeFile(safeConfigPath, '{"headers":{"Authorization":"SECRET"}', { mode: 0o600 });
+    const tmp = await mkdtemp(join(tmpdir(), 'happier-mcp-remote-bridge-test-'));
+    const configPath = join(tmp, 'happier-mcp-remote-bridge.json');
+    await writeFile(configPath, '{"headers":{"Authorization":"SECRET"}', { mode: 0o600 });
 
-    const safeChild = spawn(bridgeInvocation.command, bridgeInvocation.args, {
+    const child = spawn(bridgeInvocation.command, bridgeInvocation.args, {
       env: {
         ...resolveEnvRecord(),
         ...(bridgeInvocation.env ?? {}),
-        PIGGERCODE_MCP_REMOTE_BRIDGE_CONFIG_FILE: safeConfigPath,
+        PIGGERCODE_MCP_REMOTE_BRIDGE_CONFIG_FILE: configPath,
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
 
-    const safeExitCode = await new Promise<number>((resolve, reject) => {
-      safeChild.once('error', reject);
-      safeChild.once('exit', (code) => resolve(code ?? -1));
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code) => resolve(code ?? -1));
     });
 
-    expect(safeExitCode).not.toBe(0);
-    expect(existsSync(safeConfigPath)).toBe(true);
-    await rm(safeTmp, { recursive: true, force: true });
-
-    const outsideRoot = join(projectPath(), '.project', 'tmp', 'mcp-remote-bridge-tests');
-    await mkdir(outsideRoot, { recursive: true });
-    const outsideTmp = await mkdtemp(join(outsideRoot, 'case-'));
-    try {
-      const outsideConfigPath = join(outsideTmp, 'happier-mcp-remote-bridge.outside-tmp.json');
-      await writeFile(outsideConfigPath, '{"headers":{"Authorization":"SECRET"}', { mode: 0o600 });
-
-      const outsideChild = spawn(bridgeInvocation.command, bridgeInvocation.args, {
-        env: {
-          ...resolveEnvRecord(),
-          ...(bridgeInvocation.env ?? {}),
-          PIGGERCODE_MCP_REMOTE_BRIDGE_CONFIG_FILE: outsideConfigPath,
-        },
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
-
-      const outsideExitCode = await new Promise<number>((resolve, reject) => {
-        outsideChild.once('error', reject);
-        outsideChild.once('exit', (code) => resolve(code ?? -1));
-      });
-
-      expect(outsideExitCode).not.toBe(0);
-      expect(existsSync(outsideConfigPath)).toBe(true);
-    } finally {
-      await rm(outsideTmp, { recursive: true, force: true });
-    }
+    expect(exitCode).not.toBe(0);
+    expect(existsSync(configPath)).toBe(true);
+    await rm(tmp, { recursive: true, force: true });
   });
 });

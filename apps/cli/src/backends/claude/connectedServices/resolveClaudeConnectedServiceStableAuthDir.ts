@@ -4,10 +4,13 @@ import type { ConnectedServiceId } from '@piggercode/protocol';
 
 import type { ConnectedServiceResolvedSelection } from '@/daemon/connectedServices/materialize/materializeConnectedServicesForSpawn';
 import {
+  listConnectedServiceHomeDirs,
   resolveConnectedServiceSelectionHomeDir,
 } from '@/daemon/connectedServices/homes/resolveConnectedServiceHomeDir';
 
 export type ClaudeConnectedServiceId = 'claude-subscription' | 'anthropic';
+
+const CONFIG_DIR_NAME = 'claude-config';
 
 /**
  * The part of a resolved selection that decides the stable directory.
@@ -46,5 +49,11 @@ export function resolveClaudeConnectedServiceStableConfigDir(params: Readonly<{
   selection: ConnectedServiceResolvedSelection | ClaudeConnectedServiceStableDirSelection | null | undefined;
 }>): string | null {
   const rootDir = resolveClaudeConnectedServiceStableRootDir(params);
-  return rootDir ? join(rootDir, 'claude-config') : null;
+  return rootDir ? join(rootDir, CONFIG_DIR_NAME) : null;
+}
+
+/** The config folders of all accounts and account groups. One that Claude never ran on may not exist. */
+export async function listClaudeConnectedServiceStableConfigDirs(activeServerDir: string): Promise<readonly string[]> {
+  const homes = await listConnectedServiceHomeDirs({ activeServerDir, agentId: 'claude' });
+  return homes.map((home) => join(home, CONFIG_DIR_NAME));
 }

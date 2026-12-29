@@ -3,12 +3,14 @@ import renderer, { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { createPartialStorageModuleMock, renderScreen } from '@/dev/testkit';
+import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
 import type { Session } from '@/sync/domains/state/storageTypes';
 import { installSessionFilesViewCommonModuleMocks } from './sessionFilesViewsTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let mockSnapshot: any = null;
+let reviewDrafts: readonly ReviewCommentDraft[] = [];
 let reviewCommentsFeatureEnabled = false;
 let scmWriteOperationsFeatureEnabled = false;
 let mockScmCommitStrategy: 'atomic' | 'git_staging' = 'atomic';
@@ -50,7 +52,7 @@ installSessionFilesViewCommonModuleMocks({
             useSessionProjectScmCommitSelectionPatches: () => [],
             useProjectForSession: () => null,
             useProjectSessions: () => [],
-            useWorkspaceReviewCommentsDrafts: () => [],
+            useWorkspaceReviewCommentsDrafts: () => reviewDrafts,
             useSetting: (key: string) => key === 'scmCommitStrategy' ? mockScmCommitStrategy : 25,
             upsertWorkspaceReviewCommentDraft: () => {},
             deleteWorkspaceReviewCommentDraft: () => {},
@@ -159,6 +161,7 @@ vi.mock('@/components/sessions/files/content/ChangedFilesReview', () => ({
 describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
     beforeEach(() => {
         reviewCommentsFeatureEnabled = false;
+        reviewDrafts = [];
         scmWriteOperationsFeatureEnabled = false;
         mockScmCommitStrategy = 'atomic';
         changedFilesReviewSpy.mockClear();
@@ -241,6 +244,10 @@ describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
 
     it('enables review comments for SCM review diffs when the session has a workspace scope', async () => {
         reviewCommentsFeatureEnabled = true;
+        reviewDrafts = [{
+            id: 'c1', filePath: 'src/a.ts', source: 'diff', anchor: { kind: 'line', filePath: 'src/a.ts', line: 1, side: 'after' },
+            snapshot: { selectedLines: [], beforeContext: [], afterContext: [] }, body: 'Rename this', createdAt: 1,
+        }];
         const { SessionScmReviewDetailsView } = await import('./SessionScmReviewDetailsView');
 
         mockSnapshot = {
@@ -263,11 +270,12 @@ describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
             },
         };
 
-        await renderScreen(<SessionScmReviewDetailsView sessionId="s1" scopeId="session:s1" />);
+        const screen = await renderScreen(<SessionScmReviewDetailsView sessionId="s1" scopeId="session:s1" />);
 
+        expect(screen.findByTestId('review-drafts-summary')).not.toBeNull();
         expect(changedFilesReviewSpy).toHaveBeenCalledWith(expect.objectContaining({
             reviewCommentsEnabled: true,
-            reviewCommentDrafts: expect.any(Array),
+            reviewCommentDrafts: reviewDrafts,
             onUpsertReviewCommentDraft: expect.any(Function),
             onDeleteReviewCommentDraft: expect.any(Function),
             onReviewCommentError: expect.any(Function),
@@ -367,7 +375,6 @@ describe('SessionScmReviewDetailsView (snapshot SWR)', () => {
             commitStrategy: 'git_staging',
             file,
             selectedForCommit: true,
-            surface: 'files',
         }));
     });
 

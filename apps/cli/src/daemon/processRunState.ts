@@ -61,3 +61,25 @@ export async function readProcessRunState(pid: number, deps?: Readonly<{
   // retaining the pre-probe snapshot; unobservable live PIDs still fail closed as servable.
   return isPidAlive(pid) ? 'servable' : 'dead';
 }
+
+/**
+ * Whether a program still runs under this pid. One that has ended keeps its pid until its parent collects it, and
+ * tmux 3.3 now and then never does; `kill(pid, 0)` goes on saying yes for it.
+ */
+export async function isProcessRunning(pid: number): Promise<boolean> {
+  const runState = await readProcessRunState(pid);
+  return runState !== 'dead' && runState !== 'zombie';
+}
+
+/**
+ * Whether a program this user started still runs under this pid. A pid the system refuses to signal has gone to
+ * someone else's program, as happens after the computer restarted.
+ */
+export async function isOwnProcessRunning(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  return await isProcessRunning(pid);
+}

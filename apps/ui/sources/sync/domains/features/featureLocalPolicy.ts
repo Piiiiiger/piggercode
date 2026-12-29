@@ -7,24 +7,15 @@ export type FeatureLocalPolicySettings = Pick<Settings, 'experiments' | 'feature
 type FeatureLocalPolicyResolver = (settings: FeatureLocalPolicySettings) => boolean;
 
 const LOCAL_POLICY_BY_FEATURE: Readonly<Partial<Record<FeatureId, FeatureLocalPolicyResolver>>> = {
-    automations: (settings) => resolveUiFeatureToggleEnabled(settings, 'automations'),
-    'execution.runs': (settings) => resolveUiFeatureToggleEnabled(settings, 'execution.runs'),
     'pets.companion': (settings) => resolveUiFeatureToggleEnabled(settings, 'pets.companion'),
-    voice: (settings) => resolveUiFeatureToggleEnabled(settings, 'voice'),
-    'voice.agent': (settings) => resolveUiFeatureToggleEnabled(settings, 'voice.agent'),
     connectedServices: (settings) =>
         parseBooleanEnv(process.env.EXPO_PUBLIC_PIGGERCODE_FEATURE_CONNECTED_SERVICES__ENABLED, true)
         && resolveUiFeatureToggleEnabled(settings, 'connectedServices'),
     'connectedServices.quotas': (settings) => resolveUiFeatureToggleEnabled(settings, 'connectedServices.quotas'),
-    channelBridges: (settings) => resolveUiFeatureToggleEnabled(settings, 'channelBridges'),
     'updates.ota': () => parseBooleanEnv(process.env.EXPO_PUBLIC_PIGGERCODE_FEATURE_UPDATES_OTA__ENABLED, true),
-    'attachments.uploads': (settings) => resolveUiFeatureToggleEnabled(settings, 'attachments.uploads'),
     'social.friends': (settings) => resolveUiFeatureToggleEnabled(settings, 'social.friends'),
     'auth.recovery.providerReset': () => true,
-    'app.analytics': () => true,
-    'app.ui.storeReviewPrompts': () => true,
     'app.ui.sessionGettingStartedGuidance': () => true,
-    'app.ui.changelog': () => true,
     bugReports: () => true,
     'scm.writeOperations': (settings) => resolveUiFeatureToggleEnabled(settings, 'scm.writeOperations'),
     'files.reviewComments': (settings) => resolveUiFeatureToggleEnabled(settings, 'files.reviewComments'),
@@ -36,7 +27,6 @@ const LOCAL_POLICY_BY_FEATURE: Readonly<Partial<Record<FeatureId, FeatureLocalPo
     'terminal.embeddedPty': (settings) => resolveUiFeatureToggleEnabled(settings, 'terminal.embeddedPty'),
     'sessions.folders': (settings) => resolveUiFeatureToggleEnabled(settings, 'sessions.folders'),
     'sessions.direct': (settings) => resolveUiFeatureToggleEnabled(settings, 'sessions.direct'),
-    'zen.navigation': (settings) => resolveUiFeatureToggleEnabled(settings, 'zen.navigation'),
     'usage.reporting': (settings) => resolveUiFeatureToggleEnabled(settings, 'usage.reporting'),
 };
 

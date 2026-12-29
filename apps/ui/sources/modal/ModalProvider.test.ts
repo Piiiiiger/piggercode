@@ -87,7 +87,7 @@ describe('ModalProvider', () => {
 
     afterEach(async () => {
         const { Modal } = await import('./ModalManager');
-        Modal.setFunctions(() => 'noop', () => {}, () => {});
+        Modal.registerProvider({ showModal: () => 'noop', hideModal: () => {}, updateCustomModalProps: () => {} });
         vi.useRealTimers();
     });
 
@@ -146,36 +146,6 @@ describe('ModalProvider', () => {
         const backdrop = screen.findAllByType('Backdrop' as any)[0];
         expect(portalHost.props.style[1].zIndex).toBeLessThan(backdrop.props.zIndexBase);
         expect(screen.findByTestId('screen-portal-node')).toBeTruthy();
-    });
-
-    it('exposes modal keyboard-lift suppression while the modal stack is active', async () => {
-        const { ModalProvider, useModal } = await import('./ModalProvider');
-        const { Modal } = await import('./ModalManager');
-
-        function SuppressionProbe() {
-            const modal = useModal();
-            return React.createElement('SuppressionProbe', {
-                suppressed: modal.isKeyboardLiftSuppressedByModal,
-            });
-        }
-
-        const screen = await renderScreen(
-            React.createElement(
-                ModalProvider,
-                null,
-                React.createElement(SuppressionProbe),
-            ),
-        );
-
-        showCustomModal(Modal, DummyModalA);
-
-        expect(screen.findByType('SuppressionProbe' as any).props.suppressed).toBe(true);
-
-        act(() => {
-            Modal.hideAll();
-        });
-
-        expect(screen.findByType('SuppressionProbe' as any).props.suppressed).toBe(false);
     });
 
     it('keeps a hidden custom modal mounted until the shared modal exit animation can complete', async () => {
@@ -319,88 +289,6 @@ describe('ModalProvider', () => {
         const backdrops = screen.findAllByType('Backdrop' as any);
         expect(backdrops).toHaveLength(1);
         expect(Boolean(backdrops[0]?.props.showBackdrop)).toBe(true);
-    });
-
-    it('unmounts all custom modals when hideAll is invoked', async () => {
-        const { ModalProvider } = await import('./ModalProvider');
-        const { Modal } = await import('./ModalManager');
-        const screen = await renderProvider({ ModalProvider });
-
-        showCustomModal(Modal, DummyModalA);
-        showCustomModal(Modal, DummyModalB);
-
-        act(() => {
-            Modal.hideAll();
-        });
-
-        expect(screen.findAllByType(DummyModalA).length).toBe(0);
-        expect(screen.findAllByType(DummyModalB).length).toBe(0);
-        expect(screen.findAllByType('Backdrop' as any).length).toBe(0);
-    });
-
-    it('returns focus to the earliest durable opener when hideAll removes a modal stack', async () => {
-        const body = {};
-        const rootOpener = { isConnected: true, focus: vi.fn() };
-        const nestedOpener = { isConnected: true, focus: vi.fn() };
-        const fakeDocument = { activeElement: rootOpener as unknown, body };
-        vi.stubGlobal('document', fakeDocument);
-
-        try {
-            const { ModalProvider } = await import('./ModalProvider');
-            const { Modal } = await import('./ModalManager');
-            await renderProvider({ ModalProvider });
-            showCustomModal(Modal, DummyModalA);
-            fakeDocument.activeElement = nestedOpener;
-            showCustomModal(Modal, DummyModalB);
-            nestedOpener.isConnected = false;
-            fakeDocument.activeElement = body;
-
-            act(() => {
-                Modal.hideAll();
-            });
-
-            expect(rootOpener.focus).toHaveBeenCalledTimes(1);
-            expect(nestedOpener.focus).not.toHaveBeenCalled();
-        } finally {
-            vi.unstubAllGlobals();
-        }
-    });
-
-    it('keeps the root opener authoritative when hideAll follows a pending root exit', async () => {
-        vi.useFakeTimers();
-        const body = {};
-        const rootOpener = { isConnected: true, focus: vi.fn() };
-        const nestedOpener = { isConnected: true, focus: vi.fn() };
-        const fakeDocument = { activeElement: rootOpener as unknown, body };
-        vi.stubGlobal('document', fakeDocument);
-
-        try {
-            const { ModalProvider } = await import('./ModalProvider');
-            const { Modal } = await import('./ModalManager');
-            await renderProvider({ ModalProvider });
-
-            let rootModalId = '';
-            act(() => {
-                rootModalId = Modal.show({ component: DummyModalA });
-            });
-            fakeDocument.activeElement = nestedOpener;
-            showCustomModal(Modal, DummyModalB);
-
-            act(() => {
-                Modal.hide(rootModalId);
-            });
-            nestedOpener.isConnected = false;
-            fakeDocument.activeElement = body;
-
-            act(() => {
-                Modal.hideAll();
-            });
-
-            expect(rootOpener.focus).toHaveBeenCalledTimes(1);
-            expect(nestedOpener.focus).not.toHaveBeenCalled();
-        } finally {
-            vi.unstubAllGlobals();
-        }
     });
 
     it('updates props for an open custom modal without remounting it', async () => {

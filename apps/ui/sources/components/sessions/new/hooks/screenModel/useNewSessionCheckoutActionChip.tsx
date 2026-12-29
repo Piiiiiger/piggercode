@@ -99,7 +99,7 @@ export function useNewSessionCheckoutActionChip(params: Readonly<{
      */
     machineHomeDir?: string | null;
 }>): AgentInputExtraActionChip | null {
-    // Tick once a minute so RelativeTimeText / stale-threshold pills inside the worktree
+    // Tick once a minute so WorktreeRelativeTimeText / stale-threshold pills inside the worktree
     // picker recompute without depending on unrelated state (R16b: previously `Date.now()`
     // was captured once per memo and never advanced).
     const nowMs = useNowMs();

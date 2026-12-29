@@ -28,7 +28,6 @@ installFilesContentCommonModuleMocks({
                 if (key === 'files.latestTurnChanges') return `Latest turn changes (${String(params?.count ?? '')})`;
                 if (key === 'files.latestTurnDescription') return 'Provider-backed changes from the most recent completed turn.';
                 if (key === 'files.sessionAttributedChanges') return `Session-attributed changes (${String(params?.count ?? '')})`;
-                if (key === 'files.otherRepositoryChanges') return `Other repository changes (${String(params?.count ?? '')})`;
                 if (key === 'files.noLatestTurnChanges') return 'No latest-turn changes currently detected.';
                 if (key === 'files.noSessionAttributedChanges') return 'No session-attributed changes currently detected.';
                 if (key === 'files.attributionReliabilityLimited') {

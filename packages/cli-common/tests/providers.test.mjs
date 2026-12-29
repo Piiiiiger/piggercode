@@ -457,7 +457,7 @@ test('ensureManagedJavaScriptRuntimeCommand serializes concurrent first-run boot
 
 test('installProviderCli runs vendor recipe commands on Windows', async () => {
   const fixture = await createWindowsCommandShimFixture({
-    commandName: 'powershell',
+    commandName: 'powershell.exe',
     commandBody: `#!${process.execPath.replace(/\\/g, '\\\\')}
 process.exit(0);
 `,
@@ -470,6 +470,7 @@ process.exit(0);
         skipIfInstalled: false,
         allowVendorRecipeExecution: true,
         env: {
+          PIGGERCODE_HOME_DIR: join(fixture.dir, 'home'),
           PATH: fixture.binDir,
           PATHEXT: '.CMD;.EXE',
           ComSpec: 'cmd.exe',
@@ -753,10 +754,8 @@ test('installProviderCli installs managed github-release CLIs into the managed p
     assert.equal(result.ok, true);
     assert.equal(result.plan.installMode, 'github_release_binary');
     assert.equal(downloadedArchivePath?.startsWith(expectedScratchRoot), true);
-    assert.deepEqual(receivedArchiveExtractionLimits, {
-      maxFileBytes: 384 * 1024 * 1024,
-      maxExpandedBytes: 384 * 1024 * 1024,
-    });
+    assert.ok(result.plan.managedInstall.archiveExtractionLimits);
+    assert.deepEqual(receivedArchiveExtractionLimits, result.plan.managedInstall.archiveExtractionLimits);
     assert.equal(receivedArchiveEntries.some((entry) => entry.archivePath.includes('codex-code-mode-host')), true);
 
     const managedPath = resolveProviderCliManagedCommandPath('codex', { happyHomeDir: homeDir });
@@ -820,7 +819,7 @@ test('installProviderCli keeps the previous managed release active when a requir
   }
 });
 
-test('installProviderCli restores the previous managed release when candidate promotion fails', async () => {
+test('installProviderCli keeps the previous managed release in use when the new one cannot be activated', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'happier-provider-install-managed-binary-promotion-failure-'));
   try {
     const homeDir = join(dir, 'home');
@@ -857,8 +856,9 @@ test('installProviderCli restores the previous managed release when candidate pr
           }
         },
         renameManagedInstallPath: async (from, to) => {
-          if (basename(from) === 'next' && basename(to) === 'current') {
-            throw new Error('injected candidate promotion failure');
+          // The step that puts the new release in use: a link on Linux and macOS, the folder itself on Windows.
+          if (basename(to) === 'active' || (basename(from) === 'candidate' && basename(to) === 'current')) {
+            throw new Error('injected activation failure');
           }
           await rename(from, to);
         },
@@ -866,7 +866,8 @@ test('installProviderCli restores the previous managed release when candidate pr
     });
 
     assert.equal(result.ok, false);
-    assert.match(result.errorMessage ?? '', /injected candidate promotion failure/i);
+    assert.match(result.errorMessage ?? '', /injected activation failure/i);
+    assert.equal(resolveProviderCliManagedCommandPath('codex', { happyHomeDir: homeDir }), managedPath);
     assert.equal(await readFile(managedPath, 'utf8'), 'previous codex');
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -19,15 +19,10 @@ import {
   parseTmuxSessionIdentifier,
   TmuxSessionIdentifierError,
 } from './identifiers';
-import { COMMANDS_SUPPORTING_TARGET, CONTROL_SEQUENCES, WIN_OPS } from './operations';
+import { COMMANDS_SUPPORTING_TARGET } from './operations';
 import {
-  TmuxControlState,
   type TmuxCommandResult,
-  type TmuxControlSequence,
-  type TmuxEnvironment,
   type TmuxSessionIdentifier,
-  type TmuxSessionInfo,
-  type TmuxWindowOperation,
 } from './types';
 import {
   buildTmuxSpawnScriptCommand,
@@ -73,7 +68,6 @@ export class TmuxUtilities {
   /** Default session name to prevent interference */
   public static readonly DEFAULT_SESSION_NAME = 'happy';
 
-  private controlState: TmuxControlState = TmuxControlState.NORMAL;
   public readonly sessionName: string;
   private readonly tmuxCommandEnv?: Record<string, string>;
   private readonly tmuxSocketPath?: string;
@@ -116,41 +110,6 @@ export class TmuxUtilities {
     this.sessionName = sessionName || TmuxUtilities.DEFAULT_SESSION_NAME;
     this.tmuxCommandEnv = tmuxCommandEnv;
     this.tmuxSocketPath = tmuxSocketPath;
-  }
-
-  /**
-   * Detect tmux environment from TMUX environment variable
-   */
-  detectTmuxEnvironment(): TmuxEnvironment | null {
-    const tmuxEnv = process.env.TMUX;
-    if (!tmuxEnv) {
-      return null;
-    }
-
-    // TMUX environment format: socket_path,server_pid,pane_id
-    // NOTE: session name / window are NOT encoded in TMUX. Query tmux formats for those.
-    try {
-      const parts = tmuxEnv.split(',');
-      if (parts.length < 3) return null;
-
-      const socketPath = parts[0]?.trim();
-      const serverPidStr = parts[1]?.trim();
-      // Prefer TMUX_PANE (pane id like %0). Fallback to TMUX env var third component (often pane index).
-      const pane = (process.env.TMUX_PANE ?? parts[2])?.trim();
-
-      if (!socketPath || !serverPidStr || !pane) return null;
-      if (!/^\d+$/.test(serverPidStr)) return null;
-
-      return {
-        socket_path: socketPath,
-        server_pid: Number.parseInt(serverPidStr, 10),
-        pane,
-      };
-    } catch (error) {
-      logger.debug('[TMUX] Failed to parse TMUX environment variable:', error);
-    }
-
-    return null;
   }
 
   /**
@@ -365,70 +324,6 @@ export class TmuxUtilities {
   }
 
   /**
-   * Parse control sequences in text (^ for escape, ^^ for literal ^)
-   */
-  parseControlSequences(text: string): [string, TmuxControlState] {
-    const result: string[] = [];
-    let i = 0;
-    let localState = this.controlState;
-
-    while (i < text.length) {
-      const char = text[i];
-
-      if (localState === TmuxControlState.NORMAL) {
-        if (char === '^') {
-          if (i + 1 < text.length && text[i + 1] === '^') {
-            // Literal ^
-            result.push('^');
-            i += 2;
-          } else {
-            // Escape to normal tmux
-            localState = TmuxControlState.ESCAPE;
-            i += 1;
-          }
-        } else {
-          result.push(char);
-          i += 1;
-        }
-      } else if (localState === TmuxControlState.ESCAPE) {
-        // In escape mode - pass through to tmux directly
-        result.push(char);
-        i += 1;
-        localState = TmuxControlState.NORMAL;
-      } else {
-        result.push(char);
-        i += 1;
-      }
-    }
-
-    this.controlState = localState;
-    return [result.join(''), localState];
-  }
-
-  /**
-   * Execute window operation using WIN_OPS dispatch with type safety
-   */
-  async executeWinOp(
-    operation: TmuxWindowOperation,
-    args: string[] = [],
-    session?: string,
-    window?: string,
-    pane?: string,
-  ): Promise<boolean> {
-    const tmuxCmd = WIN_OPS[operation];
-    if (!tmuxCmd) {
-      logger.debug(`[TMUX] Unknown operation: ${operation}`);
-      return false;
-    }
-
-    const cmdParts = tmuxCmd.split(' ');
-    cmdParts.push(...args);
-
-    const result = await this.executeTmuxCommand(cmdParts, session, window, pane);
-    return result !== null && result.returncode === 0;
-  }
-
-  /**
    * Ensure session exists, create if needed
    */
   async ensureSessionExists(sessionName?: string): Promise<boolean> {
@@ -443,87 +338,6 @@ export class TmuxUtilities {
     // Create session if it doesn't exist
     const createResult = await this.executeTmuxCommand(['new-session', '-d', '-s', targetSession]);
     return createResult !== null && createResult.returncode === 0;
-  }
-
-  /**
-   * Send keys to tmux pane with proper control sequence handling and type safety
-   */
-  async sendKeys(keys: string | TmuxControlSequence, session?: string, window?: string, pane?: string): Promise<boolean> {
-    // Validate input
-    if (!keys || typeof keys !== 'string') {
-      logger.debug('[TMUX] Invalid keys provided to sendKeys');
-      return false;
-    }
-
-    // Handle control sequences that must be separate arguments
-    if (CONTROL_SEQUENCES.has(keys as TmuxControlSequence)) {
-      const result = await this.executeTmuxCommand(['send-keys', keys], session, window, pane);
-      return result !== null && result.returncode === 0;
-    }
-
-    // Regular text
-    const result = await this.executeTmuxCommand(['send-keys', keys], session, window, pane);
-    return result !== null && result.returncode === 0;
-  }
-
-  /**
-   * Send multiple keys to tmux pane with proper control sequence handling
-   */
-  async sendMultipleKeys(
-    keys: Array<string | TmuxControlSequence>,
-    session?: string,
-    window?: string,
-    pane?: string,
-  ): Promise<boolean> {
-    if (!Array.isArray(keys) || keys.length === 0) {
-      logger.debug('[TMUX] Invalid keys array provided to sendMultipleKeys');
-      return false;
-    }
-
-    for (const key of keys) {
-      const success = await this.sendKeys(key, session, window, pane);
-      if (!success) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  /**
-   * Get comprehensive session information
-   */
-  async getSessionInfo(sessionName?: string): Promise<TmuxSessionInfo> {
-    const targetSession = sessionName || this.sessionName;
-    const envInfo = this.detectTmuxEnvironment();
-
-    const info: TmuxSessionInfo = {
-      target_session: targetSession,
-      session: targetSession,
-      window: 'unknown',
-      pane: 'unknown',
-      socket_path: undefined,
-      tmux_active: envInfo !== null,
-      current_session: undefined,
-      available_sessions: [],
-    };
-
-    if (envInfo) {
-      info.socket_path = envInfo.socket_path;
-      info.env_pane = envInfo.pane;
-    }
-
-    // Get available sessions
-    const result = await this.executeTmuxCommand(['list-sessions']);
-    if (result && result.returncode === 0) {
-      info.available_sessions = result.stdout
-        .trim()
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => line.split(':')[0]);
-    }
-
-    return info;
   }
 
   /**
@@ -791,24 +605,6 @@ export class TmuxUtilities {
   }
 
   /**
-   * Get session info for a given session identifier string
-   */
-  async getSessionInfoFromString(sessionIdentifier: string): Promise<TmuxSessionInfo | null> {
-    try {
-      const parsed = parseTmuxSessionIdentifier(sessionIdentifier);
-      const info = await this.getSessionInfo(parsed.session);
-      return info;
-    } catch (error) {
-      if (error instanceof TmuxSessionIdentifierError) {
-        logger.debug(`[TMUX] Invalid session identifier: ${error.message}`);
-      } else {
-        logger.debug('[TMUX] Error getting session info:', error);
-      }
-      return null;
-    }
-  }
-
-  /**
    * Kill a tmux window safely with proper error handling
    */
   async killWindow(sessionIdentifier: string): Promise<boolean> {
@@ -835,22 +631,5 @@ export class TmuxUtilities {
       }
       return false;
     }
-  }
-
-  /**
-   * List windows in a session
-   */
-  async listWindows(sessionName?: string): Promise<string[]> {
-    const targetSession = sessionName || this.sessionName;
-    const result = await this.executeTmuxCommand(['list-windows', '-t', targetSession, '-F', '#W']);
-
-    if (!result || result.returncode !== 0) {
-      return [];
-    }
-
-    return result.stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
   }
 }

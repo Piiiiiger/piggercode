@@ -1,5 +1,5 @@
 import * as React from 'react';
-import renderer, { act } from 'react-test-renderer';
+import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildBackendTargetKey } from '@piggercode/protocol';
 import {
@@ -48,8 +48,6 @@ type CliAvailabilityMockValue = Partial<{
     isDetecting: boolean;
     timestamp: number;
     available: { codex: boolean; claude: boolean };
-    login: any;
-    authStatus: any;
     resolvedPath: any;
     resolvedCommand: any;
     resolutionSource: any;
@@ -61,8 +59,6 @@ const cliAvailabilityDefaults = vi.hoisted(() => ({
     isDetecting: false,
     timestamp: 1,
     available: { codex: false, claude: true },
-    login: {} as any,
-    authStatus: {} as any,
     resolvedPath: {} as any,
     resolvedCommand: {} as any,
     resolutionSource: {} as any,
@@ -73,10 +69,6 @@ const cliAvailabilityState = vi.hoisted(() => ({
     value: {} as CliAvailabilityMockValue,
 }));
 
-const featureEnabledState = vi.hoisted(() => ({
-    sessionsDirect: false,
-}));
-const featureEnabledCalls = vi.hoisted(() => [] as Array<Readonly<{ featureId: string; scope: unknown }>>);
 const chromeSafeAreaInsetsState = vi.hoisted(() => ({
     value: { top: 0, bottom: 0, left: 0, right: 0 },
 }));
@@ -97,16 +89,11 @@ const preflightConfigOptionsByTargetKeyState = vi.hoisted(() => ({
 const profileCompatibilityState = vi.hoisted(() => ({
     isProfileCompatibleWithAgent: (((_profile: any, _agentId: string) => true) as (profile: any, agentId: string) => boolean),
     isProfileCompatibleWithBackendTarget: (((_profile: any, _target: any) => true) as (profile: any, target: any) => boolean),
-    isProfileCompatibleWithAnyAgent: (((_profile: any, _agentIds: readonly string[]) => true) as (profile: any, agentIds: readonly string[]) => boolean),
-    getProfileSupportedAgentIds: (((_profile: any) => [] as string[]) as (profile: any) => string[]),
 }));
 
 const testSettingsDefaults = vi.hoisted(() => ({
     recentMachinePaths: [] as Array<{ machineId: string; path: string }>,
     lastUsedAgent: 'codex',
-    lastUsedPermissionMode: 'default',
-    newSessionDefaultPersistenceModeV1: 'persisted' as 'persisted' | 'direct',
-    newSessionDefaultPersistenceModeByTargetKeyV1: {} as Record<string, 'persisted' | 'direct'>,
     useEnhancedSessionWizard: false,
     useProfiles: false,
     sessionDefaultPermissionModeByTargetKey: {},
@@ -127,7 +114,6 @@ const testSettingsDefaults = vi.hoisted(() => ({
     serverSelectionActiveTargetId: null,
     codexBackendMode: 'acp',
     installablesPolicyByMachineId: {},
-    sessionWindowsRemoteSessionLaunchMode: 'hidden' as 'hidden' | 'windows_terminal' | 'console',
     backendEnabledByTargetKey: {} as Record<string, boolean>,
     mcpServersSettingsV1: {
         v: 1,
@@ -461,10 +447,7 @@ vi.mock('@/utils/sessions/tempDataStore', () => ({
 }));
 
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: (featureId: string, scope?: unknown) => {
-        featureEnabledCalls.push({ featureId, scope });
-        return featureId === 'sessions.direct' ? featureEnabledState.sessionsDirect : false;
-    },
+    useFeatureEnabled: () => false,
 }));
 
 vi.mock('@/components/sessions/new/modules/automationFeatureGate', () => ({
@@ -480,12 +463,6 @@ vi.mock('@/sync/domains/server/serverRuntime', () => ({
     },
 }));
 
-vi.mock('@/components/sessions/new/modules/useNewSessionConnectedServices', () => ({
-    useNewSessionConnectedServices: () => ({
-        connectedServicesAuthChip: null,
-    }),
-}));
-
 
 vi.mock('@/components/sessions/new/hooks/newSessionModelModePolicy', () => ({
     resolveInitialNewSessionModelMode: () => 'default',
@@ -497,8 +474,6 @@ vi.mock('@/sync/domains/settings/settings', async (importOriginal) => {
     return {
         ...actual,
         settingsDefaults: testSettingsDefaults,
-        isProfileCompatibleWithAnyAgent: (profile: any, agentIds: readonly string[]) =>
-            profileCompatibilityState.isProfileCompatibleWithAnyAgent(profile, agentIds),
     };
 });
 
@@ -517,14 +492,10 @@ vi.mock('@/sync/domains/profiles/profileCompatibility', async (importOriginal) =
 vi.mock('@/sync/domains/profiles/profileUtils', () => ({
     getBuiltInProfile: () => null,
     DEFAULT_PROFILES: [],
-    getProfilePrimaryCli: () => null,
     isProfileEnabled: (profile: { id: string; defaultEnabled?: boolean }, profileEnabledById?: Record<string, boolean> | null) => {
         const override = profileEnabledById?.[profile.id];
         return typeof override === 'boolean' ? override : profile.defaultEnabled !== false;
     },
-    getProfileSupportedAgentIds: (profile: any) => profileCompatibilityState.getProfileSupportedAgentIds(profile),
-    isProfileCompatibleWithAnyAgent: (profile: any, agentIds: readonly string[]) =>
-        profileCompatibilityState.isProfileCompatibleWithAnyAgent(profile, agentIds),
 }));
 
 vi.mock('@/agents/runtime/cliWarnings', () => ({
@@ -541,7 +512,6 @@ vi.mock('@/hooks/ui/useKeyboardHeight', () => ({
 }));
 
 vi.mock('@/components/sessions/agentInput/inputMaxHeight', () => ({
-    computeNewSessionInputMaxHeight: () => 100,
 }));
 
 vi.mock('@/components/sessions/new/newSessionScreenStyles', () => ({
@@ -590,7 +560,6 @@ vi.mock('@/hooks/machine/useMachineEnvPresence', () => ({
 
 vi.mock('@/components/sessions/new/hooks/useSecretRequirementFlow', () => ({
     useSecretRequirementFlow: () => ({
-        suppressNextSecretAutoPromptKeyRef: { current: null },
         openSecretRequirementModal: vi.fn(),
         openSecretRequirementModalByKey: vi.fn(),
         selectedSecretIdByProfileIdByEnvVarName: {},
@@ -646,21 +615,15 @@ describe('useNewSessionScreenModel (installables)', () => {
         agentInputActionChipActionIdsState.value = [];
         settingsRuntimeState.current = settingsState;
         settingsState.useEnhancedSessionWizard = false;
-        settingsState.newSessionDefaultPersistenceModeV1 = 'persisted';
-        settingsState.newSessionDefaultPersistenceModeByTargetKeyV1 = {};
         settingsState.useProfiles = false;
         settingsState.profiles = [];
         settingsState.codexBackendMode = 'acp';
-        settingsState.sessionWindowsRemoteSessionLaunchMode = 'hidden';
         settingsState.lastUsedAgent = 'codex';
-        settingsState.lastUsedPermissionMode = 'default';
         settingsState.sessionDefaultPermissionModeByTargetKey = {};
         settingsState.backendEnabledByTargetKey = {};
         storageStore.getState().activateProfileScope(TEST_DRAFT_SCOPE);
         profileCompatibilityState.isProfileCompatibleWithAgent = () => true;
         profileCompatibilityState.isProfileCompatibleWithBackendTarget = () => true;
-        profileCompatibilityState.isProfileCompatibleWithAnyAgent = () => true;
-        profileCompatibilityState.getProfileSupportedAgentIds = () => [];
         persistedDraft.agentType = 'codex';
         persistedDraft.selectedProfileId = null;
         persistedDraft.selectedSecretId = null;
@@ -669,7 +632,6 @@ describe('useNewSessionScreenModel (installables)', () => {
         persistedDraft.acpSessionModeId = 'plan';
         persistedDraft.agentNewSessionOptionStateByAgentId = {};
         delete (persistedDraft as any).backendTarget;
-        delete (persistedDraft as any).transcriptStorage;
         enabledAgentIdsState.value = ['codex', 'claude'];
         cliAvailabilityState.value = {
             timestamp: 1,
@@ -693,8 +655,6 @@ describe('useNewSessionScreenModel (installables)', () => {
             },
         };
         pendingFireAndForget.length = 0;
-        featureEnabledState.sessionsDirect = false;
-        featureEnabledCalls.length = 0;
         preflightModelOptionsByTargetKeyState.value = {};
         preflightConfigOptionsByTargetKeyState.value = {};
         chromeSafeAreaInsetsState.value = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -718,15 +678,6 @@ describe('useNewSessionScreenModel (installables)', () => {
         expect(model?.simpleProps?.newSessionBottomPadding).toBe(8);
     });
 
-    it('reads sessions.direct in target-server spawn scope', async () => {
-        await renderNewSessionScreenModel();
-
-        expect(featureEnabledCalls).toContainEqual({
-            featureId: 'sessions.direct',
-            scope: { scopeKind: 'spawn', serverId: 's1' },
-        });
-    });
-
     it('triggers background codex-acp install even when codex CLI is not detected', async () => {
         settingsState.experiments = true;
 
@@ -743,6 +694,15 @@ describe('useNewSessionScreenModel (installables)', () => {
             expect.objectContaining({ id: 'dep.codex-acp', method: 'install' }),
             expect.anything(),
         );
+    });
+
+    it('shows Codex as unavailable without its program, however background runs connect', async () => {
+        const hook = await renderNewSessionScreenModel();
+        const muted = (id: string) => hook.getCurrent()?.simpleProps?.agentPickerOptions
+            ?.find((option: { id: string }) => option.id === id)?.muted;
+
+        expect(muted('agent:claude')).toBe(false);
+        expect(muted('agent:codex')).toBe(true);
     });
 
     it('falls back to default settings when settings are temporarily unavailable during startup', async () => {
@@ -916,8 +876,7 @@ describe('useNewSessionScreenModel (installables)', () => {
         expect(model?.simpleProps?.agentType).toBe('codex');
     });
 
-    it('uses per-agent permission defaults instead of the legacy last-used permission setting', async () => {
-        settingsState.lastUsedPermissionMode = 'yolo';
+    it('starts with the permission default of the agent', async () => {
         settingsState.sessionDefaultPermissionModeByTargetKey = {
             [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: 'read-only',
         };
@@ -951,7 +910,6 @@ describe('useNewSessionScreenModel (installables)', () => {
             updatedAt: 0,
             version: '1.0.0',
         }] as any;
-        profileCompatibilityState.isProfileCompatibleWithAnyAgent = () => true;
         profileCompatibilityState.isProfileCompatibleWithBackendTarget = (profile: any, target: any) =>
             profile?.compatibilityByTargetKey?.[buildBackendTargetKey(target)] ?? false;
         persistedDraft.agentType = 'codex';
@@ -959,11 +917,8 @@ describe('useNewSessionScreenModel (installables)', () => {
         enabledAgentIdsState.value = ['claude', 'codex'];
         cliAvailabilityState.value = {
             timestamp: 1,
-            available: { claude: true, codex: false },
-            authStatus: {
-                claude: { state: 'logged_out', checkedAt: 1 },
-            },
-        } as any;
+            available: { claude: false, codex: true },
+        };
 
         const hook = await renderNewSessionScreenModel();
         let model = hook.getCurrent();
@@ -982,83 +937,6 @@ describe('useNewSessionScreenModel (installables)', () => {
         expect(model?.wizardProps?.profiles.selectedProfileId).toBe('profile-1');
         expect(model?.wizardProps?.agent.agentType).toBe('codex');
         expect(model?.wizardProps?.agent.agentLabel).toBe('agentInput.agent.codex');
-    });
-
-    it('shows a Windows session-mode chip on Windows machines through the canonical control and shared options popover', async () => {
-        machineState.value = [
-            {
-                id: 'machine-1',
-                metadata: {
-                    displayName: 'Machine One',
-                    host: 'one',
-                    homeDir: '/home/one',
-                    platform: 'win32',
-                    windowsRemoteSessionLaunchMode: 'console',
-                },
-            },
-        ];
-        settingsState.sessionWindowsRemoteSessionLaunchMode = 'hidden';
-        machineCapabilitiesResultsState.value = {
-            ...machineCapabilitiesResultsState.value,
-            'tool.windowsTerminal': {
-                ok: true as const,
-                checkedAt: Date.now(),
-                data: {
-                    available: true,
-                    resolvedPath: 'C:\\Program Files\\WindowsApps\\wt.exe',
-                },
-            },
-        };
-
-        const hook = await renderNewSessionScreenModel();
-        let model = hook.getCurrent();
-
-        let chips = model?.simpleProps?.agentInputExtraActionChips ?? [];
-        const windowsChip = chips.find((chip: { key: string }) => chip.key === 'new-session-windows-remote-session-launch-mode');
-        expect(windowsChip).toBeTruthy();
-        expect(windowsChip?.controlId).toBe('windowsRemoteSessionMode');
-        expect(windowsChip?.collapsedOptionsPopover).toEqual(expect.objectContaining({
-            title: 'machine.windows.remoteSessionModeTitle',
-            selectedOptionId: 'console',
-        }));
-
-        const chipScreen = await renderScreen(windowsChip.render({
-                chipStyle: () => null,
-                iconColor: '#000',
-                showLabel: true,
-                textStyle: {},
-                countTextStyle: {},
-                popoverAnchorRef: { current: null },
-            }));
-        expect(chipScreen.getTextContent()).toContain('windowsRemoteSessionLaunchMode.shortConsole');
-
-        // RV-1 (F1): the windows-mode chip routes mutations through per-option
-        // SelectionListOption.onSelect callbacks; the descriptor-level onSelect
-        // is a documented close-only no-op for `presentation: 'list'` chips.
-        const windowsSection = windowsChip.collapsedOptionsPopover?.rootStep?.sections?.[0];
-        const windowsOptions = windowsSection && windowsSection.kind === 'static' ? windowsSection.options : [];
-        const hiddenOption = windowsOptions.find((option: { id: string }) => option.id === 'hidden') as
-            (typeof windowsOptions[number] & { onSelect?: () => void });
-        await invokeHookAction(() => hiddenOption.onSelect?.());
-
-        model = hook.getCurrent();
-
-        chips = model?.simpleProps?.agentInputExtraActionChips ?? [];
-        const updatedChip = chips.find((chip: { key: string }) => chip.key === 'new-session-windows-remote-session-launch-mode');
-        expect(updatedChip).toBeTruthy();
-        expect(updatedChip?.collapsedOptionsPopover).toEqual(expect.objectContaining({
-            selectedOptionId: 'hidden',
-        }));
-
-        const updatedChipScreen = await renderScreen(updatedChip.render({
-                chipStyle: () => null,
-                iconColor: '#000',
-                showLabel: true,
-                textStyle: {},
-                countTextStyle: {},
-                popoverAnchorRef: { current: null },
-            }));
-        expect(updatedChipScreen.getTextContent()).toContain('windowsRemoteSessionLaunchMode.shortHidden');
     });
 
     /**

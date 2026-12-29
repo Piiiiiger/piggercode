@@ -20,14 +20,11 @@ import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { getDisplayName, getAvatarUrl, getBio } from '@/sync/domains/profiles/profile';
 import { Avatar } from '@/components/ui/avatar/Avatar';
 import { t } from '@/text';
-import { canRequestReview } from '@/utils/system/requestReview';
 import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromConnectedServiceId } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useScannedAuthUrlProcessor } from '@/hooks/auth/useScannedAuthUrlProcessor';
-import type { FeatureId } from '@piggercode/protocol';
-import { getFeatureBuildPolicyDecision } from '@/sync/domains/features/featureBuildPolicy';
 import { isRunningOnMac } from '@/utils/platform/platform';
 import { isWebMobileLikeQrScannerHost } from '@/utils/platform/webMobileHeuristics';
 import { navigateWithBlurOnWeb } from '@/utils/platform/navigateWithBlurOnWeb';
@@ -59,10 +56,7 @@ export const SettingsView = React.memo(function SettingsView() {
     const mcpServersEnabled = useFeatureEnabled('mcp.servers');
     const petsCompanionEnabled = useFeatureEnabled('pets.companion');
     const petsSyncEnabled = useFeatureEnabled('pets.sync');
-    const showChangelog = getFeatureBuildPolicyDecision('app.ui.changelog' as const satisfies FeatureId) !== 'deny';
-    const [showRateUs, setShowRateUs] = React.useState(false);
     const useProfiles = useSetting('useProfiles');
-    const terminalUseTmux = useSetting('sessionUseTmux');
     const profile = useProfile();
     const displayName = getDisplayName(profile);
     const avatarUrl = getAvatarUrl(profile);
@@ -121,28 +115,6 @@ export const SettingsView = React.memo(function SettingsView() {
             cancelStageTimer?.();
         };
     }, [belowFoldSettingsStage]);
-
-    React.useEffect(() => {
-        let cancelled = false;
-
-        const refreshRateUsAvailability = async () => {
-            let available = false;
-            try {
-                available = await canRequestReview();
-            } catch {
-                available = false;
-            }
-            if (!cancelled) {
-                setShowRateUs(available);
-            }
-        };
-
-        void refreshRateUsAvailability();
-
-        return () => {
-            cancelled = true;
-        };
-    }, []);
 
     // Use the multi-click hook for version clicks
     const handleVersionClick = useMultiClick(() => {
@@ -370,16 +342,6 @@ export const SettingsView = React.memo(function SettingsView() {
                 </>
             )}
 
-            {/* Social */}
-            {/* <ItemGroup title={t('settings.social')}>
-                <Item
-                    title={t('navigation.friends')}
-                    subtitle={t('friends.manageFriends')}
-                    icon={<Icon name="users" size={29} color={theme.colors.accent.blue} />}
-                    onPress={() => router.push('/friends')}
-                />
-            </ItemGroup> */}
-
             {/* Profile & Account */}
             {profileAndAccountSection}
 
@@ -396,11 +358,8 @@ export const SettingsView = React.memo(function SettingsView() {
                     mcpServersEnabled={mcpServersEnabled}
                     memorySearchEnabled={memorySearchEnabled}
                     router={router}
-                    showChangelog={showChangelog}
-                    showRateUs={showRateUs}
                     sourceControlEnabled={sourceControlEnabled}
                     stage={belowFoldSettingsStage}
-                    terminalUseTmux={terminalUseTmux}
                     theme={theme}
                     useProfiles={useProfiles}
                 />

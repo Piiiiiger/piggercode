@@ -61,13 +61,3 @@ export function readIntFlagValue(
   }
   return parsed;
 }
-
-export function readJsonFlagValue(argv: readonly string[], flag: string): unknown | null {
-  const raw = readFlagValue(argv, flag);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}

@@ -28,6 +28,8 @@ export const AGY_LOGIN_LINK_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_LINK';
 export const AGY_LOGIN_UID_ENV_VAR = 'PIGGERCODE_AGY_LOGIN_UID';
 /** Tells agy to read and write its OAuth token file directly instead of probing or using a desktop D-Bus keyring. */
 export const AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
+/** What makes agy leave the login it is signed in to: its token goes to another address, or a gateway or the computer's own Google identity takes its place. */
+const AGY_LOGIN_ROUTE_ENV_VARS = ['CLOUD_CODE_URL', 'AGY_LLM_GATEWAY_URL', 'AGY_ADC_AUTH'] as const;
 
 function buildNamespaceScript(stripPwd: boolean): string {
   const unsetVars = stripPwd
@@ -61,8 +63,9 @@ export function wrapAgyLaunchInLoginNamespace(params: Readonly<{
 
 /**
  * agy's command and environment on a login, for everything that runs there as a session does. The default login runs
- * as it is; another one in the namespace above, with its token in the file instead of a desktop keyring, and only
- * while the folder still is the login named by `linkPath` and `entry`.
+ * as it is, with whatever the user has set for agy on this computer; another one in the namespace above, with its token
+ * in the file instead of a desktop keyring, with nothing that leads agy away from that login, and only while the folder
+ * still is the login named by `linkPath` and `entry`.
  */
 export function agyCommandOnLogin(params: Readonly<{
   /** The login's own folder; null for the default login. */
@@ -81,6 +84,7 @@ export function agyCommandOnLogin(params: Readonly<{
   if (!params.accountHomeDir) return { cli: params.cli, env };
   env[AGY_FORCE_FILE_TOKEN_STORAGE_ENV_VAR] = '1';
   delete env.DBUS_SESSION_BUS_ADDRESS;
+  for (const name of AGY_LOGIN_ROUTE_ENV_VARS) delete env[name];
   if (params.linkPath) env[AGY_LOGIN_LINK_ENV_VAR] = params.linkPath;
   if (params.entry) env[AGY_LOGIN_UID_ENV_VAR] = params.entry;
   return {
@@ -119,8 +123,9 @@ export type AgyNamespaceSupport = Readonly<{ ok: true } | { ok: false; reason: s
 
 /**
  * Whether this machine lets agy run in the namespace above (a kernel can turn off unprivileged user
- * namespaces; `unshare`, `mount` and `setpriv` can be missing). Asked once per process: it is a property of
- * the machine, and a failure names its cause so the login is excluded with a reason, not silently skipped.
+ * namespaces; `unshare`, `mount` and `setpriv` can be missing). A yes holds for the process. A no is asked again
+ * next time, because the person can lift the limit meanwhile; it names its cause, so the login is excluded with a
+ * reason, not silently skipped.
  */
 export function createAgyNamespaceSupportCheck(params: Readonly<{
   platform?: NodeJS.Platform;
@@ -130,8 +135,7 @@ export function createAgyNamespaceSupportCheck(params: Readonly<{
   const run = params.run ?? (async (command, args) => {
     await execFileAsync(command, [...args], { timeout: AGY_NAMESPACE_CHECK_TIMEOUT_MS });
   });
-  let result: Promise<AgyNamespaceSupport> | null = null;
-  return () => (result ??= (async (): Promise<AgyNamespaceSupport> => {
+  const ask = async (): Promise<AgyNamespaceSupport> => {
     if (platform !== 'linux') return { ok: false, reason: 'agy logins other than the default one need Linux' };
     try {
       await run('unshare', [...UNSHARE_ARGS, 'setpriv', '--ambient-caps=-all', '--inh-caps=-all', 'true']);
@@ -139,5 +143,10 @@ export function createAgyNamespaceSupportCheck(params: Readonly<{
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
-  })());
+  };
+  let asked: Promise<AgyNamespaceSupport> | null = null;
+  return () => (asked ??= ask().then((answer) => {
+    if (!answer.ok) asked = null;
+    return answer;
+  }));
 }

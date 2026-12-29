@@ -10,13 +10,7 @@
 
 import chalk from 'chalk';
 
-import { cleanRelayRuntimeVersion } from '@/ui/format/styles';
-
-import { authSignInCommand } from '../authSignInCommand';
-
 import type {
-  AuthExpiredForActiveProfile,
-  AuthMissingForProfile,
   AutomaticStartupDuplicateDefaultFollowing,
   AutomaticStartupDuplicatePinnedSameServer,
   AutomaticStartupEntry,
@@ -32,21 +26,21 @@ import type {
   ChannelSwitchRecommended,
   CliSelfUpdateAvailable,
   LocalRelayLaneMissing,
-  LocalRelayOffChannelLeftovers,
   LocalRelayVersionStale,
   MachineNotRegisteredForProfile,
   MultiStackDetectedInformational,
-  NoActiveStackYet,
   OrphanDaemonOnOtherChannel,
   RepairFinding,
   RunningDaemonCliMismatch,
   RunningDaemonDuplicateProfile,
   ServerProfileMissing,
 } from '@/diagnostics/doctorRepair';
-import { cmd as presentationCmd } from '@piggercode/cli-common/output';
-import { BUILTIN_RELAY } from '@/server/builtinRelay';
+import { describeMissingRelayConnection } from '@/daemon/relayConnection';
+import { NO_RELAY_YET, relaySetupSteps } from '@/server/builtinRelay';
 
 export const CLEAN_STATE_HEADER = '✓ Your PiggerCode installation looks good.';
+export const CONNECTION_UNKNOWN_HEADER = 'Nothing to repair, but the background service did not say whether it is connected to the relay.';
+export const NO_SERVICE_ANSWER_HEADER = 'Nothing to repair, but no background service answered for this relay.';
 export const MISMATCHED_STATE_HEADER = chalk.yellow.bold('Your PiggerCode setup might need some attention:');
 
 /**
@@ -58,9 +52,9 @@ export function findingHeadline(finding: RepairFinding): string {
     case 'channel_switch_recommended':
       return `You\u2019re currently on ${finding.fromStack.releaseChannel}; you just installed the ${finding.toChannel} CLI`;
     case 'no_active_stack_yet':
-      return 'No active PiggerCode stack yet — start one to begin using PiggerCode';
+      return 'The background service is not installed on this computer';
     case 'no_servers_configured':
-      return 'No server profiles are configured';
+      return NO_RELAY_YET;
     case 'server_profile_missing':
       return `No server profile matches “${finding.serverId}”`;
     case 'auth_missing_for_profile':
@@ -69,8 +63,6 @@ export function findingHeadline(finding: RepairFinding): string {
       return `Your session on \u201C${finding.serverName}\u201D has expired`;
     case 'machine_not_registered_for_profile':
       return `This machine isn\u2019t registered with \u201C${finding.serverName}\u201D yet`;
-    case 'dev_on_hosted_cloud_informational':
-      return 'Dev CLI + hosted cloud — dev features may not be available';
     case 'multi_stack_detected_informational':
       return 'Multiple PiggerCode stacks running on this machine';
     case 'cli_self_update_available':
@@ -97,6 +89,8 @@ export function findingHeadline(finding: RepairFinding): string {
       return `Your ${finding.entry.releaseChannel} background service is configured but not running`;
     case 'background_service_crash_looping':
       return `Your ${finding.entry.releaseChannel} background service is crash-looping (${finding.runs} failed starts)`;
+    case 'background_service_not_connected':
+      return `Your background service ${describeMissingRelayConnection(finding.problem)}`;
     case 'orphan_daemon_on_other_channel': {
       const channel = finding.daemon.startedWithReleaseChannel ?? 'unknown';
       const version = finding.daemon.startedWithCliVersion ?? '';
@@ -148,7 +142,6 @@ export function findingHeadline(finding: RepairFinding): string {
 function severityForFinding(finding: RepairFinding): 'action' | 'info' {
   switch (finding.kind) {
     case 'automatic_startup_foreign_home':
-    case 'dev_on_hosted_cloud_informational':
     case 'multi_stack_detected_informational':
     case 'orphan_daemon_on_other_channel':
     case 'local_relay_off_channel_leftovers':
@@ -178,6 +171,7 @@ function findingDetailLine(finding: RepairFinding): string | null {
       return `${finding.fromStack.releaseChannel} → ${finding.toChannel}`;
     case 'no_active_stack_yet':
     case 'no_servers_configured':
+    case 'background_service_not_connected':
       return null;
     case 'server_profile_missing':
       return finding.serverId;
@@ -185,8 +179,6 @@ function findingDetailLine(finding: RepairFinding): string | null {
     case 'auth_expired_for_active_profile':
     case 'machine_not_registered_for_profile':
       return `${finding.serverName} · ${finding.serverUrl}`;
-    case 'dev_on_hosted_cloud_informational':
-      return 'dev CLI · api.happier.dev';
     case 'multi_stack_detected_informational':
       return finding.stacks.map((s) => s.releaseChannel).join(' · ');
     case 'cli_self_update_available':
@@ -277,13 +269,6 @@ export const SECTION_CURRENT_CLI = 'Current CLI';
 export const SECTION_BACKGROUND_SERVICES = 'Background services';
 export const SECTION_LOCAL_RELAYS = 'Local relays';
 
-// Kept as legacy aliases for a short deprecation period — do not use in new code.
-export const SECTION_AUTOMATIC_STARTUP = SECTION_BACKGROUND_SERVICES;
-export const SECTION_CURRENTLY_RUNNING = SECTION_BACKGROUND_SERVICES;
-
-export const AUTOMATIC_STARTUP_NOT_ENABLED = 'not enabled';
-export const RUNNING_WORD = 'running';
-export const STOPPED_WORD = 'stopped';
 export const MATCHES_THIS_CLI = 'matches this CLI';
 export const CONFIGURED_NOT_RUNNING = 'configured (not currently running)';
 export const HEALTHY_WORD = 'healthy';
@@ -291,41 +276,7 @@ export const UNHEALTHY_WORD = 'unhealthy';
 
 // ─────── End-of-run recaps ───────
 
-export function recapNothingToDo(invoker: string = 'piggercode'): string {
-  return `All done. \`${invoker} doctor repair\` is always safe to re-run.`;
-}
-
-export function recapAppliedSome(applied: number, total: number, invoker: string = 'piggercode'): string {
-  return `Applied ${applied} of ${total} actions. Re-run \`${invoker} doctor repair\` to retry the rest.`;
-}
-
-export function recapAppliedAll(applied: number): string {
-  return `Applied ${applied} action${applied === 1 ? '' : 's'}.`;
-}
-
 // ─────── Success confirmations ───────
-
-export function confirmAutomaticStartupSwitched(target: string, version: string): string {
-  return ` ✓ Automatic startup switched to ${target} • ${version}.`;
-}
-export function confirmBackgroundServiceRestarted(): string {
-  return ' ✓ Background service restarted.';
-}
-export function confirmDaemonRestarted(pid: number | null): string {
-  return pid ? ` ✓ Daemon restarted (pid ${pid}).` : ' ✓ Daemon restarted.';
-}
-export function confirmDaemonStopped(pid: number): string {
-  return ` ✓ Stopped duplicate daemon (pid ${pid}).`;
-}
-export function confirmAutomaticStartupInstalled(target: string): string {
-  return ` ✓ Automatic startup enabled for the ${target} channel.`;
-}
-export function confirmLocalRelayInstalled(channel: string, url: string): string {
-  return ` ✓ ${channel[0].toUpperCase()}${channel.slice(1)} relay installed at ${url}.`;
-}
-export function confirmLocalRelayUpdated(channel: string, version: string): string {
-  return ` ✓ ${channel[0].toUpperCase()}${channel.slice(1)} relay updated to ${version}.`;
-}
 
 // ─────── Per-finding prompt copy ───────
 //
@@ -704,9 +655,10 @@ export function copyForFinding(finding: RepairFinding, cli: Readonly<{ releaseCh
     case 'auth_missing_for_profile':
     case 'auth_expired_for_active_profile':
     case 'machine_not_registered_for_profile':
-    case 'dev_on_hosted_cloud_informational':
     case 'multi_stack_detected_informational':
       return null;                 // manual guidance — handled separately
+    case 'background_service_not_connected':
+      return null;                 // nothing to run — the Background services section says what helps
     case 'cli_self_update_available':
       return copyCliSelfUpdateAvailable(finding);
     case 'automatic_startup_foreign_home':
@@ -758,7 +710,7 @@ export type ChannelSwitchChoice = 'switch' | 'keep' | 'replace' | 'parallel';
  * as-is.
  *
  * We show an account/session warning only when the active server will actually
- * change (e.g. going from a self-hosted preview server to hosted cloud).
+ * change.
  */
 export function copyChannelSwitchRecommended(finding: ChannelSwitchRecommended): Readonly<{
   body: readonly string[];
@@ -776,8 +728,6 @@ export function copyChannelSwitchRecommended(finding: ChannelSwitchRecommended):
     body.push(`  • ${fromStack.releaseChannel} daemon (pid ${fromStack.runningDaemon.pid}) \u2192 ${url}`);
     if (fromStack.localRelay) {
       body.push(`  • local ${fromStack.releaseChannel} relay`);
-    } else if (fromStack.isHostedCloudActive) {
-      body.push(`  • no local relay (using hosted cloud)`);
     }
     body.push(`  • daemon CLI version: ${daemonVer}`);
   } else if (fromStack.automaticStartup) {
@@ -806,25 +756,12 @@ export function copyChannelSwitchRecommended(finding: ChannelSwitchRecommended):
 
 // ─── Manual-guidance copy for findings that print instructions instead of prompting ───
 
-export function copyNoActiveStackYet(finding: NoActiveStackYet, invoker: string = 'piggercode'): readonly string[] {
-  return [
-    `You just installed the ${finding.releaseChannel} CLI but no daemon is running yet.`,
-    '',
-    'Start the daemon when you\u2019re ready with:',
-    `  ${invoker} daemon start`,
-  ];
+export function copyNoActiveStackYet(invoker: string = 'piggercode'): readonly string[] {
+  return [`Sessions run through it. Install it: ${invoker} service install`];
 }
 
 export function copyNoServersConfigured(invoker: string = 'piggercode'): readonly string[] {
-  return [
-    'You need at least one server profile to connect to.',
-    '',
-    `Sign in to the built-in relay (${BUILTIN_RELAY.name}) with:`,
-    `  ${authSignInCommand(invoker)}`,
-    '',
-    'Or connect to a self-hosted server with:',
-    `  ${invoker} server add <url>`,
-  ];
+  return relaySetupSteps(invoker);
 }
 
 /**
@@ -847,33 +784,10 @@ export function copyServerProfileMissing(_finding: ServerProfileMissing, invoker
   ];
 }
 
-export function copyAuthMissingForProfile(finding: AuthMissingForProfile, invoker: string = 'piggercode'): readonly string[] {
-  return [
-    'Sign in with:',
-    `  ${authSignInCommand(invoker, finding.serverId)}`,
-  ];
-}
-
-export function copyAuthExpiredForActiveProfile(_finding: AuthExpiredForActiveProfile, invoker: string = 'piggercode'): readonly string[] {
-  return [
-    'Sign in again with:',
-    `  ${authSignInCommand(invoker)}`,
-  ];
-}
-
 export function copyMachineNotRegisteredForProfile(_finding: MachineNotRegisteredForProfile, invoker: string = 'piggercode'): readonly string[] {
   return [
     'Starting the daemon will register it:',
     `  ${invoker} daemon start`,
-  ];
-}
-
-export function copyDevOnHostedCloudInformational(invoker: string = 'piggercode'): readonly string[] {
-  return [
-    'Dev-channel features work best with a local dev relay; hosted cloud runs stable only.',
-    '',
-    'Install a local dev relay with:',
-    `  ${invoker} relay host install --channel dev --yes`,
   ];
 }
 
@@ -910,25 +824,6 @@ export function copyOrphanDaemonOnOtherChannel(finding: OrphanDaemonOnOtherChann
   return [
     chalk.gray(`Use \`h${channel}\` to work with it.`),
   ];
-}
-
-export function copyLocalRelayOffChannelLeftovers(
-  finding: LocalRelayOffChannelLeftovers,
-  invoker: string = 'piggercode',
-): readonly string[] {
-  // Compact informational. One line per leftover relay + one line for the
-  // remove-command hint. All muted \u2014 these are FYI, not action items. The
-  // header (gray bullet + title) is rendered by `formatFindingHeader()`.
-  const mute = (s: string) => chalk.gray(s);
-  const cmd = (s: string) => presentationCmd(s);
-  const lines: string[] = [];
-  for (const e of finding.leftovers) {
-    const version = cleanRelayRuntimeVersion(e.version);
-    const url = e.relayUrl ?? 'unknown URL';
-    lines.push(mute(`\u2022 ${e.releaseChannel} local relay \u00b7 ${version} \u00b7 ${url}`));
-  }
-  lines.push(mute(`remove any: ${cmd(`${invoker} relay host uninstall --channel <stable|preview|dev>`)}`));
-  return lines;
 }
 
 export function copyBackgroundServiceCrashLooping(

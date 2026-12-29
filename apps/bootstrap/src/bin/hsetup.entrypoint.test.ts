@@ -3,6 +3,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+// Newer Node versions report the `register()` of tsx and of the loader below as deprecated on stderr.
+const NODE_ARGS = ['--no-deprecation', '--import', 'tsx'];
+
 describe('hsetup executable entrypoint', () => {
   it.each(['embedded', 'escaped-source'] as const)('dispatches a task from the %s main entrypoint', (entrypointKind) => {
     // Bun's executable owns main-module identity, while argv[1] names the embedded executable.
@@ -11,7 +14,7 @@ describe('hsetup executable entrypoint', () => {
     const registerLoader = `import { register } from 'node:module'; register(${JSON.stringify(loader.href)});`;
     const entrypoint = fileURLToPath(new URL('./hsetup.ts', import.meta.url));
     const result = spawnSync(process.execPath, [
-      '--import', 'tsx', '--import', `data:text/javascript,${encodeURIComponent(registerLoader)}`, entrypoint, 'system-tasks', 'run',
+      ...NODE_ARGS, '--import', `data:text/javascript,${encodeURIComponent(registerLoader)}`, entrypoint, 'system-tasks', 'run',
     ], {
       encoding: 'utf8',
       env: { ...process.env, HSETUP_ENTRYPOINT_TEST_KIND: entrypointKind },
@@ -27,7 +30,7 @@ describe('hsetup executable entrypoint', () => {
   it('can be imported without dispatching a task', () => {
     const entrypoint = pathToFileURL(fileURLToPath(new URL('./hsetup.ts', import.meta.url))).href;
     const result = spawnSync(process.execPath, [
-      '--import', 'tsx', '--input-type=module', '-e', `await import(${JSON.stringify(entrypoint)}); console.log('imported');`,
+      ...NODE_ARGS, '--input-type=module', '-e', `await import(${JSON.stringify(entrypoint)}); console.log('imported');`,
     ], { encoding: 'utf8' });
 
     expect(result.error).toBeUndefined();

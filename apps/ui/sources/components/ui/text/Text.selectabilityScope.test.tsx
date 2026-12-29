@@ -48,30 +48,6 @@ describe('Text (selectability scope)', () => {
     expect(rnText.props.selectable).toBe(false);
   });
 
-  it('defaults to selectable within a selectability scope', async () => {
-    const { Text, TextSelectabilityScope } = await import('./Text');
-
-    const screen = await renderScreen(
-      <TextSelectabilityScope selectable>
-        <Text>hello</Text>
-      </TextSelectabilityScope>,
-    );
-    const rnText = screen.findByType('RNText' as any);
-    expect(rnText.props.selectable).toBe(true);
-  });
-
-  it('respects an explicit selectable={false} even within a scope', async () => {
-    const { Text, TextSelectabilityScope } = await import('./Text');
-
-    const screen = await renderScreen(
-      <TextSelectabilityScope selectable>
-        <Text selectable={false}>hello</Text>
-      </TextSelectabilityScope>,
-    );
-    const rnText = screen.findByType('RNText' as any);
-    expect(rnText.props.selectable).toBe(false);
-  });
-
   it('does not apply the web input outline reset to plain text nodes', async () => {
     const { Text } = await import('./Text');
 

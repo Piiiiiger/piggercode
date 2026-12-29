@@ -2,7 +2,6 @@ import { concatBytes } from "../formats/bytes";
 import { decodeUTF8, encodeUTF8 } from "../formats/text";
 import { deriveSecretKeyTreeChild } from "../crypto/deriveKey";
 import * as crypto from 'crypto';
-import * as tweetnacl from 'tweetnacl';
 import { hmac_sha512 } from "../crypto/hmac_sha512";
 import type { Bytes } from "../../types";
 
@@ -21,26 +20,12 @@ export class KeyTree {
     // Subtree
     //
 
-    subtree(path: string[]): KeyTree {
-        const key = this.#deriveSubtreeKey(path);
-        return new KeyTree(key);
-    }
-
     //
     // Derive keys
     //
 
     deriveSymmetricKey(path: string[]): Bytes {
         return this.#deriveKey('aes256', [...path]);
-    }
-
-    deriveCurve25519Key(path: string[]): { secret: Bytes, public: Bytes } {
-        const seed = this.#deriveKey('nacl', path);
-        const keypair = tweetnacl.box.keyPair.fromSecretKey(seed);
-        return {
-            secret: Uint8Array.from(keypair.secretKey),
-            public: Uint8Array.from(keypair.publicKey)
-        };
     }
 
     //
@@ -109,26 +94,6 @@ export class KeyTree {
                 state = ch.chainCode;
             } else {
                 return ch.key;
-            }
-        }
-    }
-
-    #deriveSubtreeKey(path: string[]): Bytes {
-        for (let p of path) {
-            if (p.startsWith('#')) {
-                throw new Error('Path element cannot start with #');
-            }
-        }
-        let remaining = [...path];
-        let state = this.#master;
-        while (true) {
-            let index = remaining[0];
-            remaining = remaining.slice(1);
-            let ch = deriveSecretKeyTreeChild(state, index);
-            if (remaining.length > 0) {
-                state = ch.chainCode;
-            } else {
-                return ch.chainCode;
             }
         }
     }

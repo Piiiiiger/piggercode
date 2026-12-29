@@ -25,7 +25,7 @@ import {
   type ClientEncryptionRequirement,
 } from '@piggercode/protocol'
 import packageJson from '../package.json'
-import { BUILTIN_RELAY } from '@/server/builtinRelay'
+import { BUILTIN_RELAY, withNamedBuiltinRelay } from '@/server/builtinRelay'
 import type { PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings'
 
 export const DEFAULT_MCP_TOOL_CALL_TIMEOUT_MS = 100_000_000;
@@ -228,7 +228,6 @@ class Configuration {
   public readonly workspaceReplicationBlobPackMaxSingleBlobBytes: number
   public readonly currentCliVersion: string
 
-  public readonly isExperimentalEnabled: boolean
   public readonly disableCaffeinate: boolean
   public readonly socketForceWebsocketOnly: boolean
   public readonly socketIoTransports: string[]
@@ -258,16 +257,12 @@ class Configuration {
   public readonly transcriptRecoveryMaxConcurrent: number
   public readonly transcriptRecoveryErrorLogThrottleMs: number
 
-  // Startup transcript catch-up (avoids missing early prompts; prevents replaying entire history into the agent queue).
-  public readonly startupTranscriptCatchUpSeqRewind: number
-
   public readonly claudeUnifiedTerminalHostActionTimeoutMs: number
 
   // Permission-request push notifications (best-effort; bounded retries).
   public readonly permissionRequestPushRetryDelaysMs: readonly number[]
   public readonly permissionRequestPushRetryMaxMs: number
   public readonly permissionRequestPushDedupeMaxEntries: number
-  public readonly readyNotificationAssistantTextMaxChars: number
 
   // Execution runs and ephemeral tasks (session-process budgets).
   public readonly executionRunsMaxConcurrentPerSession: number | null
@@ -297,10 +292,6 @@ class Configuration {
     // Check if we're running as daemon based on process args
     const { args } = parseRuntimeContextPrefixArgs(readCliProcessArgs())
     this.isDaemonProcess = isDaemonProcessArgv(args)
-    normalizeDaemonProcessInheritedEnv({
-      env: process.env,
-      isDaemonProcess: this.isDaemonProcess,
-    })
     this.publicReleaseRing = resolveManagedCliReleaseChannelSync({ processEnv: process.env, argv: process.argv }).ringId
 
     // Directory configuration - Priority: PIGGERCODE_HOME_DIR env > default home dir
@@ -483,7 +474,6 @@ class Configuration {
       { min: 1, max: 4 * 1024 * 1024 * 1024, default: 1024 * 1024 * 1024 },
     );
 
-    this.isExperimentalEnabled = ['true', '1', 'yes'].includes(process.env.PIGGERCODE_EXPERIMENTAL?.toLowerCase() || '');
     this.disableCaffeinate = ['true', '1', 'yes'].includes(process.env.PIGGERCODE_DISABLE_CAFFEINATE?.toLowerCase() || '');
     const forceWebsocketRaw = (process.env.PIGGERCODE_SOCKET_FORCE_WEBSOCKET ?? '').toString().trim().toLowerCase();
     this.socketForceWebsocketOnly = ['true', '1', 'yes', 'on'].includes(forceWebsocketRaw);
@@ -577,10 +567,6 @@ class Configuration {
       'PIGGERCODE_PERMISSION_REQUEST_PUSH_DEDUPE_MAX',
       { min: 0, max: 50_000, default: 2_000 },
     );
-    this.readyNotificationAssistantTextMaxChars = resolveIntEnvWithBounds(
-      'PIGGERCODE_READY_NOTIFICATION_ASSISTANT_TEXT_MAX_CHARS',
-      { min: 1, max: 10_000, default: 4_096 },
-    );
 
     this.transcriptLookupRequestTimeoutMs = resolveIntEnvWithBounds(
       'PIGGERCODE_TRANSCRIPT_LOOKUP_REQUEST_TIMEOUT_MS',
@@ -627,11 +613,6 @@ class Configuration {
     this.transcriptRecoveryErrorLogThrottleMs = resolveIntEnvWithBounds(
       'PIGGERCODE_TRANSCRIPT_RECOVERY_ERROR_LOG_THROTTLE_MS',
       { min: 0, default: 5_000 },
-    );
-
-    this.startupTranscriptCatchUpSeqRewind = resolveIntEnvWithBounds(
-      'PIGGERCODE_STARTUP_TRANSCRIPT_CATCH_UP_SEQ_REWIND',
-      { min: 0, default: 1, max: 1000 },
     );
 
     this.claudeUnifiedTerminalHostActionTimeoutMs = resolveIntEnvWithBounds(
@@ -840,12 +821,12 @@ function readActiveServerFromSettingsFile(path: string): PersistedServerSettings
               ? localServerUrlRaw
               : (legacyPublicServerUrl && legacyPublicServerUrl !== serverUrlRaw && isLocalishServerUrl(serverUrlRaw) ? serverUrlRaw : '');
 
-          servers[sid] = {
+          servers[sid] = withNamedBuiltinRelay({
             id: sid,
             serverUrl,
         ...(localServerUrl ? { localServerUrl } : {}),
         webappUrl,
-      };
+      });
     }
     if (!servers[activeServerId]) return null;
     return { activeServerId, servers };
@@ -865,26 +846,6 @@ function safeCreateComparableServerUrlKey(url: string | null | undefined): strin
     return createServerUrlComparableKey(value);
   } catch {
     return '';
-  }
-}
-
-function normalizeDaemonProcessInheritedEnv(params: Readonly<{
-  env: NodeJS.ProcessEnv;
-  isDaemonProcess: boolean;
-}>): void {
-  if (!params.isDaemonProcess) return;
-
-  const hasStackContext =
-    Boolean(String(params.env.PIGGERCODE_STACK_STACK ?? '').trim()) ||
-    Boolean(String(params.env.PIGGERCODE_STACK_ENV_FILE ?? '').trim()) ||
-    Boolean(String(params.env.PIGGERCODE_STACK_REPO_DIR ?? '').trim());
-  if (hasStackContext) {
-    params.env.PIGGERCODE_STACK_PROCESS_KIND = 'daemon';
-    return;
-  }
-
-  if (String(params.env.PIGGERCODE_STACK_PROCESS_KIND ?? '').trim() === 'session') {
-    delete params.env.PIGGERCODE_STACK_PROCESS_KIND;
   }
 }
 

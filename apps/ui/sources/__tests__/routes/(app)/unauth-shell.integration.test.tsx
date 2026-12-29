@@ -146,8 +146,6 @@ vi.mock('@/assets/images/logotype-light.png', () => ({ default: 'logotype-light.
 vi.mock('@/agents/registry/AgentIcon', () => ({
     AgentIcon: (props: Record<string, unknown>) => React.createElement('AgentIcon', props),
 }));
-
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({ HomeHeaderNotAuth: () => null }));
 vi.mock('@/components/navigation/shell/MainView', () => ({ MainView: () => null }));
 
 vi.mock('@/modal', async () => {
@@ -328,12 +326,6 @@ vi.mock('@/encryption/libsodium.lib', () => ({
             privateKey: new Uint8Array([2]),
         }),
     },
-}));
-
-vi.mock('@/track', () => ({
-    tracking: null,
-    trackAccountCreated: vi.fn(),
-    trackAccountRestored: vi.fn(),
 }));
 
 vi.mock('@/text', async () => {

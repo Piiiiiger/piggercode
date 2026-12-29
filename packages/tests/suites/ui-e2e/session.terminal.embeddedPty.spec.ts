@@ -11,29 +11,15 @@ import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
 import { normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 import { collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
-
-async function enableEmbeddedTerminalInSettings(page: Page, baseUrl: string) {
-    await page.goto(`${baseUrl}/settings/features`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('settings-feature-experiments-toggle')).toHaveCount(1, { timeout: 60_000 });
-
-    const experimentsToggle = page.getByTestId('settings-feature-experiments-toggle');
-    await experimentsToggle.click();
-
-    const terminalToggle = page.getByTestId('settings-feature-toggle-terminal.embeddedPty');
-    await expect(terminalToggle).toHaveCount(1, { timeout: 60_000 });
-    await terminalToggle.click();
-}
 
 async function expectTerminalTranscriptToContain(page: Page, testId: string, needle: string) {
     const terminal = page.getByTestId(testId);
     await expect(terminal).toHaveCount(1, { timeout: 180_000 });
     await expect.poll(async () => await terminal.getAttribute('data-happier-terminal-text'), { timeout: 60_000 }).toContain(needle);
-}
-
-function getVisibleSessionComposer(page: Page) {
-    return page.locator('[data-testid="session-composer-input"]:visible');
 }
 
 function getTerminalInput(page: Page, testId: string) {
@@ -133,12 +119,10 @@ test.describe('ui e2e: embedded terminal (PTY)', () => {
                 },
             });
 
-            await enableEmbeddedTerminalInSettings(page, uiBaseUrl);
-
             const sessionId = await spawnSessionFromDaemon({ daemon, directory: testDir });
             await page.goto(`${uiBaseUrl}/session/${sessionId}`, { waitUntil: 'domcontentloaded' });
 
-            await expect(getVisibleSessionComposer(page)).toHaveCount(1, { timeout: 180_000 });
+            await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
 
             await page.getByTestId('session-action-rail:terminal').click();
 
@@ -161,26 +145,26 @@ test.describe('ui e2e: embedded terminal (PTY)', () => {
             await expect(page).toHaveURL(new RegExp(`/session/${sessionId}.*(?:\\?|&)bottom=terminal(?:&|$)`), { timeout: 60_000 });
 
             await page.reload({ waitUntil: 'domcontentloaded' });
-            await expect(getVisibleSessionComposer(page)).toHaveCount(1, { timeout: 180_000 });
+            await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
             await expect(page.getByTestId('session-bottompanel-surface-terminal')).toHaveCount(1, { timeout: 180_000 });
             await expectTerminalTranscriptToContain(page, 'session-bottompanel-terminal-xterm', 'happier-terminal-e2e');
 
             const secondSessionId = await spawnSessionFromDaemon({ daemon, directory: testDir });
 
-            const secondSessionItem = page.getByTestId(`session-list-item-${secondSessionId}`);
+            const secondSessionItem = sessionListRow(page, secondSessionId);
             await expect(secondSessionItem).toHaveCount(1, { timeout: 120_000 });
             await secondSessionItem.click();
 
             await expect(page).toHaveURL(new RegExp(`/session/${secondSessionId}(?:\\?.*)?$`), { timeout: 60_000 });
-            await expect(getVisibleSessionComposer(page)).toHaveCount(1, { timeout: 180_000 });
+            await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
             await expect(page.getByTestId('session-bottompanel-surface-terminal')).toHaveCount(0, { timeout: 60_000 });
 
-            const firstSessionItem = page.getByTestId(`session-list-item-${sessionId}`);
+            const firstSessionItem = sessionListRow(page, sessionId);
             await expect(firstSessionItem).toHaveCount(1, { timeout: 120_000 });
             await firstSessionItem.click();
 
             await expect(page).toHaveURL(new RegExp(`/session/${sessionId}.*(?:\\?|&)bottom=terminal(?:&|$)`), { timeout: 60_000 });
-            await expect(getVisibleSessionComposer(page)).toHaveCount(1, { timeout: 180_000 });
+            await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
             await expect(page.getByTestId('session-bottompanel-surface-terminal')).toHaveCount(1, { timeout: 180_000 });
             await expectTerminalTranscriptToContain(page, 'session-bottompanel-terminal-xterm', 'happier-terminal-e2e');
 

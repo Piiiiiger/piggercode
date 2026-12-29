@@ -1,5 +1,3 @@
-export type Json = Record<string, unknown> | unknown[] | string | number | boolean | null;
-
 export async function fetchJson<T = any>(
   url: string,
   init?: RequestInit & { timeoutMs?: number },

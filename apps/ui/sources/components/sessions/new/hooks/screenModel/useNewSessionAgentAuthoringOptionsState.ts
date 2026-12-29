@@ -156,7 +156,6 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
     setSessionConfigOptionOverrides: React.Dispatch<React.SetStateAction<AcpConfigOptionOverridesV1 | null>>;
     setSessionConfigOptionOverride: (configId: string, value: string) => void;
     mcpSelection: SessionMcpSelectionV1;
-    setMcpSelection: React.Dispatch<React.SetStateAction<SessionMcpSelectionV1>>;
 }> {
     const backendTargetKey = React.useMemo(() => buildBackendTargetKey(params.backendTarget), [params.backendTarget]);
     const initialModelMode = React.useMemo<ModelMode>(() => {
@@ -256,13 +255,9 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
         });
     }, [initialSessionConfigOptionOverrides]);
 
-    const initialMcpSelection = React.useMemo<SessionMcpSelectionV1>(() => {
-        return SessionMcpSelectionV1Schema.parse(
-            params.hydratedTempAuthoringDraft?.mcpSelection ?? params.hydratedPersistedAuthoringDraft?.mcpSelection ?? {},
-        );
-    }, [params.hydratedPersistedAuthoringDraft, params.hydratedTempAuthoringDraft]);
-
-    const [mcpSelection, setMcpSelection] = React.useState<SessionMcpSelectionV1>(() => initialMcpSelection);
+    const [mcpSelection] = React.useState<SessionMcpSelectionV1>(() => SessionMcpSelectionV1Schema.parse(
+        params.hydratedTempAuthoringDraft?.mcpSelection ?? params.hydratedPersistedAuthoringDraft?.mcpSelection ?? {},
+    ));
 
     const setSessionConfigOptionOverride = React.useCallback((configId: string, value: string) => {
         const normalizedConfigId = readNonBlankSessionControlIdentifier(configId) ?? '';
@@ -299,6 +294,5 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
         setSessionConfigOptionOverrides,
         setSessionConfigOptionOverride,
         mcpSelection,
-        setMcpSelection,
     };
 }

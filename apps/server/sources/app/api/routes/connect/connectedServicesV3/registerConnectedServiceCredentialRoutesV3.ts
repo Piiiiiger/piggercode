@@ -10,7 +10,6 @@ import {
     ConnectedServiceCredentialMutationSuccessV1Schema,
     ConnectedServiceCredentialMutationSupersededV1Schema,
     ConnectedServiceCredentialRecordV1Schema,
-    buildConnectedServiceCredentialMetadata,
     ConnectedServiceIdSchema,
     StoredJsonContentEnvelopeSchema,
     assertConnectedServiceCredentialRecordBinding,
@@ -23,14 +22,9 @@ import { resolveEffectiveAccountEncryptionModeFromAccountRow } from "@/app/encry
 import { decryptString, encryptString } from "@/modules/encrypt";
 import { decodeUtf8String, encodeUtf8Bytes } from "./bytesCodec";
 import {
+    buildConnectedServiceCredentialMetadataV3,
     isConnectedServiceCredentialMetadataV3,
-    normalizeConnectedServiceCredentialMetadataV3,
-    type ConnectedServiceCredentialMetadataV3,
 } from "./credentialMetadataV3";
-import {
-    isConnectedServiceCredentialMetadataV2,
-    normalizeConnectedServiceCredentialMetadataV2,
-} from "../connectedServicesV2/credentialMetadataV2";
 import { NotFoundSchema } from "../../../schemas/notFoundSchema";
 import { deleteConnectedServiceCredentialInTx } from "./authGroupRepository";
 import { ConnectedServiceCredentialDeleteQuerySchema } from "./credentialDeleteQuerySchema";
@@ -50,11 +44,6 @@ function resolveAtRestStoragePolicy(env: NodeJS.ProcessEnv): "none" | "server_se
 
 function buildAtRestKeyPath(params: { accountId: string; serviceId: string; profileId: string }): string[] {
     return ["storage", "connect_credential", params.accountId, params.serviceId, params.profileId, "v1"];
-}
-
-function toMetadata(record: z.infer<typeof ConnectedServiceCredentialRecordV1Schema>, storage: ConnectedServiceCredentialMetadataV3["storage"]): ConnectedServiceCredentialMetadataV3 {
-    const { expiresAt: _expiresAt, ...metadata } = buildConnectedServiceCredentialMetadata(record);
-    return { v: 3, storage, ...metadata };
 }
 
 export function registerConnectedServiceCredentialRoutesV3(app: Fastify): void {
@@ -138,7 +127,7 @@ export function registerConnectedServiceCredentialRoutesV3(app: Fastify): void {
             ? (encryptString(keyPath, json) as Uint8Array<ArrayBuffer>)
             : encodeUtf8Bytes(json);
 
-        const metadata = toMetadata(record, atRest === "server_sealed" ? "server_sealed_json_v1" : "plain_json_v1");
+        const metadata = buildConnectedServiceCredentialMetadataV3(record, atRest === "server_sealed" ? "server_sealed_json_v1" : "plain_json_v1");
         const expiresAt = typeof record.expiresAt === "number" && Number.isFinite(record.expiresAt) ? new Date(record.expiresAt) : null;
 
         const result = await mutateConnectedServiceCredential({

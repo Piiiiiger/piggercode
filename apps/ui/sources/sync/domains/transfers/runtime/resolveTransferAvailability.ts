@@ -1,19 +1,15 @@
-import type { FeaturesResponse as ServerFeatures, SessionHandoffTransportStrategy } from '@piggercode/protocol';
-import { readServerEnabledBit } from '@piggercode/protocol';
+import type { FeaturesResponse as ServerFeatures } from '@piggercode/protocol';
 import { RPC_ERROR_CODES } from '@piggercode/protocol/rpc';
 import { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR } from '@/sync/runtime/sessionMachineRpcFallback';
 import {
     resolveAppSessionTransferAvailability,
-    resolveMachineTransferRoute,
     SERVER_ROUTED_TRANSFER_DISABLED_ERROR,
     SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR as TRANSFERS_SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR,
-    SESSION_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR,
 } from '@piggercode/transfers';
 export { INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR } from '@/sync/runtime/sessionMachineRpcFallback';
 
 export { SERVER_ROUTED_TRANSFER_DISABLED_ERROR };
 export const SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR = TRANSFERS_SERVER_TRANSFER_POLICY_UNAVAILABLE_ERROR;
-export const SERVER_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR = SESSION_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR;
 
 type TransferRpcFailure = Readonly<{ success: false; error: string; errorCode?: string }>;
 
@@ -48,25 +44,6 @@ type SessionRelayTransferAvailability =
         kind: 'unavailable';
         response: TransferRpcFailure;
     }>;
-
-type SessionHandoffTransportError = Readonly<{
-    ok: false;
-    errorCode: string;
-    errorMessage: string;
-}>;
-
-type SessionHandoffTransportAvailability = Readonly<{
-    ok: true;
-    negotiatedTransportStrategy: SessionHandoffTransportStrategy;
-    allowServerRoutedFallback: boolean;
-}>;
-
-function resolveServerFeaturesPayload(serverFeatures: unknown): ServerFeatures | null {
-    const payload = (serverFeatures as { features?: unknown } | null)?.features;
-    if (!payload || typeof payload !== 'object') return null;
-    if (!('features' in payload) || !('capabilities' in payload)) return null;
-    return payload as ServerFeatures;
-}
 
 function mapUnavailableSessionTransferAvailabilityToFailure(
     route: Readonly<{
@@ -179,47 +156,5 @@ export function resolveSessionRelayTransferAvailability(input: Readonly<{
             kind: 'server_routed_stream',
             serverId: serverRoute.serverId,
         },
-    };
-}
-
-export function resolveMachineTransferAvailability(input: Readonly<{
-    serverFeatures: unknown;
-    preferredTransportStrategies: readonly SessionHandoffTransportStrategy[];
-}>): SessionHandoffTransportError | SessionHandoffTransportAvailability {
-    const features = resolveServerFeaturesPayload(input.serverFeatures);
-    if (!features) {
-        return {
-            ok: false,
-            errorCode: 'handoff_disabled',
-            errorMessage: 'Session handoff is disabled on the selected server',
-        };
-    }
-
-    const handoffEnabled = readServerEnabledBit(features, 'sessions.handoff') === true;
-    if (!handoffEnabled) {
-        return {
-            ok: false,
-            errorCode: 'handoff_disabled',
-            errorMessage: 'Session handoff is disabled on the selected server',
-        };
-    }
-
-    const route = resolveMachineTransferRoute({
-        serverFeatures: features,
-        preferredStrategies: input.preferredTransportStrategies,
-        directPeerAvailable: true,
-    });
-    if (route.kind === 'unavailable') {
-        return {
-            ok: false,
-            errorCode: 'transfer_disabled',
-            errorMessage: 'Machine transfer is disabled on the selected server',
-        };
-    }
-
-    return {
-        ok: true,
-        negotiatedTransportStrategy: route.strategy,
-        allowServerRoutedFallback: route.allowServerRoutedFallback,
     };
 }

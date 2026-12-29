@@ -6,7 +6,6 @@ import { AGENT_IDS, getAgentCore } from '@/agents/registry/registryCore';
 import { CLAUDE_PERMISSION_MODES, CODEX_LIKE_PERMISSION_MODES, isPermissionMode, type PermissionMode } from '@/sync/domains/permissions/permissionTypes';
 
 import { SessionTmuxMachineOverrideSchema } from '../registry/account/accountRuntimeSettingDefinitions';
-import { TRANSCRIPT_MESSAGE_TIMESTAMP_DISPLAY_MODE_VALUES } from '../registry/account/accountTranscriptToolSettingDefinitions';
 import { migrateAccountFeatureToggles } from './accountSettingsFeatureToggleMigration';
 import { normalizeAccountSettingsServerSelection } from './accountSettingsServerSelectionNormalization';
 
@@ -50,14 +49,8 @@ export function applyAccountSettingsCompatibilityMigrations<TSettings extends Re
 
     Object.assign(next, normalizeAccountSettingsServerSelection(next));
 
-    const hasMachineSearch = 'useMachinePickerSearch' in input;
-    const hasPathSearch = 'usePathPickerSearch' in input;
-    if (!hasMachineSearch && !hasPathSearch) {
-        const legacy = z.boolean().safeParse(input.usePickerSearch);
-        if (legacy.success && legacy.data === true) {
-            next.useMachinePickerSearch = true;
-            next.usePathPickerSearch = true;
-        }
+    if (!('useMachinePickerSearch' in input) && !('usePathPickerSearch' in input) && input.usePickerSearch === true) {
+        next.useMachinePickerSearch = true;
     }
 
     if (!('sessionUseTmux' in input) && 'terminalUseTmux' in input) {
@@ -79,42 +72,6 @@ export function applyAccountSettingsCompatibilityMigrations<TSettings extends Re
     if (!('sessionTmuxByMachineId' in input) && 'terminalTmuxByMachineId' in input) {
         const parsed = z.record(z.string(), SessionTmuxMachineOverrideSchema).safeParse(input.terminalTmuxByMachineId);
         if (parsed.success) next.sessionTmuxByMachineId = parsed.data;
-    }
-    // Development Herdr settings previously nested the host in the released
-    // tmux map. Normalize retained input once; current writers only use the
-    // additive top-level map, which older UI edits preserve.
-    if (!('sessionTerminalHostByMachineId' in input)) {
-        const legacyMap = input.sessionTmuxByMachineId;
-        if (legacyMap && typeof legacyMap === 'object' && !Array.isArray(legacyMap)) {
-            const hosts: Record<string, 'zellij' | 'herdr'> = {};
-            for (const [machineId, value] of Object.entries(legacyMap)) {
-                if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-                const host = (value as Record<string, unknown>).terminalHost;
-                if (host === 'zellij' || host === 'herdr') hosts[machineId] = host;
-            }
-            next.sessionTerminalHostByMachineId = hosts;
-        }
-    }
-    if (!('sessionMessageSendMode' in input) && 'messageSendMode' in input) {
-        const parsed = z.enum(['agent_queue', 'interrupt', 'server_pending'] as const).safeParse(input.messageSendMode);
-        if (parsed.success) next.sessionMessageSendMode = parsed.data;
-    }
-
-    if (input.sessionBusySteerSendPolicy === 'queue_for_review') {
-        next.sessionBusySteerSendPolicy = 'server_pending';
-    }
-
-    if (!Object.prototype.hasOwnProperty.call(input, 'transcriptMessageTimestampDisplayMode')) {
-        const legacyTimestampsEnabled = z.boolean().safeParse(input.transcriptMessageTimestampsEnabled);
-        if (legacyTimestampsEnabled.success && legacyTimestampsEnabled.data === true) {
-            next.transcriptMessageTimestampDisplayMode = 'always';
-        }
-    } else if (!(TRANSCRIPT_MESSAGE_TIMESTAMP_DISPLAY_MODE_VALUES as readonly unknown[]).includes(next.transcriptMessageTimestampDisplayMode)) {
-        next.transcriptMessageTimestampDisplayMode = 'hover_web_hidden_mobile';
-    }
-
-    if (next.transcriptListImplementation === 'flatlist_legacy') {
-        next.transcriptListImplementation = 'flash_v2';
     }
 
     if (!('backendEnabledByTargetKey' in input)) {
@@ -180,22 +137,6 @@ export function applyAccountSettingsCompatibilityMigrations<TSettings extends Re
         next.sessionDefaultPermissionModeByTargetKey = byTargetKey;
     }
 
-    if (!('newSessionDefaultPersistenceModeByTargetKeyV1' in input)) {
-        const byTargetKey = next.newSessionDefaultPersistenceModeByTargetKeyV1 && typeof next.newSessionDefaultPersistenceModeByTargetKeyV1 === 'object'
-            ? { ...(next.newSessionDefaultPersistenceModeByTargetKeyV1 as Record<string, 'direct' | 'persisted'>) }
-            : {};
-        const legacyByAgent = input.newSessionDefaultPersistenceModeByAgentV1;
-        if (legacyByAgent && typeof legacyByAgent === 'object' && !Array.isArray(legacyByAgent)) {
-            for (const agentId of AGENT_IDS) {
-                const raw = (legacyByAgent as Record<string, unknown>)[agentId];
-                if (raw === 'direct' || raw === 'persisted') {
-                    byTargetKey[buildBackendTargetKey({ kind: 'builtInAgent', agentId })] = raw;
-                }
-            }
-        }
-        next.newSessionDefaultPersistenceModeByTargetKeyV1 = byTargetKey;
-    }
-
     if (inputSchemaVersion < 6) {
         const migrated = normalizeCodexBackendMode(input.codexBackendMode);
         if (migrated) {
@@ -205,24 +146,12 @@ export function applyAccountSettingsCompatibilityMigrations<TSettings extends Re
         }
     }
 
-    if (inputSchemaVersion < 4 && !Object.prototype.hasOwnProperty.call(input, 'sessionThinkingInlinePresentation') && next.sessionThinkingDisplayMode === 'inline') {
-        next.sessionThinkingInlinePresentation = 'full';
-    }
-
-    if (inputSchemaVersion < 5 && !Object.prototype.hasOwnProperty.call(input, 'sessionThinkingInlineChrome')) {
-        next.sessionThinkingInlineChrome = 'card';
-    }
-
     if (
         inputSchemaVersion < supportedSchemaVersion
         && Object.prototype.hasOwnProperty.call(input, 'filesDiffPresentationStyle')
         && next.filesDiffPresentationStyle === 'split'
     ) {
         next.filesDiffPresentationStyle = 'unified';
-    }
-
-    if (inputSchemaVersion < 7 && next.alwaysShowContextSize === false) {
-        next.alwaysShowContextSize = true;
     }
 
     if (inputSchemaVersion < 8 && next.avatarStyle === 'brutalist') {

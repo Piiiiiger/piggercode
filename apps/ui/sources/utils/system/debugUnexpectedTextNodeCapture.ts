@@ -56,7 +56,6 @@ export function getUnexpectedPrimitiveViewChildInfo(params: Readonly<{
 
     if (primitiveChildren.length === 0) return null;
 
-    const sample = primitiveChildren[0];
     const typeName = getTypeName(params.type);
     const testID = typeof params.props?.testID === 'string' ? params.props.testID : null;
     const accessibilityLabel =

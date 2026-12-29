@@ -76,20 +76,10 @@ export type ConnectedServiceRuntimeAuthTargetInput = Readonly<{
   validateCurrentBeforeMutation?: () => Promise<ConnectedServiceSharedGenerationMutationCurrentness>;
 }>;
 
-export type ConnectedServiceRuntimeFailureInput = Readonly<{
-  target: Readonly<{ agentId: string; targetId?: string | null }>;
-  error: unknown;
-  selection?: unknown;
-}>;
-
 export type ConnectedServiceRuntimeAuthAdapterResult = Readonly<Record<string, unknown>>;
 
 export type ConnectedServiceProviderRuntimeAuthAdapter = Readonly<{
-  classifyRuntimeAuthFailure(input: ConnectedServiceRuntimeFailureInput): ConnectedServiceRuntimeFailureClassification | null;
-  materializeActiveProfile(input: ConnectedServiceRuntimeAuthTargetInput): Promise<ConnectedServiceRuntimeAuthAdapterResult>;
-  canHotApply(input: ConnectedServiceRuntimeAuthTargetInput): ConnectedServiceRuntimeAuthAdapterResult;
   hotApply(input: ConnectedServiceRuntimeAuthTargetInput): Promise<ConnectedServiceRuntimeAuthAdapterResult>;
   recoverAfterRuntimeAuthSwitch(input: ConnectedServiceRuntimeAuthTargetInput): Promise<ConnectedServiceRuntimeAuthAdapterResult>;
   verifyActiveAccount?(input: ConnectedServiceRuntimeAuthTargetInput): Promise<ConnectedServiceAccountTransitionVerificationResult>;
-  probeQuota(input: ConnectedServiceRuntimeAuthTargetInput): Promise<ConnectedServiceRuntimeAuthAdapterResult>;
 }>;

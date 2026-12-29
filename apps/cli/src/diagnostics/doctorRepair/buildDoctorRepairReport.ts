@@ -168,13 +168,19 @@ export async function buildDoctorRepairReport(params: Readonly<{
     }]
     : [];
 
+  // Without a relay the background service has nothing to connect to, and connecting to one installs it.
+  const needsRelayFirst = authFindings.some((f) => f.kind === 'no_servers_configured');
+  // The relay refuses the service for the same reason as everything else here; signing in restarts it.
+  const needsSignInFirst = authFindings.some((f) => f.kind === 'auth_expired_for_active_profile');
+
   const aggregated: RepairFinding[] = [
-    ...stackFindings,
+    ...stackFindings.filter((f) => !(needsRelayFirst && f.kind === 'no_active_stack_yet')),
     ...serverProfileMissingFindings,
     ...authFindings,
     ...cliSelfUpdateFindings,
     ...(suppressWithinStackDrift ? [] : dedupedAutomaticStartup),
-    ...(suppressWithinStackDrift ? [] : currentlyRunningFindings),
+    ...(suppressWithinStackDrift ? [] : currentlyRunningFindings)
+      .filter((f) => !(needsSignInFirst && f.kind === 'background_service_not_connected')),
     ...(suppressWithinStackDrift ? [] : localRelayFindings),
   ];
 

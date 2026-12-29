@@ -22,7 +22,6 @@ describe('piggercode session create plaintext sessions (integration)', () => {
     'PIGGERCODE_SERVER_URL',
     'PIGGERCODE_WEBAPP_URL',
     'PIGGERCODE_HOME_DIR',
-    'PIGGERCODE_STACK_INVOKED_CWD',
     'PIGGERCODE_SESSION_REQUESTED_DIRECTORY',
   ] as const;
   let envScope = createEnvKeyScope(envKeys);
@@ -95,7 +94,6 @@ describe('piggercode session create plaintext sessions (integration)', () => {
     process.env.PIGGERCODE_WEBAPP_URL = 'http://127.0.0.1:3000';
     process.env.PIGGERCODE_HOME_DIR = happyHomeDir;
     envScope.patch({
-      PIGGERCODE_STACK_INVOKED_CWD: undefined,
       PIGGERCODE_SESSION_REQUESTED_DIRECTORY: undefined,
     });
 

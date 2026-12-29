@@ -16,7 +16,6 @@ import {
   resolveTransferPayloadManifestHash,
   type TransferPayloadSource,
 } from '@/machines/transfer/transferPayloadSource';
-import type { WorkspaceReplicationManifestDigestIndexEntry } from './workspaceReplicationManifestIndex';
 
 export const WORKSPACE_REPLICATION_MANIFEST_STREAM_MAGIC = 'PIGGERCODE_WORKSPACE_REPLICATION_MANIFEST_V1';
 
@@ -157,33 +156,6 @@ export async function readWorkspaceReplicationManifestFromFile(input: Readonly<{
     entries,
     ...(fingerprint ? { fingerprint } : {}),
   };
-}
-
-export async function readWorkspaceReplicationManifestDigestIndexFromFile(input: Readonly<{
-  transferId: string;
-  filePath: string;
-  sizeBytes?: number | null;
-}>): Promise<ReadonlyMap<string, WorkspaceReplicationManifestDigestIndexEntry>> {
-  const index = new Map<string, WorkspaceReplicationManifestDigestIndexEntry>();
-
-  await visitStreamingWorkspaceReplicationManifestFile({
-    ...input,
-    onHeader: () => {},
-    onEntry: (entry) => {
-      if (entry.kind !== 'file') {
-        return;
-      }
-      if (index.has(entry.digest)) {
-        return;
-      }
-      index.set(entry.digest, {
-        relativePath: entry.relativePath,
-        sizeBytes: entry.sizeBytes,
-      });
-    },
-  });
-
-  return index;
 }
 
 export async function writeWorkspaceReplicationManifestToFile(input: Readonly<{

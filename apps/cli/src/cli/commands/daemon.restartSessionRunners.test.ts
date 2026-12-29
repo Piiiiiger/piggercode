@@ -303,6 +303,44 @@ describe('handleDaemonCliCommand session runner restart controls', () => {
     }));
   }, 60_000);
 
+  it('says which sessions were left alone, and why', async () => {
+    const busy = { ok: false, status: 'busy', sessionId: 'sess_busy', reasonCode: 'turn_in_progress' };
+    const results = [
+      { ok: true, status: 'restarted', sessionId: 'sess_idle' },
+      busy,
+      { ok: true, status: 'already_current', sessionId: 'sess_new' },
+    ];
+    const summary = { ok: true, mode: 'if_stale', requestedCount: 3, restartedCount: 1, skippedCount: 2, failedCount: 0, results };
+    restartAllDaemonSessionRunnersMock.mockImplementation(async () => summary);
+    requestDaemonSessionRunnerRestartMock.mockImplementation(async () => busy);
+    restartDaemonAndWaitMock.mockImplementation(async () => ({ ok: true, sessionRunnerRestart: summary }));
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit:${code ?? ''}`);
+    }) as never);
+    const printed = async (args: string[]): Promise<string> => {
+      const output = captureConsoleText();
+      try {
+        const { handleDaemonCliCommand } = await import('./daemon');
+        await expect(handleDaemonCliCommand({ args, rawArgv: ['piggercode', ...args], terminalRuntime: null })).rejects.toThrow(/exit:/);
+      } finally {
+        output.restore();
+      }
+      return output.text();
+    };
+
+    try {
+      for (const args of [['daemon', 'restart-session-runners'], ['daemon', 'restart', '--restart-session-runners']]) {
+        const text = await printed(args);
+        expect(text).toContain('sess_busy: busy (turn_in_progress)');
+        expect(text).toContain('sess_new: already_current');
+        expect(text).not.toContain('sess_idle');
+      }
+      expect(await printed(['daemon', 'restart-session-runners', '--session-id', 'sess_busy'])).toContain('status: busy (turn_in_progress)');
+    } finally {
+      exitSpy.mockRestore();
+    }
+  }, 60_000);
+
   it('rejects daemon restart when runner restart and kill sessions are both requested', async () => {
     const output = captureConsoleText();
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {

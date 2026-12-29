@@ -43,6 +43,7 @@ vi.mock('../service/index.js', async (importOriginal) => {
         applyServicePlan: vi.fn(async (plan: { __action?: string; __label?: string }) => {
             events.push(`${String(plan.__action ?? 'unknown')}:${String(plan.__label ?? '')}`);
         }),
+        keepUserServicesAfterLogout: vi.fn(() => null),
     };
 });
 

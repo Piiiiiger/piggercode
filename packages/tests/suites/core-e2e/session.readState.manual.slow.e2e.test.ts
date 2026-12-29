@@ -6,7 +6,8 @@ import { fetchJson } from '../../src/testkit/http';
 import { writeTestManifestForServer } from '../../src/testkit/manifestForServer';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { createRunDirs } from '../../src/testkit/runDir';
-import { createSession } from '../../src/testkit/sessions';
+import { createMachineBoundSessionScopedSocketCollector } from '../../src/testkit/sessionSocketBinding';
+import { createSession, fetchSessionV2 } from '../../src/testkit/sessions';
 import { createUserScopedSocketCollector, type CapturedEvent } from '../../src/testkit/socketClient';
 import { waitFor } from '../../src/testkit/timing';
 
@@ -156,10 +157,22 @@ describe('core e2e: manual session read-state actions', () => {
     });
 
     const userSocket = createUserScopedSocketCollector(server.baseUrl, auth.token);
+    const { socket: sessionSocket } = await createMachineBoundSessionScopedSocketCollector({
+      baseUrl: server.baseUrl,
+      token: auth.token,
+      sessionId,
+    });
 
     try {
       userSocket.connect();
-      await waitFor(() => userSocket.isConnected(), { timeoutMs: 20_000 });
+      sessionSocket.connect();
+      await waitFor(() => userSocket.isConnected() && sessionSocket.isConnected(), { timeoutMs: 20_000 });
+      // Only a session whose program runs counts for the badge.
+      sessionSocket.emit('session-alive', { sid: sessionId, time: Date.now(), thinking: false });
+      await waitFor(
+        async () => (await fetchSessionV2(server!.baseUrl, auth.token, sessionId)).active === true,
+        { timeoutMs: 20_000, context: 'the session is active' },
+      );
 
       const committedSeq = await postEncryptedMessage({
         baseUrl: server.baseUrl,
@@ -219,6 +232,7 @@ describe('core e2e: manual session read-state actions', () => {
       })).toEqual({ seq: committedSeq, lastViewedSessionSeq: committedSeq });
       expect(await fetchBadgeCount(server.baseUrl, auth.token)).toBe(0);
     } finally {
+      sessionSocket.close();
       userSocket.close();
     }
   }, 120_000);

@@ -85,7 +85,6 @@ describe('socket scm invalidation', () => {
       markSessionMaterializedMaxSeq: vi.fn(),
       onMessageGapDetected: vi.fn(),
       assumeUsers: vi.fn(async () => {}),
-      applyTodoSocketUpdates: vi.fn(async () => {}),
       invalidateMachines: vi.fn(),
       invalidateSessions: vi.fn(),
       invalidateArtifacts: vi.fn(),
@@ -93,7 +92,6 @@ describe('socket scm invalidation', () => {
       invalidateFriendRequests: vi.fn(),
       invalidateFeed: vi.fn(),
       invalidateAutomations: vi.fn(),
-      invalidateTodos: vi.fn(),
       log: { log: vi.fn() },
     });
 
@@ -142,7 +140,6 @@ describe('socket scm invalidation', () => {
       markSessionMaterializedMaxSeq: vi.fn(),
       onMessageGapDetected: vi.fn(),
       assumeUsers: vi.fn(async () => {}),
-      applyTodoSocketUpdates: vi.fn(async () => {}),
       invalidateMachines: vi.fn(),
       invalidateSessions: vi.fn(),
       invalidateArtifacts: vi.fn(),
@@ -150,7 +147,6 @@ describe('socket scm invalidation', () => {
       invalidateFriendRequests: vi.fn(),
       invalidateFeed: vi.fn(),
       invalidateAutomations: vi.fn(),
-      invalidateTodos: vi.fn(),
       log: { log: vi.fn() },
     });
 

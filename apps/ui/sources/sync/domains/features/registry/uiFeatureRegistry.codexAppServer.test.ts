@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    getUiFeatureDefinition,
-    shouldTrackUiFeatureEffective,
-    shouldTrackUiFeaturePreference,
-} from './uiFeatureRegistry';
+import { getUiFeatureDefinition } from './uiFeatureRegistry';
 import { listUiFeatureToggleDefinitions } from './uiFeatureToggles';
 
 const CODEX_APP_SERVER_FEATURE_IDS = [
@@ -26,8 +22,6 @@ describe('UI Codex app-server feature registry', () => {
 
         for (const featureId of CODEX_APP_SERVER_FEATURE_IDS) {
             expect(toggleIds.has(featureId)).toBe(false);
-            expect(shouldTrackUiFeaturePreference(featureId)).toBe(false);
-            expect(shouldTrackUiFeatureEffective(featureId)).toBe(true);
         }
     });
 });

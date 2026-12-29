@@ -32,6 +32,7 @@ import {
 } from '@piggercode/protocol';
 
 import { readCredentials } from '@/persistence';
+import { isOwnProcessRunning } from '@/daemon/processRunState';
 import { listSessionMarkers } from '@/daemon/sessionRegistry';
 import { getDirectSessionProviderOps } from '@/backends/catalog';
 import {
@@ -41,6 +42,7 @@ import {
 
 import type { ActionOperationRunner } from '@/daemon/actionOperations/actionOperationRunner';
 import type { ActionOperationAccessScope } from '@/daemon/actionOperations/actionOperationTypes';
+import type { FindConversationHolder } from '@/daemon/sessions/findConversationHolder';
 
 import { importDirectSessionTranscript } from '@/api/directSessions/import/importDirectSessionTranscript';
 import { createManagedDirectSessionFollowLease } from '@/api/directSessions/backgroundFollow/createManagedDirectSessionFollowLease';
@@ -54,7 +56,6 @@ import {
 } from '@/api/directSessions/trash/directSessionTrash';
 import { ensureDirectSessionLink } from '@/api/directSessions/linking/ensureDirectSessionLink';
 import { validateDirectMachineSource } from '@/api/directSessions/security/validateDirectMachineSource';
-import { findTrustedDirectSessionOwner } from '@/api/directSessions/takeover/findTrustedDirectSessionOwner';
 import { loadLinkedDirectSession } from '@/api/directSessions/takeover/loadLinkedDirectSession';
 import { resolveDirectTakeoverSpawnOptions } from '@/api/directSessions/takeover/resolveDirectTakeoverSpawnOptions';
 import { updateSessionMetadataWithRetry } from '@/session/metadata/updateSessionMetadataWithRetry';
@@ -144,19 +145,11 @@ function resolveDirectSessionAttachLeaseTtlMs(requestedTtlMs: number | undefined
   return Math.max(1_000, Math.min(15 * 60_000, configured));
 }
 
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
   rpcHandlerManager: RpcHandlerRegistrar;
   spawnSession?: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   stopSession?: (sessionId: string) => Promise<boolean>;
+  findConversationHolder?: FindConversationHolder;
   /** The token of the daemon's own authenticated connection (see `MachineRpcHandlerDeps`); without one, the stored credentials stand in. */
   connectedAccountToken?: string;
   actionOperations?: Readonly<{ runner: ActionOperationRunner; getScope: () => Promise<ActionOperationAccessScope> }>;
@@ -375,7 +368,8 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
 
   /**
    * Delete, trash and restore all change the provider's copy under a possible live runner, so they share one
-   * request check: a valid request on a valid source, and no Happier runner still owning the session.
+   * request check: a valid request on a valid source, and no session of PiggerCode that shows the conversation now.
+   * The refusals are no `provider_unavailable`: to the app that means a copy nobody can change, and it deletes its session.
    */
   const guardProviderCopyChange = async (raw: unknown, runningMessage: string) => {
     const parsed = DirectSessionCandidateDeleteRequestSchema.safeParse(raw);
@@ -389,16 +383,19 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
       return { ok: false as const, response: err('invalid_request', validatedSource.error) };
     }
 
-    // Changing the provider transcript under a live Happier runner would break that session.
-    const liveMarkers = (await listSessionMarkers().catch(() => []))
-      .filter((marker) => Number.isFinite(marker.pid) && marker.pid > 0 && isPidAlive(marker.pid));
-    const owner = findTrustedDirectSessionOwner({
-      markers: liveMarkers,
-      providerId: parsed.data.providerId,
-      remoteSessionId: parsed.data.remoteSessionId,
-      isPidAlive,
+    // Changing the provider transcript under a session program that still runs would break that session.
+    const holder = await params.findConversationHolder?.({
+      conversationId: parsed.data.remoteSessionId, agentId: parsed.data.providerId,
     });
-    if (owner) return { ok: false as const, response: err('provider_unavailable', runningMessage) };
+    if (holder?.kind === 'session' || holder?.kind === 'started-with') {
+      return { ok: false as const, response: err('internal_error', runningMessage) };
+    }
+    if (holder?.kind !== 'none') {
+      return {
+        ok: false as const,
+        response: err('internal_error', 'PiggerCode cannot tell whether a session that is still running shows this conversation. Try again later, or stop that session first.'),
+      };
+    }
 
     return {
       ok: true as const,
@@ -491,10 +488,13 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
 
     try {
       // A linked direct session is rendered from the provider's transcript; a resume-only source
-      // (ACP session/list) has none, so linking it would create a session Happier cannot show.
+      // (ACP session/list) has none, so linking it would create a session PiggerCode cannot show.
       const linkOps = await getDirectSessionProviderOps(parsed.data.providerId);
       requireProviderOp(linkOps.pageTranscript, parsed.data.providerId, 'linking');
       const codexBackendMode = normalizeCodexBackendMode(parsed.data.codexBackendMode) ?? undefined;
+      // Without its folder the session could never be opened again. Claude's list names none, so the conversation does.
+      const directoryHint = parsed.data.directoryHint
+        ?? await linkOps.getWorkingDirectory?.({ source: validatedSource.source, remoteSessionId: parsed.data.remoteSessionId });
       const res = await ensureDirectSessionLink({
         credentials,
         machineId: parsed.data.machineId,
@@ -503,7 +503,7 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
         codexBackendMode,
         runtimeDescriptor: parsed.data.runtimeDescriptor,
         titleHint: parsed.data.titleHint,
-        directoryHint: parsed.data.directoryHint,
+        directoryHint,
         sourceCreatedAtMs: parsed.data.sourceCreatedAtMs,
         sourceUpdatedAtMs: parsed.data.sourceUpdatedAtMs,
         source: validatedSource.source,
@@ -530,25 +530,11 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     let activityValue: 'running' | 'active_recently' | 'idle' | 'unknown' = 'unknown';
     let lastKnownActivityAtMs: number | undefined = undefined;
     let runnerActive = false;
-    let trustedPid: number | null = null;
-    let canForceStop = false;
 
-    const markers = await listSessionMarkers().catch(() => []);
-    const liveMarkers = markers.filter((m) => Number.isFinite(m.pid) && m.pid > 0 && isPidAlive(m.pid));
-
-    runnerActive = liveMarkers.some((m) => m.happySessionId === parsed.data.sessionId);
-
-    if (!runnerActive) {
-      const owner = findTrustedDirectSessionOwner({
-        markers: liveMarkers,
-        providerId: parsed.data.providerId,
-        remoteSessionId: parsed.data.remoteSessionId,
-        isPidAlive,
-      });
-      if (owner) {
-        trustedPid = owner.pid;
-        canForceStop = true;
-      }
+    for (const marker of await listSessionMarkers().catch(() => [])) {
+      if (marker.happySessionId !== parsed.data.sessionId || !(await isOwnProcessRunning(marker.pid))) continue;
+      runnerActive = true;
+      break;
     }
 
     try {
@@ -607,8 +593,8 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
       activity: activityValue,
       canTakeOverDirect: !runnerActive,
       canTakeOverPersist,
-      canForceStop,
-      trustedPid,
+      // No app stops another session from here any more; apps of an earlier version expect the field.
+      canForceStop: false,
       ...(lastKnownActivityAtMs !== undefined ? { lastKnownActivityAtMs } : {}),
     } satisfies DirectSessionStatusGetResponse;
   });
@@ -696,17 +682,17 @@ export function registerMachineDirectSessionsRpcHandlers(params: Readonly<{
     const source = validateDirectMachineSource({ providerId: loaded.session.providerId, source: loaded.session.source, env: process.env });
     if (!source.ok) return err('invalid_request', source.error);
     const linked = { ...loaded.session, source: source.source };
-    const trustedOwner = findTrustedDirectSessionOwner({
-      markers: await listSessionMarkers().catch(() => []),
-      providerId: linked.providerId, remoteSessionId: linked.remoteSessionId, isPidAlive,
-    });
-    if (transcriptStorage === 'direct' && trustedOwner?.happySessionId === request.sessionId) {
-      return { ok: true as const, alreadyRunning: true as const };
-    }
-    if (trustedOwner && trustedOwner.happySessionId !== request.sessionId) {
-      if (request.forceStop !== true) return err('invalid_request', 'force_stop_required');
-      control.signal.throwIfAborted();
-      if (!await params.stopSession(trustedOwner.happySessionId)) return err('internal_error', 'trusted_process_stop_failed');
+    const holder = await params.findConversationHolder?.({ conversationId: linked.remoteSessionId, agentId: linked.providerId });
+    if (holder?.kind === 'session') {
+      if (holder.sessionId === request.sessionId) {
+        if (transcriptStorage === 'direct') return { ok: true as const, alreadyRunning: true as const };
+      } else {
+        if (request.forceStop !== true) return err('invalid_request', 'force_stop_required');
+        control.signal.throwIfAborted();
+        if (!holder.sessionId || !await params.stopSession(holder.sessionId)) return err('internal_error', 'trusted_process_stop_failed');
+      }
+    } else if (holder?.kind !== 'none') {
+      return err('provider_unavailable', 'conversation_holder_unknown');
     }
     control.signal.throwIfAborted();
     const spawnOptions = await resolveDirectTakeoverSpawnOptions({

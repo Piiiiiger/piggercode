@@ -23,8 +23,6 @@ const BASE_DRAFT: SessionAuthoringDraft = {
     mcpSelection: null,
     connectedServices: null,
     terminal: { mode: 'integrated' },
-    windowsRemoteSessionLaunchMode: null,
-    windowsRemoteSessionConsole: null,
     experimentalCodexAcp: null,
     codexBackendMode: null,
     acpSessionModeId: null,

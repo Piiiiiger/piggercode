@@ -1,4 +1,3 @@
-import type * as React from 'react';
 import { isActionEnabledByActionsSettings, isApprovalRequiredByActionsSettings, type ActionsSettingsV1 } from '@piggercode/protocol';
 
 import type { TranslationKeyNoParams } from '@/text';
@@ -51,8 +50,8 @@ const METADATA_BY_ACTION_ID: Readonly<Record<string, SessionActionMetadata>> = {
         icon: 'pencil',
     },
     [SESSION_ACTION_RESUME_ID]: {
-        titleKey: 'session.workState.goal.resume',
-        subtitleKey: 'session.inactiveResumable',
+        titleKey: 'sessionNativeTerminal.reopen',
+        subtitleKey: 'sessionNativeTerminal.endedBody',
         icon: 'play',
     },
     [SESSION_ACTION_STOP_ID]: {

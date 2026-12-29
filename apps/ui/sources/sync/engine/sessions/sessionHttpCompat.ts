@@ -83,11 +83,6 @@ function readNullableNumber(value: unknown): number | null | undefined {
     return readNumber(value);
 }
 
-function readPositiveSafeInteger(value: unknown): number | undefined {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return undefined;
-    return value;
-}
-
 function readOptionalBoolean(value: unknown): boolean | undefined {
     return typeof value === 'boolean' ? value : undefined;
 }

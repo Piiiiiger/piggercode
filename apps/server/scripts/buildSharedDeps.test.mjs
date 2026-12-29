@@ -37,5 +37,4 @@ test('server build delegates generated-client preparation to the canonical posti
 test('server lifecycle retains shared runtime preparation and schema verification for executing tests', () => {
   assert.match(packageJson.scripts.pretest, /\bbuild:shared\b/);
   assert.match(packageJson.scripts.pretest, /\bschema:sync:check\b/);
-  assert.match(packageJson.scripts['typecheck:runtime'], /\bbuild:shared\b/);
 });

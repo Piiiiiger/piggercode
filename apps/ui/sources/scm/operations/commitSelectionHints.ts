@@ -18,13 +18,6 @@ export function buildCommitSelectionPathHints(input: Readonly<{
     return Array.from(selected).sort((a, b) => a.localeCompare(b));
 }
 
-export function countCommitSelectionItems(input: Readonly<{
-    commitSelectionPaths: readonly string[];
-    commitSelectionPatches: readonly ScmCommitSelectionPatch[];
-}>): number {
-    return buildCommitSelectionPathHints(input).length;
-}
-
 export function isFileSelectedForCommit(input: Readonly<{
     commitStrategy: ScmCommitStrategy;
     file: ScmFileStatus;

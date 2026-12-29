@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { View, Platform, StatusBar, Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import { View, Platform, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackHeaderProps } from '@react-navigation/native-stack';
 import { useLayoutMaxWidth } from '../ui/layout/layout';
@@ -22,10 +22,7 @@ interface HeaderProps {
     headerRight?: (() => React.ReactNode) | null;
     headerStyle?: any;
     headerContentStyle?: StyleProp<ViewStyle>;
-    headerTitleStyle?: any;
     headerSubtitleStyle?: any;
-    headerTintColor?: string;
-    headerBackgroundColor?: string;
     headerShadowVisible?: boolean;
     headerTransparent?: boolean;
     safeAreaEnabled?: boolean;
@@ -42,10 +39,7 @@ export const Header = React.memo((props: HeaderProps) => {
         headerRight,
         headerStyle,
         headerContentStyle,
-        headerTitleStyle,
         headerSubtitleStyle,
-        headerTintColor, // Accept but ignore - using theme instead
-        headerBackgroundColor, // Accept but ignore - using theme instead
         headerShadowVisible = true,
         headerTransparent = false,
         safeAreaEnabled = true,
@@ -209,7 +203,6 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
             }
             headerStyle={options.headerStyle}
             headerContentStyle={extendedOptions.headerContentStyle}
-            headerTitleStyle={options.headerTitleStyle}
             headerSubtitleStyle={extendedOptions.headerSubtitleStyle}
             headerShadowVisible={options.headerShadowVisible}
             headerTransparent={options.headerTransparent}
@@ -265,12 +258,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
         flexShrink: 0,
         alignItems: 'flex-end',
     },
-    title: {
-        fontSize: 16,
-        textAlign: 'center',
-        color: theme.colors.chrome.header.foreground,
-        ...Typography.default('semiBold'),
-    },
     subtitle: {
         fontSize: 13,
         fontWeight: '400',
@@ -281,8 +268,5 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
     },
     shadow: {
         ...shadowLevelStyle(theme.colors.shadowLevels[3]),
-    },
-    backButton: {
-        color: theme.colors.chrome.header.foreground,
     },
 }));

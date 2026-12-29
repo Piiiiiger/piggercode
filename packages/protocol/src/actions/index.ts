@@ -110,8 +110,7 @@ export {
   type SessionSpawnNewActionExecutionInput,
 } from './actionExecutor.js';
 
-export { resolveEffectiveActionInputFields, type EffectiveActionInputField } from './actionInputHintsRuntime.js';
-export { buildActionDraftSeedInput } from './actionDraftSeed.js';
+export { type EffectiveActionInputField } from './actionInputHintsRuntime.js';
 export {
   describeActionInputFieldForVoice,
   getActionInputFieldVoiceNotes,
@@ -122,8 +121,6 @@ export { describeActionForVoiceTool } from './actionVoiceToolSummary.js';
 export {
   findActionInputFieldHint,
   filterResolvedActionOptions,
-  getActionSpecForCatalogSurface,
-  getSerializedActionSpecForSurface,
   listActionSpecsForCatalogSurface,
   searchSerializedActionSpecsForSurface,
   serializeActionFieldOptions,

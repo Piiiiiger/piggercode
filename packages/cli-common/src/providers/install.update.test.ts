@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { runCommandCapture } from '../process/index.js';
 import { installProviderCli } from './install.js';
-import { resolveProviderCliManagedCommandPath } from './resolution.js';
 
 type SpawnSyncMockFn = (
   command: string,

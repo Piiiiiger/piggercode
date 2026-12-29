@@ -173,14 +173,6 @@ export interface SyncSocketConfig {
     token: string;
 }
 
-export interface SyncSocketState {
-    isConnected: boolean;
-    connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'error';
-    lastError: Error | null;
-}
-
-export type SyncSocketListener = (state: SyncSocketState) => void;
-
 //
 // Main Class
 //
@@ -325,10 +317,6 @@ class ApiSocket {
     onMessage(event: string, handler: (data: any) => void) {
         this.messageHandlers.set(event, handler);
         return () => this.messageHandlers.delete(event);
-    }
-
-    offMessage(event: string, handler: (data: any) => void) {
-        this.messageHandlers.delete(event);
     }
 
     /**
@@ -604,20 +592,6 @@ class ApiSocket {
     //
     // Token Management
     //
-
-    updateToken(newToken: string) {
-        if (this.config && this.config.token !== newToken) {
-            this.config.token = newToken;
-
-            const serverUrl = canonicalizeServerUrl(this.config.endpoint) || this.config.endpoint;
-            void startServerReachabilitySupervisor({ serverUrl, token: newToken });
-
-            if (this.socket) {
-                this.disconnect();
-                this.connect();
-            }
-        }
-    }
 
     //
     // Private Methods

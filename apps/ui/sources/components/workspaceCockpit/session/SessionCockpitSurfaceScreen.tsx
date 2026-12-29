@@ -75,14 +75,6 @@ export const SessionCockpitSurfaceScreen = React.memo((props: SessionCockpitSurf
         surfaceNavigationRef.current?.switchSurface(surface);
     }, []);
 
-    // The cockpit's only exit from a fullscreen surface back to the transcript. The
-    // navigation pane uses it both as its close affordance (button / Escape) and as the
-    // reveal that must precede a jump, since jumping into a hidden scene moves a viewport
-    // the reader cannot see.
-    const revealChatSurface = React.useCallback(() => {
-        switchSurface('chat');
-    }, [switchSurface]);
-
     React.useEffect(() => {
         if (!isFocused || !surfaceNavigation) return;
         return registerCockpitChrome({

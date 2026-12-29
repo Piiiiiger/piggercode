@@ -30,17 +30,4 @@ export type AcpToolResultPublication = Readonly<{
   isError?: boolean;
 }>;
 
-/**
- * Provider-neutral semantic enrichment for a tool call already known (or expected shortly) by
- * ACP lifecycle correlation. It deliberately cannot change lifecycle status or result payloads.
- */
-export type AcpToolCallEnrichment = Readonly<{
-  toolName?: string;
-  title?: string | null;
-  rawInput?: unknown;
-  metadata?: Record<string, unknown> | null;
-}>;
-
-export type AcpToolCallEnrichmentDisposition = 'applied' | 'queued' | 'duplicate' | 'ignored';
-
 export type AcpToolCallCloseReason = 'terminal' | 'timeout' | 'cancelled' | 'abandoned';

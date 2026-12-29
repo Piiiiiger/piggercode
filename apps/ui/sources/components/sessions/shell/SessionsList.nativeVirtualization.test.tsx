@@ -6,7 +6,7 @@ import { findGestureByKind, renderHook, renderScreen, standardCleanup } from '@/
 import type { SessionListViewItem } from '@/sync/domains/state/storage';
 import { localSettingsDefaults, type LocalSettings } from '@/sync/domains/settings/localSettings';
 import { settingsDefaults } from '@/sync/domains/settings/settings';
-import { clearTempData, peekTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
+import { peekTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
 import { installSessionShellCommonModuleMocks } from './sessionShellTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -511,7 +511,6 @@ installSessionShellCommonModuleMocks({
                     }
                     return settingsDefaults;
                 },
-                useHasUnreadMessages: () => false,
                 useAllMachines: () => allMachines,
                 useMachineDisplayById: () => machineDisplayById,
                 useSessionOrganizationProjection: () => buildOrganizationProjectionFromLegacyState(),
@@ -531,7 +530,6 @@ installSessionShellCommonModuleMocks({
                     if (key === 'sessionListGroupOrderV1') return [{}, vi.fn()];
                     return [null, vi.fn()];
                 },
-                useSessionFolderAssignmentsBySessionKey: () => sessionFolderAssignmentsBySessionKey,
                 useLocalSettingMutable: useLocalSettingMutableMock,
                 storage: createReactiveStorageStoreMock(storageState),
             },
@@ -673,10 +671,6 @@ let mockVisibleSessionListViewData: any[] | null = [
 
 vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
     useVisibleSessionListViewData: () => mockVisibleSessionListViewData,
-}));
-
-vi.mock('@/utils/system/requestReview', () => ({
-    requestReview: vi.fn(),
 }));
 
 vi.mock('./SessionItem', () => ({
@@ -897,12 +891,10 @@ describe('SessionsList (native virtualization)', () => {
         resolveWorkspaceFaviconMock.mockReset();
         resolveWorkspaceFaviconMock.mockResolvedValue({ status: 'missing' });
         delete storageState.sessions.seed_sess;
-        clearTempData();
         resetVisibleSessionListViewData();
     });
 
     afterEach(() => {
-        clearTempData();
         standardCleanup();
     });
 
@@ -3314,7 +3306,6 @@ describe('SessionsList (native virtualization)', () => {
                 host: 'source.local',
                 flavor: 'codex',
                 profileId: 'profile-1',
-                transcriptStorage: 'direct',
                 codexBackendMode: 'appServer',
                 sessionModeOverrideV1: {
                     v: 1,
@@ -3382,7 +3373,6 @@ describe('SessionsList (native virtualization)', () => {
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
             selectedProfileId: 'profile-1',
-            transcriptStorage: 'direct',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',

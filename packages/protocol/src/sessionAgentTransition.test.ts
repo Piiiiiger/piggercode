@@ -14,9 +14,6 @@ import {
   SessionContinuationInspectionBatchResultV1Schema,
   SessionContinuationInspectionRequestV1Schema,
   SessionContinuationInspectionV1Schema,
-  resolveSessionContinuationUnavailablePresentationV1,
-  type SessionContinuationInspectionUnavailableReasonV1,
-  type SessionContinuationMachinePresenceV1,
 } from './sessionAgentTransition.js';
 import {
   SESSION_AGENT_TRANSITION_DIVIDER_LOCAL_ID_PREFIX,
@@ -24,7 +21,6 @@ import {
   SESSION_AGENT_TRANSITION_DIVIDER_SIDECAR_KEY,
   SessionAgentTransitionDividerV1Schema,
   buildSessionAgentTransitionDividerLocalId,
-  isSameSessionAgentTransitionDividerV1,
   isSessionAgentTransitionDividerLocalId,
   readSessionAgentTransitionDividerV1,
 } from './sessionAgentTransitionDivider.js';
@@ -264,17 +260,6 @@ describe('session continuation inspection', () => {
     ).toBe(false);
   });
 
-  it('distinguishes update-required from machine-offline using machine presence', () => {
-    for (const vector of V.inspection.unavailablePresentation) {
-      expect(
-        resolveSessionContinuationUnavailablePresentationV1({
-          reason: vector.reason as SessionContinuationInspectionUnavailableReasonV1,
-          machinePresence: vector.machinePresence as SessionContinuationMachinePresenceV1,
-        }),
-        `${vector.reason}/${vector.machinePresence}`,
-      ).toBe(vector.expected);
-    }
-  });
 });
 
 describe('session agent transition divider', () => {
@@ -301,32 +286,6 @@ describe('session agent transition divider', () => {
   it('accepts and rejects the divider payload vectors', () => {
     expectAllParse(SessionAgentTransitionDividerV1Schema, V.divider.payload.valid);
     expectAllReject(SessionAgentTransitionDividerV1Schema, V.divider.payload.invalid);
-  });
-
-  it('treats both replay bounds as part of the divider identity', () => {
-    const original = {
-      v: 1 as const,
-      fromAgentId: 'claude',
-      toAgentId: 'codex',
-      sourceCutoffSeqInclusive: 29_979,
-      returningAgentLastSeenSeqInclusive: 130,
-    };
-
-    expect(isSameSessionAgentTransitionDividerV1(original, { ...original })).toBe(true);
-    expect(isSameSessionAgentTransitionDividerV1(original, {
-      ...original,
-      sourceCutoffSeqInclusive: 29_980,
-    })).toBe(false);
-    expect(isSameSessionAgentTransitionDividerV1(original, {
-      ...original,
-      returningAgentLastSeenSeqInclusive: 131,
-    })).toBe(false);
-    expect(isSameSessionAgentTransitionDividerV1(original, {
-      v: 1,
-      fromAgentId: 'claude',
-      toAgentId: 'codex',
-      sourceCutoffSeqInclusive: 29_979,
-    })).toBe(false);
   });
 
   it('exposes one committed-view code for an unavailable divider', () => {

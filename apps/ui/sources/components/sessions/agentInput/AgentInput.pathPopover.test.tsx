@@ -1,7 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
-import { createReducer } from '@/sync/reducer/reducer';
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
 import { renderScreen } from '@/dev/testkit';
 import { installAgentInputCommonModuleMocks } from './agentInputTestHelpers';
@@ -15,7 +14,6 @@ const storageSettings: Settings = {
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'wrap',
     agentInputChipDensity: 'labels',
-    sessionPermissionModeApplyTiming: 'immediate',
 };
 
 installAgentInputCommonModuleMocks({
@@ -66,7 +64,6 @@ installAgentInputCommonModuleMocks({
                 useSessionTranscriptIds: () => ({ ids: [], isLoaded: true, hasRetainedContent: false }),
                 useSessionMessagesById: () => ({}),
                 useSessionMessagesVersion: () => 0,
-                useSessionMessagesReducerState: () => createReducer(),
             },
         });
     },
@@ -103,13 +100,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     resolveAgentIdFromFlavor: () => null,
     getAgentCore: () => ({
         displayNameKey: 'agents.codex',
-        toolRendering: { hideUnknownToolsByDefault: false },
         ui: { agentPickerIconName: 'code-slash' },
-    }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
     }),
 }));
 
@@ -154,11 +145,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -227,10 +213,6 @@ vi.mock('@/components/ui/scroll/ScrollEdgeIndicators', () => ({
 vi.mock('@/components/sessions/sourceControl/status', () => ({
     SourceControlStatusBadge: () => null,
     useHasMeaningfulScmStatus: () => false,
-}));
-
-vi.mock('@/components/model/ModelPickerOverlay', () => ({
-    ModelPickerOverlay: () => null,
 }));
 
 vi.mock('@/hooks/ui/useKeyboardHeight', () => ({

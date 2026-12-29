@@ -19,10 +19,6 @@ import { SidebarNavigator } from '@/components/navigation/shell/SidebarNavigator
 import sodium from '@/encryption/libsodium.lib';
 import { View, Platform } from 'react-native';
 import { AppPaneModalProvider } from '@/components/appShell/providers/AppPaneModalProvider';
-import { PostHogProvider } from 'posthog-react-native';
-import * as Sentry from '@sentry/react-native';
-import { tracking } from '@/track/tracking';
-import { SettingsAnalyticsRuntime } from '@/track/settingsAnalytics/SettingsAnalyticsRuntime';
 import { syncRestore } from '@/sync/sync';
 import { prepareSessionDraftPersistenceStorage } from '@/sync/ops/sessionDrafts/sessionDraftPersistenceStorage';
 import { prepareWarmCacheStorage } from '@/sync/domains/state/warmCachePersistence';
@@ -31,7 +27,6 @@ import {
     clearActiveViewingSessionsForNonSessionRoute,
     getActiveViewingSessionId,
 } from '@/sync/domains/session/activeViewingSession';
-import { useTrackScreens } from '@/track/useTrackScreens';
 import { FaviconPermissionIndicator } from '@/components/web/FaviconPermissionIndicator';
 import { CommandPaletteProvider } from '@/components/appShell/commandPalette/CommandPaletteProvider';
 import { StatusBarProvider } from '@/components/ui/layout/StatusBarProvider';
@@ -44,7 +39,6 @@ import { AsyncLock } from '@/utils/system/lock';
 import { useWebUiFontScale } from '@/components/ui/text/useWebUiFontScale';
 import { usePierreDiffWorkerPoolWarmup } from '@/components/ui/code/diff/pierre/usePierreDiffWorkerPoolWarmup';
 import { useWebBackdropBlurPreference } from '@/components/ui/overlays/useWebBackdropBlurPreference';
-import { initializeSentryOnce, wrapWithSentryIfEnabled } from '@/utils/system/sentry';
 import { t } from '@/text';
 import { AppCrashRecoveryBoundary } from '@/components/appShell/AppCrashRecoveryBoundary';
 import { WebCryptoStartupGate } from '@/components/web/WebCryptoStartupGate';
@@ -69,7 +63,6 @@ import { useIsTablet } from '@/utils/platform/responsive';
 import { ThemePreferenceTransitionHost } from '@/components/settings/appearance/ThemePreferenceTransitionHost';
 import { ThemeSkinProvider } from '@/theme/skins/ThemeSkinProvider';
 import { useTauriMainWindowBackgroundColor } from '@/desktop/window/useTauriMainWindowBackgroundColor';
-import { OnboardingShowcaseAutoShowMount } from '@/onboarding/showcase';
 import { DesktopBackgroundServiceCloseGuard } from '@/setup/DesktopBackgroundServiceCloseGuard';
 import { startDesktopLocalStateSync } from '@/desktop/window/desktopLocalStateSync';
 import { DesktopLocalSetupWarmup } from '@/setup/DesktopLocalSetupWarmup';
@@ -80,7 +73,6 @@ import { loadExpoNotifications, type ExpoNotificationsModule } from '@/utils/pla
 import { installWebFontFaces } from '@/platform/installWebFontFaces';
 import { ActionOperationRuntime } from '@/sync/domains/actionOperations/actionOperationRuntime';
 
-initializeSentryOnce();
 installTauriMcpBridgeOnce();
 
 const TERMINAL_CONNECT_ROUTE = '/terminal/connect';
@@ -637,16 +629,7 @@ function RootLayout() {
 
     return (
         <WebCryptoStartupGate>
-            <AppCrashRecoveryBoundary
-                onRestart={onRestart}
-                onError={(error) => {
-                    try {
-                        (Sentry as any).captureException?.(error);
-                    } catch {
-                        // ignore
-                    }
-                }}
-            >
+            <AppCrashRecoveryBoundary onRestart={onRestart}>
                 <AppBoot
                     desktopWindowBackgroundColor={background}
                     navigationTheme={navigationTheme}
@@ -710,10 +693,6 @@ function AppBoot(props: {
         }
     }, [initState]);
 
-
-    // Track the screens
-    useTrackScreens()
-
     //
     // Not inited
     //
@@ -726,7 +705,7 @@ function AppBoot(props: {
     //
     // Boot
     //
-    let providers = (
+    const providers = (
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
             <ChromeSafeAreaInsetsWarmup />
             <KeyboardProvider>
@@ -760,14 +739,6 @@ function AppBoot(props: {
             </KeyboardProvider>
         </SafeAreaProvider>
     );
-    if (tracking) {
-        providers = (
-            <PostHogProvider client={tracking}>
-                <SettingsAnalyticsRuntime />
-                {providers}
-            </PostHogProvider>
-        );
-    }
 
     return (
         <ThemeSkinProvider>
@@ -823,7 +794,6 @@ function RootAppShell(props: Readonly<{
               * sign-in starts a fresh first run.
               */}
             {tauriDesktop && auth.isAuthenticated && !props.isDesktopPetOverlayWindow ? <DesktopLocalSetupRuntime /> : null}
-            {!props.isDesktopPetOverlayWindow ? <OnboardingShowcaseAutoShowMount /> : null}
             {appShellChromeHost === 'narrow-desktop-fallback' || appShellChromeHost === 'unauth-shell' ? (
                 <DesktopFallbackShellChrome safeArea={props.safeArea} />
             ) : null}
@@ -876,4 +846,4 @@ function DesktopFallbackShellChrome(props: Readonly<{
     );
 }
 
-export default wrapWithSentryIfEnabled(RootLayout);
+export default RootLayout;

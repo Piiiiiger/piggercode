@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { join } from 'node:path';
 
 import { deriveBoxPublicKeyFromSeed } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
@@ -257,6 +259,42 @@ describe('daemon.directSessions.link.ensure (integration)', () => {
     expect(parsedMeta.data.directSessionV1.providerId).toBe('claude');
     expect(parsedMeta.data.directSessionV1.remoteSessionId).toBe('remote_123');
     expect(parsedMeta.data.directSessionV1.machineId).toBe('machine_1');
+  });
+
+  it('reads the folder of a Claude conversation from the conversation when the caller does not know it', async () => {
+    const { registerMachineDirectSessionsRpcHandlers } = await import('./rpcHandlers.directSessions');
+    const registered = new Map<string, (params: unknown) => Promise<{ sessionId: string; created: boolean }>>();
+    registerMachineDirectSessionsRpcHandlers({
+      rpcHandlerManager: { registerHandler: (method: string, handler: never) => { registered.set(method, handler); } } as unknown as RpcHandlerRegistrar,
+    });
+    const link = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_LINK_ENSURE)!;
+    const configDir = join(happyHomeDir, 'claude');
+    process.env.PIGGERCODE_CLAUDE_CONFIG_DIR = configDir;
+    const request = {
+      machineId: 'machine_1',
+      providerId: 'claude',
+      remoteSessionId: 'remote_with_folder',
+      titleHint: 'Linked Claude Session',
+      source: { kind: 'claudeConfig', configDir, projectId: null },
+    };
+    const pathAtRelay = async (sessionId: string) => tryDecryptSessionMetadata({
+      credentials: (await readCredentialsMock())!,
+      rawSession: sessionsById.get(sessionId),
+    })?.path;
+
+    // Linked before its folder could be found, as every Claude conversation was.
+    const first = await link(request);
+    expect(await pathAtRelay(first.sessionId)).toBe('');
+
+    await mkdir(join(configDir, 'projects', 'proj-a'), { recursive: true });
+    await writeFile(join(configDir, 'projects', 'proj-a', 'remote_with_folder.jsonl'), [
+      { type: 'summary', summary: 'A conversation' },
+      { type: 'user', cwd: '/work/project-a', message: { role: 'user', content: 'hello' } },
+    ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+
+    const again = await link(request);
+    expect(again).toMatchObject({ sessionId: first.sessionId, created: false });
+    expect(await pathAtRelay(first.sessionId)).toBe('/work/project-a');
   });
 
   it('persists codex backend affinity when linking a codex direct session', async () => {

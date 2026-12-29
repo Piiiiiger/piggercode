@@ -356,16 +356,6 @@ export class ValueSync<T> {
         }
     }
 
-    async setValueAndAwait(value: T) {
-        if (this._stopped) {
-            return;
-        }
-        await new Promise<void>(resolve => {
-            this._pendings.push(() => resolve());
-            this.setValue(value);
-        });
-    }
-
     async awaitQueue(opts?: { timeoutMs?: number }) {
         if (this._stopped) {
             return SYNC_QUEUE_STOPPED;

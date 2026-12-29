@@ -1,4 +1,3 @@
-import React from 'react';
 import { UserProfile, getDisplayName } from '@/sync/domains/social/friendTypes';
 import { Item } from '@/components/ui/lists/Item';
 import { Avatar } from '@/components/ui/avatar/Avatar';

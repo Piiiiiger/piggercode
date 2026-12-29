@@ -1,9 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dirname, join } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
-
-import { withTempDir } from '@/testkit/fs/tempDir';
-import { PINNED_RUNNER_REQUIRED_ASSET_RELATIVE_PATHS } from '@/utils/spawnHappyCLI';
 
 const {
   ensureJavaScriptRuntimeExecutableMock,
@@ -34,53 +29,14 @@ vi.mock('@/utils/spawnHappyCLI', async () => {
   };
 });
 
-function writeAdmittedDaemonStartupClosure(root: string): Readonly<{
-  entrypoint: string;
-  fingerprint: string;
-  runtimeStatePath: string;
-}> {
-  const distDir = join(root, 'dist');
-  mkdirSync(distDir, { recursive: true });
-  writeFileSync(join(distDir, 'chunk.mjs'), 'export const marker = "admitted";\n', 'utf8');
-  const entrypoint = join(distDir, 'index.mjs');
-  writeFileSync(entrypoint, 'import "./chunk.mjs";\nexport {};\n', 'utf8');
-
-  for (const relativePath of PINNED_RUNNER_REQUIRED_ASSET_RELATIVE_PATHS) {
-    const assetPath = join(root, ...relativePath);
-    mkdirSync(dirname(assetPath), { recursive: true });
-    writeFileSync(assetPath, `module.exports = ${JSON.stringify(relativePath)};\n`, 'utf8');
-  }
-
-  const fingerprint = 'abcdef1234567890';
-  writeFileSync(join(dirname(entrypoint), '.build-manifest.json'), JSON.stringify({
-    fingerprint,
-    builtAt: '2026-07-26T00:00:00.000Z',
-    fileCount: 2,
-    toolVersion: '1',
-  }) + '\n', 'utf8');
-  const runtimeStatePath = join(root, 'stack.runtime.json');
-  writeFileSync(runtimeStatePath, JSON.stringify({
-    version: 1,
-    stackName: 'qa-agent-1',
-    daemon: {},
-  }) + '\n', 'utf8');
-  return { entrypoint, fingerprint, runtimeStatePath };
-}
-
 describe('resolveDaemonLaunchSpec', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetModules();
     delete process.env.PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK;
     delete process.env.PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT;
-    delete process.env.PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT;
-    delete process.env.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT;
-    delete process.env.PIGGERCODE_CLI_SUBPROCESS_STACK_RUNTIME_STATE_PATH;
     delete process.env.PIGGERCODE_CLI_SUBPROCESS_RUNTIME;
     delete process.env.PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX;
-    delete process.env.PIGGERCODE_STACK_REPO_DIR;
-    delete process.env.PIGGERCODE_STACK_CLI_ROOT_DIR;
-    delete process.env.PIGGERCODE_STACK_STACK;
     delete process.env.PIGGERCODE_VARIANT;
   });
 
@@ -318,8 +274,8 @@ describe('resolveDaemonLaunchSpec', () => {
     });
   });
 
-  it('prefers the source entrypoint in stack context even when a packaged entrypoint exists', async () => {
-    process.env.PIGGERCODE_STACK_REPO_DIR = '/repo';
+  it('prefers the source entrypoint in the dev variant even when a packaged entrypoint exists', async () => {
+    process.env.PIGGERCODE_VARIANT = 'dev';
     vi.doMock('node:fs', async () => {
       const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
       return {
@@ -351,34 +307,8 @@ describe('resolveDaemonLaunchSpec', () => {
     });
   });
 
-  it('launches the exact admitted stack dist generation instead of switching the detached child to source', async () => {
-    await withTempDir('happier-daemon-launch-admitted-', async (root) => {
-      const closure = writeAdmittedDaemonStartupClosure(root);
-      process.env.PIGGERCODE_STACK_REPO_DIR = '/repo';
-      process.env.PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT = closure.entrypoint;
-      process.env.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT = '1111111111111111';
-      process.env.PIGGERCODE_CLI_SUBPROCESS_STACK_RUNTIME_STATE_PATH = closure.runtimeStatePath;
-      process.env.PIGGERCODE_CLI_SUBPROCESS_RUNTIME = 'node';
-      const successorEnv = {
-        ...process.env,
-        PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: closure.fingerprint,
-      };
-
-      const mod = await import('./resolveDaemonLaunchSpec');
-      const result = await mod.resolveDaemonLaunchSpec(['daemon', 'start-sync'], successorEnv);
-
-      expect(result.filePath).toMatch(/[\\/]node(?:\.exe)?$/i);
-      expect(result.args).toEqual(expect.arrayContaining([
-        expect.stringMatching(/[\\/]\.runner-snapshots[\\/][a-f0-9]{16}[\\/]index\.mjs$/),
-        'daemon',
-        'start-sync',
-      ]));
-      expect(result.args).not.toContain('--import');
-    });
-  });
-
-  it('does not reuse the current packaged entrypoint when stack context prefers source launch', async () => {
-    process.env.PIGGERCODE_STACK_REPO_DIR = '/repo';
+  it('does not reuse the current packaged entrypoint when the dev variant prefers source launch', async () => {
+    process.env.PIGGERCODE_VARIANT = 'dev';
     vi.doMock('node:fs', async () => {
       const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
       return {

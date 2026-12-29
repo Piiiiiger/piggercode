@@ -1,7 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 import {
   MemorySearchResultV1Schema,
@@ -12,11 +10,9 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
-import { createTestAuth } from '../../src/testkit/auth';
 import { createUserScopedSocketCollector } from '../../src/testkit/socketClient';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { seedCliAuthForServer } from '../../src/testkit/cliAuth';
-import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
+import { startClaudeDaemon, type ClaudeDaemon } from '../../src/testkit/daemon/claudeDaemon';
+import { storeClaudeSubscription } from '../../src/testkit/connectedAccounts';
 import { createSession } from '../../src/testkit/sessions';
 import {
   callEncryptedMachineRpc,
@@ -28,7 +24,7 @@ const run = createRunDirs({ runLabel: 'core' });
 
 describe('core e2e: memory hints search + window roundtrip', () => {
   let server: StartedServer | null = null;
-  let daemon: StartedDaemon | null = null;
+  let daemon: ClaudeDaemon | null = null;
 
   afterAll(async () => {
     await daemon?.stop().catch(() => {});
@@ -40,82 +36,67 @@ describe('core e2e: memory hints search + window roundtrip', () => {
   it('generates a summary shard and can search + fetch a decrypted window', async () => {
     const testDir = run.testDir('memory-hints-roundtrip');
     server = await startServerLight({ testDir });
-    const auth = await createTestAuth(server.baseUrl);
-
-    const daemonHomeDir = resolve(join(testDir, 'daemon-home'));
-    await mkdir(daemonHomeDir, { recursive: true });
-
-    const secret = Uint8Array.from(randomBytes(32));
-    const seeded = await seedCliAuthForServer({ cliHome: daemonHomeDir, serverUrl: server.baseUrl, token: auth.token, secret });
-
-    const fakeClaudePath = fakeClaudeFixturePath();
-    const fakeLogPath = resolve(join(testDir, 'fake-claude.jsonl'));
-
-    daemon = await startTestDaemon({
+    const claude = daemon = await startClaudeDaemon({
       testDir,
-      happyHomeDir: daemonHomeDir,
-      env: {
-        ...process.env,
-        CI: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_HOME_DIR: daemonHomeDir,
-        PIGGERCODE_SERVER_URL: server.baseUrl,
-        PIGGERCODE_WEBAPP_URL: server.baseUrl,
-        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeLogPath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'memory-hints-json',
-      },
+      relayUrl: server.baseUrl,
+      env: { PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'memory-hints-json' },
     });
+    // A background run writes the summaries, and it takes a login of the account by itself.
+    await storeClaudeSubscription({
+      serverBaseUrl: server.baseUrl,
+      token: claude.token,
+      material: { type: 'legacy', secret: claude.secret },
+      machineId: claude.machineId,
+    });
+    const { token, secret, machineId } = claude;
 
-    const created = await createSession(server.baseUrl, auth.token);
+    const created = await createSession(server.baseUrl, token);
     const sessionId = created.sessionId;
 
     const sentinel = `OPENCLAW_MEMORY_SENTINEL_${randomUUID()}`;
 
     await postEncryptedSessionMessage({
       baseUrl: server.baseUrl,
-      token: auth.token,
+      token,
       sessionId,
       secret,
       payload: { role: 'user', content: { type: 'text', text: `We talked about ${sentinel} and Openclaw.` } },
     });
     await postEncryptedSessionMessage({
       baseUrl: server.baseUrl,
-      token: auth.token,
+      token,
       sessionId,
       secret,
       payload: { role: 'agent', content: { type: 'text', text: `Yep, ${sentinel} is important for memory search.` } },
     });
     await postEncryptedSessionMessage({
       baseUrl: server.baseUrl,
-      token: auth.token,
+      token,
       sessionId,
       secret,
       payload: { role: 'user', content: { type: 'text', text: `Please remember ${sentinel}.` } },
     });
     await postEncryptedSessionMessage({
       baseUrl: server.baseUrl,
-      token: auth.token,
+      token,
       sessionId,
       secret,
       payload: { role: 'agent', content: { type: 'text', text: `Noted: ${sentinel} should be searchable later.` } },
     });
     await postEncryptedSessionMessage({
       baseUrl: server.baseUrl,
-      token: auth.token,
+      token,
       sessionId,
       secret,
       payload: { role: 'user', content: { type: 'text', text: `Ok great. ${sentinel}.` } },
     });
 
-    const ui = createUserScopedSocketCollector(server.baseUrl, auth.token);
+    const ui = createUserScopedSocketCollector(server.baseUrl, token);
     ui.connect();
 
     const settings = await callEncryptedMachineRpc({
       ui,
-      machineId: seeded.machineId,
+      machineId,
       method: RPC_METHODS.DAEMON_MEMORY_SETTINGS_SET,
       req: {
         v: 1,
@@ -132,7 +113,7 @@ describe('core e2e: memory hints search + window roundtrip', () => {
 
     await callEncryptedMachineRpc({
       ui,
-      machineId: seeded.machineId,
+      machineId,
       method: RPC_METHODS.DAEMON_MEMORY_ENSURE_UP_TO_DATE,
       req: { sessionId },
       secret,
@@ -142,7 +123,7 @@ describe('core e2e: memory hints search + window roundtrip', () => {
 
     const searchRes = await callEncryptedMachineRpc({
       ui,
-      machineId: seeded.machineId,
+      machineId,
       method: RPC_METHODS.DAEMON_MEMORY_SEARCH,
       req: { v: 1, query: sentinel, scope: { type: 'global' }, mode: 'auto', maxResults: 5 },
       secret,
@@ -157,7 +138,7 @@ describe('core e2e: memory hints search + window roundtrip', () => {
 
     const windowRes = await callEncryptedMachineRpc({
       ui,
-      machineId: seeded.machineId,
+      machineId,
       method: RPC_METHODS.DAEMON_MEMORY_GET_WINDOW,
       req: { v: 1, sessionId, seqFrom: hit!.seqFrom, seqTo: hit!.seqTo },
       secret,

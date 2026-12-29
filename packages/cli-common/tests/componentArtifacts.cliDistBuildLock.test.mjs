@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { withBuildSharedDepsLock } from '../../../apps/cli/scripts/buildSharedDeps.mjs';
 import { withWorkspaceBundleLock } from '../workspaceBundleLock.mjs';
+import { writeCliDistFixture, writeLinuxX64SharpFixtures } from './artifactFixtures.mjs';
 
 async function admitExistingWorkspaceBundles(_repoRoot, packageNames) {
   return { ok: true, built: [], skipped: packageNames };
@@ -73,7 +74,6 @@ module.exports = { unpackTools };
 function writeCliArtifactFixtures(repoRoot) {
   const cliDir = join(repoRoot, 'apps', 'cli');
   const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-  const cliShimsDir = join(cliScriptsDir, 'shims');
   const cliRuntimeDir = join(cliScriptsDir, 'runtime');
   const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
   const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
@@ -82,7 +82,6 @@ function writeCliArtifactFixtures(repoRoot) {
   const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
   mkdirSync(cliDir, { recursive: true });
-  mkdirSync(cliShimsDir, { recursive: true });
   mkdirSync(cliRuntimeDir, { recursive: true });
   mkdirSync(transformersDir, { recursive: true });
   mkdirSync(ortDir, { recursive: true });
@@ -101,6 +100,7 @@ function writeCliArtifactFixtures(repoRoot) {
           '@huggingface/transformers': '1.0.0',
           'node-pty': '1.0.0',
           '@homebridge/node-pty-prebuilt-multiarch': '1.0.0',
+          sharp: '^0.35.5',
         },
         bundledDependencies: [
           '@piggercode/agents',
@@ -122,13 +122,12 @@ function writeCliArtifactFixtures(repoRoot) {
   writeWorkspacePackageFixture({ repoRoot, packageName: '@piggercode/protocol', relativeDir: ['packages', 'protocol'] });
   writeWorkspacePackageFixture({ repoRoot, packageName: '@piggercode/release-runtime', relativeDir: ['packages', 'release-runtime'] });
   writeFileSync(join(cliScriptsDir, 'childProcessOptions.cjs'), 'module.exports = { withWindowsHide: (input) => input };\n', 'utf8');
+  cpSync(new URL('../../../apps/cli/scripts/native_process_exit.cjs', import.meta.url), join(cliScriptsDir, 'native_process_exit.cjs'));
   writeFileSync(join(cliScriptsDir, 'ripgrep_launcher.cjs'), 'require("./childProcessOptions.cjs");\n', 'utf8');
   writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
   writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
   writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
   writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-  writeFileSync(join(cliShimsDir, 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
-  writeFileSync(join(cliShimsDir, 'rg'), '#!/bin/sh\nexit 0\n', 'utf8');
   writeFileSync(
     join(transformersDir, 'package.json'),
     JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -154,6 +153,7 @@ function writeCliArtifactFixtures(repoRoot) {
     JSON.stringify({ name: '@homebridge/node-pty-prebuilt-multiarch', version: '1.0.0', dependencies: {} }, null, 2),
   );
   writeFileSync(join(homebridgePtyDir, 'index.js'), 'module.exports = { spawn() {} };\n', 'utf8');
+  writeLinuxX64SharpFixtures(repoRoot);
 }
 
 test('buildCliBinaryArtifactPayload reuses the first completed dist build across concurrent artifact requests', async () => {
@@ -183,12 +183,11 @@ test('buildCliBinaryArtifactPayload reuses the first completed dist build across
       runCalls.push({ cmd, args });
       assert.equal(runCalls.length, 1, 'concurrent artifact requests should not trigger a second CLI dist build');
       await firstBuildRelease;
-      mkdirSync(cliDistDir, { recursive: true });
-      writeFileSync(join(cliDistDir, 'index.mjs'), 'console.log("cli");\n', 'utf8');
+      writeCliDistFixture(cliDistDir);
     };
 
     const compileBinary = async ({ outfile }) => {
-      writeFileSync(outfile, '#!/bin/sh\necho happier\n', 'utf8');
+      writeFileSync(outfile, '#!/bin/sh\necho piggercode\n', 'utf8');
     };
 
     const first = artifacts.buildCliBinaryArtifactPayload({
@@ -219,8 +218,8 @@ test('buildCliBinaryArtifactPayload reuses the first completed dist build across
     await Promise.all([first, second]);
 
     assert.equal(runCalls.length, 1);
-    assert.equal(existsSync(join(payloadDirA, 'happier')), true);
-    assert.equal(existsSync(join(payloadDirB, 'happier')), true);
+    assert.equal(existsSync(join(payloadDirA, 'piggercode')), true);
+    assert.equal(existsSync(join(payloadDirB, 'piggercode')), true);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -245,8 +244,7 @@ test('buildCliBinaryArtifactPayload propagates its current owner lease to the re
 
     const runCommand = async (_cmd, _args, options) => {
       await withBuildSharedDepsLock(async () => {
-        mkdirSync(cliDistDir, { recursive: true });
-        writeFileSync(join(cliDistDir, 'index.mjs'), 'console.log("cli");\n', 'utf8');
+        writeCliDistFixture(cliDistDir);
       }, {
         lockPath,
         env: options?.env,
@@ -264,11 +262,11 @@ test('buildCliBinaryArtifactPayload propagates its current owner lease to the re
       runCommand,
       ensureWorkspacePackagesBuiltByName: admitExistingWorkspaceBundles,
       compileBinary: async ({ outfile }) => {
-        writeFileSync(outfile, '#!/bin/sh\necho happier\n', 'utf8');
+        writeFileSync(outfile, '#!/bin/sh\necho piggercode\n', 'utf8');
       },
     });
 
-    assert.equal(existsSync(join(payloadDir, 'happier')), true);
+    assert.equal(existsSync(join(payloadDir, 'piggercode')), true);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -310,14 +308,13 @@ test('buildCliBinaryArtifactPayload keeps workspace payload copies in the snapsh
       target,
       commandProbe: () => true,
       runCommand: async () => {
-        mkdirSync(cliDistDir, { recursive: true });
-        writeFileSync(join(cliDistDir, 'index.mjs'), 'console.log("cli generation a");\n', 'utf8');
+        writeCliDistFixture(cliDistDir, { 'index.mjs': 'console.log("cli generation a");\n' });
       },
       ensureWorkspacePackagesBuiltByName: admitExistingWorkspaceBundles,
       compileBinary: async ({ outfile }) => {
         compileStarted();
         await compileRelease;
-        writeFileSync(outfile, '#!/bin/sh\necho happier\n', 'utf8');
+        writeFileSync(outfile, '#!/bin/sh\necho piggercode\n', 'utf8');
       },
     });
 

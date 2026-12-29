@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     contentBoundsToOverlayGeometry,
-    contentPointerToWindowPointer,
     isFiniteRect,
-    isUsableTreeContentBounds,
     windowBoundsToContentBounds,
     windowPointerToContentPointer,
 } from '../../geometry/treeDropCoordinateSpace';
@@ -32,18 +30,6 @@ describe('treeDropCoordinateSpace', () => {
         });
     });
 
-    describe('isUsableTreeContentBounds', () => {
-        it('accepts content bounds with a positive width and height', () => {
-            expect(isUsableTreeContentBounds({ x: 0, y: 480, width: 320, height: 56 })).toBe(true);
-        });
-
-        it('rejects content bounds that are degenerate or non-finite', () => {
-            expect(isUsableTreeContentBounds({ x: 0, y: 480, width: 0, height: 56 })).toBe(false);
-            expect(isUsableTreeContentBounds({ x: 0, y: 480, width: 320, height: 0 })).toBe(false);
-            expect(isUsableTreeContentBounds({ x: 0, y: Number.NaN, width: 320, height: 56 })).toBe(false);
-        });
-    });
-
     describe('windowPointerToContentPointer', () => {
         it('converts a window pointer into content coordinates using viewport top and live scroll offset', () => {
             // contentY = windowY - viewportWindowY + scrollOffsetY = 300 - 120 + 240 = 420
@@ -53,15 +39,6 @@ describe('treeDropCoordinateSpace', () => {
 
         it('returns null when the window pointer is not finite', () => {
             expect(windowPointerToContentPointer({ x: 64, y: Number.NaN }, viewport)).toBeNull();
-        });
-    });
-
-    describe('contentPointerToWindowPointer', () => {
-        it('is the exact inverse of windowPointerToContentPointer', () => {
-            const windowPointer = { x: 64, y: 300 };
-            const content = windowPointerToContentPointer(windowPointer, viewport);
-            expect(content).not.toBeNull();
-            expect(contentPointerToWindowPointer(content!, viewport)).toEqual(windowPointer);
         });
     });
 

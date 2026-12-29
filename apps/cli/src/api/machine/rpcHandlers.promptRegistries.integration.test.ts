@@ -72,8 +72,9 @@ describe('rpcHandlers (prompt registries)', () => {
       const downloadInit = mgr.handlers.get(RPC_METHODS.DAEMON_PROMPT_REGISTRY_DOWNLOAD_INIT);
       const downloadChunk = mgr.handlers.get(RPC_METHODS.DAEMON_PROMPT_REGISTRY_DOWNLOAD_CHUNK);
       const downloadFinalize = mgr.handlers.get(RPC_METHODS.DAEMON_PROMPT_REGISTRY_DOWNLOAD_FINALIZE);
+      const downloadAbort = mgr.handlers.get(RPC_METHODS.DAEMON_PROMPT_REGISTRY_DOWNLOAD_ABORT);
       const installItem = mgr.handlers.get(RPC_METHODS.DAEMON_PROMPT_REGISTRY_INSTALL);
-      if (!listAdapters || !listSources || !scanSource || !downloadInit || !downloadChunk || !downloadFinalize || !installItem) {
+      if (!listAdapters || !listSources || !scanSource || !downloadInit || !downloadChunk || !downloadFinalize || !downloadAbort || !installItem) {
         throw new Error('expected prompt registry handlers');
       }
       expect(mgr.handlers.has('daemon.promptRegistry.fetchItem')).toBe(false);
@@ -130,6 +131,8 @@ describe('rpcHandlers (prompt registries)', () => {
         success: true,
         name: 'reviewer.prompt-registry-item.json',
       });
+      await expect(downloadAbort({ downloadId: startedDownload.downloadId })).resolves.toEqual({ success: true });
+
       const recipientKeyPair = createTransferRecipientKeyPair();
       const restartedDownload = await downloadInit({
         sourceId: 'git:local-skills',

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
     SESSION_FOLDER_MAX_NAME_LENGTH,
-    buildSessionFolderAssignmentKey,
-    buildSessionFolderCollapseKey,
     buildSessionFolderTree,
     compareSessionFolderWorkspaceRefs,
     createSessionFolder,
@@ -12,8 +10,6 @@ import {
     normalizeSessionFolderName,
     normalizeSessionFolders,
     resolveDurableWorkspaceRefForSessionListHeader,
-    resolveSessionFolderDragIntent,
-    resolveSessionFolderFocusScope,
     SessionFoldersV1Schema,
 } from './index';
 import type { SessionFolderV1, SessionFoldersV1, SessionFolderWorkspaceRefV1 } from './types';
@@ -129,28 +125,6 @@ describe('session folder domain helpers', () => {
 
         expect(normalized.folders.find((item) => item.id === 'orphan')?.parentId).toBeNull();
         expect(normalized.folders.filter((item) => item.parentId === null).map((item) => item.id).sort()).toContain('a');
-    });
-
-    it('builds tree breadcrumbs and focused subtree scope', () => {
-        const normalized = normalizeSessionFolders({
-            v: 1,
-            folders: [
-                folder({ id: 'root', name: 'Root' }),
-                folder({ id: 'child', name: 'Child', parentId: 'root' }),
-                folder({ id: 'grandchild', name: 'Grandchild', parentId: 'child' }),
-            ],
-        });
-
-        const tree = buildSessionFolderTree(normalized, workspaceA);
-        const focus = resolveSessionFolderFocusScope(normalized, {
-            folderId: 'child',
-            workspace: workspaceA,
-            serverId: 'server-a',
-        });
-
-        expect(tree.rootNodes.map((node) => node.id)).toEqual(['root']);
-        expect(focus?.folderIds).toEqual(new Set(['child', 'grandchild']));
-        expect(focus?.breadcrumbs.map((crumb) => crumb.name)).toEqual(['Root', 'Child']);
     });
 
     it('creates and deletes folders with replacement assignment targets', () => {
@@ -271,12 +245,6 @@ describe('session folder domain helpers', () => {
             .toEqual(['parent', 'child', 'alpha', 'zulu']);
     });
 
-    it('builds durable collapse and assignment keys', () => {
-        expect(buildSessionFolderAssignmentKey('server-a', 'session-a')).toBe('server-a:session-a');
-        expect(buildSessionFolderCollapseKey({ serverId: 'server-a', workspace: workspaceA, folderId: 'folder-a' }))
-            .toBe('folder:server-a:workspaceScope:server-a:machine-a:/Users/lee/project:folder-a');
-    });
-
     it('resolves durable workspace refs from project headers without persisting render keys alone', () => {
         const ref = resolveDurableWorkspaceRefForSessionListHeader({
             type: 'header',
@@ -298,20 +266,4 @@ describe('session folder domain helpers', () => {
         });
     });
 
-    it('resolves drag/drop assignment intents without mixing reorder intent', () => {
-        expect(resolveSessionFolderDragIntent({
-            draggedSessionId: 's1',
-            target: { type: 'folder', folderId: 'folder-a' },
-        })).toEqual({ type: 'assign', sessionId: 's1', folderId: 'folder-a' });
-
-        expect(resolveSessionFolderDragIntent({
-            draggedSessionId: 's1',
-            target: { type: 'workspace-root' },
-        })).toEqual({ type: 'unassign', sessionId: 's1' });
-
-        expect(resolveSessionFolderDragIntent({
-            draggedSessionId: 's1',
-            target: { type: 'reorder', beforeSessionId: 's2' },
-        })).toEqual({ type: 'reorder', sessionId: 's1', beforeSessionId: 's2' });
-    });
 });

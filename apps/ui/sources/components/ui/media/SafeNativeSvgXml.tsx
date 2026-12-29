@@ -18,9 +18,8 @@ function isSafeRasterDataUri(value: string): boolean {
 
 function containsOnlyLocalCssUrls(value: string): boolean {
     const urlStartPattern = /url\s*\(/gi;
-    let match: RegExpExecArray | null;
 
-    while ((match = urlStartPattern.exec(value)) !== null) {
+    while (urlStartPattern.exec(value) !== null) {
         const targetEnd = value.indexOf(')', urlStartPattern.lastIndex);
         if (targetEnd < 0) return false;
 

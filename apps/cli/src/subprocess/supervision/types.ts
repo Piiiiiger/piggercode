@@ -6,18 +6,6 @@
  * (Claude Code, ACP agents, Codex TUI, Pi RPC, etc.).
  */
 
-export type ManagedProcessId = string;
-
-export type ManagedProcessKind =
-  | 'daemon-session-runner'
-  | 'daemon-instance'
-  | 'acp-agent'
-  | 'claude-code'
-  | 'codex-tui'
-  | 'pi-rpc'
-  | 'caffeinate'
-  | 'other';
-
 export type ManagedProcessRestartPolicy =
   | Readonly<{ mode: 'never' }>
   | Readonly<{
@@ -50,31 +38,6 @@ export type ManagedProcessRestartPolicy =
       maxDelayMs: number;
       jitterMs: number;
     }>;
-
-export type ManagedProcessLoggingPolicy = Readonly<{
-  /**
-   * Whether to log termination events via the domain logger.
-   * (Termination reports/artifacts may still be written regardless.)
-   */
-  logTerminationEvents: boolean;
-}>;
-
-export type ManagedProcessArtifactsPolicy = Readonly<{
-  captureStderr: boolean;
-  /**
-   * A short label for stderr artifacts (e.g. "claude-code", "acp", "codex").
-   * Used to construct diagnostic filenames.
-   */
-  stderrLabel?: string;
-}>;
-
-export type ManagedProcessPolicy = Readonly<{
-  kind: ManagedProcessKind;
-  restart: ManagedProcessRestartPolicy;
-  logging: ManagedProcessLoggingPolicy;
-  artifacts: ManagedProcessArtifactsPolicy;
-  terminateGraceMs: number;
-}>;
 
 export type TerminationEvent =
   | Readonly<{ type: 'exited'; code: number }>

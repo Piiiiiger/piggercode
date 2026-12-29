@@ -55,12 +55,6 @@ function sanitizeRemotePathSegment(value: string): string {
   return sanitized || 'payload';
 }
 
-function quoteShellSingleArg(value: string): string {
-  const raw = String(value ?? '');
-  if (raw === '') return "''";
-  return `'${raw.replaceAll("'", `'\"'\"'`)}'`;
-}
-
 function normalizeBootstrapReleaseChannel(raw: unknown): PublicReleaseRingId {
   return normalizePublicReleaseRingId(raw) || 'stable';
 }

@@ -22,9 +22,7 @@ export type DrainPendingOptions = {
   shouldContinue?: (() => boolean) | undefined;
   logPrefix?: string | undefined;
   activeTurnSteerability?: PendingForegroundSteerability | undefined;
-  resolveActiveTurnSteerability?: (() => PendingForegroundSteerability) | undefined;
   pendingQueueDeliveryTiming?: PendingQueueDeliveryTiming | undefined;
-  resolvePendingQueueDeliveryTiming?: (() => PendingQueueDeliveryTiming | undefined) | undefined;
 };
 
 export type DrainPendingResult = {

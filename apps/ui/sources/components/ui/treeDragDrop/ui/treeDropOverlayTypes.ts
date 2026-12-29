@@ -57,18 +57,3 @@ export type TreeDropOverlaySharedValues = Readonly<{
     overlayRight: TreeDropOverlaySharedValue<number>;
     overlayDepth: TreeDropOverlaySharedValue<number>;
 }>;
-
-/**
- * Motion contract for overlay glides between targets.
- *
- * The overlay glides smoothly between targets for normal motion and snaps
- * immediately under reduced motion. Lane A/C derive concrete `withTiming`/
- * `withSpring` configs from `motionTokens`; this type pins the contract so all
- * overlay motion is reduced-motion aware.
- */
-export type TreeDropOverlayMotionContract = Readonly<{
-    /** When `true`, position changes snap immediately (no animation). */
-    reducedMotion: boolean;
-    /** Glide duration in ms for normal motion (from `motionTokens.durationMs`). */
-    glideDurationMs: number;
-}>;

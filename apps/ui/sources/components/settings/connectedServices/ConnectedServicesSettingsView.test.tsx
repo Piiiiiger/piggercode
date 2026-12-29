@@ -42,17 +42,6 @@ installConnectedServicesCommonModuleMocks({
             },
         });
     },
-    text: async () => {
-        const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
-        return createTextModuleMock({
-            translate: (key, params) => {
-                if (key === 'connectedServices.list.connectedCount') {
-                    return `${(params as { count?: number } | undefined)?.count ?? 0} connected`;
-                }
-                return key;
-            },
-        });
-    },
 });
 
 vi.mock('@expo/vector-icons', () => ({
@@ -167,17 +156,6 @@ describe('ConnectedServicesSettingsView', () => {
                     confirm: settingsViewConfirmMock,
                 },
             }).module;
-        };
-        connectedServicesModuleState.options.text = async () => {
-            const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
-            return createTextModuleMock({
-                translate: (key, params) => {
-                    if (key === 'connectedServices.list.connectedCount') {
-                        return `${(params as { count?: number } | undefined)?.count ?? 0} connected`;
-                    }
-                    return key;
-                },
-            });
         };
         desktopApp.current = false;
         useFeatureEnabledSpy.mockReset();

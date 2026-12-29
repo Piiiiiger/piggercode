@@ -116,24 +116,6 @@ describe('session handoff schemas', () => {
     expect(typeof mod.SessionHandoffStatusSchema).toBe('object');
     expect(typeof mod.SessionHandoffProgressCheckpointSchema).toBe('object');
     expect(typeof mod.SessionHandoffProgressWarningCodeSchema).toBe('object');
-    expect(mod.SESSION_HANDOFF_PROGRESS_FULL_TIMELINE).toEqual([
-      'plan',
-      'transfer_blobs',
-      'stage_target',
-      'apply',
-      'import_session',
-      'finalize',
-    ]);
-    expect(mod.SESSION_HANDOFF_PROGRESS_FULL_TIMELINE_WITH_SOURCE_SCAN).toEqual([
-      'scan_source',
-      'plan',
-      'transfer_blobs',
-      'stage_target',
-      'apply',
-      'import_session',
-      'finalize',
-    ]);
-    expect(typeof mod.resolveSessionHandoffProgressTimeline).toBe('function');
     expect(typeof mod.SessionHandoffMetadataV2Schema).toBe('object');
     expect(typeof mod.TransferEndpointCandidateSchema).toBe('object');
     expect(typeof mod.TransferStreamEnvelopeSchema).toBe('object');
@@ -224,37 +206,6 @@ describe('session handoff schemas', () => {
         recoveryActions: [],
       }).success,
     ).toBe(true);
-
-    expect(mod.resolveSessionHandoffProgressTimeline('scan_source')).toEqual([
-      'scan_source',
-      'plan',
-      'transfer_blobs',
-      'stage_target',
-      'apply',
-      'import_session',
-      'finalize',
-    ]);
-    expect(mod.resolveSessionHandoffProgressTimeline('plan')).toEqual([
-      'plan',
-      'transfer_blobs',
-      'stage_target',
-      'apply',
-      'import_session',
-      'finalize',
-    ]);
-    expect(mod.resolveSessionHandoffProgressTimeline('import_session')).toEqual([
-      'stage_target',
-      'import_session',
-      'finalize',
-    ]);
-    expect(mod.resolveSessionHandoffProgressTimeline('finalize')).toEqual([
-      'plan',
-      'transfer_blobs',
-      'stage_target',
-      'apply',
-      'import_session',
-      'finalize',
-    ]);
 
     const handoffMetadataV2 = {
       providerBundleTransferPublication: {

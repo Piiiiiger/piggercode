@@ -33,7 +33,7 @@ describe('useFeatureDecision - voice.agent dependency probing', () => {
 
         getStorage().getState().applySettingsLocal({
             experiments: true,
-            featureToggles: { voice: true, 'execution.runs': true, 'voice.agent': true },
+            featureToggles: {},
         });
 
         const { useFeatureDecision } = await import('./useFeatureDecision');
@@ -66,7 +66,7 @@ describe('useFeatureDecision - voice.agent dependency probing', () => {
 
         getStorage().getState().applySettingsLocal({
             experiments: true,
-            featureToggles: { voice: true, 'execution.runs': true, 'voice.agent': true },
+            featureToggles: {},
         });
 
         const { useFeatureDecision } = await import('./useFeatureDecision');
@@ -77,8 +77,7 @@ describe('useFeatureDecision - voice.agent dependency probing', () => {
 
         // Should be blocked by the voice dependency being disabled
         expect(seen.at(-1)?.state).toBe('disabled');
-        expect(seen.at(-1)?.blockedBy).toBe('server');
-        // When a dependency is disabled on the server, the blocker code is 'feature_disabled' for the dependency
-        expect(seen.at(-1)?.blockerCode).toBe('feature_disabled');
+        expect(seen.at(-1)?.blockedBy).toBe('dependency');
+        expect(seen.at(-1)?.blockerCode).toBe('dependency_disabled');
     }, 30_000);
 });

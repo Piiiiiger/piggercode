@@ -23,11 +23,11 @@ import type { CliSessionAttachEligibility } from './evaluateCliSessionAttachElig
  * hint needs in order to suggest a next step.
  */
 export type AttachIneligibilityCategory =
-  | 'started_outside_tmux'        // session.terminal.mode === 'plain' on a tmux-strategy agent
+  | 'started_outside_tmux'        // a session of an earlier version: every session runs in tmux today
   | 'windows_hidden'              // Windows session launched hidden/plain and cannot be attached later
   | 'tmux_unavailable'            // tmux strategy required but tmux not on PATH
   | 'remote_machine'              // session lives on another machine
-  | 'machine_identity_mismatch'   // same host, but a different Happier machine id
+  | 'machine_identity_mismatch'   // same host, but a different PiggerCode machine id
   | 'no_local_state'              // local-host match, but no local attach state and no provider_attach
   | 'archived_or_inactive'
   | 'metadata_unreadable'
@@ -73,9 +73,9 @@ function readMetadataTerminalRequested(metadata: Record<string, unknown> | null)
 /**
  * Decide which category best explains why this row is not attachable.
  *
- * Order matters: we check the most specific, user-actionable causes first
- * (archived, started-outside-tmux), and fall back to coarser causes
- * (remote machine, missing local state) when none of the specific ones fit.
+ * Order matters: a session of another computer comes before everything about
+ * tmux, because nothing done here would make it attachable. After it come the
+ * specific, user-actionable causes, then the coarser ones.
  *
  * The two terminal-mode-aware branches use the *decrypted* metadata, which
  * the evaluator already produces as `eligibility.metadata`. We never trust
@@ -120,11 +120,24 @@ export function explainAttachIneligibility(input: Readonly<{
     };
   }
 
-  // Started outside tmux: highest-specificity, most user-actionable case.
-  // The session's own metadata records exactly how it was launched. If the
-  // mode is `plain` and the agent's attach strategy is `tmux`, we can never
-  // re-attach to it — the foreground process has its own TTY, not a tmux
-  // pane. This is the case the user just hit and was confused by.
+  // Hosts are read from decrypted metadata (auth'd via the encryption key).
+  // `compareMachineHosts` treats `mbp` and `mbp.local` as equal.
+  const sessionHost = readMetadataString(input.metadata, 'host');
+  const sameHost = compareMachineHosts(sessionHost, input.currentMachineHost);
+  if (eligibility.reasonCode === 'not_current_machine' && !sameHost) {
+    return {
+      category: 'remote_machine',
+      shortReason: `running on another machine${sessionHost ? ` (${sessionHost})` : ''}`,
+      fullReason: sessionHost
+        ? `This session is running on ${sessionHost} and can't be attached from this computer.`
+        : 'Session belongs to another machine and cannot be attached from this computer.',
+      nextStepHint: 'Switch to that machine, or use `piggercode session list --active` to see all running sessions.',
+    };
+  }
+
+  // The session's own metadata records how it was launched. If the mode is
+  // `plain` and the agent's attach strategy is `tmux`, we can never re-attach
+  // to it — the foreground process has its own TTY, not a tmux pane.
   const terminalMode = readMetadataTerminalMode(input.metadata);
   const terminalRequested = readMetadataTerminalRequested(input.metadata);
   if (
@@ -144,7 +157,7 @@ export function explainAttachIneligibility(input: Readonly<{
       category: 'started_outside_tmux',
       shortReason: 'started outside tmux',
       fullReason: 'This session was started outside tmux and can\'t be attached.',
-      nextStepHint: 'Enable "Spawn Sessions in Tmux" in the PiggerCode app → Session Settings, then start a new session.',
+      nextStepHint: 'An earlier version started it. Stop it with `piggercode session stop <session-id>`, then reopen it with `piggercode resume <session-id>`.',
     };
   }
 
@@ -161,45 +174,25 @@ export function explainAttachIneligibility(input: Readonly<{
     };
   }
 
-  // Remote-machine case: distinguish by reading host from decrypted metadata
-  // first (auth'd via the encryption key), falling back to current-machine
-  // checks the evaluator already did. Note we use `compareMachineHosts` so
-  // `mbp` and `mbp.local` are treated as equal.
   if (eligibility.reasonCode === 'not_current_machine') {
-    const sessionHost = readMetadataString(input.metadata, 'host');
-    if (sessionHost && input.currentMachineHost && compareMachineHosts(sessionHost, input.currentMachineHost)) {
-      return {
-        category: 'machine_identity_mismatch',
-        shortReason: 'different PiggerCode machine identity; no terminal attach target',
-        fullReason: 'This session is running on this computer under a different PiggerCode machine identity, but this CLI does not have a tmux target or local attachment marker for it.',
-        nextStepHint: 'Use the same PiggerCode app or daemon that started the session, or start a new tmux-backed session from this CLI profile.',
-      };
-    }
-
-    const remoteSuffix = sessionHost ? ` on ${sessionHost}` : '';
     return {
-      category: 'remote_machine',
-      shortReason: `running on another machine${remoteSuffix ? ` (${sessionHost})` : ''}`,
-      fullReason: sessionHost
-        ? `This session is running${remoteSuffix} and can't be attached from this computer.`
-        : 'Session belongs to another machine and cannot be attached from this computer.',
-      nextStepHint: 'Switch to that machine, or use `piggercode session list --active` to see all running sessions.',
+      category: 'machine_identity_mismatch',
+      shortReason: 'different PiggerCode machine identity; no terminal attach target',
+      fullReason: 'This session is running on this computer under a different PiggerCode machine identity, but this CLI does not have a tmux target or local attachment marker for it.',
+      nextStepHint: 'Use the same PiggerCode app or daemon that started the session, or start a new tmux-backed session from this CLI profile.',
     };
   }
 
   // The session has a host that doesn't match this machine even when the
   // evaluator's reason code didn't explicitly say "not_current_machine"
   // (older evaluators or edge cases). Treat that as remote too.
-  if (input.currentMachineHost) {
-    const sessionHost = readMetadataString(input.metadata, 'host');
-    if (sessionHost && !compareMachineHosts(sessionHost, input.currentMachineHost)) {
-      return {
-        category: 'remote_machine',
-        shortReason: `running on ${sessionHost}`,
-        fullReason: `This session is running on ${sessionHost} and can't be attached from this computer.`,
-        nextStepHint: 'Switch to that machine, or use `piggercode session list --active` to see all running sessions.',
-      };
-    }
+  if (sessionHost && input.currentMachineHost && !sameHost) {
+    return {
+      category: 'remote_machine',
+      shortReason: `running on ${sessionHost}`,
+      fullReason: `This session is running on ${sessionHost} and can't be attached from this computer.`,
+      nextStepHint: 'Switch to that machine, or use `piggercode session list --active` to see all running sessions.',
+    };
   }
 
   // Default for everything else: missing_local_attach_state, current_machine_unknown,
@@ -208,7 +201,7 @@ export function explainAttachIneligibility(input: Readonly<{
     category: 'no_local_state',
     shortReason: 'attachment state not available on this computer',
     fullReason: eligibility.reason ?? 'No local attachment state is available for this session on this computer.',
-    nextStepHint: 'Start the daemon with `piggercode daemon start` and retry, or attach from the original terminal.',
+    nextStepHint: 'Start the background service with `piggercode service start` and retry, or attach from the original terminal.',
   };
 }
 

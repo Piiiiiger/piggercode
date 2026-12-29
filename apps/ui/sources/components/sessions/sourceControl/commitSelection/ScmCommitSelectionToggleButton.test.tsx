@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { toTestIdSafeValue } from '@/utils/ui/toTestIdSafeValue';
@@ -47,7 +46,6 @@ describe('ScmCommitSelectionToggleButton', () => {
             commitStrategy="git_staging"
             file={{ fullPath: filePath } as any}
             selectedForCommit={false}
-            surface="files"
         />,
     );
 
@@ -63,7 +61,6 @@ describe('ScmCommitSelectionToggleButton', () => {
             commitStrategy="git_staging"
             file={{ fullPath: filePath } as any}
             selectedForCommit={true}
-            surface="files"
         />,
     );
 
@@ -86,7 +83,6 @@ describe('ScmCommitSelectionToggleButton', () => {
             commitStrategy={'atomic' as any}
             file={{ fullPath: 'src/api.ts' } as any}
             selectedForCommit={false}
-            surface="files"
             onAfterToggle={afterSpy}
         />,
     );
@@ -99,7 +95,6 @@ describe('ScmCommitSelectionToggleButton', () => {
         sessionPath: '/tmp/repo',
         filePath: 'src/api.ts',
         stage: true,
-        surface: 'files',
       })
     );
     expect(afterSpy).toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { DEFAULT_USAGE_LIMIT_RECOVERY_SETTINGS_V1 } from '@piggercode/protocol';
 import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,14 +44,6 @@ vi.mock('@expo/vector-icons', () => ({
     Ionicons: 'Ionicons',
 }));
 
-vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: () => false,
-}));
-
-vi.mock('@/components/settings/connectedServices/ProviderUsageGaugeSettingsGroup', () => ({
-    ProviderUsageGaugeSettingsGroup: () => null,
-}));
-
 vi.mock('@/components/ui/lists/ItemList', () => ({
     ItemList: React.forwardRef((props: any, _ref) => React.createElement('ItemList', props, props.children)),
 }));
@@ -86,7 +79,10 @@ function findSubagentLimitMenu(screen: SettingsViewHarness) {
 
 describe('SessionProviderLimitsSettingsView subagent limit', () => {
     beforeEach(() => {
-        settingsState.values = { sessionSubagentLimit: null };
+        settingsState.values = {
+            sessionSubagentLimit: null,
+            usageLimitRecoverySettingsV1: DEFAULT_USAGE_LIMIT_RECOVERY_SETTINGS_V1,
+        };
     });
 
     it('offers no limit, off and fixed counts, and stores the choice', async () => {

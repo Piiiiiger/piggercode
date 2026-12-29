@@ -1,23 +1,10 @@
 #!/usr/bin/env node
 
-const relayWriteFramePrefix = '\u001ePIGGERCODE_PTY_WRITE ';
+const relayRequestPrefix = '\u001ePIGGERCODE_PTY_';
 const ptyBackendIds = ['node-pty', '@homebridge/node-pty-prebuilt-multiarch'];
 
 function describeError(error) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function loadPtyBackends() {
-  const loaded = [];
-  const errors = [];
-  for (const id of ptyBackendIds) {
-    try {
-      loaded.push({ id, module: require(id) });
-    } catch (error) {
-      errors.push(`${id}: ${describeError(error)}`);
-    }
-  }
-  return { loaded, errors };
 }
 
 function failRelayStartup(message, errors) {
@@ -63,26 +50,26 @@ const ptyOptions = {
   useConptyDll: true,
 };
 
+// One at a time: loading a back end this system has no build of prints its own report into the terminal.
 function spawnPty(file, args, options) {
-  const { loaded, errors } = loadPtyBackends();
-  if (loaded.length === 0) {
-    failRelayStartup('node_pty_relay: no PTY backend available', errors);
-  }
-  for (const backend of loaded) {
+  const errors = [];
+  let loaded = false;
+  for (const id of ptyBackendIds) {
     try {
-      return backend.module.spawn(file, args, options);
+      const backend = require(id);
+      loaded = true;
+      return backend.spawn(file, args, options);
     } catch (error) {
-      errors.push(`${backend.id}.spawn: ${describeError(error)}`);
+      errors.push(`${id}: ${describeError(error)}`);
     }
   }
-  failRelayStartup('node_pty_relay: PTY backend spawn failed', errors);
+  failRelayStartup(loaded ? 'node_pty_relay: PTY backend spawn failed' : 'node_pty_relay: no PTY backend available', errors);
 }
 
 const pty = spawnPty(file, childArgs, ptyOptions);
 
 let exiting = false;
-let framedInputBuffer = '';
-let framedInputActive = false;
+let requests = '';
 
 function forwardSignal(signal) {
   try {
@@ -118,30 +105,19 @@ function markRelayError(error) {
   }
 }
 
-function writeToPty(data) {
-  try {
-    pty.write(data);
-  } catch (error) {
-    markRelayError(error);
-  }
-}
-
-function decodeRelayWriteFrame(line) {
-  const normalizedLine = line.endsWith('\r') ? line.slice(0, -1) : line;
-  if (!normalizedLine.startsWith(relayWriteFramePrefix)) {
-    throw new Error('node_pty_relay: invalid write frame');
-  }
-  const encoded = normalizedLine.slice(relayWriteFramePrefix.length);
-  return Buffer.from(encoded, 'base64').toString('utf8');
-}
-
-function drainFramedInput() {
-  while (true) {
-    const newlineIndex = framedInputBuffer.indexOf('\n');
-    if (newlineIndex === -1) return;
-    const line = framedInputBuffer.slice(0, newlineIndex);
-    framedInputBuffer = framedInputBuffer.slice(newlineIndex + 1);
-    writeToPty(decodeRelayWriteFrame(line));
+function carryOut(request) {
+  const [kind, ...values] = request.slice(relayRequestPrefix.length).split(' ');
+  if (request.startsWith(relayRequestPrefix) && kind === 'WRITE') {
+    pty.write(Buffer.from(values[0], 'base64').toString('utf8'));
+  } else if (request.startsWith(relayRequestPrefix) && (kind === 'RESIZE' || kind === 'REDRAW')) {
+    try {
+      if (kind === 'REDRAW') process.kill(-pty.pid, 'SIGWINCH');
+      else pty.resize(Number(values[0]), Number(values[1]));
+    } catch {
+      // the program has just ended, which is reported next
+    }
+  } else {
+    throw new Error('node_pty_relay: unknown request');
   }
 }
 
@@ -151,30 +127,15 @@ process.on('SIGTERM', () => forwardSignal('SIGTERM'));
 function onStdinData(chunk) {
   if (exiting) return;
   try {
-    const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
-    if (!framedInputActive && framedInputBuffer.length === 0) {
-      const startsFramedInput =
-        text.startsWith(relayWriteFramePrefix) ||
-        relayWriteFramePrefix.startsWith(text) ||
-        text.startsWith('\u001e');
-      if (!startsFramedInput) {
-        writeToPty(text);
-        return;
-      }
-      framedInputActive = true;
-    }
-    framedInputBuffer += text;
-    drainFramedInput();
+    const complete = (requests + String(chunk)).split('\n');
+    requests = complete.pop();
+    for (const request of complete) carryOut(request);
   } catch (error) {
     markRelayError(error);
   }
 }
 
 function onStdinEnd() {
-  if (framedInputActive && framedInputBuffer.length > 0) {
-    markRelayError(new Error('node_pty_relay: incomplete write frame'));
-    return;
-  }
   try {
     pty.kill();
   } catch {

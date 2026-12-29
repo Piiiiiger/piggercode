@@ -1,6 +1,5 @@
+import { parseIntEnv } from "../../config/env";
 import { resolveUiConfig } from "../api/uiConfig";
-
-export const DEFAULT_WEBAPP_URL = "https://cloud.happier.dev";
 
 export function normalizeHttpUrl(raw: string): string | null {
     const value = String(raw ?? "").trim();
@@ -37,6 +36,10 @@ function appendUiPrefix(baseUrl: string, prefix: string): string {
     return parsed.toString().replace(/\/+$/, "");
 }
 
+export function resolveApiPort(env: NodeJS.ProcessEnv): number {
+    return parseIntEnv(String(env.PORT ?? "").trim(), 3005, { min: 1, max: 65_535 });
+}
+
 export function resolveConfiguredCanonicalServerUrl(env: NodeJS.ProcessEnv): string | undefined {
     return normalizeHttpUrl(String(env.PIGGERCODE_PUBLIC_SERVER_URL ?? "")) ?? undefined;
 }
@@ -57,6 +60,11 @@ export function resolveEffectiveWebappUrl(env: NodeJS.ProcessEnv): string | unde
     return resolveExplicitWebappUrl(env) ?? resolveDerivedLocalUiWebappUrl(env);
 }
 
+/** Where the web pages are when nobody has configured an address: on this machine, served by this relay. */
+export function resolveLocalWebappUrl(env: NodeJS.ProcessEnv): string {
+    return appendUiPrefix(`http://localhost:${resolveApiPort(env)}`, resolveUiConfig(env).prefix);
+}
+
 export function resolveEffectiveWebappBaseUrl(env: NodeJS.ProcessEnv): string {
-    return resolveEffectiveWebappUrl(env) ?? DEFAULT_WEBAPP_URL;
+    return resolveEffectiveWebappUrl(env) ?? resolveLocalWebappUrl(env);
 }

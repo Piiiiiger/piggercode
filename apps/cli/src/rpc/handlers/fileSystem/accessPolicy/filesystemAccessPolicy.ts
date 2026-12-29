@@ -1,4 +1,3 @@
-import { homedir as osHomedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 
 import { expandHomeDirPath } from '@/utils/path/expandHomeDirPath';

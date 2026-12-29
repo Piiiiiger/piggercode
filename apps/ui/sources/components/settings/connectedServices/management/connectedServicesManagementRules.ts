@@ -5,6 +5,7 @@ import {
     type ConnectedServiceId,
 } from '@piggercode/protocol';
 
+import { isMachineAgentHost } from '@/sync/domains/machines/identity/machineAgentHost';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import { getMachineDisplayName } from '@/utils/sessions/machineUtils';
 import { isVersionSupported } from '@/utils/system/versionUtils';
@@ -24,6 +25,12 @@ export function listMachinesWithoutManagementSupport(machines: readonly Machine[
         machine.metadata?.happyCliVersion,
         CONNECTED_SERVICES_MANAGEMENT_MIN_CLI_VERSION,
     ));
+}
+
+/** The machine to renew logins where nobody has to choose: the only known one that runs agents. */
+export function findOnlyManagingMachineCandidate(machines: readonly Machine[]): Machine | null {
+    const candidates = machines.filter((machine) => isKnownMachine(machine) && isMachineAgentHost(machine));
+    return candidates.length === 1 ? candidates[0]! : null;
 }
 
 export function hasEnrolledSubscriptionProfiles(

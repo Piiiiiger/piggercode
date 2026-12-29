@@ -45,15 +45,6 @@ export async function waitForEndpointSupervisorToSettle(
     });
 }
 
-export function assertEndpointOnlineOrThrow(state: ManagedEndpointSupervisorState): void {
-    if (state.phase === 'auth_failed') {
-        throw new HappyError(t('errors.signInRequired'), false, { kind: 'auth', code: 'endpoint_auth_failed' });
-    }
-    if (state.phase !== 'online') {
-        throw new HappyError(t('errors.serverUnreachable'), true, { kind: 'network', code: 'endpoint_offline' });
-    }
-}
-
 export function assertEndpointReadyForRequestOrThrow(
     state: ManagedEndpointSupervisorState,
     opts?: Readonly<{

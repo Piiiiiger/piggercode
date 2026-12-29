@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import {
   readBackendCliSourcePreference,
-  resolveProviderCliCommand,
-  resolveProviderCliCommandCandidates,
   resolveProviderCliManagedCommandPath,
 } from './resolution';
 

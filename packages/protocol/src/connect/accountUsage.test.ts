@@ -216,35 +216,6 @@ describe('provider account usage protocol', () => {
     expect(result.success).toBe(false);
   });
 
-  it('builds opaque local credential refs without leaking raw path material', () => {
-    const buildLocalCredentialRef = requireExport<(...args: readonly unknown[]) => unknown>(
-      'buildProviderAccountUsageOpaqueLocalCredentialRef',
-      isFunction,
-    );
-    const maxSchemaCompatibleProviderId = 'p'.repeat(102);
-    const maxSchemaCompatibleKind = 'k'.repeat(102);
-
-    const ref = buildLocalCredentialRef({
-      providerId: maxSchemaCompatibleProviderId,
-      kind: maxSchemaCompatibleKind,
-      value: '/Users/alice/.codex/auth.json',
-    });
-
-    expect(String(ref)).toHaveLength(256);
-    expect(String(ref)).toMatch(/^opaque:/);
-    expect(String(ref)).not.toContain('/Users/alice/.codex/auth.json');
-    expect(() => buildLocalCredentialRef({
-      providerId: 'p'.repeat(103),
-      kind: maxSchemaCompatibleKind,
-      value: 'credential',
-    })).toThrow();
-    expect(() => buildLocalCredentialRef({
-      providerId: maxSchemaCompatibleProviderId,
-      kind: 'k'.repeat(103),
-      value: 'credential',
-    })).toThrow();
-  });
-
   it('parses canonical snapshots with shared meter semantics and rejects mismatched ids', () => {
     const snapshotSchema = requireExport<Parser<ProviderAccountUsageSnapshotV1>>(
       'ProviderAccountUsageSnapshotV1Schema',

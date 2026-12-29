@@ -344,8 +344,7 @@ export type SessionContinuationInspectionRequestV1 =
  * `operation_unavailable` is the collapsed transport outcome: the machine RPC
  * returned METHOD_NOT_AVAILABLE, which a daemon that predates the operation and
  * an unreachable machine both produce. The daemon cannot distinguish them and
- * this contract does not pretend it can — see
- * {@link resolveSessionContinuationUnavailablePresentationV1}.
+ * this contract does not pretend it can.
  */
 export const SessionContinuationInspectionUnavailableReasonV1Schema = z.enum([
   'operation_unavailable',
@@ -416,26 +415,6 @@ export const SessionContinuationUnavailablePresentationV1Schema = z.enum([
 ]);
 export type SessionContinuationUnavailablePresentationV1 =
   z.infer<typeof SessionContinuationUnavailablePresentationV1Schema>;
-
-/**
- * The transport collapses "old daemon" and "machine unreachable" into one
- * METHOD_NOT_AVAILABLE, so the RPC alone cannot tell them apart. The CLIENT can,
- * by combining the inspection reason with the machine-presence fact it already
- * holds. This is the one owner of that composition — UI surfaces consume it
- * rather than each re-deriving the three-way branch.
- */
-export function resolveSessionContinuationUnavailablePresentationV1(
-  params: Readonly<{
-    reason: SessionContinuationInspectionUnavailableReasonV1;
-    machinePresence: SessionContinuationMachinePresenceV1;
-  }>,
-): SessionContinuationUnavailablePresentationV1 {
-  if (params.reason === 'unsupported_session') return 'unsupported_session';
-  if (params.reason === 'target_unavailable') return 'target_unavailable';
-  if (params.machinePresence === 'offline') return 'machine_offline';
-  if (params.machinePresence === 'online') return 'update_cli';
-  return 'update_or_reconnect';
-}
 
 /* ------------------------------------------------------------------------- *
  * Handed-over context preview

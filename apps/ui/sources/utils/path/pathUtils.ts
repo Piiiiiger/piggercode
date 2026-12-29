@@ -1,36 +1,3 @@
-import { Metadata } from '@/sync/domains/state/storageTypes';
-
-/**
- * Resolves a path relative to the root path from metadata.
- * ALL paths are treated as relative to the metadata root, regardless of their format.
- * If metadata is not provided, returns the original path.
- * 
- * @param path - The path to resolve (always treated as relative to the metadata root)
- * @param metadata - Optional metadata containing the root path
- * @returns The resolved absolute path
- */
-export function resolvePath(path: string, metadata: Metadata | null): string {
-    if (!metadata) {
-        return path;
-    }
-    if (path.toLowerCase().startsWith(metadata.path.toLowerCase())) {
-        // Check that the path is actually within the metadata path by ensuring
-        // there's either an exact match or a path separator after the metadata path
-        const remainder = path.slice(metadata.path.length);
-        if (remainder === '' || remainder.startsWith('/')) {
-            let out = remainder;
-            if (out.startsWith('/')) {
-                out = out.slice(1);
-            }
-            if (out === '') {
-                return '<root>';
-            }
-            return out;
-        }
-    }
-    return path;
-}
-
 /**
  * Resolves paths starting with ~ to absolute paths using the provided home directory.
  * Non-tilde paths are returned unchanged.

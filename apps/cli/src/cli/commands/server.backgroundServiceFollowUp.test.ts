@@ -2,8 +2,6 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { dirname } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,9 +9,7 @@ import { configuration, reloadConfiguration } from '@/configuration';
 import { writeCredentialsLegacy } from '@/persistence';
 import { addServerProfile, useServerProfile } from '@/server/serverProfiles';
 import { captureConsoleLogAndMuteStdout, captureStdoutJsonOutput } from '@/testkit/logger/captureOutput';
-import { buildLaunchAgentPlistXml } from '@/daemon/service/darwin';
-import { resolveDaemonServiceCliRuntimeFromEnv, resolveDaemonServicePaths, type DaemonServiceListEntry } from '@/daemon/service/cli';
-import { renderSystemdServiceUnit, renderWindowsScheduledTaskWrapperPs1 } from '@piggercode/cli-common/service';
+import type { DaemonServiceListEntry } from '@/daemon/service/cli';
 import { resolveServerSelectionBackgroundServiceOutcome } from './backgroundServiceFollowUp';
 
 const promptAnswers: string[] = [];
@@ -58,74 +54,6 @@ vi.mock('@/daemon/ownership/daemonServiceInventory', async (importOriginal) => {
             resolveInstalledDaemonServiceInventoryForCurrentRelayMock(...args),
     };
 });
-
-function installDefaultFollowingServiceFixture(homeDir: string): void {
-    process.env.PIGGERCODE_DAEMON_SERVICE_PLATFORM = process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
-        ? process.platform
-        : 'linux';
-    process.env.PIGGERCODE_DAEMON_SERVICE_USER_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_DAEMON_SERVICE_PIGGERCODE_HOME_DIR = join(homeDir, '.piggercode');
-    process.env.PIGGERCODE_DAEMON_SERVICE_TARGET_MODE = 'default-following';
-    reloadConfiguration();
-
-    const runtime = resolveDaemonServiceCliRuntimeFromEnv({ processEnv: process.env });
-    const paths = resolveDaemonServicePaths(runtime);
-    mkdirSync(dirname(paths.installedPath), { recursive: true });
-
-    if (runtime.platform === 'darwin') {
-        writeFileSync(
-            paths.installedPath,
-            buildLaunchAgentPlistXml({
-                label: paths.label,
-                programArgs: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-                env: {
-                    PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-                    PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-                    PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-                    PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-                },
-                stdoutPath: paths.stdoutPath,
-                stderrPath: paths.stderrPath,
-                workingDirectory: '/tmp',
-            }),
-            'utf8',
-        );
-        return;
-    }
-
-    if (runtime.platform === 'linux') {
-        writeFileSync(
-            paths.installedPath,
-            renderSystemdServiceUnit({
-                description: 'PiggerCode Daemon',
-                execStart: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-                env: {
-                    PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-                    PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-                    PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-                    PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-                },
-                wantedBy: 'default.target',
-            }),
-            'utf8',
-        );
-        return;
-    }
-
-    writeFileSync(
-        paths.installedPath,
-        renderWindowsScheduledTaskWrapperPs1({
-            programArgs: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-            env: {
-                PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-                PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-                PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-                PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-            },
-        }),
-        'utf8',
-    );
-}
 
 function setTtyMode(stdinIsTTY: boolean, stdoutIsTTY: boolean): () => void {
     const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
@@ -490,6 +418,22 @@ describe('piggercode server background service follow-up', () => {
             } finally {
                 output.restore();
             }
+        });
+
+        it('leaves the default service on its relay after a sign-in, too', async () => {
+            const { reconcileDefaultFollowingBackgroundServicesAfterAuthentication } =
+                await import('./backgroundServiceFollowUp');
+            const runCliAction = vi.fn(async () => undefined);
+            const output: string[] = [];
+
+            await expect(reconcileDefaultFollowingBackgroundServicesAfterAuthentication({
+                services: inventory('/tmp/happier-sign-in', 'b'),
+                runCliAction,
+                log: (message) => output.push(message),
+            })).resolves.toBe(true);
+
+            expect(runCliAction).not.toHaveBeenCalled();
+            expect(output.join('\n')).toContain('piggercode-daemon.b');
         });
 
         it('lets the installed default service follow when a pinned candidate is not installed', () => {

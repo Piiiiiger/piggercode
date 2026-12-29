@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decryptSecretValue, sealSecretsDeep, unsealSecretsDeep } from './secretSettings';
+import { decryptSecretValueWithKeys, sealSecretsDeep } from './secretSettings';
 
 describe('secretSettings', () => {
     it('sealSecretsDeep encrypts SecretString.value into SecretString.encryptedValue and drops SecretString.value', () => {
@@ -26,25 +26,13 @@ describe('secretSettings', () => {
         expect((sealed as any).value).toBe('not-a-secret');
     });
 
-    it('decryptSecretValue returns plaintext if value is present (does not mutate input)', () => {
+    it('returns the plaintext if a value is present and does not mutate the input', () => {
         const key = new Uint8Array(32).fill(7);
         const input: any = { _isSecretValue: true, value: 'sk-plain', encryptedValue: undefined };
-        const out = decryptSecretValue(input, key);
+        const out = decryptSecretValueWithKeys(input, [key]);
         expect(out).toBe('sk-plain');
         expect(input.value).toBe('sk-plain');
         expect(input.encryptedValue).toBeUndefined();
-    });
-
-    it('unsealSecretsDeep decrypts encryptedValue into value and drops encryptedValue', () => {
-        const key = new Uint8Array(32).fill(7);
-        const sealed = sealSecretsDeep({ secret: { _isSecretValue: true, value: 'sk-test' } }, key);
-        const container: any = (sealed as any).secret;
-        expect(container.encryptedValue?.t).toBe('enc-v1');
-
-        const unsealed = unsealSecretsDeep(sealed, key);
-        const out: any = (unsealed as any).secret;
-        expect(out.value).toBe('sk-test');
-        expect(out.encryptedValue).toBeUndefined();
     });
 
     it('treats whitespace-only plaintext values as empty and falls back to encrypted data', () => {
@@ -52,13 +40,13 @@ describe('secretSettings', () => {
         const sealed = sealSecretsDeep({ secret: { _isSecretValue: true, value: 'sk-test' } }, key) as any;
 
         expect(
-            decryptSecretValue(
+            decryptSecretValueWithKeys(
                 {
                     _isSecretValue: true,
                     value: '   ',
                     encryptedValue: sealed.secret.encryptedValue,
                 },
-                key,
+                [key],
             ),
         ).toBe('sk-test');
     });
@@ -68,12 +56,12 @@ describe('secretSettings', () => {
         const sealed = sealSecretsDeep({ secret: { _isSecretValue: true, value: 'sk-test' } }, key) as any;
 
         expect(
-            decryptSecretValue(
+            decryptSecretValueWithKeys(
                 {
                     _isSecretValue: true,
                     encryptedValue: sealed.secret.encryptedValue,
                 },
-                null,
+                [null],
             ),
         ).toBeNull();
     });

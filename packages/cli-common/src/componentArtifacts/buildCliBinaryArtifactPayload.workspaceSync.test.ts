@@ -166,7 +166,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
             ['apps', 'cli', 'scripts', 'process_tree.cjs'],
             ...staticRuntimeScriptAssets.map((segments) => ['apps', 'cli', 'scripts', ...segments]),
             ['apps', 'cli', 'scripts', 'runtime', 'placeholder.txt'],
-            ['apps', 'cli', 'scripts', 'shims', 'placeholder.txt'],
         ];
         for (const sidecarPath of new Map(sidecarPaths.map((path) => [path.join('/'), path])).values()) {
             await writeRepoFile(join(repoRoot, ...sidecarPath), 'placeholder\n', older);

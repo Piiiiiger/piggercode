@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { DEFAULT_AUDIT_DISCUSSION_SETTINGS_V1 } from '@piggercode/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { agyCredentialDir, agyTokenPath, createAgyNamespaceSupportCheck } from '@/backends/agy/accounts/agyAccountNamespace';
+import { agyCredentialDir, agyTokenPath } from '@/backends/agy/accounts/agyAccountNamespace';
 import { createProbeTempDir, writeExecutableScript } from '@/capabilities/probes/agentModelsProbe.testkit';
+import { hasUserNamespaces, skipWithout } from '@/testkit/machineNeeds';
 
-const hasNamespace = (await createAgyNamespaceSupportCheck()()).ok;
+const cannotRunHere = process.platform !== 'linux' || skipWithout({ 'user namespaces': hasUserNamespaces() });
 
 describe('review rounds on this machine', () => {
   let fixture: Awaited<ReturnType<typeof createProbeTempDir>>;
@@ -45,7 +46,7 @@ exit 1
     await fixture.cleanup();
   });
 
-  it.runIf(hasNamespace)('runs agy only on a login that itself offers a model of another vendor', async () => {
+  it.skipIf(cannotRunHere)('runs agy only on a login that itself offers a model of another vendor', async () => {
     const { createAuditProductionRoundExecutor } = await import('./createAuditProductionRoundExecutor');
     const executeRound = createAuditProductionRoundExecutor({
       cwd: fixture.dir,

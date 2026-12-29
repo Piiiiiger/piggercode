@@ -1,5 +1,4 @@
 import type { CapabilitiesDetectRequest, CapabilityDetectResult, CapabilityId, CodexAcpDepData } from '@/sync/api/capabilities/capabilitiesProtocol';
-import { compareVersionsOrNull } from '@/utils/system/versionUtils';
 import { CODEX_ACP_DEP_ID } from '@piggercode/protocol/installables';
 import { isLatestVersionCheckDue } from '@/updates/latestVersionCheckFreshness';
 
@@ -7,12 +6,6 @@ function isCodexAcpLatestVersionSuccess(
     value: CodexAcpDepData['latestVersionCheck'],
 ): value is Extract<NonNullable<CodexAcpDepData['latestVersionCheck']>, { ok: true }> {
     return value != null && value.ok === true;
-}
-
-function isCodexAcpLatestVersionFailure(
-    value: CodexAcpDepData['latestVersionCheck'],
-): value is Extract<NonNullable<CodexAcpDepData['latestVersionCheck']>, { ok: false }> {
-    return value != null && value.ok === false;
 }
 
 function getCodexAcpLatestVersionCheckedAt(
@@ -42,27 +35,6 @@ export function getCodexAcpDepData(
     if (!result || result.ok !== true) return null;
     const data = result.data;
     return data && typeof data === 'object' ? (data as CodexAcpDepData) : null;
-}
-
-export function getCodexAcpLatestVersion(data: CodexAcpDepData | null | undefined): string | null {
-    const latestVersionCheck = data?.latestVersionCheck;
-    if (!isCodexAcpLatestVersionSuccess(latestVersionCheck)) return null;
-    return typeof latestVersionCheck.latestVersion === 'string' ? latestVersionCheck.latestVersion : null;
-}
-
-export function getCodexAcpLatestVersionError(data: CodexAcpDepData | null | undefined): string | null {
-    const latestVersionCheck = data?.latestVersionCheck;
-    if (!isCodexAcpLatestVersionFailure(latestVersionCheck)) return null;
-    return typeof latestVersionCheck.errorMessage === 'string' ? latestVersionCheck.errorMessage : null;
-}
-
-export function isCodexAcpUpdateAvailable(data: CodexAcpDepData | null | undefined): boolean {
-    if (data?.installed !== true) return false;
-    const installed = typeof data.installedVersion === 'string' ? data.installedVersion : null;
-    const latest = getCodexAcpLatestVersion(data);
-    if (!installed || !latest) return false;
-    const comparison = compareVersionsOrNull(installed, latest);
-    return comparison !== null && comparison < 0;
 }
 
 export function shouldPrefetchCodexAcpLatestVersion(params: {

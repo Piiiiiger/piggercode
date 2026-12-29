@@ -567,6 +567,38 @@ describe('createCodexAppServerExecutionRunBackend', () => {
     expect(sendPrompt).toHaveBeenCalledWith('follow-up prompt');
   });
 
+  it('asks for a review without tools on the prompt path, where the tools can be taken away', async () => {
+    const sendPrompt = vi.fn(async () => undefined);
+    const startReview = vi.fn(async () => undefined);
+    createCodexAppServerRuntimeMock.mockReturnValueOnce({
+      startOrLoad: async () => undefined,
+      getSessionId: () => 'thread_1',
+      sendPrompt,
+      startReview,
+      reset: async () => undefined,
+    });
+
+    const { createCodexAppServerExecutionRunBackend } = await import('./createCodexAppServerExecutionRunBackend');
+    const backend = createCodexAppServerExecutionRunBackend({
+      cwd: '/tmp/happier-worktree',
+      env: {},
+      permissionMode: 'read-only',
+      withoutTools: true,
+      permissionHandler: null,
+      start: {
+        intent: 'review',
+        intentInput: { engineIds: ['codex'], changeType: 'uncommitted', base: { kind: 'none' } },
+      },
+    });
+    await backend.startSession();
+    await backend.sendPrompt('thread_1', 'review this text');
+    await backend.waitForResponseComplete?.();
+
+    expect(createCodexAppServerRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({ withoutTools: true }));
+    expect(startReview).not.toHaveBeenCalled();
+    expect(sendPrompt).toHaveBeenCalledWith('review this text');
+  });
+
   it('falls back to the prompt path when native review is unavailable', async () => {
     const sendPrompt = vi.fn(async () => undefined);
     const startReview = vi.fn(async () => ({

@@ -5,8 +5,6 @@ import { useUnistyles } from 'react-native-unistyles';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { t } from '@/text';
-import { trackWhatsNewClicked } from '@/track';
-import { requestReview } from '@/utils/system/requestReview';
 import { Icon } from '@/components/ui/icons/Icon';
 import { resolveConfiguredRepositoryUrl } from '@/sync/runtime/appBrand';
 import { openExternalUrl } from '@/utils/url/openExternalUrl';
@@ -24,11 +22,8 @@ type SettingsBelowFoldSectionsProps = Readonly<{
     mcpServersEnabled: boolean;
     memorySearchEnabled: boolean;
     router: SettingsBelowFoldSectionsRouter;
-    showChangelog: boolean;
-    showRateUs: boolean;
     sourceControlEnabled: boolean;
     stage: number;
-    terminalUseTmux: boolean | null | undefined;
     theme: SettingsBelowFoldSectionsTheme;
     useProfiles: boolean | null | undefined;
 }>;
@@ -42,11 +37,8 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
     mcpServersEnabled,
     memorySearchEnabled,
     router,
-    showChangelog,
-    showRateUs,
     sourceControlEnabled,
     stage,
-    terminalUseTmux,
     theme,
     useProfiles,
 }: SettingsBelowFoldSectionsProps) {
@@ -65,7 +57,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
             {stage >= 2 ? (
                 <SettingsSessionsBehaviorSection
                     router={router}
-                    terminalUseTmux={terminalUseTmux}
                     theme={theme}
                 />
             ) : null}
@@ -86,8 +77,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
                     appVersion={appVersion}
                     handleVersionClick={handleVersionClick}
                     router={router}
-                    showChangelog={showChangelog}
-                    showRateUs={showRateUs}
                     theme={theme}
                 />
             ) : null}
@@ -159,20 +148,18 @@ const SettingsAiAndAgentsSection = React.memo(function SettingsAiAndAgentsSectio
 
 type SettingsSessionsBehaviorSectionProps = Readonly<Pick<SettingsBelowFoldSectionsProps,
     | 'router'
-    | 'terminalUseTmux'
     | 'theme'
 >>;
 
 const SettingsSessionsBehaviorSection = React.memo(function SettingsSessionsBehaviorSection({
     router,
-    terminalUseTmux,
     theme,
 }: SettingsSessionsBehaviorSectionProps) {
     return (
         <ItemGroup title={t('settings.sessionsBehavior')}>
             <Item
                 title={t('settings.sessions')}
-                subtitle={terminalUseTmux ? t('settings.sessionSubtitleTmuxEnabled') : t('settings.sessionSubtitleMessageSendingAndTmux')}
+                subtitle={t('settings.sessionSubtitle')}
                 icon={<Icon name="terminal" size={29} color={theme.colors.accent.indigo} />}
                 onPress={() => router.push('/settings/session')}
             />
@@ -290,8 +277,6 @@ type SettingsAboutSectionProps = Readonly<Pick<SettingsBelowFoldSectionsProps,
     | 'appVersion'
     | 'handleVersionClick'
     | 'router'
-    | 'showChangelog'
-    | 'showRateUs'
     | 'theme'
 >>;
 
@@ -299,36 +284,13 @@ const SettingsAboutSection = React.memo(function SettingsAboutSection({
     appVersion,
     handleVersionClick,
     router,
-    showChangelog,
-    showRateUs,
     theme,
 }: SettingsAboutSectionProps) {
     const repositoryUrl = resolveConfiguredRepositoryUrl();
     return (
-        // PiggerCode links its own repository instead of upstream's (no issue reports, privacy policy, terms,
-        // EULA or description); the changelog and store rating stay off through the production feature policy.
+        // PiggerCode links its own repository; upstream's issue reports, privacy policy, terms and
+        // store description do not apply to it.
         <ItemGroup title={t('settings.about')}>
-            {showChangelog ? (
-                <Item
-                    title={t('settings.whatsNew')}
-                    subtitle={t('settings.whatsNewSubtitle')}
-                    icon={<Icon name="sparkle" size={29} color={theme.colors.accent.orange} />}
-                    onPress={() => {
-                        trackWhatsNewClicked();
-                        router.push('/(app)/changelog');
-                    }}
-                />
-            ) : null}
-            {showRateUs ? (
-                <Item
-                    title={t('settings.rateUs')}
-                    subtitle={t('settings.rateUsSubtitle')}
-                    icon={<Icon name="star" size={29} color={theme.colors.accent.orange} />}
-                    onPress={() => {
-                        void requestReview();
-                    }}
-                />
-            ) : null}
             {repositoryUrl ? (
                 <Item
                     title={t('connectedServices.serviceNames.github')}

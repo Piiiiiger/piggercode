@@ -31,28 +31,11 @@ export const saplingScmUiPlugin: ScmUiBackendPlugin = {
             supportsLineSelection: snapshot?.capabilities?.writeCommitLineSelection === true,
         };
     },
-    remoteActionConfig(snapshot) {
-        return {
-            fetch: snapshot?.capabilities?.writeRemoteFetch ?? true,
-            pull: snapshot?.capabilities?.writeRemotePull ?? true,
-            push: snapshot?.capabilities?.writeRemotePush ?? true,
-            confirmationCopy: 'Sapling remote operation',
-        };
-    },
     inferRemoteTarget(snapshot) {
         return inferScmRemoteTarget({
             upstream: snapshot?.branch.upstream,
             head: snapshot?.branch.head,
             allowHeadFallback: false,
         });
-    },
-    statusSummaryMapper(snapshot) {
-        if (!snapshot) return null;
-        return {
-            changedFiles: snapshot.entries.length,
-            includedFiles: snapshot.totals.includedFiles,
-            pendingFiles: snapshot.totals.pendingFiles,
-            untrackedFiles: snapshot.totals.untrackedFiles,
-        };
     },
 };

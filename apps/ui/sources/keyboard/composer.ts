@@ -3,8 +3,6 @@ import { Platform } from 'react-native';
 import { createKeyboardShortcutDispatcher } from './runtime';
 import type { KeyboardPlatform, KeybindingRule } from './types';
 
-export const COMPOSER_ABORT_CONFIRMATION_WINDOW_MS = 1500;
-
 export type ComposerKeyEvent = Readonly<{
     key: string;
     code?: string;
@@ -19,8 +17,6 @@ export type ComposerKeyEvent = Readonly<{
 }>;
 
 export type ComposerEnterAction = 'send';
-export type ComposerSendShortcutAction = 'sendImmediate' | 'sendPending';
-export type ComposerEscapeAction = 'armAbort' | 'confirmAbort';
 
 export type ComposerShortcutSettings = Readonly<{
     keyboardShortcutsV2Enabled: boolean;
@@ -62,48 +58,8 @@ export function shouldIgnoreComposerKeyboardEvent(event: ComposerKeyEvent): bool
     return event.isComposing === true || event.repeat === true;
 }
 
-export function shouldRunComposerModeCycleShortcut(
-    event: ComposerKeyEvent,
-    input: ComposerShortcutSettings & Readonly<{
-        platformOS?: string;
-        webPlatform?: string;
-    }>,
-): boolean {
-    let handled = false;
-    const dispatcher = createKeyboardShortcutDispatcher({
-        enabled: input.keyboardShortcutsV2Enabled,
-        platform: resolveComposerKeyboardPlatform({
-            platformOS: event.platformOS ?? input.platformOS,
-            webPlatform: event.webPlatform ?? input.webPlatform,
-        }),
-        surface: Platform.OS === 'web' ? 'web' : 'native',
-        singleKeyShortcutsEnabled: input.keyboardSingleKeyShortcutsEnabled,
-        disabledCommandIds: input.keyboardShortcutDisabledCommandIdsV1,
-        overrides: input.keyboardShortcutOverridesV1,
-        handlers: {
-            'mode.cycle': () => {
-                handled = true;
-            },
-        },
-        getContext: () => ({
-            isEditableTarget: true,
-            isComposing: event.isComposing === true,
-        }),
-    });
-    dispatcher({
-        key: event.key,
-        code: event.code ?? '',
-        altKey: event.altKey === true,
-        ctrlKey: event.ctrlKey === true,
-        metaKey: event.metaKey === true,
-        shiftKey: event.shiftKey === true,
-        repeat: event.repeat === true,
-        isComposing: event.isComposing === true,
-    });
-    return handled;
-}
-
-export function resolveComposerSendShortcutAction(
+/** Whether this is the key that sends the text, also where Enter starts a new line. */
+export function isComposerSendShortcut(
     event: ComposerKeyEvent,
     input: ComposerShortcutSettings & Readonly<{
         hasSendableInput: boolean;
@@ -111,11 +67,10 @@ export function resolveComposerSendShortcutAction(
         platformOS?: string;
         webPlatform?: string;
     }>,
-): ComposerSendShortcutAction | null {
-    if (shouldIgnoreComposerKeyboardEvent(event)) return null;
-    if (input.sendActionDisabled || !input.hasSendableInput) return null;
+): boolean {
+    if (shouldIgnoreComposerKeyboardEvent(event)) return false;
+    if (input.sendActionDisabled || !input.hasSendableInput) return false;
 
-    let action: ComposerSendShortcutAction | null = null;
     const dispatcher = createKeyboardShortcutDispatcher({
         enabled: input.keyboardShortcutsV2Enabled,
         enabledWhenDisabledCommandIds: ['composer.sendImmediate'],
@@ -128,19 +83,14 @@ export function resolveComposerSendShortcutAction(
         disabledCommandIds: input.keyboardShortcutDisabledCommandIdsV1,
         overrides: input.keyboardShortcutOverridesV1,
         handlers: {
-            'composer.sendImmediate': () => {
-                action = 'sendImmediate';
-            },
-            'composer.sendPending': () => {
-                action = 'sendPending';
-            },
+            'composer.sendImmediate': () => undefined,
         },
         getContext: () => ({
             isEditableTarget: true,
             isComposing: event.isComposing === true,
         }),
     });
-    dispatcher({
+    return dispatcher({
         key: event.key,
         code: event.code ?? '',
         altKey: event.altKey === true,
@@ -150,7 +100,6 @@ export function resolveComposerSendShortcutAction(
         repeat: event.repeat === true,
         isComposing: event.isComposing === true,
     });
-    return action;
 }
 
 export function resolveComposerEnterAction(
@@ -174,21 +123,4 @@ export function resolveComposerEnterAction(
     }
 
     return null;
-}
-
-export function resolveComposerEscapeAction(
-    event: ComposerKeyEvent,
-    input: Readonly<{
-        canAbort: boolean;
-        isAborting: boolean;
-        abortConfirmationExpiresAt: number;
-        nowMs: number;
-    }>,
-): ComposerEscapeAction | null {
-    if (event.key !== 'Escape') return null;
-    if (shouldIgnoreComposerKeyboardEvent(event)) return null;
-    if (event.shiftKey !== true) return null;
-    if (!input.canAbort || input.isAborting) return null;
-
-    return input.nowMs <= input.abortConfirmationExpiresAt ? 'confirmAbort' : 'armAbort';
 }

@@ -1,8 +1,8 @@
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { commandExists, execOrThrow, resolveYarnCommand, type RunCommand } from './commands.js';
-import { resolveServerBuildDbProviders } from './serverBuildDbProviders.js';
+import { doesServerBuildNeedMigrationProgram, resolveServerBuildDbProviders } from './serverBuildDbProviders.js';
 import type { BinaryTarget } from './targets.js';
 import { resolveSharpRuntimeSidecarEntries } from './sharpRuntimeSidecars.js';
 
@@ -13,7 +13,6 @@ export type StageEntry = {
 
 export type ServerDbProvider = 'sqlite' | 'mysql';
 export type ServerComponent = 'happier-server' | 'happier-server-light';
-
 
 export function resolveRequestedServerDbProviders(buildDbProviders: string): ServerDbProvider[] {
   return [...resolveServerBuildDbProviders(buildDbProviders)]
@@ -38,6 +37,24 @@ export function resolvePrismaSchemaEngineTarget(target: BinaryTarget): { binaryT
   }
 }
 
+export function resolvePrismaQueryEngineFileName(target: BinaryTarget): string {
+  const key = `${target.os}-${target.arch}`;
+  switch (key) {
+    case 'linux-x64':
+      return 'libquery_engine-debian-openssl-3.0.x.so.node';
+    case 'linux-arm64':
+      return 'libquery_engine-linux-arm64-openssl-3.0.x.so.node';
+    case 'darwin-x64':
+      return 'libquery_engine-darwin.dylib.node';
+    case 'darwin-arm64':
+      return 'libquery_engine-darwin-arm64.dylib.node';
+    case 'windows-x64':
+      return 'query_engine-windows.dll.node';
+    default:
+      throw new Error(`[component-artifacts] unsupported Prisma binary target: ${key}`);
+  }
+}
+
 async function ensureUiWebDist({
   repoRoot,
   env,
@@ -50,27 +67,15 @@ async function ensureUiWebDist({
   commandProbe: (cmd: string) => boolean;
 }): Promise<string> {
   const uiDistPath = join(repoRoot, 'apps', 'ui', 'dist');
-  runCommand(process.execPath, ['apps/ui/scripts/ensureWorkspacePackagesBuilt.mjs'], {
-    cwd: repoRoot,
-    env: {
-      ...env,
-      CI: env.CI ?? '1',
-      EXPO_UNSTABLE_WEB_MODAL: '1',
-    },
-  });
+  // Without APP_ENV the app calls itself a development build and names its commands accordingly.
+  const uiEnv = { ...env, CI: env.CI ?? '1', EXPO_UNSTABLE_WEB_MODAL: '1', APP_ENV: env.APP_ENV ?? 'production' };
+  runCommand(process.execPath, ['apps/ui/scripts/ensureWorkspacePackagesBuilt.mjs'], { cwd: repoRoot, env: uiEnv });
 
   const yarn = resolveYarnCommand({ commandProbe });
   runCommand(
     yarn.cmd,
     [...yarn.args, '--cwd', 'apps/ui', '-s', 'expo', 'export', '--platform', 'web', '--output-dir', 'dist'],
-    {
-      cwd: repoRoot,
-      env: {
-        ...env,
-        CI: env.CI ?? '1',
-        EXPO_UNSTABLE_WEB_MODAL: '1',
-      },
-    },
+    { cwd: repoRoot, env: uiEnv },
   );
 
   const builtInfo = await stat(uiDistPath).catch(() => null);
@@ -79,11 +84,7 @@ async function ensureUiWebDist({
   }
   runCommand(process.execPath, ['scripts/pipeline/release/precompress-ui-web-assets.mjs', '--dir', 'apps/ui/dist'], {
     cwd: repoRoot,
-    env: {
-      ...env,
-      CI: env.CI ?? '1',
-      EXPO_UNSTABLE_WEB_MODAL: '1',
-    },
+    env: uiEnv,
   });
   return uiDistPath;
 }
@@ -123,23 +124,25 @@ export async function resolveServerBinarySidecarEntries({
   if (!target) {
     throw new Error('[component-artifacts] a binary target is required for server migration artifacts');
   }
-  const schemaEngine = resolvePrismaSchemaEngineTarget(target);
-  runCommand(
-    process.execPath,
-    [
-      'apps/server/scripts/runtime/prepareFullRuntimeMigrationEngine.mjs',
-      '--binary-target', schemaEngine.binaryTarget,
-      '--out-dir', join(
-        repoRoot,
-        'apps',
-        'server',
-        'generated',
-        'runtime-migration-engines',
-        `${target.os}-${target.arch}`,
-      ),
-    ],
-    { cwd: repoRoot, env },
-  );
+  const needsMigrationProgram = doesServerBuildNeedMigrationProgram(buildDbProviders);
+  if (needsMigrationProgram) {
+    runCommand(
+      process.execPath,
+      [
+        'apps/server/scripts/runtime/prepareFullRuntimeMigrationEngine.mjs',
+        '--binary-target', resolvePrismaSchemaEngineTarget(target).binaryTarget,
+        '--out-dir', join(
+          repoRoot,
+          'apps',
+          'server',
+          'generated',
+          'runtime-migration-engines',
+          `${target.os}-${target.arch}`,
+        ),
+      ],
+      { cwd: repoRoot, env },
+    );
+  }
 
   const buildProviders = resolveServerBuildDbProviders(buildDbProviders);
   const dedupedProviders = resolveRequestedServerDbProviders(buildDbProviders);
@@ -169,7 +172,7 @@ export async function resolveServerBinarySidecarEntries({
     });
   }
 
-  {
+  if (needsMigrationProgram) {
     const requiredMigrationEntries: StageEntry[] = [
       {
         sourcePath: join(repoRoot, 'apps', 'server', 'prisma', 'schema.prisma'),
@@ -256,10 +259,16 @@ export async function resolveServerBinarySidecarEntries({
   if (!prismaClientPackageInfo?.isDirectory()) {
     throw new Error(`[component-artifacts] missing @prisma/client package directory: ${prismaClientPackagePath}`);
   }
-  entries.push({
-    sourcePath: prismaClientPackagePath,
-    targetPath: join('node_modules', '@prisma', 'client'),
-  });
+  const prismaClientPackageTarget = join('node_modules', '@prisma', 'client');
+  if (needsMigrationProgram) {
+    entries.push({ sourcePath: prismaClientPackagePath, targetPath: prismaClientPackageTarget });
+  } else {
+    // Of the 90 MB of runtimes in this package the generated clients load one file.
+    for (const name of [...await readdir(prismaClientPackagePath), join('runtime', 'library.js')]) {
+      if (name === 'runtime') continue;
+      entries.push({ sourcePath: join(prismaClientPackagePath, name), targetPath: join(prismaClientPackageTarget, name) });
+    }
+  }
 
   entries.push(...await resolveSharpRuntimeSidecarEntries({ resolveFromPackageJsonPath: join(repoRoot, 'apps', 'server', 'package.json'), target }));
 

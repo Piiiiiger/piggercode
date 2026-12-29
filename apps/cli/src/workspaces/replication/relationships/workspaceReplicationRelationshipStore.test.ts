@@ -1,8 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 describe('workspaceReplicationRelationshipStore', () => {
   it('builds a stable relationship id across direction reversals but keeps direction ids directional', async () => {
@@ -91,12 +90,10 @@ describe('workspaceReplicationRelationshipStore', () => {
       const persistedJson = JSON.parse(await readFile(filePath, 'utf8')) as Record<string, unknown>;
       delete persistedJson.schemaVersion;
       await writeFile(filePath, JSON.stringify(persistedJson), 'utf8');
-
-      // This store is not deployed. Do not keep compatibility for schema-less records.
-      await expect(store.readByScope(scope)).resolves.toBeNull();
       await expect(store.read(relationshipId)).resolves.toBeNull();
     } finally {
       await rm(activeServerDir, { recursive: true, force: true });
     }
   });
+
 });

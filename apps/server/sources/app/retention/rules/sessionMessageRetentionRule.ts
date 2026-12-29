@@ -1,6 +1,5 @@
 import type { Prisma } from '@prisma/client';
 
-import { activityCache } from '@/app/presence/sessionCache';
 import { db } from '@/storage/db';
 
 const DEFAULT_MIN_TAIL_MESSAGES = 500;
@@ -99,11 +98,6 @@ async function pruneSessionMessagePage(params: {
     let nextCursor = params.startCursor ?? null;
     for (const session of sessions) {
         if (deleted >= deleteLimit) break;
-        if (activityCache.isSessionObservedActive(session.id)) {
-            nextCursor = { sessionId: session.id, afterSeq: null, afterMessageId: null };
-            continue;
-        }
-
         const preserveFromSeq = resolveSessionMessagePreserveFromSeq(session, minTailMessages);
         if (preserveFromSeq <= 1) {
             nextCursor = { sessionId: session.id, afterSeq: null, afterMessageId: null };

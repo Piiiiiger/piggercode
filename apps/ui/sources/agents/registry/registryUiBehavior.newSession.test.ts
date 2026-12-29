@@ -1,56 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { CODEX_ACP_DEP_ID, INSTALLABLE_KEYS } from '@piggercode/protocol/installables';
+import { INSTALLABLE_KEYS } from '@piggercode/protocol/installables';
 
-import {
-    getAgentResumeExperimentsFromSettings,
-    getNewSessionPreflightIssues,
-    getNewSessionRelevantInstallableDepKeys,
-} from './registryUiBehavior';
-import { makeResults, makeSettings, okCapability } from './registryUiBehavior.testHelpers';
+import { settingsDefaults } from '@/sync/domains/settings/settings';
 
-describe('getNewSessionRelevantInstallableDepKeys', () => {
-    it('returns codex installable deps based on codex backend mode', () => {
-        const acp = makeSettings({ codexBackendMode: 'acp' });
-        expect(getNewSessionRelevantInstallableDepKeys({
-            agentId: 'codex',
-            settings: acp,
-            experiments: getAgentResumeExperimentsFromSettings('codex', acp),
-            resumeSessionId: '',
-        })).toEqual([INSTALLABLE_KEYS.CODEX_ACP]);
+import { buildSpawnSessionExtrasFromUiState, getNewSessionInstallableDepKeys } from './registryUiBehavior';
 
-        const mcp = makeSettings({ codexBackendMode: 'mcp' });
-        expect(getNewSessionRelevantInstallableDepKeys({
-            agentId: 'codex',
-            settings: mcp,
-            experiments: getAgentResumeExperimentsFromSettings('codex', mcp),
-            resumeSessionId: 'x1',
-        })).toEqual([]);
-    });
-
-    it('returns empty for non-codex agents', () => {
-        const settings = makeSettings({ codexBackendMode: 'acp' });
-        expect(getNewSessionRelevantInstallableDepKeys({
-            agentId: 'claude',
-            settings,
-            experiments: getAgentResumeExperimentsFromSettings('claude', settings),
-            resumeSessionId: 'x1',
-        })).toEqual([]);
+describe('getNewSessionInstallableDepKeys', () => {
+    it('installs codex-acp in the background only when Codex runs connect through it', () => {
+        expect(getNewSessionInstallableDepKeys('codex', { ...settingsDefaults, codexBackendMode: 'acp' }))
+            .toEqual([INSTALLABLE_KEYS.CODEX_ACP]);
+        expect(getNewSessionInstallableDepKeys('codex', { ...settingsDefaults, codexBackendMode: 'mcp' })).toEqual([]);
+        expect(getNewSessionInstallableDepKeys('claude', { ...settingsDefaults, codexBackendMode: 'acp' })).toEqual([]);
     });
 });
 
-describe('getNewSessionPreflightIssues', () => {
-    it('returns codex preflight issues based on machine results (deps missing)', () => {
-        const settings = makeSettings({ codexBackendMode: 'acp' });
-        const issues = getNewSessionPreflightIssues({
-            agentId: 'codex',
-            experiments: getAgentResumeExperimentsFromSettings('codex', settings),
-            resumeSessionId: 'x1',
-            results: makeResults({
-                [CODEX_ACP_DEP_ID]: okCapability({ installed: false }),
-            }),
-        });
-        // Codex ACP is handled via background install + daemon fresh-session fallback, so the wizard
-        // should not hard-block when the optional dependency is not installed yet.
-        expect(issues).toEqual([]);
+describe('buildSpawnSessionExtrasFromUiState', () => {
+    it.each(['appServer', 'acp', 'mcp'] as const)('sends the connection %s along with a Codex session only', (codexBackendMode) => {
+        const settings = { ...settingsDefaults, codexBackendMode };
+
+        expect(buildSpawnSessionExtrasFromUiState('codex', settings)).toEqual({ codexBackendMode });
+        expect(buildSpawnSessionExtrasFromUiState('claude', settings)).toEqual({});
     });
 });

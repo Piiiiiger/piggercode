@@ -1,6 +1,5 @@
 import {
   ProviderAccountUsageSnapshotV1Schema,
-  writeProviderAccountUsageRecordIdToMetadata,
   type ConnectedServiceUsageSourceV1,
   type ProviderAccountUsageSnapshotV1,
 } from '@piggercode/protocol';
@@ -112,21 +111,6 @@ export function authorizeProviderAccountUsageObservation(input: Readonly<{
     return undefined;
   }
   return { sources: input.observation.sources };
-}
-
-export function createProviderAccountUsageRecordIdMetadataPublisher(params: Readonly<{
-  now: () => number;
-  updateMetadata: (
-    sessionId: string,
-    updater: (metadata: Record<string, unknown>) => Record<string, unknown>,
-  ) => Promise<void>;
-}>): ProviderAccountUsageRecordIdPublisher {
-  return async ({ sessionId, recordId }) => {
-    await params.updateMetadata(sessionId, (metadata) => writeProviderAccountUsageRecordIdToMetadata(metadata, {
-      recordId,
-      updatedAtMs: params.now(),
-    }));
-  };
 }
 
 export async function recordProviderAccountUsageSnapshotForSession(input: Readonly<{

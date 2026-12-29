@@ -44,12 +44,6 @@ function descriptorToSessionModesKind(descriptor: AgentSessionModeDescriptor): A
   return 'none';
 }
 
-export const AGENT_SESSION_MODES: Readonly<Record<AgentId, AgentSessionModesKind>> = Object.freeze({
-  claude: descriptorToSessionModesKind(AGENT_SESSION_MODE_DESCRIPTORS.claude),
-  codex: descriptorToSessionModesKind(AGENT_SESSION_MODE_DESCRIPTORS.codex),
-  agy: descriptorToSessionModesKind(AGENT_SESSION_MODE_DESCRIPTORS.agy),
-});
-
 export function getAgentSessionModeDescriptor(agentId: AgentId): AgentSessionModeDescriptor {
   return AGENT_SESSION_MODE_DESCRIPTORS[agentId];
 }

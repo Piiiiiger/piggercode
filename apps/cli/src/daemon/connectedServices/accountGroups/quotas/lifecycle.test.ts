@@ -7,10 +7,9 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import {
-  canDisplayAccountUsageForQuota,
-  canDriveQuotaLifecycleEdge,
   evaluateConnectedServiceAuthGroupQuotaLifecycle,
   type ConnectedServiceAuthGroupQuotaLifecycleState,
+    canDriveQuotaLifecycleEdge,
 } from './lifecycle';
 import { DEFAULT_CONNECTED_SERVICE_AUTH_GROUP_POLICY_V1 } from '../selection/selectConnectedServiceAuthGroupCandidate';
 
@@ -344,9 +343,6 @@ describe('evaluateConnectedServiceAuthGroupQuotaLifecycle', () => {
     const nowMs = 1_000_000;
     const estimated = createUsageSnapshot({ profileId: 'primary', nowMs, remainingPct: 0, confidence: 'estimated' });
     const unknown = createUsageSnapshot({ profileId: 'backup', nowMs, remainingPct: 0, confidence: 'unknown' });
-
-    expect(canDisplayAccountUsageForQuota(estimated)).toBe(true);
-    expect(canDisplayAccountUsageForQuota(unknown)).toBe(true);
     expect(canDriveQuotaLifecycleEdge({
       snapshot: estimated,
       expectedGroupGeneration: 4,
@@ -378,4 +374,5 @@ describe('evaluateConnectedServiceAuthGroupQuotaLifecycle', () => {
       allowUnconfirmedConfidence: true,
     })).toEqual({ ok: true });
   });
+
 });

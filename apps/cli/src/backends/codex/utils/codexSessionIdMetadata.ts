@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Metadata } from '@/api/types';
 import { buildCodexAgentRuntimeDescriptor, type CodexBackendMode } from '@piggercode/agents';
 import { normalizeCodexBackendMode, type DirectSessionsSource } from '@piggercode/protocol';
-import { findConnectedServiceChildSelection } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import { findCodexAccountSelection } from '../connectedServices/isolateCodexRuntimeAuthEnv';
 import { inferCodexDirectSessionsSourceFromHome } from '../directSessions/resolveCodexHomeEntriesForDirectSessionsSource';
 import { resolveConfiguredCodexHome } from './resolveConfiguredCodexHome';
 import { resolveConfiguredCodexSqliteHome } from '../connectedServices/codexStateFileNames';
@@ -28,7 +28,7 @@ function resolveCodexDirectSourceFromSelectionEnv(params: Readonly<{
   codexHome: string;
   processEnv?: NodeJS.ProcessEnv;
 }>): DirectSessionsSource | null {
-  const selection = findConnectedServiceChildSelection(params.processEnv ?? {}, 'openai-codex');
+  const selection = findCodexAccountSelection(params.processEnv ?? {});
   if (!selection) return null;
   if (selection.kind === 'group') {
     return {

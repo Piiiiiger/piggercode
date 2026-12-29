@@ -86,15 +86,13 @@ describe('apps/ui/metro.config.js (Expo resolution fallbacks)', () => {
         // metro.config.js is CommonJS, so replace the already-loaded CommonJS boundary directly;
         // Vitest module mocks do not intercept its `require()` call.
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('@sentry/react-native/metro');
+        require('expo/metro-config');
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const sentryModulePath = require.resolve('@sentry/react-native/metro');
-        const sentryModule = require.cache[sentryModulePath];
-        expect(sentryModule).toBeDefined();
-        const originalSentryExports = sentryModule?.exports;
-        if (!sentryModule) throw new Error('expected cached @sentry/react-native/metro module');
-        sentryModule.exports = {
-            getSentryExpoConfig: () => ({
+        const expoMetroModule = require.cache[require.resolve('expo/metro-config')];
+        if (!expoMetroModule) throw new Error('expected cached expo/metro-config module');
+        const originalExpoMetroExports = expoMetroModule.exports;
+        expoMetroModule.exports = {
+            getDefaultConfig: () => ({
                 resolver: {
                     assetExts: [],
                     blockList: [],
@@ -121,35 +119,11 @@ describe('apps/ui/metro.config.js (Expo resolution fallbacks)', () => {
             expect(genericResolver).not.toHaveBeenCalled();
             expect(fs.existsSync(expectedPath)).toBe(true);
         } finally {
-            sentryModule.exports = originalSentryExports;
+            expoMetroModule.exports = originalExpoMetroExports;
         }
     });
 
-    it('stubs Node os imports before Metro tries to hash builtin module ids', () => {
-        const config = requireFreshMetroConfig();
-        const expectedShimPath = path.resolve(__dirname, '../platform/nodeShims/nodeOsShim.ts');
-
-        expect(config.resolver.resolveRequest({}, 'node:os', 'ios')).toEqual({
-            type: 'sourceFile',
-            filePath: expectedShimPath,
-        });
-        expect(config.resolver.resolveRequest({}, 'os', 'ios')).toEqual({
-            type: 'sourceFile',
-            filePath: expectedShimPath,
-        });
-        expect(fs.existsSync(expectedShimPath)).toBe(true);
-    });
-
-    it('disables Watchman in stack builds (PIGGERCODE_STACK_STACK set)', () => {
-        process.env.PIGGERCODE_STACK_STACK = 'qa-test';
-        delete process.env.CI;
-
-        const config = requireFreshMetroConfig();
-        expect(config?.resolver?.useWatchman).toBe(false);
-    });
-
     it('resolves editable internal workspace packages and their explicit .js imports from source', () => {
-        process.env.PIGGERCODE_STACK_STACK = 'qa-test';
         delete process.env.CI;
 
         const config = requireFreshMetroConfig();
@@ -170,7 +144,6 @@ describe('apps/ui/metro.config.js (Expo resolution fallbacks)', () => {
     });
 
     it('blocks generated workspace artifacts while retaining canonical source paths', () => {
-        process.env.PIGGERCODE_STACK_STACK = 'qa-test';
         delete process.env.CI;
 
         const config = requireFreshMetroConfig();

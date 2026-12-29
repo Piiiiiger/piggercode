@@ -9,7 +9,6 @@ export const ACCOUNT_ENCRYPTION_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 'follow_account',
         description: 'Synced client preference that refuses plaintext Account and Session storage',
         storageScope: 'account',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'person' },
     },
     clientEncryptionRequirementLocalV1: {
         schema: ClientEncryptionRequirementSchema,

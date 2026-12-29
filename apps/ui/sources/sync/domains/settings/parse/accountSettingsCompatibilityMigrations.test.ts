@@ -35,7 +35,6 @@ describe('applyAccountSettingsCompatibilityMigrations', () => {
         expect(migrated.compactSessionView).toBe(true);
         expect(migrated.compactSessionViewMinimal).toBe(true);
         expect(migrated.useMachinePickerSearch).toBe(true);
-        expect(migrated.usePathPickerSearch).toBe(true);
         expect(migrated.featureToggles?.['inbox.friends']).toBeUndefined();
         expect(migrated.featureToggles?.['social.friends']).toBe(true);
         expect(migrated.featureToggles?.['files.editor']).toBeUndefined();
@@ -139,22 +138,6 @@ describe('applyAccountSettingsCompatibilityMigrations', () => {
         });
 
         expect(migrated.glassBlurEnabled).toBe(true);
-    });
-
-    it('normalizes persisted transcript legacy list implementation to canonical FlashList', () => {
-        const migrated = applyAccountSettingsCompatibilityMigrations({
-            input: {
-                transcriptListImplementation: 'flatlist_legacy',
-            },
-            settings: {
-                ...settingsDefaults,
-                transcriptListImplementation: 'flatlist_legacy',
-            },
-            inputSchemaVersion: 8,
-            supportedSchemaVersion: 8,
-        });
-
-        expect(migrated.transcriptListImplementation).toBe('flash_v2');
     });
 
     it('preserves an existing codex backend mode when migrating a pre-v6 payload', () => {

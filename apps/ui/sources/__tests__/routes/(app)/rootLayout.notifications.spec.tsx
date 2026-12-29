@@ -29,13 +29,7 @@ const mockState = await vi.hoisted(async () => {
         clearPendingNotificationNavSpy: vi.fn(),
         clearPendingTerminalConnectSpy: vi.fn(),
         lastUnmount: null as null | (() => Promise<void>),
-        mockSettings: {
-            ...settingsDefaults,
-            voice: {
-                ...settingsDefaults.voice,
-                providerId: 'off' as const,
-            },
-        },
+        mockSettings: { ...settingsDefaults },
         mockLocalSettings: {
             ...localSettingsDefaults,
             activityBadgesEnabled: false,

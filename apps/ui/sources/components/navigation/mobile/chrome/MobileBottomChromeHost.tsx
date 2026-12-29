@@ -37,7 +37,6 @@ import { useSessionTerminalAvailability } from '@/components/sessions/terminal/u
 import { motionTokens } from '@/components/ui/motion/motionTokens';
 import { resolveSlideTransitionSpring } from '@/components/ui/motion/slideTransitionTokens';
 import { hapticsLight, hapticsSelection } from '@/components/ui/theme/haptics';
-import { t } from '@/text';
 import type { SessionNavigationDirection } from '@/sync/domains/session/navigation/sessionNavigationOrder';
 import { TabBar, type TabType } from '@/components/ui/navigation/TabBar';
 import { TabBarNewSessionButton } from '@/components/ui/navigation/TabBarNewSessionButton';
@@ -253,7 +252,7 @@ export const MobileBottomChromeHost = React.memo(function MobileBottomChromeHost
         ),
     }), [handleTabPress]);
 
-    // An overlay route (`/new`, the zen modals, …) is presented OVER the current screen rather than
+    // An overlay route (`/new`, …) is presented OVER the current screen rather than
     // replacing it, so it should not change which bar the chrome host is showing — it simply covers
     // it. Recomputing here treated `/new` as "no tab, no session" and tore the bar down, so closing
     // the composer had to build it back afterwards and the two reads as a sequence instead of one
@@ -375,8 +374,7 @@ export const MobileBottomChromeHost = React.memo(function MobileBottomChromeHost
     // front rather than resolved mid-worklet.
     const availablePreviousSV = useSharedValue(0);
     const availableNextSV = useSharedValue(0);
-    // Single-flight: a commit already travelling must ignore re-entrant releases, the
-    // way `StoryDeckSlideTransition` guards its own commit spring.
+    // Single-flight: a commit already travelling must ignore re-entrant releases.
     const lateralCommitInFlightSV = useSharedValue(false);
     const lateralAvailableCount = lateralNavigation.availableCount;
     React.useEffect(() => {

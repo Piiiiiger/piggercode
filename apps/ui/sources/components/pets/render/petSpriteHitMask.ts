@@ -148,31 +148,6 @@ export function computePetAtlasHitMasksFromRgba(
     return { byState };
 }
 
-export function isPointInsidePetHitMask(
-    mask: readonly number[] | null | undefined,
-    normalizedX: number,
-    normalizedY: number,
-): boolean {
-    if (
-        !Number.isFinite(normalizedX)
-        || !Number.isFinite(normalizedY)
-        || normalizedX < 0
-        || normalizedX > 1
-        || normalizedY < 0
-        || normalizedY > 1
-    ) {
-        return false;
-    }
-    if (!mask || mask.length !== PET_SPRITE_HIT_MASK_GRID_SIZE) {
-        return true;
-    }
-    const gridSize = PET_SPRITE_HIT_MASK_GRID_SIZE;
-    const gx = Math.min(gridSize - 1, Math.max(0, Math.floor(normalizedX * gridSize)));
-    const gy = Math.min(gridSize - 1, Math.max(0, Math.floor(normalizedY * gridSize)));
-    const rowBits = mask[gy] ?? 0;
-    return ((rowBits >>> gx) & 1) === 1;
-}
-
 function resolveSpritesheetUri(source: ImageProps['source'] | undefined): string | null {
     if (!source) return null;
     if (typeof source === 'string') {

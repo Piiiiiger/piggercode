@@ -8,7 +8,6 @@ import { useAuth } from '@/auth/context/AuthContext';
 import { UserProfile } from '@/sync/domains/social/friendTypes';
 import { Modal } from '@/modal';
 import { t } from '@/text';
-import { trackFriendsConnect } from '@/track';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { KeyboardAwareScrollView } from '@/components/ui/keyboardAvoidance';
@@ -63,7 +62,6 @@ export default function SearchFriendsScreen() {
 
             if (updatedProfile) {
                 setProfileOverrides((prev) => ({ ...prev, [updatedProfile.id]: updatedProfile }));
-                trackFriendsConnect();
                 await Modal.alert(t('common.success'), t('friends.requestSent'));
             } else {
                 await Modal.alert(t('friends.userNotFound'));

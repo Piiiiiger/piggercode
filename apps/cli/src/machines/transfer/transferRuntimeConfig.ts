@@ -45,9 +45,10 @@ export function resolveDirectPeerFeatureEnabled(): boolean {
   return parseBooleanEnv(process.env.PIGGERCODE_FEATURE_MACHINES_TRANSFER_DIRECT_PEER__ENABLED, true);
 }
 
+/** The server listens on every network interface, so it runs only when asked to; without it transfers go through the relay. */
 export function resolveDirectPeerServerEnabled(): boolean {
   return resolveDirectPeerFeatureEnabled()
-    && parseBooleanEnv(process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED, true);
+    && parseBooleanEnv(process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED, false);
 }
 
 export function resolveDirectPeerAdvertisedHosts(networkInterfacesFn: typeof networkInterfaces = networkInterfaces): string[] {

@@ -37,10 +37,6 @@ type AccountUsageApi = Readonly<{
 }>;
 
 type PersistenceModule = Readonly<{
-  buildProviderAccountUsageSnapshotRoute(params: Readonly<{
-    version: 'v2' | 'v3';
-    recordId: string;
-  }>): string;
   createProviderAccountUsagePersistenceScheduler(params: Readonly<{
     api: AccountUsageApi;
     now: () => number;
@@ -154,20 +150,6 @@ describe('provider account usage persistence', () => {
     } finally {
       scheduler.dispose();
     }
-  });
-  it('builds canonical provider-account-usage snapshot routes by record id', async () => {
-    const module = await loadPersistenceModule();
-    expect(module).not.toBeNull();
-    const snapshot = createSnapshot();
-
-    expect(module!.buildProviderAccountUsageSnapshotRoute({
-      version: 'v3',
-      recordId: snapshot.recordId,
-    })).toBe(`/v3/connect/provider-account-usage/${encodeURIComponent(snapshot.recordId)}`);
-    expect(module!.buildProviderAccountUsageSnapshotRoute({
-      version: 'v2',
-      recordId: snapshot.recordId,
-    })).toBe(`/v2/connect/provider-account-usage/${encodeURIComponent(snapshot.recordId)}`);
   });
 
   it('persists plaintext snapshots through the provider-account-usage API interface, not connected-service profile quota keys', async () => {

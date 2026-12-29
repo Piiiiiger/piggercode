@@ -121,31 +121,4 @@ describe('direct session linked metadata helpers', () => {
       viewedAtMs: 20,
     });
   });
-
-  it('marks attention viewed and derives unread from the normalized snapshot', () => {
-    expect(typeof exportedProtocol.readDirectSessionAttentionV1).toBe('function');
-    expect(typeof exportedProtocol.markDirectSessionAttentionViewedV1).toBe('function');
-    expect(typeof exportedProtocol.deriveDirectSessionAttentionHasUnread).toBe('function');
-
-    const readAttention = exportedProtocol.readDirectSessionAttentionV1 as (value: unknown) => unknown;
-    const markViewed = exportedProtocol.markDirectSessionAttentionViewedV1 as (value: unknown) => unknown;
-    const hasUnread = exportedProtocol.deriveDirectSessionAttentionHasUnread as (value: unknown) => unknown;
-
-    const attention = readAttention({
-      v: 1,
-      observedProgressToken: '20:msg-2',
-      observedAtMs: 20,
-    });
-
-    expect(hasUnread(attention)).toBe(true);
-
-    const viewed = markViewed(attention);
-    expect(viewed).toEqual({
-      observedProgressToken: '20:msg-2',
-      viewedProgressToken: '20:msg-2',
-      observedAtMs: 20,
-      viewedAtMs: 20,
-    });
-    expect(hasUnread(viewed)).toBe(false);
-  });
 });

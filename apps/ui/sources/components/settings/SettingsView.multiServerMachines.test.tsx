@@ -101,7 +101,6 @@ installSettingsViewCommonModuleMocks({
         return createStorageModuleStub({
             useSetting: () => settingsViewMultiServerMachinesState.sharedDeviceInventorySettings,
             useSettings: () => settingsViewMultiServerMachinesState.sharedDeviceInventorySettings,
-            useEntitlement: () => false,
             useProfile: () => settingsViewMultiServerMachinesState.profile,
             useLocalSettingMutable: () => settingsViewMultiServerMachinesState.localSettingMutable,
             useSettingMutable: () => settingsViewMultiServerMachinesState.settingMutable,
@@ -177,11 +176,6 @@ vi.mock('@/auth/context/AuthContext', () => ({
     useAuth: () => ({ credentials: null }),
 }));
 
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
-}));
-
 vi.mock('@/hooks/ui/useMultiClick', () => ({
     useMultiClick: (cb: () => void) => cb,
 }));
@@ -196,10 +190,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (fn: any) => [false, fn],
-}));
-
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
 }));
 
 vi.mock('@/components/ui/avatar/Avatar', () => ({

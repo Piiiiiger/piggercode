@@ -37,7 +37,7 @@ function redactAuthorizationTokensForLog(value: string): string {
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, '$1 <redacted>');
 }
 
-function redactMessageForLog(raw: unknown): string {
+export function redactMessageForLog(raw: unknown): string {
   return redactAuthorizationTokensForLog(
     String(raw).replace(LOG_URL_TOKEN_PATTERN, (match) => redactUrlForLog(match) ?? '<redacted>'),
   );

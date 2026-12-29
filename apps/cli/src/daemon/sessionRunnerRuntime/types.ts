@@ -2,7 +2,6 @@ import type {
   SessionRunnerEntrypointSourceV1,
   SessionRunnerRestartDisabledReason,
   SessionRunnerRuntimeStateV1,
-  SessionRunnerRuntimeStatusSourceV1,
   SessionRunnerVersionStateV1,
 } from '@piggercode/protocol';
 
@@ -32,6 +31,5 @@ export type SessionRunnerEntrypointIdentity =
   | UnknownSessionRunnerEntrypointIdentity;
 
 export type SessionRunnerVersionState = SessionRunnerVersionStateV1;
-export type SessionRunnerRuntimeStatusSource = SessionRunnerRuntimeStatusSourceV1;
 export type { SessionRunnerRestartDisabledReason };
 export type SessionRunnerRuntimeState = SessionRunnerRuntimeStateV1;

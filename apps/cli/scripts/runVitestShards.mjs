@@ -41,60 +41,35 @@ export function resolveVitestShardRange(env, shardCount) {
   return { start, end, part, parts };
 }
 
+/** Files that take too much memory or time beside others: the shards leave them out, and each runs whole in a process of its own. */
+const ISOLATED_UNIT_TEST_FILES = [
+  'src/daemon/service/cli.test.ts',
+  'src/api/machine/rpcHandlers.sessionHandoff.test.ts',
+  'src/backends/codex/appServer/runtime.test.ts',
+  'src/api/session/sessionClient.ephemeralSendOutcome.test.ts',
+  'src/agent/runtime/process/killProcessTree.test.ts',
+  'src/agent/acp/__tests__/AcpBackend.dispose.killsProcessTree.test.ts',
+  'src/capabilities/probes/acpProbe.processTreeCleanup.test.ts',
+  'src/backends/claude/sdk/query.signalCleanup.test.ts',
+  'src/backends/codex/appServer/client/createCodexAppServerClient.test.ts',
+  'src/daemon/processRunState.test.ts',
+  'src/cli/commands/daemon.startSyncOwnership.test.ts',
+  'src/api/session/sessionClient.durableMutationOutbox.test.ts',
+  'src/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt.test.ts',
+];
+
 export function resolveVitestIsolationPlan(configPath, { part = 1, parts = 1 } = {}) {
   if (typeof configPath !== 'string' || basename(configPath) !== 'vitest.config.ts') {
     return { shardExcludes: [], runs: [] };
   }
-  const daemonServiceFile = 'src/daemon/service/cli.test.ts';
-  const sessionHandoffFile = 'src/api/machine/rpcHandlers.sessionHandoff.test.ts';
-  const codexAppServerRuntimeFile = 'src/backends/codex/appServer/runtime.test.ts';
-  const sessionClientEphemeralSendOutcomeFile = 'src/api/session/sessionClient.ephemeralSendOutcome.test.ts';
-  const processTreeFile = 'src/agent/runtime/process/killProcessTree.test.ts';
-  const acpDisposeProcessTreeFile = 'src/agent/acp/__tests__/AcpBackend.dispose.killsProcessTree.test.ts';
-  const acpProbeProcessTreeFile = 'src/capabilities/probes/acpProbe.processTreeCleanup.test.ts';
-  const claudeSignalCleanupFile = 'src/backends/claude/sdk/query.signalCleanup.test.ts';
-  const codexAppServerClientFile = 'src/backends/codex/appServer/client/createCodexAppServerClient.test.ts';
-  const processRunStateFile = 'src/daemon/processRunState.test.ts';
-  const daemonStartSyncOwnershipFile = 'src/cli/commands/daemon.startSyncOwnership.test.ts';
-  const durableMutationOutboxFile = 'src/api/session/sessionClient.durableMutationOutbox.test.ts';
-  const ephemeralExecutionRunPromptFile = 'src/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt.test.ts';
   return {
-    shardExcludes: [
-      daemonServiceFile,
-      sessionHandoffFile,
-      codexAppServerRuntimeFile,
-      sessionClientEphemeralSendOutcomeFile,
-      processTreeFile,
-      acpDisposeProcessTreeFile,
-      acpProbeProcessTreeFile,
-      claudeSignalCleanupFile,
-      codexAppServerClientFile,
-      processRunStateFile,
-      daemonStartSyncOwnershipFile,
-      durableMutationOutboxFile,
-      ephemeralExecutionRunPromptFile,
-    ],
-    runs: [
-      { file: daemonServiceFile, testNamePattern: 'runDaemonServiceCliCommand (?:allows|expands|prefers|resolves|restarts|restores|sets|treats)\\b' },
-      { file: daemonServiceFile, testNamePattern: 'runDaemonServiceCliCommand (?:defaults|fails|plans|refreshes|reports|stops|supports|uses)\\b' },
-      { file: daemonServiceFile, testNamePattern: 'runDaemonServiceCliCommand (?:builds|includes|keeps|passes|rejects|respects|scopes|uninstalls)\\b' },
-      { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:aborts|acknowledges|applies|claims|classifies|delegates|does|durably)\\b' },
-      { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:fails|keeps)\\b' },
-      { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:maps|normalizes|omits|passes|persists|prefers|propagates|publishes|recovers|registers|rejects|retries)\\b' },
-      { file: sessionHandoffFile, testNamePattern: '^rpcHandlers \\(session handoff\\) (?:returns|reuses|serves|starts|stops|surfaces|tracks|uses|waits)\\b' },
-      { file: codexAppServerRuntimeFile, testNamePattern: '.*' },
-      { file: sessionClientEphemeralSendOutcomeFile, testNamePattern: '.*' },
-      { file: processTreeFile, testNamePattern: '.*' },
-      { file: acpDisposeProcessTreeFile, testNamePattern: '.*' },
-      { file: acpProbeProcessTreeFile, testNamePattern: '.*' },
-      { file: claudeSignalCleanupFile, testNamePattern: '.*' },
-      { file: codexAppServerClientFile, testNamePattern: '.*' },
-      { file: processRunStateFile, testNamePattern: '.*' },
-      { file: daemonStartSyncOwnershipFile, testNamePattern: '.*' },
-      { file: durableMutationOutboxFile, testNamePattern: '.*' },
-      { file: ephemeralExecutionRunPromptFile, testNamePattern: '.*' },
-    ].filter((_, index) => index % parts === part - 1),
+    shardExcludes: ISOLATED_UNIT_TEST_FILES,
+    runs: ISOLATED_UNIT_TEST_FILES.filter((_, index) => index % parts === part - 1),
   };
+}
+
+export function resolveVitestIsolatedRunArgs(file, configPath, workerArgs) {
+  return ['run', '--config', configPath, file, ...workerArgs];
 }
 
 export function resolveVitestConfigPath(argv) {
@@ -192,21 +167,10 @@ async function main(argv) {
   const isolatedOutcomes = await runCliVitestShardRuns({
     shardCount: isolationPlan.runs.length,
     runShard: ({ shard }) => {
-      const isolatedRun = isolationPlan.runs[shard - 1];
+      const file = isolationPlan.runs[shard - 1];
       // eslint-disable-next-line no-console
-      console.log(`[vitest] isolated ${isolatedRun.file} (${isolatedRun.testNamePattern})`);
-      return spawnVitest({
-        args: [
-          'run',
-          '--config',
-          configPath,
-          isolatedRun.file,
-          '--testNamePattern',
-          isolatedRun.testNamePattern,
-          ...workerArgs,
-        ],
-        nodeOptions,
-      });
+      console.log(`[vitest] isolated ${file}`);
+      return spawnVitest({ args: resolveVitestIsolatedRunArgs(file, configPath, workerArgs), nodeOptions });
     },
   });
   const isolatedSummary = summarizeVitestShardOutcomes({

@@ -1,13 +1,8 @@
 import { Platform } from 'react-native';
 
 /**
- * Horizontal inset (px) between the screen edge and the composer-area content:
- * the agent input panel, its auxiliary banners, and the transcript selection
- * toolbar that stacks directly above it.
- *
- * Matches the transcript message horizontal inset (`MessageView` user/agent/tool
- * containers, 16px) so the composer and its chrome line up with the messages
- * above them. Single source of truth for the composer-area edge alignment.
+ * Horizontal inset (px) between the screen edge and the input area: the agent input panel and
+ * the banners stacked above it. Single source of truth for their edge alignment.
  */
 export const COMPOSER_CONTENT_HORIZONTAL_INSET = 16;
 

@@ -34,7 +34,6 @@ const DEFAULT_STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
 const DEFAULT_FETCH_TIMEOUT_MS = 2500;
 const DEFAULT_ERROR_BACKOFF_MS = 60_000;
 const DEFAULT_SLOW_FETCH_TIMEOUT_MS = 12_000;
-const DEFAULT_CLI_LOGIN_STATUS_TIMEOUT_MS = 20_000;
 
 type ScheduledFetch = Readonly<{
     requestKey: string;
@@ -234,26 +233,14 @@ function mergeDetectResponses(prev: CapabilitiesDetectResponse | null, next: Cap
     };
 }
 
-function hasSlowLoginStatusProbe(request: CapabilitiesDetectRequest): boolean {
-    const requests = Array.isArray(request.requests) ? request.requests : [];
-    if (requests.some((entry) => Boolean((entry.params as any)?.includeLoginStatus))) {
-        return true;
-    }
-
-    const overrides = isPlainObject(request.overrides) ? Object.values(request.overrides) : [];
-    return overrides.some((entry) => Boolean((entry as any)?.params?.includeLoginStatus));
-}
-
 export function resolveMachineCapabilitiesTimeoutMs(request: CapabilitiesDetectRequest, fallback: number): number {
     // Default fast timeout; opt into longer waits for release/version metadata checks.
     const requests = Array.isArray(request.requests) ? request.requests : [];
     const hasSlowVersionCheck = requests.some((r) => Boolean((r.params as any)?.includeLatestVersion) || Boolean((r.params as any)?.includeRegistry));
     const hasExecutionRunsCheck = requests.some((r) => r?.id === 'tool.executionRuns');
-    const hasSlowLoginStatusCheck = hasSlowLoginStatusProbe(request);
     const isResumeChecklist = AGENT_IDS.some((agentId) => request.checklistId === resumeChecklistId(agentId));
     const isMachineDetailsChecklist = request.checklistId === CHECKLIST_IDS.MACHINE_DETAILS;
     const isNewSessionChecklist = request.checklistId === CHECKLIST_IDS.NEW_SESSION;
-    if (hasSlowLoginStatusCheck) return Math.max(fallback, DEFAULT_CLI_LOGIN_STATUS_TIMEOUT_MS);
     if (hasExecutionRunsCheck) return Math.max(fallback, DEFAULT_SLOW_FETCH_TIMEOUT_MS);
     if (hasSlowVersionCheck || isResumeChecklist) return Math.max(fallback, DEFAULT_SLOW_FETCH_TIMEOUT_MS);
     if (isMachineDetailsChecklist) return Math.max(fallback, DEFAULT_SLOW_FETCH_TIMEOUT_MS);
@@ -333,31 +320,6 @@ function requestNeedsRefetchFromState(state: MachineCapabilitiesCacheState, requ
         if (!entry?.id?.startsWith('cli.')) continue;
         if (Boolean((entry.params as { includeLatestVersion?: unknown } | undefined)?.includeLatestVersion)
             && isAgentLatestVersionMissing(results, entry.id)) {
-            return true;
-        }
-    }
-
-    const capabilityIdsNeedingLoginStatus = new Set<string>();
-
-    for (const entry of requests) {
-        if (!entry?.id?.startsWith('cli.')) continue;
-        if (Boolean((entry.params as any)?.includeLoginStatus)) {
-            capabilityIdsNeedingLoginStatus.add(entry.id);
-        }
-    }
-
-    for (const [capabilityId, override] of overrideEntries) {
-        if (!capabilityId.startsWith('cli.')) continue;
-        if (Boolean(override?.params?.includeLoginStatus)) {
-            capabilityIdsNeedingLoginStatus.add(capabilityId);
-        }
-    }
-
-    for (const capabilityId of capabilityIdsNeedingLoginStatus) {
-        const result = results[capabilityId as CapabilityId];
-        if (!result || !result.ok) return true;
-        const data = isPlainObject(result.data) ? result.data : null;
-        if (!data || !Object.prototype.hasOwnProperty.call(data, 'authStatus')) {
             return true;
         }
     }

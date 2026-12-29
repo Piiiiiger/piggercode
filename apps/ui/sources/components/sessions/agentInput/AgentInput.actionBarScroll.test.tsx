@@ -93,11 +93,6 @@ function mockCommonDeps() {
         Switch: (props: Record<string, unknown>) => React.createElement('Switch', props, null),
     }));
 
-    vi.doMock('@/components/ui/feedback/Shaker', () => ({
-        Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-            React.createElement(React.Fragment, null, props.children),
-    }));
-
     vi.doMock('@/components/ui/popover', () => ({
         Popover: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
             React.createElement(React.Fragment, null, props.children),
@@ -159,14 +154,8 @@ function mockCommonDeps() {
         resolveAgentIdFromFlavor: () => null,
         getAgentCore: () => ({
             displayNameKey: 'agents.codex',
-            toolRendering: { hideUnknownToolsByDefault: false },
             ui: { agentPickerIconName: 'terminal-outline' },
         }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
     }));
 
     vi.doMock('@/sync/domains/models/modelOptions', () => ({
@@ -191,17 +180,6 @@ function mockCommonDeps() {
         describeEffectivePermissionMode: () => ({ effectiveMode: 'default' }),
     }));
 
-    vi.doMock('./ResumeChip', () => ({
-        ResumeChip: (props: Record<string, unknown>) => React.createElement('ResumeChip', props, null),
-        formatResumeChipLabel: () => '',
-        RESUME_CHIP_ICON_NAME: 'play',
-        RESUME_CHIP_ICON_SIZE: 12,
-    }));
-
-    vi.doMock('./PathAndResumeRow', () => ({
-        PathAndResumeRow: () => null,
-    }));
-
 }
 
 function mockSettings() {
@@ -213,7 +191,6 @@ function mockSettings() {
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'scroll';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
 });
@@ -334,8 +311,6 @@ describe('AgentInput (action bar scroll layout)', () => {
                     currentPath="/tmp"
                     onResumeClick={() => {}}
                     resumeSessionId="session-1"
-                    onAbort={() => {}}
-                    showAbortButton
                     autocompleteKinds={[]}
                     autocompleteSuggestions={async () => []}
                 />)).tree;
@@ -343,7 +318,6 @@ describe('AgentInput (action bar scroll layout)', () => {
         const primaryRowIds = getOrderedTestIdsWithin(getActionBarScrollView(tree!, 0), [
             'agent-input-permission-chip',
             'agent-input-agent-chip',
-            'agent-input-abort',
             'agent-input-machine-chip',
             'agent-input-path-chip',
             'agent-input-resume-chip',
@@ -351,7 +325,6 @@ describe('AgentInput (action bar scroll layout)', () => {
         const secondaryRowIds = getOrderedTestIdsWithin(getActionBarScrollView(tree!, 1), [
             'agent-input-permission-chip',
             'agent-input-agent-chip',
-            'agent-input-abort',
             'agent-input-machine-chip',
             'agent-input-path-chip',
             'agent-input-resume-chip',
@@ -360,7 +333,6 @@ describe('AgentInput (action bar scroll layout)', () => {
         expect(primaryRowIds).toEqual([
             'agent-input-agent-chip',
             'agent-input-permission-chip',
-            'agent-input-abort',
         ]);
         expect(secondaryRowIds).toEqual([
             'agent-input-machine-chip',
@@ -394,8 +366,6 @@ describe('AgentInput (action bar scroll layout)', () => {
                     machineName="Builder"
                     onPathClick={() => {}}
                     currentPath="/tmp"
-                    onAbort={() => {}}
-                    showAbortButton
                     extraActionChips={[{
                         key: 'execution-run-delivery',
                         controlId: 'delivery',
@@ -408,7 +378,6 @@ describe('AgentInput (action bar scroll layout)', () => {
         const primaryRowIds = getOrderedTestIdsWithin(getActionBarScrollView(tree!, 0), [
             'agent-input-agent-chip',
             'agent-input-permission-chip',
-            'agent-input-abort',
             'agent-input-delivery-chip',
             'agent-input-machine-chip',
             'agent-input-path-chip',
@@ -422,7 +391,6 @@ describe('AgentInput (action bar scroll layout)', () => {
         expect(primaryRowIds).toEqual([
             'agent-input-agent-chip',
             'agent-input-permission-chip',
-            'agent-input-abort',
             'agent-input-delivery-chip',
         ]);
         expect(secondaryRowIds).toEqual([

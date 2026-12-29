@@ -1,3 +1,7 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -65,10 +69,32 @@ describe('resolveSelfHostServerMigrationPlan', () => {
     })).toEqual({ command: '/opt/happier/server/happier-server', args: ['--migrate-only'] });
   });
 
-  it('uses one migration opt-out contract for managed and stack runtimes', () => {
+  it('refuses another database when the package was built for SQLite alone', async () => {
+    const serverDir = await mkdtemp(join(tmpdir(), 'sqlite-only-relay-'));
+    try {
+      const plan = (provider: string, env: Record<string, string> = {}) => resolveSelfHostServerMigrationPlan({
+        serverBinaryPath: join(serverDir, 'happier-server'),
+        env: { PIGGERCODE_DB_PROVIDER: provider, ...env },
+        platform: 'linux',
+      });
+      await mkdir(join(serverDir, 'prisma', 'sqlite', 'migrations'), { recursive: true });
+      expect(() => plan('postgresql')).toThrow(/only SQLite.*postgres/);
+      expect(() => plan('pglite')).toThrow(/only SQLite.*pglite/);
+      // Whoever migrates the database elsewhere learns it here too, not after the running relay was replaced.
+      expect(() => plan('postgresql', { RUN_MIGRATIONS: '0' })).toThrow(/only SQLite.*postgres/);
+      expect(plan('sqlite')).toBeNull();
+
+      await writeFile(join(serverDir, 'happier-server-migrate'), '');
+      expect(plan('postgresql')).toEqual({ command: join(serverDir, 'happier-server-migrate'), args: [] });
+    } finally {
+      await rm(serverDir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs migrations unless RUN_MIGRATIONS switches them off', () => {
     expect(resolveServerMigrationsEnabled({})).toBe(true);
     expect(resolveServerMigrationsEnabled({ RUN_MIGRATIONS: '0' })).toBe(false);
-    expect(resolveServerMigrationsEnabled({ PIGGERCODE_STACK_PRISMA_MIGRATE: 'false' })).toBe(false);
+    expect(resolveServerMigrationsEnabled({ RUN_MIGRATIONS: 'false' })).toBe(false);
     expect(resolveSelfHostServerMigrationPlan({
       serverBinaryPath: '/opt/happier/server/happier-server',
       env: { PIGGERCODE_DB_PROVIDER: 'postgres', RUN_MIGRATIONS: '0' },

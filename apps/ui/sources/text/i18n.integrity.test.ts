@@ -12,16 +12,13 @@ const IGNORED_UNTRANSLATED_KEYS = new Set([
     // Operating system names, shared across locales.
     'settingsAttachments.sharedFolder.mountGuide.platformLinux',
     'settingsAttachments.sharedFolder.mountGuide.platformMacos',
-    'promptLibrary.supportingFilePathPlaceholder',
     'files.sourceControlOperations.update.remotes.namePlaceholder',
-    'settingsSession.handoff.includeIgnoredMode.globsPlaceholder',
     'connectedServices.detail.prompts.accessTokenPlaceholder',
     'connectedServices.serviceNames.github',
     // Product name, shared across locales.
     'deps.installable.difftastic.title',
     'newSession.githubCliBanner.title',
     'files.markdown',
-    'settingsSession.transcript.messageActions.template.placeholder',
     // The product name of Happier's own command line (R13 (e) Updates rows).
     'updates.happierCliTitle',
     // The names of the agents' command lines.
@@ -30,13 +27,8 @@ const IGNORED_UNTRANSLATED_KEYS = new Set([
     'profiles.aiBackend.agySubtitle',
     // The relay is called Relay in every language.
     'connectionStatus.labels.server',
-    'settingsAccount.server',
-    'runs.serverTitle',
     // The name of Codex's own interface.
     'settingsProviders.plugins.codex.fields.codexBackendMode.options.appServer.title',
-    // Literal terminal multiplexer executable names.
-    'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.tmux.title',
-    'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.zellij.title',
     'settingsKeyboard.setShortcutPromptPlaceholder',
     'settingsAppearance.themeProfiles.previewCode',
     // Commands, which are typed the same in every language.
@@ -53,27 +45,10 @@ const IGNORED_UNTRANSLATED_KEY_PREFIXES = [
 const MAX_UNTRANSLATED_STRINGS = 0;
 
 const FUNCTION_SAMPLE_ARGS_BY_KEY = new Map<string, unknown[]>([
-    ['transcript.selection.selectedCount', [{ count: 1 }, { count: 2 }]],
-    ['transcript.selection.copyA11y', [{ count: 1 }, { count: 2 }]],
-    ['transcript.selection.sendA11y', [{ count: 1 }, { count: 2 }]],
-    ['connectedServices.detail.groups.memberQuotaExhaustedUntil', [{ time: '12:00' }]],
-    ['connectedServices.detail.groups.memberRateLimitedUntil', [{ time: '12:00' }]],
-    ['connectedServices.detail.groups.memberCapacityLimitedUntil', [{ time: '12:00' }]],
-    ['connectedServices.detail.groups.memberAuthInvalidUntil', [{ time: '12:00' }]],
-    ['connectedServices.detail.groups.memberPlanUnavailableUntil', [{ time: '12:00' }]],
-    ['connectedServices.detail.groups.memberValidationBlockedUntil', [{ time: '12:00' }]],
     ['memorySearchSettings.indexContents.subtitle', [{ sessions: 2, lightShards: 3, deepChunks: 4 }]],
     ['memorySearchSettings.queue.subtitle', [{ selected: 1, queued: 2, indexing: 3, indexed: 4, empty: 5, failed: 6, waiting: 7 }]],
     ['memorySearchSettings.queue.workerPhase', [{ phase: 'backfill' }]],
     ['memorySearchSettings.lastRun.subtitle', [{ considered: 2, processed: 3, semanticRows: 4, failures: 5 }]],
-]);
-
-const IGNORED_IDENTICAL_STRING_KEYS = new Set([
-    'settingsSession.transcript.messageActions.template.placeholder',
-]);
-const STRING_KEYS_REQUIRING_LOCALIZATION = new Set([
-    'transcript.selection.sendTo.searchPlaceholder',
-    'transcript.selection.sendTo.addNotePlaceholder',
 ]);
 
 type SampledTranslationFunction = (arg: unknown) => unknown;
@@ -182,38 +157,6 @@ describe('i18n integrity', () => {
                 [
                     `Found ${untranslatedFunctionOutputs.length} untranslated function outputs identical to English.`,
                     'Translate these function-returned strings in sources/text/translations/.',
-                    '',
-                    'Sample:',
-                    sample,
-                ].join('\n')
-            );
-        }
-
-        const enStringLeaves = new Map(
-            flattenTranslationLeaves(en)
-                .filter((leaf) => leaf.kind === 'string')
-                .map((leaf) => [leaf.key, leaf.value])
-        );
-        const identicalStringValues = locales.flatMap((locale) => {
-            return flattenTranslationLeaves(locale.root).flatMap((leaf) => {
-                if (leaf.kind !== 'string') return [];
-                if (IGNORED_IDENTICAL_STRING_KEYS.has(leaf.key)) return [];
-                if (!STRING_KEYS_REQUIRING_LOCALIZATION.has(leaf.key)) return [];
-                const enValue = enStringLeaves.get(leaf.key);
-                if (!enValue || leaf.value !== enValue) return [];
-                return [{ locale: locale.code, key: leaf.key, value: leaf.value }];
-            });
-        });
-
-        if (identicalStringValues.length > 0) {
-            const sample = identicalStringValues
-                .slice(0, 40)
-                .map((entry) => `${entry.locale}: ${entry.key} = ${JSON.stringify(entry.value)}`)
-                .join('\n');
-            throw new Error(
-                [
-                    `Found ${identicalStringValues.length} string values identical to English.`,
-                    'Translate the values or add a narrow intentional fallback allowlist entry.',
                     '',
                     'Sample:',
                     sample,

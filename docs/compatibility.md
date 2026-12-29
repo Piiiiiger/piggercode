@@ -1,6 +1,6 @@
 # Compatibility and version skew
 
-This document defines when Happier preserves old behavior across UI, CLI, daemon, server, installers, and persisted state. The goal is safe upgrades and mixed-version operation without turning undeployed implementation history into permanent compatibility debt.
+This document defines when PiggerCode preserves old behavior across UI, CLI, daemon, server, installers, and persisted state. The goal is safe upgrades and mixed-version operation without turning undeployed implementation history into permanent compatibility debt.
 
 ## Trigger
 
@@ -233,6 +233,116 @@ Before adding dual writers, parallel persisted formats, rollout modes, operator 
   Without either setting (only older apps) the pushes are English.
 - `desktop_set_tray_state` takes `labels.appMenu`. The desktop app ships both sides; a missing word is English.
 
+### Defaults of a new installation (after CLI 0.3.87, app 0.4.4)
+
+What changes for a relay or computer that never set these variables:
+
+- `AUTH_ANONYMOUS_SIGNUP_ENABLED` unset used to let anyone create an account. Now it does only until the relay has its
+  first one, so a relay in use stops taking new accounts with the update; the existing ones sign in as before. `true`
+  keeps it open. A refused sign-up gets the known `signup-disabled`, and `/v1/features` reports the answer of the moment,
+  so older apps hide the button.
+- `METRICS_ENABLED` unset used to open the metrics port. Now only `true` does. A worker-only process, which answers its
+  probes there, needs it.
+- `PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED` unset used to open a port for direct transfers between
+  computers. Now only `1` does. A computer without the port publishes no address for it, and the other one sends through
+  the relay, as it did before to a computer it could not reach.
+- Sessions get the network proxy variables of the process that starts them; they used to be removed.
+- The published relay package carries SQLite only. An installation that is set to another database is refused before
+  anything is changed ([deployment](deployment.md#other-databases-and-several-relay-processes)).
+
+### Unused parts removed (after CLI 0.3.87, app 0.4.4)
+
+The clean-up before the project went public took out code nothing reached any more. The wire format did not change:
+every event and method of the protocol stays, also those only an older version still uses. What older versions left
+behind:
+
+- **Account settings the app no longer knows** (`voice`, `analyticsOptOut`, `crashReportsOptOut` and others) stay in the
+  account's data unchanged. The app copies a key it does not know through, so an older app on the same account keeps its
+  value.
+- **A saved relay with the source `stack-env`** (written by the original's development tool) is still read.
+- **Entries in the app's local storage** for payments, message pins, the old input box and generated avatars are not read
+  any more. The browser drops the avatars at the next start; the others are small and harmless.
+- **Session metadata of older command lines**: the activity headlines (`sessionAgentActivityHeadlineV1`,
+  `sessionWorkflowActivityHeadlineV1`) stay in the session, but nothing reads or writes them any more. The daemon still
+  reads `connectedServiceRestartIntent` in a session marker an older one left.
+- **`/restart` of the background service** stays: an older command line calls it.
+- **The status of a conversation found on a computer** names no process any more that could be stopped for it:
+  `canForceStop` is always false and `trustedPid` is left out. The field stays because older apps expect it; none stopped
+  a session by it since the chat view was removed.
+- **Environment variables** `PIGGERCODE_STACK_*`, `HAPPY_STACK*`, `EXPO_PUBLIC_HAPPY_SERVER_CONTEXT`,
+  `PIGGERCODE_EXPERIMENTAL` and `PIGGERCODE_STARTUP_TRANSCRIPT_CATCH_UP_SEQ_REWIND` have no effect any more.
+
+### Settings without effect removed, others repaired (after CLI 0.3.87, app 0.4.4)
+
+Many settings, pages and shortcuts still belonged to the removed chat view. They are gone from the app, and what was
+left without effect by mistake works again:
+
+- **Stored values of removed settings stay** in the account: how the chat showed messages, thinking and tools, when it
+  sent and queued, replay and reopening, eighteen Claude options, where a conversation is stored,
+  `scmIncludeCoAuthoredBy` and others. An older app on the same account keeps using them. The app no longer brings their
+  older forms up to date. The CLI still reads two of them, `codingPromptBehaviorV1` and
+  `executionRunsNotifyParentOnCompletionDefault`.
+- **Stored feature switches** `automations`, `execution.runs`, `channelBridges`, `attachments.uploads` and
+  `zen.navigation` are ignored: these count as on.
+- **The subagent limit and the text sent after a quota reset** (`sessionSubagentLimit`, `usageLimitRecoverySettingsV1`)
+  reach sessions in the terminal. This is the CLI's part; an older one ignores both there.
+- **A Codex conversation can be reopened whatever `codexBackendMode` says.** An older CLI refuses it for `mcp`.
+- **Approval requests** can be answered again: the app's inbox shows what would run, `piggercode session approve` and
+  `session reject` answer. A request of an older CLI is answered the same way, on a computer with a current one.
+- **Action settings**: stored placements (`enabledPlacements`, `disabledPlacements`) stay, but the page no longer shows
+  them. An older app still obeys them.
+- **Draft comments on code** marked `includeInPrompt: false` by an older app are copied like the others.
+- **A stored draft of a new session** may hold a storage choice of an older app; it is ignored.
+- **The old to-do list** (`todo.*` in the account's key-value store) is not loaded any more. The change kind `kv` stays
+  known, so the app does not take it for a gap.
+- **The terminal of new sessions** is always tmux: PiggerCode's own, or one the user names, for the account
+  (`sessionTerminalHost`: `none` or `tmux`) or for one machine (`useTmux` in `sessionTmuxByMachineId`).
+  `terminalSettings.ts` in the app owns the choice. Older apps read `sessionUseTmux` as well, so the app writes both. They
+  also offered Zellij and Herdr, but the daemon ran those sessions in its own tmux: both values are read as `none`, and
+  `sessionTerminalHostByMachineId` is no longer read, because each of its entries has a `useTmux: false` beside it.
+- **The choices for Windows** (`sessionWindowsRemoteSessionLaunchMode`, `sessionWindowsTerminalWindowName`, the choice in
+  a stored draft and the one kept with a machine) are gone from the app: no daemon acted on them. The CLI still accepts
+  the fields in a start request. Renaming a machine drops the choice kept with it.
+- **Stored shortcuts** of removed commands stay and do nothing.
+- **The CLI's environment variables** `PIGGERCODE_SCM_INCLUDE_CO_AUTHORED_BY`,
+  `PIGGERCODE_FEATURE_CLAUDE_UNIFIED_TUI_RUNTIME_CONTROL__ENABLED`, and the `PIGGERCODE_FEATURE_CHANNEL_BRIDGES…` ones
+  have no effect. The relay still reads the latter for the feature list it sends to older apps.
+
+### Logins, and runs that only look (after CLI 0.3.87, app 0.4.4)
+
+Decided on the computer that runs the agent: one with an older CLI behaves as before until it is updated.
+
+- **An account's login goes only to its own provider.** Sessions, background runs and the model list used to follow an
+  address in the computer's own environment, `settings.json` or `config.toml`. A relay's or gateway's key that is stored as
+  an Anthropic API-key account now needs its address at the start, from a profile or `--env ANTHROPIC_BASE_URL=…`;
+  without it the key goes to Anthropic, which refuses it. A Codex session on an OpenAI API-key account uses that key; it
+  used to ignore it.
+- **An Anthropic API-key account's folder keeps its `.claude.json`**, without the login fields. It used to be deleted at
+  every start.
+- **Runs that only look** (model reviews, the first map of a project, `piggercode session run start` with a read-only
+  permission mode) are held to reading by the agent's own switches instead of by the user's settings
+  ([how](cli-architecture.md#runs-that-only-look)). They have no external tools any more, and in a shared folder no search
+  over SSH. An agent too old for one of these switches refuses to start, and the run ends with its message.
+- **A folder nobody has trusted yet** no longer runs its own hooks, key helper or MCP servers in look-ups and background
+  runs ([how](cli-architecture.md#folders-nobody-has-trusted-yet)). Trusting it in Claude Code, Codex or agy is enough.
+- **The app no longer asks whether an agent is signed in on the computer itself**; since the accounts moved to PiggerCode
+  that decided nothing. The CLI still answers older apps. A profile's stored `authMode`, `requiresMachineLogin` and
+  `requiresMachineLoginTargetKey` stay and have no effect.
+
+### Switching an account's encryption (after relay 0.3.94, app 0.4.4)
+
+An account that holds provider logins could never be switched to readable storage: the app copied a field of the relay's
+answer into a request that does not know it, and refused to send it. The request now names the revision of every login it
+carries (`expectedCredentialRevision`), and the relay refuses the switch if one was renewed in the meantime, instead of
+putting the older login back.
+
+- **A relay up to 0.3.94 refuses this field** and changes nothing. With provider logins stored, the newer app then says
+  that the relay may need an update, in both directions. The switch back to encrypted storage used to work there; it is
+  refused on purpose, because such a relay cannot tell that a login changed. Accounts without logins switch as before.
+- **An app up to 0.4.4 sends no revision.** A newer relay accepts its request as before, without the check, and does not
+  carry over the organization of a Claude login, because nothing shows that the stored one belongs to the login in the
+  request. The next renewal of the login fills it in.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.
@@ -325,21 +435,6 @@ for core usability affected by the changed seam. Check released persisted state
 against current readers/migrations, and current writers against old readers
 only when rollback or coexistence makes that direction reachable.
 
-The registry may automatically select the exact `docker-release-assets`
-published-channel-to-current-source upgrade when the server changed and a
-supported published predecessor exists. That proves one named SQLite/Postgres relay
-upgrade; it is not a generic compatibility verdict. Release orchestration never
-waits for client adoption, self-hosted relay upgrades, daemon drain, migration
-cohorts, or a global cutover.
-
-For desktop setup and managed-CLI/service state, the `desktop-setup` suite
-(`scripts/release/release-assets-e2e/README.md`; it gates the production desktop
-publish in `build-tauri.yml`, using the candidate CLI release) runs the
-hsetup shipped in a Linux desktop artifact against a fresh systemd machine, and
-upgrades a machine set up by the previous published stable desktop + CLI (pinned
-immutable tags) to the candidate. It proves the Linux systemd user-service path
-only; macOS launchd and Windows schtasks are not covered by it.
-
 ## Proportionate matrix
 
 List all affected reachable directions and mark each `required`, `unreachable`, or `unsupported` with a reason. Direct seam tests cover each required direction. End-to-end rows are selected by risk and real deployment order.
@@ -425,25 +520,6 @@ new readers. The projection may be removed only when UIs with these strict enums
 are no longer supported; readers of persisted additive projections remain needed
 while such Session metadata can still be encountered.
 
-### Terminal-host account settings (development)
-
-The same released UI at `a357c65536ba89669422977d6f7daf9aa0d17e73`
-strips unknown fields inside `sessionTmuxByMachineId` and its machine editor
-writes the complete parsed map. Non-tmux machine choices therefore live in the
-additive top-level `sessionTerminalHostByMachineId` setting, which its raw-baseline
-writeback preserves when editing another machine. `terminalSettings.ts` owns the
-effective host for both launch and presentation. Modern edits update that map and
-the legacy tmux projection in one account-settings patch; none/tmux choices use
-the released boolean settings and retain tmux names, isolation and temporary paths.
-
-A released UI selecting tmux on the same machine remains authoritative through
-`useTmux: true`. A false value also accompanies a non-tmux choice and cannot
-distinguish a repeated old-client echo from an intent to disable Herdr. Older UIs
-do not gain Herdr controls. Current readers normalize the development-only nested
-`terminalHost` shape when the top-level map is absent; an explicit new-map clear
-cannot revive it. Remove this development reader once retained nested development
-settings are no longer encountered.
-
 ### Same-machine session handoff (development)
 
 Same-machine session handoff extends the existing tracked handoff operation and target-path field; it adds no session identity, storage format or transport strategy. The v2 daemon capability response adds `sameMachineHandoff`. Admission requires that field to be exactly `true` for a local move and continues to accept older capability responses for cross-machine handoff. Local preparation reuses the source export through the existing direct-peer strategy without requiring a network transfer carrier.
@@ -454,7 +530,7 @@ Source start validates a distinct local destination before stopping the session.
 
 The existing Start/Prepare handoff schemas accept optional `stateTransfer: 'existing'`. The public `session.handoff` CLI Action consumes the existing tracked source entry point, whose coordinator requires source and target daemons to advertise `existingState: true` through their v2 capability owner before source stop/export. The raw source handler independently checks target support before effects. Missing or older peer support refuses admission. Explicit `transfer` normalizes to omission on outgoing requests so default transfer retains its existing peer contract.
 
-Existing-state preparation verifies the target's actual native session instead of publishing, receiving, or importing a provider bundle. Workspace transfer must be disabled. Claude requires a resolved transcript file; Codex requires its native index row and the indexed rollout file. The existing durable handoff records carry the selected mode through prepare/status/recovery, and the original target resume/confirm, binding, commit, and abort owners retain authority. A missing target session leaves the canonical source Machine binding intact; stopping the source remains recoverable through the same handoff lifecycle.
+Existing-state preparation verifies the target's actual native session instead of publishing, receiving, or importing a provider bundle. Workspace transfer must be disabled. Claude requires a resolved transcript file; Codex requires its native index row and the indexed rollout file. The settings and the login of the account's folder on the target are prepared as at any start; its conversations and links stay as they are. The existing durable handoff records carry the selected mode through prepare/status/recovery, and the original target resume/confirm, binding, commit, and abort owners retain authority. A missing target session leaves the canonical source Machine binding intact; stopping the source remains recoverable through the same handoff lifecycle.
 
 The CLI observes the shared Action Operations owner after its historical preparation receipt and reports success only at terminal handoff completion. A daemon restart can make that transient operation observation unavailable while the durable handoff recovery record remains. Inspect recovery before redelivery. This addition is development-only; an already-running predecessor daemon does not acquire support when its checkout changes.
 

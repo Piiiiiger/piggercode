@@ -9,7 +9,6 @@ import {
     classifyGitPortableWorkspacePath,
     classifyGitPortableWorkspaceTransferEntry,
     createGitWorkspaceCheckout,
-    inspectGitWorkspaceLocation,
     materializeGitWorkspaceSourceCheckout,
     isGitAdministrativeWorkspacePath,
     realizeGitWorkspaceCheckout,
@@ -91,7 +90,6 @@ export function createGitBackend(): ScmBackend {
             preferenceAllowedModes: ['.git'],
         },
         sourceController: {
-            inspectWorkspaceLocation: inspectGitWorkspaceLocation,
             reconcilePostMaterialization: reconcileGitWorkspacePostMaterialization,
             realizeWorkspaceCheckout: realizeGitWorkspaceCheckout,
             createWorkspaceCheckout: createGitWorkspaceCheckout,

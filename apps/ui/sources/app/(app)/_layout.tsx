@@ -1,12 +1,11 @@
 import { Stack, router } from 'expo-router';
 import 'react-native-reanimated';
 import * as React from 'react';
-import { Keyboard, Platform, Pressable, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { Keyboard, Platform, Pressable, useWindowDimensions } from 'react-native';
 import { isRunningOnMac } from '@/utils/platform/platform';
 import { useUnistyles } from 'react-native-unistyles';
 import { t } from '@/text';
 import { useAuth } from '@/auth/context/AuthContext';
-import { useFriendsIdentityReadiness } from '@/hooks/server/useFriendsIdentityReadiness';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import {
@@ -17,7 +16,6 @@ import { ActivityBadgeRuntime } from '@/activity/badges/ActivityBadgeRuntime';
 import { ActivityLocalNotificationRuntime } from '@/activity/notifications/runtime/ActivityLocalNotificationRuntime';
 import { PushNotificationPermissionPrimingRuntime } from '@/activity/notifications/permission/PushNotificationPermissionPrimingRuntime';
 import { DesktopTrayRuntime } from '@/desktop/tray/DesktopTrayRuntime';
-import { ReleaseNotesAutoShowMount } from '@/changelog/releaseNotes';
 import { createAppStackScreenOptions } from '@/components/navigation/createAppStackScreenOptions';
 import { MobileBottomChromeHost } from '@/components/navigation/mobile/chrome/MobileBottomChromeHost';
 import { AppHeaderCloseButton } from '@/components/navigation/AppHeaderCloseButton';
@@ -109,7 +107,6 @@ const AuthenticatedAppShellRuntimes = React.memo(function AuthenticatedAppShellR
         <>
             <DesktopPetOverlayRuntimeMount />
             <PetAppShellCompanionMount />
-            <ReleaseNotesAutoShowMount />
             <PushNotificationPermissionPrimingRuntime />
         </>
     );
@@ -118,8 +115,6 @@ const AuthenticatedAppShellRuntimes = React.memo(function AuthenticatedAppShellR
 const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElement {
     const auth = useAuth();
     const { theme } = useUnistyles();
-    const friendsIdentityReadiness = useFriendsIdentityReadiness();
-    const friendsIdentityReady = friendsIdentityReadiness.isReady;
 
     // `/new` renders either the bare composer (simple) or the profile wizard, and the two want
     // different native presentations. A native stack reads `modalPresentationStyle` at present time
@@ -127,6 +122,7 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
     // made inside the screen. `useEnhancedSessionWizard` is the whole predicate: `wizardSections` is
     // null whenever it is false (see `buildNewSessionScreenVariantModel`).
     const newSessionVariant = useSetting('useEnhancedSessionWizard') ? 'wizard' : 'simple';
+    const hideInactiveSessions = useSetting('hideInactiveSessions');
     const newSessionPresentation = resolveNewSessionRoutePresentation({
         variant: newSessionVariant,
         platformOs: Platform.OS,
@@ -242,71 +238,7 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 }}
             />
             <Stack.Screen
-                name="automations/index"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('navigation.automations'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="automations/[id]"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('navigation.automation'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="automations/new"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('navigation.newAutomation'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
                 name="session/[id]/info"
-                options={{
-                    headerShown: true,
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/[id]/runs"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('runs.title'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/[id]/runs/new"
-                options={{
-                    headerShown: true,
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/[id]/runs/[runId]"
-                options={{
-                    headerShown: true,
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/[id]/agents"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('session.agentActivity.screenTitle'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/[id]/transcript"
                 options={{
                     headerShown: true,
                     headerTitle: '',
@@ -336,26 +268,12 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 options={SESSION_COCKPIT_SURFACE_STACK_SCREEN_OPTIONS}
             />
             <Stack.Screen
-                name="session/[id]/message/[messageId]"
-                options={{
-                    headerShown: true,
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="session/recent"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('sessionHistory.title'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
                 name="session/archived"
                 options={{
                     headerShown: true,
-                    headerTitle: t('sessionHistory.title'),
+                    headerTitle: hideInactiveSessions
+                        ? t('sessionInfo.inactiveAndArchivedSessions')
+                        : t('sessionInfo.archivedSessions'),
                     headerBackTitle: t('common.back'),
                 }}
             />
@@ -404,14 +322,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 options={mixedUseRouteScreenOptions.restoreLostAccess}
             />
             <Stack.Screen
-                name="changelog"
-                options={{
-                    headerShown: true,
-                    headerTitle: t('navigation.whatsNew'),
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
                 name="artifacts/index"
                 options={{
                     headerShown: true,
@@ -440,27 +350,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                     headerTitle: t('artifacts.edit'),
                     headerBackTitle: t('common.cancel'),
                 }}
-            />
-            <Stack.Screen
-                name="friends/manage"
-                options={({ navigation }) => ({
-                    headerShown: true,
-                    headerTitle: t('navigation.friends'),
-                    headerBackTitle: t('common.back'),
-                    headerRight: () =>
-                        (
-                            <TouchableOpacity
-                                onPress={() => navigation.navigate('friends/search' as never)}
-                                style={{ paddingHorizontal: 16, opacity: friendsIdentityReady ? 1 : 0.5 }}
-                                disabled={!friendsIdentityReady}
-                                accessibilityState={{ disabled: !friendsIdentityReady }}
-                            >
-                                <Text style={{ color: theme.colors.button.primary.tint, fontSize: 16 }}>
-                                    {t('friends.addFriend')}
-                                </Text>
-                            </TouchableOpacity>
-                        ),
-                })}
             />
             <Stack.Screen
                 name="friends/search"
@@ -504,12 +393,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 }}
             />
             <Stack.Screen
-                name="dev/tools2"
-                options={{
-                    headerTitle: t('navigation.toolViewsDemo'),
-                }}
-            />
-            <Stack.Screen
                 name="dev/shimmer-demo"
                 options={{
                     headerTitle: t('navigation.shimmerViewDemo'),
@@ -519,34 +402,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 name="dev/multi-text-input"
                 options={{
                     headerTitle: t('navigation.multiTextInput'),
-                }}
-            />
-            <Stack.Screen
-                name="new/pick/machine"
-                options={{
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="new/pick/path"
-                options={{
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="new/pick/profile"
-                options={{
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="new/pick/server"
-                options={{
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
                 }}
             />
             <Stack.Screen
@@ -626,28 +481,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                     headerLeft: () => null,
                     headerRight: () => <AppHeaderCloseButton testID="direct-session-browse-cancel" onPress={() => safeRouterBack({ router, navigation, fallbackHref: '/' })} />,
                 })}
-            />
-            <Stack.Screen
-                name="zen/index"
-                options={{
-                    headerShown: false
-                }}
-            />
-            <Stack.Screen
-                name="zen/new"
-                options={{
-                    presentation: 'modal',
-                    headerTitle: t('navigation.zenNewTask'),
-                    headerBackTitle: t('common.cancel'),
-                }}
-            />
-            <Stack.Screen
-                name="zen/view"
-                options={{
-                    presentation: 'modal',
-                    headerTitle: t('navigation.zenTaskDetails'),
-                    headerBackTitle: t('common.back'),
-                }}
             />
             </Stack>
             <MobileBottomChromeHost newSessionRendersFloatingComposer={newSessionRendersFloatingComposer} />

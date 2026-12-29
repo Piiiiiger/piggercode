@@ -59,36 +59,3 @@ export async function fetchAndApplyAutomations(params: {
         params.setAutomationRuns?.(automationId, result.runs);
     }));
 }
-
-export async function fetchAndApplyAutomationRuns(params: {
-    credentials: AuthCredentials | null | undefined;
-    automationId: string;
-    limit?: number;
-    setAutomationRuns: (automationId: string, runs: AutomationRun[]) => void;
-    shouldContinue?: () => boolean;
-}): Promise<{ nextCursor: string | null }> {
-    if (!params.credentials) {
-        return { nextCursor: null };
-    }
-    const shouldContinue = params.shouldContinue ?? (() => true);
-    if (!shouldContinue()) return { nextCursor: null };
-
-    const { serverId } = getActiveServerSnapshot();
-    const automationDecision = await resolveRuntimeFeatureDecisionOrThrow({
-        featureId: 'automations',
-        serverId,
-    });
-    if (!shouldContinue()) return { nextCursor: null };
-    if (automationDecision.state !== 'enabled') {
-        return { nextCursor: null };
-    }
-
-    const result = await listAutomationRuns({
-        credentials: params.credentials,
-        automationId: params.automationId,
-        limit: params.limit,
-    });
-    if (!shouldContinue()) return { nextCursor: null };
-    params.setAutomationRuns(params.automationId, result.runs);
-    return { nextCursor: result.nextCursor };
-}

@@ -4,11 +4,7 @@
  */
 
 import Fuse from 'fuse.js';
-import { listActionSpecs, type ActionId } from '@piggercode/protocol';
 import { storage } from '../state/storage';
-import { isActionEnabledInState } from '@/sync/domains/settings/actionsSettings';
-import { actionTextKeys } from '@/sync/domains/settings/actionTexts';
-import { BUILT_IN_PROMPTS } from './slashCommands/builtInPrompts';
 import type { PromptInvocationSuggestionMetadata } from './slashCommands/promptInvocationSuggestion';
 import { t } from '@/text';
 
@@ -31,48 +27,6 @@ function defaultCommands(): CommandItem[] {
         { command: 'clear', description: t('slashCommands.clear') },
         { command: 'goal', description: t('session.workState.commandDescription') },
     ];
-}
-
-function describeActionSlashToken(token: string, actionId: ActionId): string {
-    if (token === '/review' || token === '/h.review') return t('slashCommands.review');
-    if (token === '/h.plan') return t('slashCommands.plan');
-    if (token === '/h.delegate') return t('slashCommands.delegate');
-    if (token === '/h.voice') return t('slashCommands.voice');
-    if (token === '/h.runs') return t('slashCommands.runs');
-    if (token === '/h.voice.reset') return t('slashCommands.voiceReset');
-    if (token === '/pet' || token === '/h.pet') return t('commandPalette.pets.chooseSubtitle');
-    return t(actionTextKeys(actionId).description);
-}
-
-function buildActionSlashCommands(state: any): CommandItem[] {
-    const out: CommandItem[] = [];
-    for (const spec of listActionSpecs()) {
-        if (spec.surfaces.ui_slash_command !== true) continue;
-        if (!isActionEnabledInState(state as any, spec.id, { surface: 'ui_slash_command', placement: 'slash_command' } as any)) continue;
-        const tokens = spec.slash?.tokens ?? [];
-        for (const token of tokens) {
-            if (typeof token !== 'string') continue;
-            if (!token.startsWith('/')) continue;
-            const command = token.slice(1);
-            if (command.trim().length === 0) continue;
-            if (out.find((c) => c.command === command)) continue;
-            out.push({
-                command,
-                description: describeActionSlashToken(token, spec.id),
-            });
-        }
-    }
-    return out;
-}
-
-function buildBuiltInSlashCommands(): CommandItem[] {
-    const out: CommandItem[] = [];
-    for (const entry of BUILT_IN_PROMPTS) {
-        const command = entry.token.startsWith('/') ? entry.token.slice(1) : entry.token;
-        if (command.trim().length === 0) continue;
-        out.push({ command, description: entry.title });
-    }
-    return out;
 }
 
 function buildPromptInvocationSlashCommands(state: any): CommandItem[] {
@@ -128,7 +82,7 @@ function describeKnownCommand(command: string): string | undefined {
 }
 
 // Get commands from session metadata.
-// Before a session exists, built-in, action and default commands remain available. A host
+// Before a session exists, the default commands remain available. A host
 // can supply the native catalog observed for its selected machine/provider/workspace.
 function getCommandsFromSession(
     sessionId: string | null,
@@ -136,15 +90,9 @@ function getCommandsFromSession(
 ): CommandItem[] {
     const state = storage.getState();
     const session = sessionId ? state.sessions?.[sessionId] : undefined;
-    // Built-in core slash commands (e.g. /happier-diagnose) are always available
-    // and cannot be shadowed by user templates or session-provided commands.
-    const commands: CommandItem[] = [
-        ...buildActionSlashCommands(state),
-        ...buildBuiltInSlashCommands(),
-        ...defaultCommands(),
-    ];
+    const commands: CommandItem[] = defaultCommands();
 
-    // Add prompt template tokens (never overriding action/built-in/default commands).
+    // Add prompt template tokens (never overriding the default commands).
     for (const invocation of buildPromptInvocationSlashCommands(state)) {
         if (commands.find((c) => c.command === invocation.command)) continue;
         commands.push(invocation);
@@ -203,9 +151,4 @@ export async function searchCommands(
     const results = fuse.search(query, { limit });
     
     return results.map(result => result.item);
-}
-
-// Get all available commands for a session
-export function getAllCommands(sessionId: string | null): CommandItem[] {
-    return getCommandsFromSession(sessionId);
 }

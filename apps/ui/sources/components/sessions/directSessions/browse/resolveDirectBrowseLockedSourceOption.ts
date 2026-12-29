@@ -5,15 +5,10 @@ import type { Settings } from '@/sync/domains/settings/settings';
 
 import { resolveDirectBrowseSourceOptions } from './resolveDirectBrowseSourceOptions';
 
-/**
- * Whether the resume-id picker can browse the provider's own sessions. Both a directly readable
- * provider session store and a resume-only ACP `session/list` source qualify, because the picker
- * only ever returns a vendor resume id for a new Happier-owned session.
- */
+/** Whether the resume-id picker can browse the provider's own sessions. */
 export function canBrowseDirectSessions(agentId: AgentId): boolean {
-    const browse = getAgentBehavior(agentId).directSessions?.browse;
-    if (typeof browse?.getSourceOptions !== 'function') return false;
-    return getAgentCore(agentId).sessionStorage.direct === true || browse.resumeOnly === true;
+    return getAgentCore(agentId).sessionStorage.direct === true
+        && typeof getAgentBehavior(agentId).directSessions?.browse?.getSourceOptions === 'function';
 }
 
 export function resolveDirectBrowseLockedSource(params: Readonly<{

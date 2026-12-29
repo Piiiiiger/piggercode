@@ -82,30 +82,6 @@ export class ImagePreviewCache {
         this.evictIfNeeded();
     }
 
-    invalidateSession(sessionId: string): void {
-        if (!sessionId) return;
-        for (const [storageKey, entry] of this.entries) {
-            if (entry.sessionId !== sessionId) continue;
-            this.entries.delete(storageKey);
-            this.totalBytes -= entry.byteSize;
-            this.cleanupEntry(entry);
-        }
-    }
-
-    invalidatePaths(input: Readonly<{ sessionId: string; paths: ReadonlySet<string> }>): void {
-        const sessionId = input.sessionId;
-        if (!sessionId) return;
-        if (!(input.paths instanceof Set) && typeof (input.paths as any)?.has !== 'function') return;
-
-        for (const [storageKey, entry] of this.entries) {
-            if (entry.sessionId !== sessionId) continue;
-            if (!input.paths.has(entry.filePath)) continue;
-            this.entries.delete(storageKey);
-            this.totalBytes -= entry.byteSize;
-            this.cleanupEntry(entry);
-        }
-    }
-
     private estimateBytes(value: ImagePreviewCacheValue): number {
         if (value.status === 'loaded') {
             if (typeof value.cacheSizeBytes === 'number' && Number.isFinite(value.cacheSizeBytes)) {

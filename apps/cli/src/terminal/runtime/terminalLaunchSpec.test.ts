@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -24,28 +24,6 @@ describe('unread terminal launch artifacts', () => {
       expect((await child.whenExited).code).toBe(0);
       expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({ socket: 'synthetic-socket', exact: 'synthetic-endpoint' });
     } finally {
-      await prepared.cleanupUnreadArtifacts?.();
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-  it('cancels an obsolete pending receipt wait without claiming native exit or discarding its evidence', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'happier-pending-native-'));
-    const prepared = await prepareOwnedTerminalSpawn({ command: process.execPath, args: [], cwd: directory,
-      env: process.env, reportNativeSpawn: true,
-      diagnostics: { sessionId: 'pending-native', logsDir: directory, sessionExitDir: directory } });
-    const receipt = join(dirname(prepared.launchSpecPath!), 'native-startup.json');
-    const controller = new AbortController();
-    let result: unknown;
-    const waiting = prepared.awaitNativeSpawnResult!(Date.now() + 60_000, 50, controller.signal);
-    void waiting.then(value => { result = value; });
-    try {
-      controller.abort();
-      await vi.waitFor(() => expect(result).toBe('unknown'));
-      expect(JSON.parse(await readFile(receipt, 'utf8'))).toEqual({ status: 'pending' });
-    } finally {
-      // Release the pre-fix waiter at its genuine filesystem boundary before fixture cleanup.
-      await writeFile(receipt, JSON.stringify({ status: 'failed' }));
-      await waiting;
       await prepared.cleanupUnreadArtifacts?.();
       await rm(directory, { recursive: true, force: true });
     }

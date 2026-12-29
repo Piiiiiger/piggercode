@@ -25,16 +25,11 @@ import {
   resolveProcessOwnershipLeasesDir,
   sweepProcessOwnershipLeases,
   type ProcessInspectionResult,
-  type ProcessOwnershipLease,
 } from './processOwnershipLease';
 
 function pickPortCandidate(): number {
   // Avoid privileged / common ports.
   return randomInt(20_000, 60_000);
-}
-
-export async function isPortAvailableForListen(port: number, host = '127.0.0.1'): Promise<boolean> {
-  return await isPortAvailableForListenWithError(port, host).then((result) => result.available);
 }
 
 type PortListenAvailability = Readonly<{
@@ -111,12 +106,6 @@ function looksLikeServerLightCommand(command: string): boolean {
     && ((normalized.includes('apps/server') && (normalized.includes('dist/index') || normalized.includes('sources/main.light.ts')))
       || (normalized.includes('happier') && normalized.includes('dist/index')));
 }
-
-export type ServerLightOwnershipLease = ProcessOwnershipLease<Readonly<{
-  port: number;
-  baseUrl: string;
-  dataDir: string;
-}>>;
 
 export function resolveServerLightOwnershipLeasesDir(rootDir: string = repoRootDir()): string {
   return resolveProcessOwnershipLeasesDir({ rootDir, leaseKind: 'server-light' });
@@ -589,21 +578,8 @@ export function resolveServerStartLaunchSpec(params: {
   provider: TestDbProvider;
   env: NodeJS.ProcessEnv;
   rootDir?: string;
-  useDevLightMigrationOwner?: boolean;
 }): ServerStartLaunchSpec {
   const rootDir = params.rootDir ?? repoRootDir();
-
-  if (params.useDevLightMigrationOwner === true) {
-    if (params.provider !== 'sqlite' && params.provider !== 'pglite') {
-      throw new Error('The production light migration-plan owner supports only sqlite and pglite');
-    }
-    return {
-      command: yarnCommand(),
-      args: ['-s', 'workspace', resolveServerAppWorkspaceName(), 'dev:light'],
-      cwd: rootDir,
-      env: { TSX_TSCONFIG_PATH: resolveServerTsconfigPath(rootDir) },
-    };
-  }
 
   if (shouldUseServerSourceEntrypoint(params.env)) {
     const sourceEntrypoint = resolveServerSourceEntrypoint({ rootDir, provider: params.provider });
@@ -881,10 +857,6 @@ async function ensureServerGeneratedProviders(params: { testDir: string; env: No
 }
 export async function startServerLight(params: {
   testDir: string;
-  /** Distinguishes logs when multiple real servers intentionally share one test directory. */
-  instanceLabel?: string;
-  /** Launch through apps/server/scripts/dev.light.ts so migrate-mode behavior matches stack reloads. */
-  useDevLightMigrationOwner?: boolean;
   extraEnv?: NodeJS.ProcessEnv;
   dbProvider?: TestDbProvider;
   preserveExistingDataDir?: boolean;
@@ -1010,12 +982,8 @@ export async function startServerLight(params: {
     const launchSpec = resolveServerStartLaunchSpec({
       provider: dbProvider,
       env,
-      useDevLightMigrationOwner: params.useDevLightMigrationOwner,
     });
 
-    const logPrefix = params.instanceLabel?.trim()
-      ? `server.${params.instanceLabel.trim().replaceAll(/[^a-zA-Z0-9_-]/g, '-')}`
-      : 'server';
     const proc = spawnLoggedProcess({
       command: launchSpec.command,
       args: launchSpec.args,
@@ -1024,8 +992,8 @@ export async function startServerLight(params: {
         ...env,
         ...(launchSpec.env ?? {}),
       },
-      stdoutPath: resolve(params.testDir, `${logPrefix}.stdout.log`),
-      stderrPath: resolve(params.testDir, `${logPrefix}.stderr.log`),
+      stdoutPath: resolve(params.testDir, 'server.stdout.log'),
+      stderrPath: resolve(params.testDir, 'server.stderr.log'),
     });
 
     await registerProcessOwnershipLease({

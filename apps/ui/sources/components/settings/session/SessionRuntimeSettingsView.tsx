@@ -11,9 +11,8 @@ import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
 import { useSetting, useSettingMutable } from '@/sync/domains/state/storage';
-import { resolveTerminalHost } from '@/sync/domains/settings/terminalSettings';
+import { usesCustomTmux } from '@/sync/domains/settings/terminalSettings';
 import { useApplySettings } from '@/sync/store/settingsWriters';
-import { WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS } from '@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions';
 import { Icon } from '@/components/ui/icons/Icon';
 
 /** The idle times offered for stopping an unused terminal session, in minutes. */
@@ -33,11 +32,8 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
     const [tmuxSessionName, setTmuxSessionName] = useSettingMutable('sessionTmuxSessionName');
     const [tmuxIsolated, setTmuxIsolated] = useSettingMutable('sessionTmuxIsolated');
     const [tmuxTmpDir, setTmuxTmpDir] = useSettingMutable('sessionTmuxTmpDir');
-    const [windowsRemoteSessionLaunchMode, setWindowsRemoteSessionLaunchMode] = useSettingMutable('sessionWindowsRemoteSessionLaunchMode');
-    const [windowsTerminalWindowName, setWindowsTerminalWindowName] = useSettingMutable('sessionWindowsTerminalWindowName');
     const [terminalConnectLegacySecretExportEnabled, setTerminalConnectLegacySecretExportEnabled] = useSettingMutable('terminalConnectLegacySecretExportEnabled');
-    const [openWindowsRemoteSessionLaunchModeMenu, setOpenWindowsRemoteSessionLaunchModeMenu] = React.useState(false);
-    const [openTerminalHostMenu, setOpenTerminalHostMenu] = React.useState(false);
+    const [openTmuxMenu, setOpenTmuxMenu] = React.useState(false);
     const [idleStopAfterMinutes, setIdleStopAfterMinutes] = useSettingMutable('sessionIdleStopAfterMinutes');
     const [openIdleStopMenu, setOpenIdleStopMenu] = React.useState(false);
     const idleStopMinutes = Array.from(new Set<number>([
@@ -46,10 +42,10 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
         ...(typeof idleStopAfterMinutes === 'number' ? [idleStopAfterMinutes] : []),
     ])).sort((left, right) => left - right);
     const idleStopSelectedId = typeof idleStopAfterMinutes === 'number' ? String(idleStopAfterMinutes) : 'never';
-    const selectedTerminalHost = resolveTerminalHost({ settings: {
-        sessionUseTmux: useTmux, sessionTerminalHost: terminalHost,
-        sessionTmuxByMachineId: {}, sessionTerminalHostByMachineId: {},
-    }, machineId: null });
+    const customTmux = usesCustomTmux({
+        settings: { sessionUseTmux: useTmux, sessionTerminalHost: terminalHost, sessionTmuxByMachineId: {} },
+        machineId: null,
+    });
 
     return (
         <ItemList style={{ paddingTop: 0 }}>
@@ -80,36 +76,32 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
                 />
             </ItemGroup>
 
-            <ItemGroup title={t('settingsSession.terminalHostTitle')}>
+            <ItemGroup title={t('settingsSession.tmux.title')} footer={t('settingsSession.tmux.footer')}>
                 <DropdownMenu
-                    open={openTerminalHostMenu}
-                    onOpenChange={setOpenTerminalHostMenu}
+                    open={openTmuxMenu}
+                    onOpenChange={setOpenTmuxMenu}
                     items={[
-                        { id: 'none', title: t('settingsSession.terminalHostNone') },
-                        { id: 'tmux', title: 'tmux', testID: 'settings-session-terminal-host-option-tmux' },
-                        { id: 'zellij', title: 'Zellij' },
-                        { id: 'herdr', title: 'Herdr' },
+                        { id: 'none', title: t('settingsSession.tmux.managed') },
+                        { id: 'tmux', title: t('settingsSession.tmux.custom'), testID: 'settings-session-terminal-host-option-tmux' },
                     ]}
-                    selectedId={selectedTerminalHost}
+                    selectedId={customTmux ? 'tmux' : 'none'}
                     onSelect={(id) => {
-                        if (id === 'none' || id === 'tmux' || id === 'zellij' || id === 'herdr') {
-                            applySettings({ sessionTerminalHost: id, sessionUseTmux: id === 'tmux' });
-                            setOpenTerminalHostMenu(false);
-                        }
+                        if (id !== 'none' && id !== 'tmux') return;
+                        // Earlier versions of the app read both.
+                        applySettings({ sessionTerminalHost: id, sessionUseTmux: id === 'tmux' });
+                        setOpenTmuxMenu(false);
                     }}
                     itemTrigger={{
                         itemProps: { testID: 'settings-session-terminal-host-item' },
-                        title: t('settingsSession.terminalHostTitle'),
-                        subtitle: selectedTerminalHost === 'none'
-                            ? t('settingsSession.terminalHostNone')
-                            : selectedTerminalHost === 'tmux' ? 'tmux' : selectedTerminalHost === 'zellij' ? 'Zellij' : 'Herdr',
+                        title: t('settingsSession.tmux.itemTitle'),
+                        subtitle: customTmux ? t('settingsSession.tmux.custom') : t('settingsSession.tmux.managed'),
                         icon: <Icon name="terminal" size={29} color={theme.colors.accent.indigo} />,
                     }}
                     rowKind="item"
                     connectToTrigger
                     variant="default"
                 />
-                {selectedTerminalHost === 'tmux' ? (
+                {customTmux ? (
                     <>
                         <View style={[styles.inputContainer, { paddingTop: 0 }]}>
                             <Text style={styles.fieldLabel}>{t('profiles.tmuxSession')}</Text>
@@ -150,50 +142,6 @@ export const SessionRuntimeSettingsView = React.memo(function SessionRuntimeSett
                 ) : null}
             </ItemGroup>
 
-            <ItemGroup title={t('settingsSession.windows.title')}>
-                <DropdownMenu
-                    open={openWindowsRemoteSessionLaunchModeMenu}
-                    onOpenChange={setOpenWindowsRemoteSessionLaunchModeMenu}
-                    items={WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS.map((option) => ({
-                        id: option.value,
-                        title: t(option.labelKey),
-                        subtitle: t(option.subtitleKey),
-                    }))}
-                    selectedId={windowsRemoteSessionLaunchMode}
-                    onSelect={(id) => {
-                        if (id === 'hidden' || id === 'windows_terminal' || id === 'console') {
-                            setWindowsRemoteSessionLaunchMode(id);
-                            setOpenWindowsRemoteSessionLaunchModeMenu(false);
-                        }
-                    }}
-                    itemTrigger={{
-                        title: t('settingsSession.windows.defaultModeTitle'),
-                        subtitle: t(
-                            WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS.find((option) => option.value === windowsRemoteSessionLaunchMode)?.subtitleKey
-                                ?? 'windowsRemoteSessionLaunchMode.hiddenSubtitle',
-                        ),
-                        icon: <Icon name="windows-logo" size={29} color={theme.colors.accent.blue} />,
-                    }}
-                    rowKind="item"
-                    connectToTrigger
-                    variant="default"
-                />
-                <View style={[styles.inputContainer, { paddingTop: 0, paddingBottom: 16 }]}>
-                    <Text style={styles.fieldLabel}>{t('settingsSession.windows.windowNameTitle')}</Text>
-                    <TextInput
-                        testID="settings-session-windows-terminal-window-name-input"
-                        style={styles.textInput}
-                        placeholder={t('settingsSession.windows.windowNamePlaceholder')}
-                        placeholderTextColor={theme.colors.input.placeholder}
-                        value={windowsTerminalWindowName ?? ''}
-                        onChangeText={setWindowsTerminalWindowName}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
-                    <Text style={styles.fieldLabelMuted}>{t('settingsSession.windows.windowNameHint')}</Text>
-                </View>
-            </ItemGroup>
-
             <ItemGroup title={t('settingsSession.terminalConnect.title')} style={styles.sectionSpacerTop}>
                 <Item
                     title={t('settingsSession.terminalConnect.legacySecretExportTitle')}
@@ -221,12 +169,6 @@ const styles = StyleSheet.create((theme) => ({
     fieldLabel: {
         ...Typography.default('semiBold'),
         fontSize: 13,
-        color: theme.colors.text.secondary,
-        marginBottom: 4,
-    },
-    fieldLabelMuted: {
-        ...Typography.default('regular'),
-        fontSize: 12,
         color: theme.colors.text.secondary,
         marginBottom: 4,
     },

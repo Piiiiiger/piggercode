@@ -17,11 +17,10 @@
  * `resolvePopoverSelectionListHeightBehavior()` returns `undefined` there (no
  * height gate) while `needsBodyMeasurement` still holds for the animator.
  * `AgentInputSelectionListPopover` (the agent-input chips, including machine
- * and worktree), `NewSessionMcpSelectionContent` and
- * `NewSessionConnectedServicesSelectionContent` all take that path. On those
- * surfaces the mirror re-lays out on every filter keystroke that changes the
- * list height, so a render pass per mirror layout doubles the cost of each of
- * those keystrokes.
+ * and worktree) and `NewSessionConnectedServicesSelectionContent` take that
+ * path. On those surfaces the mirror re-lays out on every filter keystroke that
+ * changes the list height, so a render pass per mirror layout doubles the cost
+ * of each of those keystrokes.
  *
  * `CommandMenu` is NOT one of those call sites — it passes `disableTransitions`
  * — which is also why the mirror measurement must not be published at all when

@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import type { AgentId } from '@/agents/registry/registryCore';
 
 import type { ProviderSettingsPlugin } from '../shared/providerSettingsPlugin';
@@ -15,12 +14,6 @@ function isTranslationRef(value: unknown): value is Readonly<{ key: string }> {
         && typeof (value as { key?: unknown }).key === 'string'
         && (value as { key: string }).key.trim().length > 0,
     );
-}
-
-function isAllowedLiteralNumberPlaceholder(value: string): boolean {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) return true;
-    return /^[\d\s.,:+\-/%()[\]{}]*$/u.test(trimmed);
 }
 
 export function assertProviderSettingsPluginsValid(plugins: readonly ProviderSettingsPlugin[]): void {
@@ -45,8 +38,7 @@ export function assertProviderSettingsPluginsValid(plugins: readonly ProviderSet
             errors.push(`Provider "${providerId}" title must use a translation key`);
         }
 
-        const shape = artifacts.shape;
-        const shapeKeys = new Set(Object.keys(shape));
+        const shapeKeys = new Set(Object.keys(artifacts.shape));
 
         for (const key of shapeKeys) {
             const owner = globalSettingKeys.get(key);
@@ -77,10 +69,6 @@ export function assertProviderSettingsPluginsValid(plugins: readonly ProviderSet
                 if (field.subtitle && !isTranslationRef(field.subtitle)) {
                     errors.push(`Provider "${providerId}" field "${field.key}" subtitle must use a translation key`);
                 }
-                const numberPlaceholder = field.numberSpec?.placeholder;
-                if (typeof numberPlaceholder === 'string' && !isAllowedLiteralNumberPlaceholder(numberPlaceholder)) {
-                    errors.push(`Provider "${providerId}" field "${field.key}" placeholder must use a translation key`);
-                }
                 for (const option of field.enumOptions ?? []) {
                     if (!isTranslationRef(option.title)) {
                         errors.push(`Provider "${providerId}" field "${field.key}" option "${option.id}" title must use a translation key`);
@@ -88,34 +76,6 @@ export function assertProviderSettingsPluginsValid(plugins: readonly ProviderSet
                     if (option.subtitle && !isTranslationRef(option.subtitle)) {
                         errors.push(`Provider "${providerId}" field "${field.key}" option "${option.id}" subtitle must use a translation key`);
                     }
-                }
-
-                if (field.kind !== 'json') continue;
-                const schema = shape[field.key] as z.ZodTypeAny;
-                const acceptsEmpty = schema.safeParse('').success;
-                const acceptsValidJsonObject = schema.safeParse('{"ok":true}').success;
-                const acceptsInvalidJson = schema.safeParse('{ not-valid-json }').success;
-                if (!acceptsEmpty || !acceptsValidJsonObject || acceptsInvalidJson) {
-                    errors.push(
-                        `Provider "${providerId}" JSON field "${field.key}" must accept empty + valid JSON object strings and reject invalid JSON`,
-                    );
-                }
-            }
-        }
-
-        for (const section of plugin.subagentSettingsSections ?? []) {
-            if (!isTranslationRef(section.title)) {
-                errors.push(`Provider "${providerId}" subagent section "${section.id}" title must use a translation key`);
-            }
-            if (section.footer && !isTranslationRef(section.footer)) {
-                errors.push(`Provider "${providerId}" subagent section "${section.id}" footer must use a translation key`);
-            }
-            for (const item of section.items) {
-                if (!isTranslationRef(item.title)) {
-                    errors.push(`Provider "${providerId}" subagent item "${item.id}" title must use a translation key`);
-                }
-                if (item.subtitle && !isTranslationRef(item.subtitle)) {
-                    errors.push(`Provider "${providerId}" subagent item "${item.id}" subtitle must use a translation key`);
                 }
             }
         }

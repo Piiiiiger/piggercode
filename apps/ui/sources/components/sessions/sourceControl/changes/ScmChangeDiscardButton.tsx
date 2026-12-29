@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { Pressable } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { ActivitySpinner, iconMatchedSpinnerSize } from '@/components/ui/feedback/ActivitySpinner';
 import { IconAction } from '@/components/ui/buttons/IconAction';
@@ -20,7 +19,6 @@ export type ScmChangeDiscardButtonProps = Readonly<{
     scmWriteEnabled: boolean;
     commitStrategy: ScmCommitStrategy;
     file: ScmFileStatus;
-    surface: 'file' | 'files';
     onAfterDiscard?: () => void | Promise<void>;
 }>;
 
@@ -51,7 +49,6 @@ export const ScmChangeDiscardButton = React.memo((props: ScmChangeDiscardButtonP
                             snapshot: props.snapshot,
                             scmWriteEnabled: props.scmWriteEnabled,
                             commitStrategy: props.commitStrategy,
-                            surface: props.surface,
                         });
                         await props.onAfterDiscard?.();
                     } finally {

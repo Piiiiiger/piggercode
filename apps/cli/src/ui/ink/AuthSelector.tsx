@@ -43,7 +43,7 @@ export const AuthSelector: React.FC<AuthSelectorProps> = ({ onSelect, onCancel }
                 <Text bold>Connect this computer</Text>
             </Box>
             <Box marginBottom={1}>
-                <Text>Choose where to finish signing in. Use the same Happier account as your other devices.</Text>
+                <Text>Choose where to finish signing in. Use the same PiggerCode account as your other devices.</Text>
             </Box>
 
             <Box flexDirection="column">

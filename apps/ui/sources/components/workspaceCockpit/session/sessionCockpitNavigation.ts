@@ -16,10 +16,6 @@ export function normalizeSessionDetailsSourceSurface(value: unknown): SessionDet
     return null;
 }
 
-export function resolveSessionDetailsSourceSurface(surface: SessionMobileSurface): SessionDetailsSourceSurface | null {
-    return surface === 'tabs' ? null : surface;
-}
-
 export function buildSessionDetailsRouteQuery(
     query: Readonly<Record<string, SessionRouteQueryValue>>,
     sourceSurface: SessionDetailsSourceSurface | null,

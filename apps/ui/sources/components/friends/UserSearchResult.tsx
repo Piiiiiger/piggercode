@@ -1,4 +1,3 @@
-import React from 'react';
 import { View, TouchableOpacity, Pressable } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 import { UserProfile, getDisplayName } from '@/sync/domains/social/friendTypes';

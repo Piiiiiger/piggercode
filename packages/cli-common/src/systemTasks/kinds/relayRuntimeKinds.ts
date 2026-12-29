@@ -1,5 +1,3 @@
-import type { SystemTaskJsonValue } from '@piggercode/protocol';
-
 import { SystemTaskExecutionError } from '../runSystemTask.js';
 import { type InteractiveSystemTaskKind } from '../interactiveTaskKinds.js';
 

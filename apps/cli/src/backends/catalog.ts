@@ -1,5 +1,5 @@
 import type { AgentId } from '@/agent/core';
-import { AGENTS_CORE, supportsExistingSessionHandoffState } from '@piggercode/agents';
+import { supportsExistingSessionHandoffState } from '@piggercode/agents';
 import {
   type ConnectedServiceId,
   type DirectSessionsProviderId,
@@ -150,24 +150,11 @@ export async function getVendorResumeSupport(agentId?: AgentId | null): Promise<
   const catalogId = resolveCatalogAgentId(agentId);
   const entry = requireCatalogEntry(catalogId);
   return await getOrLoadCatalogHookPromise(cachedVendorResumeSupportPromises, catalogId, async () => {
-    if (entry.vendorResumeSupport === 'supported') {
-      return () => true;
-    }
-    if (entry.vendorResumeSupport === 'unsupported') {
-      return () => false;
-    }
     if (entry.getVendorResumeSupport) {
       return await entry.getVendorResumeSupport();
     }
-    const resumeConfig = AGENTS_CORE[catalogId]?.resume;
-    if (
-      resumeConfig?.vendorResume === 'experimental'
-      && 'experimentalResumePolicy' in resumeConfig
-      && resumeConfig.experimentalResumePolicy === 'runtime_checked'
-    ) {
-      return () => true;
-    }
-    return () => false;
+    const supported = entry.vendorResumeSupport === 'supported';
+    return () => supported;
   });
 }
 

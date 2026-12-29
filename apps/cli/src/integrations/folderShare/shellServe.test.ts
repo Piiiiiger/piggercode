@@ -56,12 +56,12 @@ describe('the server end of `ssh <computer>`', () => {
     const fromServer = collect(output);
     const done = serve(dir, input, output);
 
-    input.write(`pigger ${HOST_KEY}\n`);
+    input.write(`alex ${HOST_KEY}\n`);
     await vi.waitFor(() => expect(fromServer.text()).toBe(`${CLIENT_KEY}\n`));
     expect(readFileSync(join(dir, 'mac.known_hosts'), 'utf8')).toBe(`piggercode-shell-mac ${HOST_KEY}\n`);
     const alias = readFileSync(join(dir, 'mac.conf'), 'utf8');
     expect(alias).toContain('Host mac\n');
-    expect(alias).toContain('  User pigger\n');
+    expect(alias).toContain('  User alex\n');
     expect(alias).toContain("  ProxyCommand '/opt/piggercode' 'machine' 'shared-folders' 'connect' 'mac'\n");
     expect(alias).toContain('  StrictHostKeyChecking yes\n');
     // Every ssh takes its own spare, so the computer checks its consent for each command.
@@ -90,13 +90,13 @@ describe('the server end of `ssh <computer>`', () => {
     const dir = shellDir();
     const older = { input: new PassThrough(), output: new PassThrough() };
     const olderDone = serve(dir, older.input, older.output);
-    older.input.write(`pigger ${HOST_KEY}\n`);
+    older.input.write(`alex ${HOST_KEY}\n`);
     await vi.waitFor(() => expect(existsSync(shellSocketPath(dir, 'mac'))).toBe(true));
 
     const newer = { input: new PassThrough(), output: new PassThrough() };
     const newerReply = collect(newer.output);
     const newerDone = serve(dir, newer.input, newer.output);
-    newer.input.write(`pigger ${HOST_KEY}\n`);
+    newer.input.write(`alex ${HOST_KEY}\n`);
     await vi.waitFor(() => expect(newerReply.text()).toBe(`${CLIENT_KEY}\n`));
     // Let the newer spare's listen take the path.
     await new Promise((resolve) => setTimeout(resolve, 50));

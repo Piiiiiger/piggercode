@@ -1,5 +1,5 @@
 export type AppVariant = 'development' | 'preview' | 'production';
-export type AppEnvironmentBadgeLabel = 'DEV' | 'PREV' | 'STACK' | 'SELF';
+export type AppEnvironmentBadgeLabel = 'DEV' | 'PREV' | 'SELF';
 export type AppEnvironmentBadgeInput = {
     appVariant?: unknown;
     updatesReleaseChannel?: unknown;
@@ -8,7 +8,6 @@ export type AppEnvironmentBadgeInput = {
     expoConfigReleaseChannel?: unknown;
     envAppEnv?: unknown;
     envExpoPublicAppEnv?: unknown;
-    isStackContext?: boolean;
     isUsingCustomServer?: boolean;
 };
 
@@ -89,7 +88,6 @@ export function resolveAppVariant(input: {
 }
 
 export function resolveAppEnvironmentBadge(input: AppEnvironmentBadgeInput): AppEnvironmentBadgeLabel | null {
-    if (input.isStackContext) return 'STACK';
     if (input.isUsingCustomServer) return 'SELF';
 
     const variant = resolveAppVariant({

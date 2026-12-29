@@ -1,5 +1,3 @@
-import type { WorkspaceAnchorResolutionV1 } from '@piggercode/protocol';
-
 import type { LineContentHash } from '@/utils/text/lineContentHash';
 
 export type ReviewCommentSource = 'file' | 'diff';
@@ -47,9 +45,7 @@ export type ReviewCommentDraft = Readonly<{
     filePath: string;
     source: ReviewCommentSource;
     anchor: ReviewCommentAnchor;
-    anchorResolution?: WorkspaceAnchorResolutionV1;
     snapshot: ReviewCommentSnapshot;
     body: string;
-    includeInPrompt?: boolean;
     createdAt: number;
 }>;

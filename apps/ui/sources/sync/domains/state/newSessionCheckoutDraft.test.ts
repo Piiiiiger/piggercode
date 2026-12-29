@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
     hasExplicitNewSessionCheckoutSelection,
     parseNewSessionCheckoutDraft,
-    readPersistedNewSessionCheckoutDraft,
     resolveNewSessionCheckoutSelection,
 } from './newSessionCheckoutDraft';
 
@@ -34,41 +33,6 @@ describe('parseNewSessionCheckoutDraft', () => {
             },
         })).toEqual({
             checkoutCreationDraft: null,
-        });
-    });
-
-    it('preserves a valid checkout creation draft in persisted state', () => {
-        expect(readPersistedNewSessionCheckoutDraft({
-            checkoutCreationDraft: {
-                kind: 'git_worktree',
-                displayName: 'feature/auth',
-                baseRef: 'main',
-            },
-        })).toEqual({
-            checkoutCreationDraft: {
-                kind: 'git_worktree',
-                displayName: 'feature/auth',
-                baseRef: 'main',
-                branchMode: 'new',
-            },
-        });
-    });
-
-    it('preserves an explicit existing-branch worktree mode in persisted state', () => {
-        expect(readPersistedNewSessionCheckoutDraft({
-            checkoutCreationDraft: {
-                kind: 'git_worktree',
-                displayName: 'feature/auth',
-                baseRef: null,
-                branchMode: 'existing',
-            },
-        })).toEqual({
-            checkoutCreationDraft: {
-                kind: 'git_worktree',
-                displayName: 'feature/auth',
-                baseRef: null,
-                branchMode: 'existing',
-            },
         });
     });
 

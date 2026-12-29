@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildRuntimeAuthRecoveryKey,
-  parseRuntimeAuthRecoveryKey,
-} from './runtimeAuthRecoveryKey';
+import { buildRuntimeAuthRecoveryKey } from './runtimeAuthRecoveryKey';
 
 describe('runtimeAuthRecoveryKey', () => {
+
   it('round-trips a deterministic versioned key without delimiter collisions', () => {
     const parts = {
       sessionId: 'session:with/slashes',
@@ -18,7 +16,21 @@ describe('runtimeAuthRecoveryKey', () => {
 
     expect(key).toMatch(/^runtime-auth:v1:/);
     expect(key).not.toContain('session:with/slashes');
-    expect(parseRuntimeAuthRecoveryKey(key)).toEqual(parts);
+  });
+  it('builds a deterministic versioned key without delimiter collisions', () => {
+    const parts = {
+      sessionId: 'session:with/slashes',
+      serviceId: 'openai-codex',
+      profileId: 'profile:primary',
+      groupId: null,
+    };
+
+    const key = buildRuntimeAuthRecoveryKey(parts);
+
+    expect(key).toMatch(/^runtime-auth:v1:/);
+    expect(key).not.toContain('session:with/slashes');
+    expect(buildRuntimeAuthRecoveryKey({ ...parts })).toBe(key);
+    expect(buildRuntimeAuthRecoveryKey({ ...parts, sessionId: 'session', serviceId: 'with/slashes:openai-codex' })).not.toBe(key);
   });
 
   it('canonicalizes group-backed keys so profile changes in the same group share one durable key', () => {
@@ -36,11 +48,5 @@ describe('runtimeAuthRecoveryKey', () => {
     });
 
     expect(a).toBe(b);
-    expect(parseRuntimeAuthRecoveryKey(a)).toEqual({
-      sessionId: 'session-1',
-      serviceId: 'openai-codex',
-      groupId: 'codex-main',
-      profileId: null,
-    });
   });
 });

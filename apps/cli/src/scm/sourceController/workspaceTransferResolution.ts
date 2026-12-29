@@ -31,7 +31,6 @@ import {
     createScmSourceControllerWorkspaceTransferResult,
     type ScmSourceControllerWorkspaceTransferEntry,
     type ScmSourceControllerWorkspaceTransferRequestInput,
-    type ScmSourceControllerWorkspaceTransferRequest,
     type ScmSourceControllerWorkspaceTransferMetadata,
     type ScmSourceControllerWorkspaceTransferResult,
 } from './workspaceTransfer';

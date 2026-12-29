@@ -136,7 +136,6 @@ export function parseAutomationTemplateExecution(
     return { ok: false, error: 'Invalid automation template JSON' };
   }
 
-  const envelope = TemplateEnvelopeSchema.safeParse(parsedEnvelope);
   const anyEnvelope = AnyTemplateEnvelopeSchema.safeParse(parsedEnvelope);
   if (!anyEnvelope.success) {
     return { ok: false, error: 'Invalid automation template envelope' };

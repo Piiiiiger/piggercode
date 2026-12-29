@@ -49,12 +49,6 @@ export function normalizeProviderAccountUsageMetadataRecordIds(
   return normalized.slice(-PROVIDER_ACCOUNT_USAGE_REFS_MAX_RECORD_IDS);
 }
 
-export function readProviderAccountUsageRecordIdsFromMetadata(
-  metadata: unknown,
-): ProviderAccountUsageRecordId[] {
-  return normalizeProviderAccountUsageMetadataRecordIds(readRawRecordIds(metadata));
-}
-
 export function writeProviderAccountUsageRecordIdToMetadata(
   metadata: unknown,
   input: Readonly<{

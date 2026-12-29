@@ -66,7 +66,6 @@ type PlacementLane<Reason extends PlacementReason> = Readonly<{
         backgroundWorkAttentionMode?: SessionListBackgroundWorkAttentionMode;
     }>) => PlacementCandidate<Reason> | null;
     compareCandidates: (left: PlacementCandidate<Reason>, right: PlacementCandidate<Reason>) => number;
-    createGlobalSessionItem: (candidate: PlacementCandidate<Reason>) => SessionIndexItem;
     createWithinGroupSessionItem: (candidate: PlacementCandidate<Reason>) => SessionIndexItem;
 }>;
 
@@ -324,28 +323,14 @@ function createWithinGroupWorkingSessionItem(candidate: PlacementCandidate<Worki
 const ATTENTION_LANE: PlacementLane<SessionListAttentionPromotionReason> = {
     resolveCandidate: resolveAttentionCandidate,
     compareCandidates: compareAttentionCandidates,
-    createGlobalSessionItem: createGlobalAttentionSessionItem,
     createWithinGroupSessionItem: createWithinGroupAttentionSessionItem,
 };
 
 const WORKING_LANE: PlacementLane<WorkingPlacementCandidateReason> = {
     resolveCandidate: resolveWorkingCandidate,
     compareCandidates: comparePlacementCandidatesByTimestamp,
-    createGlobalSessionItem: createGlobalWorkingSessionItem,
     createWithinGroupSessionItem: createWithinGroupWorkingSessionItem,
 };
-
-export type SessionListIndexAttentionPromotionResult = Readonly<{
-    attentionItems: SessionListIndexItem[];
-    remainder: SessionListIndexItem[];
-    promotedCount: number;
-}>;
-
-export type SessionListIndexWorkingPlacementResult = Readonly<{
-    workingItems: SessionListIndexItem[];
-    remainder: SessionListIndexItem[];
-    promotedCount: number;
-}>;
 
 export type SessionListIndexGlobalPlacementsResult = Readonly<{
     attentionItems: SessionListIndexItem[];
@@ -592,63 +577,6 @@ function applySessionListIndexPlacementWithinGroups<Reason extends PlacementReas
     flushRun();
 
     return changed ? out : params.source as SessionListIndexItem[];
-}
-
-export function buildSessionListIndexAttentionPromotion(params: Readonly<{
-    source: ReadonlyArray<SessionListIndexItem>;
-    options: SessionListAttentionPromotionOptions | undefined;
-    resolveSessionRow: ResolveSessionListIndexRow;
-    nowMs: number;
-    backgroundWorkAttentionMode?: SessionListBackgroundWorkAttentionMode;
-}>): SessionListIndexAttentionPromotionResult | null {
-    if (normalizeSessionListAttentionPromotionMode(params.options?.mode) !== 'global' || !params.options) {
-        return null;
-    }
-    const result = buildSessionListIndexGlobalPlacements({
-        backgroundWorkAttentionMode: params.backgroundWorkAttentionMode,
-        source: params.source,
-        attentionOptions: params.options,
-        workingOptions: undefined,
-        resolveSessionRow: params.resolveSessionRow,
-        nowMs: params.nowMs,
-    });
-    return result && result.attentionPromotedCount > 0
-        ? {
-            attentionItems: result.attentionItems,
-            remainder: result.remainder,
-            promotedCount: result.attentionPromotedCount,
-        }
-        : null;
-}
-
-export function buildSessionListIndexWorkingPlacement(params: Readonly<{
-    source: ReadonlyArray<SessionListIndexItem>;
-    options: SessionListWorkingPlacementOptions | undefined;
-    retainedKeys?: SessionListWorkingRetentionKeySource;
-    resolveSessionRow: ResolveSessionListIndexRow;
-    nowMs: number;
-    backgroundWorkAttentionMode?: SessionListBackgroundWorkAttentionMode;
-}>): SessionListIndexWorkingPlacementResult | null {
-    if (normalizeSessionListWorkingPlacementMode(params.options?.mode) !== 'global' || !params.options) {
-        return null;
-    }
-
-    const result = buildSessionListIndexGlobalPlacements({
-        backgroundWorkAttentionMode: params.backgroundWorkAttentionMode,
-        source: params.source,
-        attentionOptions: undefined,
-        workingOptions: params.options,
-        retainedWorkingKeys: params.retainedKeys,
-        resolveSessionRow: params.resolveSessionRow,
-        nowMs: params.nowMs,
-    });
-    return result && result.workingPromotedCount > 0
-        ? {
-            workingItems: result.workingItems,
-            remainder: result.remainder,
-            promotedCount: result.workingPromotedCount,
-        }
-        : null;
 }
 
 export function applySessionListIndexAttentionPromotionWithinGroups(params: Readonly<{

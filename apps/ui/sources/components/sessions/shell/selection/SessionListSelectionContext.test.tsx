@@ -9,7 +9,7 @@ import {
     createSessionListSelectionStore,
     useOptionalSessionListSelectionState,
     useSessionListSelectionActions,
-    useSessionListSelectionRow,
+    useOptionalSessionListSelectionRow,
     useSessionListSelectionState,
 } from './SessionListSelectionContext';
 
@@ -32,8 +32,8 @@ function SelectionHarness(props: Readonly<{
 function SelectionProbe() {
     const state = useSessionListSelectionState();
     const actions = useSessionListSelectionActions();
-    const rowA = useSessionListSelectionRow('a');
-    const rowB = useSessionListSelectionRow('b');
+    const rowA = useOptionalSessionListSelectionRow('a');
+    const rowB = useOptionalSessionListSelectionRow('b');
 
     return (
         <ProbeRoot

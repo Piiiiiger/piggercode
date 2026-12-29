@@ -30,7 +30,6 @@ export type DirectSessionTranscriptUpdateListener = (
 
 export type DirectSessionFollowLease = Readonly<{
   release: () => void | Promise<void>;
-  getTailCursor?: () => string | null;
   subscribeToTranscriptUpdates?: (
     listener: DirectSessionTranscriptUpdateListener,
   ) => () => void;
@@ -187,9 +186,6 @@ export async function createManagedDirectSessionFollowLease(params: Readonly<{
       }
       await Promise.resolve(acquiredLease.release()).catch(() => undefined);
     },
-    getTailCursor: typeof acquiredLease.getTailCursor === 'function'
-      ? () => acquiredLease.getTailCursor?.() ?? null
-      : undefined,
     subscribeToTranscriptUpdates: acquiredLease.subscribeToTranscriptUpdates,
   };
 }

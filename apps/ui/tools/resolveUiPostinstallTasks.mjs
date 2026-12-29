@@ -13,7 +13,6 @@ export function resolveUiPostinstallTasks({ env }) {
         'verify-vendored-reanimated-patch',
         'verify-vendored-legend-patch',
         'verify-expo-router-web-modal-patch',
-        'verify-sentry-react-native-replay-post-init-patch',
         'install-react-native-enriched-markdown-web-wasm',
         'verify-react-native-enriched-markdown-web-streaming-patch',
     ]
@@ -25,7 +24,6 @@ export function resolveUiPostinstallTasks({ env }) {
         tasks.push(
             'setup-skia-web',
             'vendor-monaco',
-            'vendor-kokoro-web',
             'vendor-pierre-diffs-worker',
             'vendor-codemirror-webview-bundle',
             'vendor-xterm-webview-bundle',

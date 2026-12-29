@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { runCommandCapture as runProcessCommandCapture } from '@piggercode/cli-common/process';
 
 export interface CommandExecutionResult {
@@ -99,34 +97,4 @@ export function extractSshHost(target: string): string {
   const trimmed = String(target ?? '').trim();
   const atIndex = trimmed.lastIndexOf('@');
   return atIndex >= 0 ? trimmed.slice(atIndex + 1) : trimmed;
-}
-
-export function computeSshFingerprintFromKnownHostsLine(line: string): string {
-  const parts = String(line ?? '').trim().split(/\s+/);
-  const encoded = parts[2] ?? '';
-  const digest = createHash('sha256').update(Buffer.from(encoded, 'base64')).digest('base64').replace(/=+$/g, '');
-  return `SHA256:${digest}`;
-}
-
-export async function ensureKnownHostsEntry(params: Readonly<{
-  path: string;
-  hostKeyLine: string;
-}>): Promise<void> {
-  const path = String(params.path ?? '').trim();
-  const hostKeyLine = String(params.hostKeyLine ?? '').trim();
-  if (!path || !hostKeyLine) return;
-  const existing = await readFile(path, 'utf8').catch(() => '');
-  const lines = existing
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.includes(hostKeyLine)) {
-    return;
-  }
-
-  const slashIndex = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  if (slashIndex > 0) {
-    await mkdir(path.slice(0, slashIndex), { recursive: true });
-  }
-  await writeFile(path, `${[...lines, hostKeyLine, ''].join('\n')}`, 'utf8');
 }

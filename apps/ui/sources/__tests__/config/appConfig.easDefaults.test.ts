@@ -1,6 +1,5 @@
 import { getConfig } from '@expo/config';
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,22 +7,6 @@ const TEST_EAS_PROJECT_ID = 'test-eas-project-id';
 
 function getUiDir(): string {
     return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-}
-
-function readUiPackageJson(): any {
-    return JSON.parse(readFileSync(join(getUiDir(), 'package.json'), 'utf8'));
-}
-
-function listFirstPartyExpoNativeWorkspaceDeps(): string[] {
-    const pkg = readUiPackageJson();
-    return Object.keys(pkg?.dependencies ?? {})
-        .filter((name) => name.startsWith('@piggercode/'))
-        .map((name) => name.split('/')[1])
-        .filter((workspace): workspace is string => typeof workspace === 'string' && workspace.length > 0)
-        .filter((workspace) =>
-            existsSync(join(getUiDir(), '..', '..', 'packages', workspace, 'expo-module.config.json'))
-        )
-        .sort();
 }
 
 function getPublicConfig() {
@@ -118,15 +101,19 @@ describe('app.config.js', () => {
         });
     });
 
-    it('ships no EAS project id and keeps expo-updates off unless one is provided', () => {
+    it('belongs to no Expo account, claims no links and keeps expo-updates off unless a project id is provided', () => {
         const exp = withCleanEnv(() => getPublicConfig());
 
         expect(exp.extra?.eas).toBeUndefined();
         expect(exp.updates).toEqual({ enabled: false });
         expect(exp.extra?.app?.variant).toBe('development');
         expect(exp.extra?.app?.identityVariant).toBe('internaldev');
-        expect(exp.owner).toBe('happier-dev');
-        expect(exp.slug).toBe('happier');
+        expect(exp.owner).toBeUndefined();
+        expect(exp.slug).toBe('piggercode');
+        expect(exp.ios?.associatedDomains).toBeUndefined();
+        expect(exp.android?.intentFilters).toBeUndefined();
+        // No crash reports, usage statistics or payment services.
+        expect(JSON.stringify(exp)).not.toMatch(/sentry|posthog|revenuecat|purchases/i);
         expect(exp.ios?.bundleIdentifier).toBe('dev.happier.app.dev.internal');
         expect(exp.android?.package).toBe('dev.happier.app.internaldev');
         expect(exp.scheme).toBe('piggercode-internaldev');
@@ -245,10 +232,7 @@ describe('app.config.js', () => {
         });
 
         expect(exp.extra?.app?.variant).toBe('preview');
-        // The fork's own package id claims none of upstream's link domains.
         expect(exp.android?.package).toBe('dev.piggercode.app');
-        expect(exp.ios?.associatedDomains).toEqual([]);
-        expect(exp.android?.intentFilters).toEqual([]);
     });
 
     it('names and versions the app as PiggerCode with the piggercode command', () => {
@@ -258,7 +242,7 @@ describe('app.config.js', () => {
         });
 
         expect(exp.name).toBe('PiggerCode');
-        expect(exp.version).toBe('0.4.4');
+        expect(exp.version).toBe('0.4.5');
         expect(exp.extra?.app?.productName).toBe('PiggerCode');
         expect(exp.extra?.app?.cliCommandName).toBe('piggercode');
         expect(exp.extra?.app?.agentIds).toEqual(['claude', 'codex', 'agy']);
@@ -309,14 +293,6 @@ describe('app.config.js', () => {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const pkg = require('../../../package.json');
         expect(exp.runtimeVersion).toBe(pkg.happierExpoRuntimeVersion);
-    });
-
-    it('bumps the non-publicdev runtime train when first-party Expo native modules are part of the shipped app surface', () => {
-        const pkg = readUiPackageJson();
-        const nativeWorkspaceDeps = listFirstPartyExpoNativeWorkspaceDeps();
-
-        expect(nativeWorkspaceDeps).toEqual(expect.arrayContaining(['audio-stream-native', 'sherpa-native']));
-        expect(pkg.happierExpoRuntimeVersion).not.toBe('0.2.6-native');
     });
 
     it('keeps JavaScript requiring Android file actions off the released 0.2.7-native OTA runtime', () => {
@@ -415,35 +391,18 @@ describe('app.config.js', () => {
         expect(exp.slug).toBe('example-slug');
     });
 
-    it('enables iOS background audio by default in development', () => {
+    it('asks for no microphone and no speech recognition on any system', () => {
         const exp = withCleanEnv(() => {
-            process.env.APP_ENV = 'development';
+            process.env.APP_ENV = 'production';
             return getPublicConfig();
         });
 
-        const plugin = (exp.plugins ?? []).find((entry: any) => Array.isArray(entry) && entry[0] === 'react-native-audio-api');
-        expect(plugin).toEqual(['react-native-audio-api', expect.objectContaining({ iosBackgroundMode: true })]);
-    });
-
-    it('enables iOS background audio by default in preview', () => {
-        const exp = withCleanEnv(() => {
-            process.env.APP_ENV = 'preview';
-            return getPublicConfig();
-        });
-
-        const plugin = (exp.plugins ?? []).find((entry: any) => Array.isArray(entry) && entry[0] === 'react-native-audio-api');
-        expect(plugin).toEqual(['react-native-audio-api', expect.objectContaining({ iosBackgroundMode: true })]);
-    });
-
-    it('allows overriding iOS background audio via env', () => {
-        const exp = withCleanEnv(() => {
-            process.env.APP_ENV = 'preview';
-            process.env.EXPO_PUBLIC_IOS_BACKGROUND_AUDIO = 'false';
-            return getPublicConfig();
-        });
-
-        const plugin = (exp.plugins ?? []).find((entry: any) => Array.isArray(entry) && entry[0] === 'react-native-audio-api');
-        expect(plugin).toEqual(['react-native-audio-api', expect.objectContaining({ iosBackgroundMode: false })]);
+        expect(Object.keys(exp.ios?.infoPlist ?? {}).filter((key) => /microphone|speech/i.test(key))).toEqual([]);
+        expect((exp.android?.permissions ?? []).filter((name: string) => /AUDIO/.test(name))).toEqual([]);
+        // The libraries for the camera and for picking pictures bring this permission along themselves.
+        expect(exp.android?.blockedPermissions).toContain('android.permission.RECORD_AUDIO');
+        const camera = (exp.plugins ?? []).find((entry: any) => Array.isArray(entry) && entry[0] === 'expo-camera');
+        expect(camera?.[1]).toMatchObject({ microphonePermission: false, recordAudioAndroid: false });
     });
 
     it('does not enable OTA-native debug development-client launch overrides by default', () => {

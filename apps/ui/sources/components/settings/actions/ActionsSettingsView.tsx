@@ -12,7 +12,7 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { Text } from '@/components/ui/text/Text';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
-import { useSetting, useSettingMutable } from '@/sync/domains/state/storage';
+import { useSettingMutable } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 
 import {
@@ -127,8 +127,6 @@ export const ActionsSettingsView = React.memo(function ActionsSettingsView() {
     const compactLayout = useActionSettingsNarrowLayout();
     const [searchQuery, setSearchQuery] = React.useState('');
     const [rawSettings, setRawSettings] = useSettingMutable('actionsSettingsV1');
-    const voice = useSetting('voice') as Readonly<{ privacy?: { shareDeviceInventory?: boolean } }> | null;
-    const executionRunsEnabled = useFeatureEnabled('execution.runs');
     const memorySearchEnabled = useFeatureEnabled('memory.search');
     const voiceEnabled = useFeatureEnabled('voice');
     const sessionHandoffEnabled = useFeatureEnabled('sessions.handoff');
@@ -136,13 +134,11 @@ export const ActionsSettingsView = React.memo(function ActionsSettingsView() {
 
     const settings = React.useMemo(() => normalizeActionsSettings(rawSettings), [rawSettings]);
     const availability = React.useMemo(() => ({
-        executionRunsEnabled,
         memorySearchEnabled,
         voiceEnabled,
         sessionHandoffEnabled,
         mcpServersEnabled,
-        voiceShareDeviceInventory: voice?.privacy?.shareDeviceInventory !== false,
-    }), [executionRunsEnabled, memorySearchEnabled, voice?.privacy?.shareDeviceInventory, voiceEnabled, sessionHandoffEnabled, mcpServersEnabled]);
+    }), [memorySearchEnabled, voiceEnabled, sessionHandoffEnabled, mcpServersEnabled]);
 
     const entries = React.useMemo(() => buildActionSettingsEntries({
         query: searchQuery,

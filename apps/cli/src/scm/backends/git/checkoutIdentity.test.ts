@@ -1,12 +1,12 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
-import { inspectGitCheckoutIdentity } from './checkoutIdentity';
+import { findMainCheckoutOfWorktree, inspectGitCheckoutIdentity } from './checkoutIdentity';
 
 const execFile = promisify(execFileCallback);
 
@@ -199,5 +199,87 @@ exec "${gitBinaryPath}" "$@"
             await rm(repoRoot, { recursive: true, force: true });
             await rm(wrapperRoot, { recursive: true, force: true });
         }
+    });
+});
+
+describe('findMainCheckoutOfWorktree', () => {
+    async function withWorktree(run: (paths: Readonly<{
+        root: string;
+        repository: string;
+        worktree: string;
+        registration: string;
+    }>) => Promise<void>, options: Readonly<{ bare?: boolean }> = {}): Promise<void> {
+        const root = await realpath(await makeTempDir('git-main-checkout-'));
+        const repository = join(root, 'repository');
+        const worktree = join(root, 'worktree');
+        try {
+            await mkdir(repository);
+            await runGit(repository, ['init', '-b', 'main']);
+            await configureGitRepo(repository);
+            await runGit(repository, ['commit', '--allow-empty', '-m', 'initial']);
+            const owner = options.bare ? join(root, 'bare.git') : repository;
+            if (options.bare) await runGit(root, ['clone', '--bare', repository, owner]);
+            await runGit(owner, ['worktree', 'add', '-b', 'feature', worktree]);
+            await run({
+                root,
+                repository,
+                worktree,
+                registration: join(options.bare ? owner : join(repository, '.git'), 'worktrees', 'worktree'),
+            });
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    }
+
+    it('finds the checkout whose repository keeps the worktree', async () => {
+        await withWorktree(async ({ root, repository, worktree }) => {
+            await expect(findMainCheckoutOfWorktree(worktree)).resolves.toBe(repository);
+
+            // Reached through a link, it is still the folder the repository has registered.
+            await symlink(worktree, join(root, 'link'));
+            await expect(findMainCheckoutOfWorktree(join(root, 'link'))).resolves.toBe(repository);
+        });
+    });
+
+    it('finds none for a checkout of its own, a folder without one and a worktree of a bare repository', async () => {
+        await withWorktree(async ({ root, repository }) => {
+            await expect(findMainCheckoutOfWorktree(repository)).resolves.toBeNull();
+            await expect(findMainCheckoutOfWorktree(root)).resolves.toBeNull();
+        });
+        await withWorktree(async ({ worktree }) => {
+            await expect(findMainCheckoutOfWorktree(worktree)).resolves.toBeNull();
+        }, { bare: true });
+    });
+
+    it('does not take the word of a folder that only claims to belong to a repository', async () => {
+        await withWorktree(async ({ root, repository, worktree }) => {
+            const copy = join(root, 'copied-pointer');
+            await mkdir(copy);
+            await cp(join(worktree, '.git'), join(copy, '.git'));
+            await expect(findMainCheckoutOfWorktree(copy)).resolves.toBeNull();
+
+            const linked = join(root, 'linked-pointer');
+            await mkdir(linked);
+            await symlink(join(worktree, '.git'), join(linked, '.git'));
+            await expect(findMainCheckoutOfWorktree(linked)).resolves.toBeNull();
+
+            const own = join(root, 'own-data');
+            await mkdir(join(own, 'data'), { recursive: true });
+            await writeFile(join(own, '.git'), `gitdir: ${join(own, 'data')}\n`);
+            await writeFile(join(own, 'data', 'commondir'), `${join(repository, '.git')}\n`);
+            await writeFile(join(own, 'data', 'gitdir'), `${join(own, '.git')}\n`);
+            await expect(findMainCheckoutOfWorktree(own)).resolves.toBeNull();
+        });
+    });
+
+    it('needs the registration to name this very folder', async () => {
+        await withWorktree(async ({ root, worktree, registration }) => {
+            for (const registered of ['\n', `${join(root, 'elsewhere', '.git')}\n`, `${join(worktree, 'other')}\n`]) {
+                await writeFile(join(registration, 'gitdir'), registered);
+                await expect(findMainCheckoutOfWorktree(worktree)).resolves.toBeNull();
+            }
+            await rm(join(registration, 'gitdir'));
+            await expect(findMainCheckoutOfWorktree(worktree)).resolves.toBeNull();
+        });
     });
 });

@@ -93,11 +93,3 @@ export function resolveSessionListSurfaceOwnership(input: Readonly<{
         dataActive,
     };
 }
-
-export function resolveFocusedSessionListSurfaceOwnership(isFocused: boolean): SessionListSurfaceOwnership {
-    return resolveSessionListSurfaceOwnership({
-        ownerKey: SESSION_LIST_SURFACE_OWNER_DEFAULT,
-        interactiveOwnerKey: SESSION_LIST_SURFACE_OWNER_DEFAULT,
-        visible: isFocused,
-    });
-}

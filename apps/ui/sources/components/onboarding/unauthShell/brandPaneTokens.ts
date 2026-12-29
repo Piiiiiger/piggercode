@@ -64,10 +64,4 @@ export function useBrandPaneTokens(): BrandPaneTokens {
     return theme.dark ? DARK_TOKENS : LIGHT_TOKENS;
 }
 
-// Legacy snapshot constants (dark palette). Kept for callers that read the
-// brand-art exception colors statically — primarily Vitest tests that assert
-// the rgba string for the on-dark provider mark tint.
-export const BRAND_PANE_BACKGROUND = DARK_TOKENS.background;
-export const BRAND_PANE_FOREGROUND = DARK_TOKENS.foreground;
 export const BRAND_PANE_FOREGROUND_MUTED = DARK_TOKENS.foregroundMuted;
-export const BRAND_PANE_FOREGROUND_SOFT = DARK_TOKENS.foregroundSoft;

@@ -15,6 +15,7 @@ import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/d
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { startForwardedHeaderProxy } from '../../src/testkit/uiE2e/forwardedHeaderProxy';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 import { collectBrowserDiagnostics, appendBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
 import { createPlainSession, resolveCanonicalServerIdForUi } from '../../src/testkit/uiE2e/sessionFoldersDrag';
@@ -205,8 +206,7 @@ test.describe('ui e2e: session list folder explorer', () => {
       await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
       const folder = (path: string) => page.getByTestId(`session-list-header:explorer:${serverId}:${machineId}:${path}`);
-      // A session's row in the tree. The groups above it list the same sessions; they have their own spec.
-      const row = (sessionId: string) => page.locator(`[data-testid="session-list-item-${sessionId}"]:not([data-testid="session-list-overview"] *)`);
+      const row = (sessionId: string) => sessionListRow(page, sessionId);
       const home = folder(machineHome);
       const code = folder(join(machineHome, 'code'));
       const happier = folder(join(machineHome, 'code/happier'));

@@ -2,36 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatReleaseChannel,
-  publicLabelToRing,
-  ringToPublicLabel,
 } from './releaseChannel';
-
-describe('ringToPublicLabel', () => {
-  it('maps publicdev to dev', () => {
-    expect(ringToPublicLabel('publicdev')).toBe('dev');
-  });
-
-  it('maps stable/preview identity', () => {
-    expect(ringToPublicLabel('stable')).toBe('stable');
-    expect(ringToPublicLabel('preview')).toBe('preview');
-  });
-
-  it('maps internal rings to their public label', () => {
-    expect(ringToPublicLabel('internaldev')).toBe('dev');
-    expect(ringToPublicLabel('internalpreview')).toBe('preview');
-  });
-});
-
-describe('publicLabelToRing', () => {
-  it('normalises dev to publicdev', () => {
-    expect(publicLabelToRing('dev')).toBe('publicdev');
-  });
-
-  it('returns empty string for unknown values', () => {
-    expect(publicLabelToRing('nonsense')).toBe('');
-    expect(publicLabelToRing('')).toBe('');
-  });
-});
 
 describe('formatReleaseChannel', () => {
   it('renders publicdev as dev label', () => {

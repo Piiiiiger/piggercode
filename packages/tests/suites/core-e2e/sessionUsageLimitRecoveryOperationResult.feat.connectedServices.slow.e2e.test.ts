@@ -1,23 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { promisify } from 'node:util';
 
 import {
   SessionUsageLimitRecoveryOperationResultV1Schema,
-  buildConnectedServiceCredentialRecord,
   normalizeSessionUsageLimitRecoveryOperationResultV1,
-  sealAccountScopedBlobCiphertext,
   type ConnectedServiceId,
   type SessionRuntimeIssueV1,
 } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
+import { buildSubscriptionLogin, storeProviderAccount } from '../../src/testkit/connectedAccounts';
 import {
   startConnectedServicesCodexDaemon,
-  startFakeTokenServer,
-  type FakeTokenServerRequest,
   type StartedConnectedServicesCodexDaemonFixture,
 } from '../../src/testkit/connectedServicesCodexDaemon';
 import { fetchJson } from '../../src/testkit/http';
@@ -36,6 +33,8 @@ const CONNECTED_SERVICES_USAGE_LIMIT_FEATURE_ENV = {
   PIGGERCODE_FEATURE_CONNECTED_SERVICES_ACCOUNT_GROUPS__ENABLED: '1',
   PIGGERCODE_FEATURE_CONNECTED_SERVICES_ACCOUNT_FALLBACK__ENABLED: '1',
   PIGGERCODE_FEATURE_SESSIONS_USAGE_LIMIT_RECOVERY__ENABLED: '1',
+  // The session these tests store is a readable one.
+  PIGGERCODE_FEATURE_ENCRYPTION__STORAGE_POLICY: 'optional',
 } satisfies Record<string, string>;
 
 type UnknownRecord = Record<string, unknown>;
@@ -61,61 +60,13 @@ async function resolvePreferredHostName(): Promise<string> {
   return fallback;
 }
 
-async function createConnectedServiceProfile(params: Readonly<{
-  fixture: StartedConnectedServicesCodexDaemonFixture;
-  serviceId: ConnectedServiceId;
-  profileId: string;
-  providerEmail: string;
-}>): Promise<void> {
-  const now = Date.now();
-  const record = buildConnectedServiceCredentialRecord({
-    now,
-    serviceId: params.serviceId,
-    profileId: params.profileId,
-    kind: 'oauth',
-    expiresAt: now + 60 * 60_000,
-    oauth: {
-      accessToken: `access-${params.profileId}`,
-      refreshToken: `refresh-${params.profileId}`,
-      idToken: `id-${params.profileId}`,
-      scope: null,
-      tokenType: null,
-      providerAccountId: `acct-${params.profileId}`,
-      providerEmail: params.providerEmail,
-    },
+async function addCodexLogin(fixture: StartedConnectedServicesCodexDaemonFixture, profileId: string): Promise<void> {
+  await storeProviderAccount({
+    serverBaseUrl: fixture.serverBaseUrl,
+    token: fixture.auth.token,
+    material: { type: 'dataKey', machineKey: fixture.machineKey },
+    record: buildSubscriptionLogin({ serviceId: 'openai-codex', profileId, expiresAt: Date.now() + 6 * 60 * 60_000 }),
   });
-  const machineKey = params.fixture.machineKey;
-  const ciphertext = sealAccountScopedBlobCiphertext({
-    kind: 'connected_service_credential',
-    material: machineKey
-      ? { type: 'dataKey', machineKey }
-      : { type: 'legacy', secret: params.fixture.accountSecret },
-    payload: record,
-    randomBytes: (length) => randomBytes(length),
-  });
-
-  const response = await fetchJson<{ success?: boolean }>(
-    `${params.fixture.serverBaseUrl}/v2/connect/${params.serviceId}/profiles/${params.profileId}/credential`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${params.fixture.auth.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        sealed: { format: 'account_scoped_v1', ciphertext },
-        metadata: {
-          kind: 'oauth',
-          providerEmail: params.providerEmail,
-          providerAccountId: `acct-${params.profileId}`,
-          expiresAt: record.expiresAt,
-        },
-      }),
-      timeoutMs: 20_000,
-    },
-  );
-  expect(response.status).toBe(200);
-  expect(response.data?.success).toBe(true);
 }
 
 async function createConnectedServiceAuthGroup(params: Readonly<{
@@ -307,51 +258,22 @@ async function createInactiveCodexUsageLimitSession(params: Readonly<{
 
 describe('core e2e: usage-limit recovery operation result roundtrip', () => {
   let fixture: StartedConnectedServicesCodexDaemonFixture | null = null;
-  let tokenServer: Awaited<ReturnType<typeof startFakeTokenServer>> | null = null;
 
   afterEach(async () => {
     await fixture?.daemon.stop().catch(() => {});
     await fixture?.server.stop().catch(() => {});
-    await tokenServer?.stop().catch(() => {});
     fixture = null;
-    tokenServer = null;
   }, 60_000);
 
   it('returns a typed operation-result schema when switch-account-now is invoked through the machine RPC path', async () => {
     const serviceId = 'openai-codex' satisfies ConnectedServiceId;
     const groupId = `usage-limit-roundtrip-${randomUUID()}`;
-    tokenServer = await startFakeTokenServer({
-      respond: (_request: FakeTokenServerRequest) => ({
-        status: 200,
-        body: {
-          access_token: 'usage-limit-roundtrip-access',
-          refresh_token: 'usage-limit-roundtrip-refresh',
-          id_token: 'usage-limit-roundtrip-id',
-          expires_in: 3600,
-          token_type: 'Bearer',
-        },
-      }),
-    });
-
     fixture = await startConnectedServicesCodexDaemon({
       testDir: run.testDir('session-usage-limit-operation-result-roundtrip'),
-      testName: 'session-usage-limit-operation-result-roundtrip',
-      tokenUrl: tokenServer.tokenUrl,
-      accessToken: 'usage-limit-roundtrip-initial',
-      refreshToken: 'usage-limit-roundtrip-refresh-initial',
-      idToken: 'usage-limit-roundtrip-id-initial',
-      expiresAt: Date.now() + 60 * 60_000,
-      authMode: 'dataKey',
       serverExtraEnv: CONNECTED_SERVICES_USAGE_LIMIT_FEATURE_ENV,
     });
-    if (!fixture.machineKey) throw new Error('Expected data-key daemon fixture');
 
-    await createConnectedServiceProfile({
-      fixture,
-      serviceId,
-      profileId: 'backup',
-      providerEmail: 'usage-limit-backup@example.test',
-    });
+    await addCodexLogin(fixture, 'backup');
     const createdGroup = await createConnectedServiceAuthGroup({
       fixture,
       serviceId,
@@ -404,38 +326,12 @@ describe('core e2e: usage-limit recovery operation result roundtrip', () => {
   it('routes inactive usage-limit controls for a replaced same-host machine instead of returning remote unavailable', async () => {
     const serviceId = 'openai-codex' satisfies ConnectedServiceId;
     const groupId = `usage-limit-stale-machine-${randomUUID()}`;
-    tokenServer = await startFakeTokenServer({
-      respond: (_request: FakeTokenServerRequest) => ({
-        status: 200,
-        body: {
-          access_token: 'usage-limit-stale-access',
-          refresh_token: 'usage-limit-stale-refresh',
-          id_token: 'usage-limit-stale-id',
-          expires_in: 3600,
-          token_type: 'Bearer',
-        },
-      }),
-    });
-
     fixture = await startConnectedServicesCodexDaemon({
       testDir: run.testDir('session-usage-limit-stale-machine-routing'),
-      testName: 'session-usage-limit-stale-machine-routing',
-      tokenUrl: tokenServer.tokenUrl,
-      accessToken: 'usage-limit-stale-initial',
-      refreshToken: 'usage-limit-stale-refresh-initial',
-      idToken: 'usage-limit-stale-id-initial',
-      expiresAt: Date.now() + 60 * 60_000,
-      authMode: 'dataKey',
       serverExtraEnv: CONNECTED_SERVICES_USAGE_LIMIT_FEATURE_ENV,
     });
-    if (!fixture.machineKey) throw new Error('Expected data-key daemon fixture');
 
-    await createConnectedServiceProfile({
-      fixture,
-      serviceId,
-      profileId: 'backup',
-      providerEmail: 'usage-limit-stale-backup@example.test',
-    });
+    await addCodexLogin(fixture, 'backup');
     await createConnectedServiceAuthGroup({
       fixture,
       serviceId,

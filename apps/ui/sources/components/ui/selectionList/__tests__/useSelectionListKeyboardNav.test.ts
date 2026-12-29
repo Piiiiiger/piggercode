@@ -87,19 +87,27 @@ describe('useSelectionListKeyboardNav (base)', () => {
         expect(harness.getCurrent().focusedIndex).toBe(1);
     });
 
-    it('ArrowDown wraps to 0 when at the last option', async () => {
-        const harness = await renderHook(() => useSelectionListKeyboardNav(makeParams()));
-        await act(async () => {
-            harness.getCurrent().setFocusedIndex(2);
-        });
-        await act(async () => { harness.getCurrent().handleKey(makeKeyEvent({ key: 'ArrowDown' }).event); });
-        expect(harness.getCurrent().focusedIndex).toBe(0);
-    });
-
     it('ArrowUp wraps to last when at index 0', async () => {
         const harness = await renderHook(() => useSelectionListKeyboardNav(makeParams()));
         await act(async () => { harness.getCurrent().handleKey(makeKeyEvent({ key: 'ArrowUp' }).event); });
         expect(harness.getCurrent().focusedIndex).toBe(2);
+    });
+
+    it('ArrowDown wraps to 0 when at the last option', async () => {
+        const harness = await renderHook(() => useSelectionListKeyboardNav(makeParams({ preferredFocusedOptionId: 'c' })));
+        await act(async () => { harness.getCurrent().handleKey(makeKeyEvent({ key: 'ArrowDown' }).event); });
+        expect(harness.getCurrent().focusedIndex).toBe(0);
+    });
+
+    it('clamps focusedIndex when the visible option list shrinks', async () => {
+        const harness = await renderHook<ReturnType<typeof useSelectionListKeyboardNav>, Params>(
+            (props) => useSelectionListKeyboardNav(props),
+            { initialProps: makeParams() },
+        );
+        await act(async () => { harness.getCurrent().handleKey(makeKeyEvent({ key: 'ArrowUp' }).event); });
+        expect(harness.getCurrent().focusedIndex).toBe(2);
+        await harness.rerender(makeParams({ flatVisibleOptionIds: ['a'] }));
+        expect(harness.getCurrent().focusedIndex).toBe(0);
     });
 
     it('Enter activates the focused option id', async () => {
@@ -197,13 +205,4 @@ describe('useSelectionListKeyboardNav (base)', () => {
         expect(consumed).toBe(false);
     });
 
-    it('clamps focusedIndex when the visible option list shrinks', async () => {
-        const harness = await renderHook<ReturnType<typeof useSelectionListKeyboardNav>, Params>(
-            (props) => useSelectionListKeyboardNav(props),
-            { initialProps: makeParams() },
-        );
-        await act(async () => { harness.getCurrent().setFocusedIndex(2); });
-        await harness.rerender(makeParams({ flatVisibleOptionIds: ['a'] }));
-        expect(harness.getCurrent().focusedIndex).toBe(0);
-    });
 });

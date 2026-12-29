@@ -129,25 +129,11 @@ vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
     useVisibleSessionListViewData: () => mockVisibleSessionListViewData,
 }));
 
-const requestReviewSpy = vi.hoisted(() => vi.fn());
-vi.mock('@/utils/system/requestReview', () => ({
-    requestReview: requestReviewSpy,
-}));
-
 vi.mock('./SessionItem', () => ({
     SessionItem: (props: any) => React.createElement('SessionItem', props),
 }));
 
 describe('SessionsList (inline reorder)', () => {
-    it('does not trigger store-review prompts automatically when the list renders', async () => {
-        requestReviewSpy.mockClear();
-        const { SessionsList } = await import('./SessionsList');
-
-        await renderScreen(<SessionsList />);
-
-        expect(requestReviewSpy).not.toHaveBeenCalled();
-    });
-
     it('renders SessionItem rows with reorder drag props', async () => {
         pinnedSessionKeysV1 = [];
         sessionListGroupOrderV1 = {};

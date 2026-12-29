@@ -8,10 +8,6 @@ vi.mock('../../ops', () => {
     throw new Error('suggestionFile must import focused file-search operations instead of the sync ops barrel');
 });
 
-vi.mock('@/sync/ops/sessionRipgrep', () => {
-    throw new Error('suggestionFile must use focused file-search RPCs instead of session ops');
-});
-
 vi.mock('@/sync/ops/sessionFileSystem/directoryBrowsing', () => {
     throw new Error('suggestionFile must use focused file-search RPCs instead of session file-system ops');
 });

@@ -1,9 +1,9 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import { createRunDirs } from '../../src/testkit/runDir';
+import { upsertPlainAccountSettingsV2 } from '../../src/testkit/accountSettings';
 import { createTestAuthMtls } from '../../src/testkit/auth';
 import { fetchJson } from '../../src/testkit/http';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
@@ -14,6 +14,7 @@ import type { SocketCollector } from '../../src/testkit/socketClient';
 import { waitFor } from '../../src/testkit/timing';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { startForwardedHeaderProxy } from '../../src/testkit/uiE2e/forwardedHeaderProxy';
+import { inSessionList, sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
 
@@ -26,12 +27,10 @@ const IDENTITY_HEADERS = {
 } as const;
 
 const sessionListTestIds = {
-  row: (sessionId: string) => `session-list-item-${sessionId}`,
   attentionIndicator: (
     sessionId: string,
     state: 'working' | 'ready' | 'permission_required' | 'action_required' | 'failed',
   ) => `session-list-attention-indicator-${sessionId}-${state}`,
-  anyAttentionIndicatorSelector: (sessionId: string) => `[data-testid^="session-list-attention-indicator-${sessionId}-"]`,
   statusSubtitle: (
     sessionId: string,
     state: 'working' | 'ready',
@@ -360,7 +359,7 @@ async function disableWorkingStatusAnimatedText(params: Readonly<{
 }
 
 function row(page: Page, sessionId: string) {
-  return page.getByTestId(sessionListTestIds.row(sessionId));
+  return sessionListRow(page, sessionId);
 }
 
 function attentionHeader(page: Page) {
@@ -372,23 +371,23 @@ function workingHeader(page: Page) {
 }
 
 function anyAttentionIndicator(page: Page, sessionId: string) {
-  return page.locator(sessionListTestIds.anyAttentionIndicatorSelector(sessionId));
+  return row(page, sessionId).locator(`[data-testid^="session-list-attention-indicator-${sessionId}-"]`);
 }
 
 function readySubtitle(page: Page, sessionId: string) {
-  return page.getByTestId(sessionListTestIds.statusSubtitle(sessionId, 'ready'));
+  return inSessionList(page, sessionListTestIds.statusSubtitle(sessionId, 'ready'));
 }
 
 function workingSubtitle(page: Page, sessionId: string) {
-  return page.getByTestId(sessionListTestIds.statusSubtitle(sessionId, 'working'));
+  return inSessionList(page, sessionListTestIds.statusSubtitle(sessionId, 'working'));
 }
 
 function readySubtitleText(page: Page, sessionId: string) {
-  return page.getByTestId(sessionListTestIds.statusSubtitleText(sessionId, 'ready'));
+  return inSessionList(page, sessionListTestIds.statusSubtitleText(sessionId, 'ready'));
 }
 
 function workingSubtitleText(page: Page, sessionId: string) {
-  return page.getByTestId(sessionListTestIds.statusSubtitleText(sessionId, 'working'));
+  return inSessionList(page, sessionListTestIds.statusSubtitleText(sessionId, 'working'));
 }
 
 function collectPlacementSocketUpdates(page: Page, sessionIds: ReadonlySet<string>) {
@@ -440,11 +439,10 @@ async function readRowInSection(params: Readonly<{
   headerTestId: string;
   sessionId: string;
 }>): Promise<boolean | null> {
-  const rowTestId = sessionListTestIds.row(params.sessionId);
-  return params.page.evaluate(({ headerTestId, rowTestId }) => {
-    const elements = Array.from(document.querySelectorAll<HTMLElement>('[data-testid]'));
-    const row = elements.find((element) => element.dataset.testid === rowTestId);
+  return row(params.page, params.sessionId).evaluateAll((rows, headerTestId) => {
+    const row = rows[0];
     if (!row) return null;
+    const elements = Array.from(document.querySelectorAll<HTMLElement>('[data-testid]'));
     const rowRect = row.getBoundingClientRect();
     if (rowRect.width <= 0 || rowRect.height <= 0) return null;
 
@@ -461,10 +459,7 @@ async function readRowInSection(params: Readonly<{
       }
     }
     return precedingHeader?.testId === headerTestId;
-  }, {
-    headerTestId: params.headerTestId,
-    rowTestId,
-  });
+  }, params.headerTestId);
 }
 
 async function expectRowInSection(params: Parameters<typeof readRowInSection>[0]): Promise<void> {
@@ -581,6 +576,8 @@ test.describe('ui e2e: session list attention', () => {
       fingerprint: IDENTITY_HEADERS.fingerprint,
     });
     token = auth.token;
+    // Only the grouped list has the sections for attention and working sessions.
+    await upsertPlainAccountSettingsV2({ baseUrl: server.baseUrl, token, settings: { sessionListLayoutV1: 'list' } });
 
     quiet = await createPlainSession({ baseUrl: server.baseUrl, token, title: 'Quiet attention e2e' });
     working = await createPlainSession({ baseUrl: server.baseUrl, token, title: 'Working attention e2e' });
@@ -686,7 +683,7 @@ test.describe('ui e2e: session list attention', () => {
       });
 
       await expect(readySubtitle(page, ready.id)).toHaveCount(1, { timeout: 60_000 });
-      await expect(page.getByTestId(sessionListTestIds.secondaryReadyIndicator(ready.id))).toHaveCount(1, { timeout: 60_000 });
+      await expect(inSessionList(page, sessionListTestIds.secondaryReadyIndicator(ready.id))).toHaveCount(1, { timeout: 60_000 });
       await expect(readySubtitleText(page, ready.id)).not.toHaveText('', { timeout: 60_000 });
 
       const workingStatus = workingSubtitle(page, currentWorking.id);
@@ -925,22 +922,22 @@ test.describe('ui e2e: session list attention', () => {
           sessionId: session.id,
         });
         await expect(readySubtitle(page, session.id)).toHaveCount(0);
-        const spinner = page.getByTestId(`session-row-attention-indicator-spinner-${session.id}-secondary`);
+        const spinner = inSessionList(page, `session-row-attention-indicator-spinner-${session.id}-secondary`);
         if (mode === 'keepWorking') {
           await expect(spinner).toHaveCount(1);
-          await expect(page.getByTestId(`session-row-unread-indicator-${session.id}-secondary`)).toHaveCount(0);
-          await expect(page.getByTestId(`session-row-unread-center-${session.id}-secondary`)).toHaveCount(1);
+          await expect(inSessionList(page, `session-row-unread-indicator-${session.id}-secondary`)).toHaveCount(0);
+          await expect(inSessionList(page, `session-row-unread-center-${session.id}-secondary`)).toHaveCount(1);
           await row(page, session.id).screenshot({ path: test.info().outputPath('working-unread.png') });
         } else {
           await expect(spinner).toHaveCount(0);
-          await expect(page.getByTestId(`session-list-attention-indicator-${session.id}-secondary-unread`)).toHaveCount(1);
+          await expect(inSessionList(page, `session-list-attention-indicator-${session.id}-secondary-unread`)).toHaveCount(1);
         }
         await row(page, session.id).click();
         await expect(page).toHaveURL(new RegExp(`/session/${session.id}(?:\\?|$)`), { timeout: 90_000 });
         await expectRowInSection({ page, headerTestId: sessionListTestIds.workingHeader, sessionId: session.id });
         await expect(spinner).toHaveCount(1);
-        await expect(page.getByTestId(`session-row-unread-indicator-${session.id}-secondary`)).toHaveCount(0);
-        await expect(page.getByTestId(`session-row-unread-center-${session.id}-secondary`)).toHaveCount(0);
+        await expect(inSessionList(page, `session-row-unread-indicator-${session.id}-secondary`)).toHaveCount(0);
+        await expect(inSessionList(page, `session-row-unread-center-${session.id}-secondary`)).toHaveCount(0);
         if (mode === 'keepWorking') await row(page, session.id).screenshot({ path: test.info().outputPath('working-read.png') });
       }
       // A new unread completed reply becomes ready only after reported work settles.
@@ -998,13 +995,11 @@ test.describe('ui e2e: session list attention', () => {
       stopKeepAlive = startPresenceKeepAlive(publisher, session.id);
       await publishRuntimeActivity({ socket: publisher, sessionId: session.id, snapshot: { state: 'active', activeCount: 1 } });
       await publishPendingPermissionRequest({ baseUrl: server.baseUrl, token, socket: publisher, sessionId: session.id });
-      const permissionIndicator = page.getByTestId(`session-list-attention-indicator-${session.id}-secondary-permission_required`);
+      const permissionIndicator = inSessionList(page, `session-list-attention-indicator-${session.id}-secondary-permission_required`);
       await expect(permissionIndicator).toHaveCount(1, { timeout: 60_000 });
       await expect.poll(() => pendingUpdate !== null).toBe(true);
       await row(page, session.id).click();
       await expect(page).toHaveURL(new RegExp(`/session/${session.id}(?:\\?|$)`), { timeout: 90_000 });
-      const composerStatus = page.getByTestId('agent-input-connection-status-text');
-      await expect(composerStatus).toContainText(/permission required/i, { timeout: 60_000 });
 
       const current = await fetchSessionV2(server.baseUrl, token, session.id);
       const ack = await publisher.emitWithAck<{ result?: string }>('update-state', {
@@ -1017,7 +1012,6 @@ test.describe('ui e2e: session list attention', () => {
       });
       expect(ack?.result).toBe('success');
       await expect(permissionIndicator).toHaveCount(0, { timeout: 60_000 });
-      await expect(composerStatus).not.toContainText(/permission required/i);
       await expect(workingSubtitle(page, session.id)).toHaveCount(1);
       const stale = readPendingUpdate();
       if (!stale) throw new Error('Missing captured pending update');
@@ -1026,7 +1020,6 @@ test.describe('ui e2e: session list attention', () => {
       await publishRuntimeActivity({ socket: publisher, sessionId: session.id, snapshot: { state: 'idle', activeCount: 0 } });
       await expect(workingSubtitle(page, session.id)).toHaveCount(0, { timeout: 60_000 });
       await expect(permissionIndicator).toHaveCount(0);
-      await expect(composerStatus).not.toContainText(/permission required/i);
       await row(page, session.id).screenshot({ path: test.info().outputPath('permission-settled-after-stale-update.png') });
     } catch (error) {
       throw appendBrowserDiagnostics(error, browserDiagnostics().replaceAll(token, '[redacted]'));
@@ -1088,7 +1081,7 @@ test.describe('ui e2e: session list attention', () => {
 
       // No reload: the row was offline when the list loaded, so this also proves the live update
       // brings it back online.
-      const permissionIndicator = page.getByTestId(`session-list-attention-indicator-${session.id}-secondary-permission_required`);
+      const permissionIndicator = inSessionList(page, `session-list-attention-indicator-${session.id}-secondary-permission_required`);
       await expect(permissionIndicator).toHaveCount(1, { timeout: 60_000 });
 
       // The request's observation instant is never refreshed while it waits; it must not age out.

@@ -71,7 +71,6 @@ const SETTINGS: SessionListRowPresentationSettings = {
     hideInactiveSessions: false,
     showServerBadge: false,
     showPinnedServerBadge: false,
-    agentActivityCountEnabled: false,
     tagsEnabled: true,
     sessionTagsByKey: {},
     allKnownTags: [],

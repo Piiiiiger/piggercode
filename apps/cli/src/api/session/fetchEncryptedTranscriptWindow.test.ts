@@ -17,7 +17,7 @@ vi.mock('@/configuration', () => ({
   },
 }));
 
-import { fetchEncryptedTranscriptPageAfterSeq, fetchEncryptedTranscriptPageLatest, fetchEncryptedTranscriptRange } from './fetchEncryptedTranscriptWindow';
+import { fetchEncryptedTranscriptPageAfterSeq, fetchEncryptedTranscriptPageLatest } from './fetchEncryptedTranscriptWindow';
 
 describe('fetchEncryptedTranscriptWindow', () => {
   beforeEach(() => {
@@ -49,17 +49,6 @@ describe('fetchEncryptedTranscriptWindow', () => {
     const [url, opts] = mockGet.mock.calls[0]!;
     expect(url).toBe('http://127.0.0.1:1234/v1/sessions/sess_1/messages');
     expect(opts.params).toEqual({ afterSeq: 4, limit: 3 });
-  });
-
-  it('rejects oversized windows with window_too_large', async () => {
-    const result = await fetchEncryptedTranscriptRange({
-      token: 't',
-      sessionId: 'sess_1',
-      seqFrom: 1,
-      seqTo: 999,
-    });
-    expect(result.ok).toBe(false);
-    expect((result as any).errorCode).toBe('window_too_large');
   });
 
   it('fetches latest messages with limit only (descending as returned by API)', async () => {
@@ -150,25 +139,6 @@ describe('fetchEncryptedTranscriptWindow', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]!.content.t).toBe('plain');
-  });
-
-  it('computes afterSeq and limit for a bounded range fetch', async () => {
-    mockGet.mockResolvedValue({
-      status: 200,
-      data: { messages: [{ seq: 5, createdAt: 1, content: { t: 'encrypted', c: 'c' } }] },
-    });
-
-    const result = await fetchEncryptedTranscriptRange({
-      token: 't',
-      sessionId: 'sess_1',
-      seqFrom: 5,
-      seqTo: 7,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(mockGet).toHaveBeenCalledTimes(1);
-    const [_url, opts] = mockGet.mock.calls[0]!;
-    expect(opts.params).toEqual({ afterSeq: 4, limit: 3 });
   });
 
   it('rethrows terminal auth failures with an HttpStatusError for transcript page fetches', async () => {

@@ -189,7 +189,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
     hasAgentPickerOptions: boolean;
     agentPickerAnchor: AgentInputPopoverAnchor;
     agentChipAnchorRef: React.RefObject<View | null>;
-    agentPickerTitle: string;
     agentPickerOptions: ReadonlyArray<AgentInputChipPickerOption>;
     effectiveAgentPickerSelectedOptionId?: string | null;
     onAgentPickerSelect?: (selectedId: string) => void;
@@ -367,7 +366,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
                 <AgentInputChipPickerPopover
                     open={props.showAgentPicker}
                     anchorRef={props.agentPickerAnchor === 'chip' ? props.agentChipAnchorRef : props.actionMenuAnchorRef}
-                    title={props.agentPickerTitle}
                     options={agentPickerOptions}
                     selectedOptionId={props.effectiveAgentPickerSelectedOptionId}
                     onSelect={(selectedId) => {
@@ -491,7 +489,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
                     <AgentInputChipPickerPopover
                         open
                         anchorRef={anchorRef}
-                        title={popover.title}
                         options={popover.options}
                         selectedOptionId={popover.selectedOptionId ?? null}
                         applyLabel={popover.applyLabel}

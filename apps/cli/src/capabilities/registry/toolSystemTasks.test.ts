@@ -15,13 +15,7 @@ describe('systemTasksCapability', () => {
       context: { cliSnapshot: null },
     })).resolves.toEqual({
       available: true,
-      kinds: [
-        'remote.ssh.bootstrapMachine.v1',
-        'relay.runtime.installOrUpdate.v1',
-        'relay.runtime.start.v1',
-        'relay.runtime.status.v1',
-        'relay.runtime.stop.v1',
-      ],
+      kinds: ['remote.ssh.bootstrapMachine.v1'],
       methods: ['start', 'poll', 'respond'],
     });
   });
@@ -88,7 +82,7 @@ describe('systemTasksCapability', () => {
       params: {
         spec: {
           protocolVersion: 1,
-          kind: 'relay.runtime.status.v1',
+          kind: 'cli.update.v1',
           params: {},
         },
       },
@@ -130,7 +124,7 @@ describe('systemTasksCapability', () => {
         params: {
           spec: {
             protocolVersion: 1,
-            kind: 'relay.runtime.status.v1',
+            kind: 'cli.update.v1',
             params: {},
           },
         },

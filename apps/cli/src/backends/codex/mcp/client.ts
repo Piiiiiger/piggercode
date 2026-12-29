@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { logger } from '@/ui/logger';
 import { buildProviderCliUnavailableMessage } from '@/runtime/managedTools/buildProviderCliUnavailableMessage';
 
+import { isolateCodexRuntimeAuthEnv } from '../connectedServices/isolateCodexRuntimeAuthEnv';
 import { getCodexMcpCommand, getCodexVersionInfo } from './version';
 
 export type CodexMcpClientSpawnMode = 'codex-cli' | 'mcp-server';
@@ -38,23 +39,11 @@ export function createCodexTransport(params: {
         return [mcpCommand];
     })();
 
-    const env = Object.keys(process.env).reduce((acc, key) => {
-        const value = process.env[key];
-        if (typeof value === 'string') acc[key] = value;
-        return acc;
-    }, {} as Record<string, string>);
-    for (const [key, value] of Object.entries(params.env ?? {})) {
-        if (typeof value === 'string') {
-            env[key] = value;
-            continue;
-        }
-        delete env[key];
-    }
-
+    const env = isolateCodexRuntimeAuthEnv(params.env ?? process.env);
     const transport = new StdioClientTransport({
         command: params.codexCommand,
         args: transportArgs,
-        env,
+        env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
     });
 
     const versionInfo = params.mode === 'mcp-server'

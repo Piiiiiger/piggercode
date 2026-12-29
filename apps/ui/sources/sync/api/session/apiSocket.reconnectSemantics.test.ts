@@ -468,46 +468,6 @@ describe('apiSocket reconnect semantics', () => {
         expect(onReconnected).not.toHaveBeenCalled();
     });
 
-    it('recreates the managed transport with the latest token after updateToken', async () => {
-        const createControllers: Array<ReturnType<typeof createTransportController>> = [];
-        transportFactory.createSyncSocketTransportSpy.mockImplementation((params: any) => {
-            const controller = createTransportController();
-            createControllers.push(controller);
-            transportFactory.lastController = controller;
-            return { socket: { onAny: vi.fn() }, transport: controller.transport, ...params };
-        });
-
-        const { apiSocket } = await import('./apiSocket');
-        const endpoint = 'https://server.example.test';
-        apiSocket.initialize({ endpoint, token: 'token-1' }, { getSessionEncryption: vi.fn(), getMachineEncryption: vi.fn() } as never);
-
-        emitReachability(endpoint, {
-            phase: 'online',
-            reason: null,
-            attempt: 1,
-            nextRetryAt: null,
-            lastConnectedAt: Date.now(),
-            lastDisconnectedAt: null,
-            lastErrorMessage: null,
-        });
-        await advanceUntil(() => transportFactory.createSyncSocketTransportSpy.mock.calls.length >= 1);
-        apiSocket.updateToken('token-2');
-        emitReachability(endpoint, {
-            phase: 'online',
-            reason: null,
-            attempt: 2,
-            nextRetryAt: null,
-            lastConnectedAt: Date.now(),
-            lastDisconnectedAt: Date.now(),
-            lastErrorMessage: null,
-        });
-        await advanceUntil(() => transportFactory.createSyncSocketTransportSpy.mock.calls.length >= 2);
-
-        expect(transportFactory.createSyncSocketTransportSpy).toHaveBeenCalledTimes(2);
-        const secondParams = transportFactory.createSyncSocketTransportSpy.mock.calls[1]?.[0] as { token?: string } | undefined;
-        expect(secondParams?.token).toBe('token-2');
-    });
-
     it('rejects session RPC as not_authenticated when reachability is auth_failed', async () => {
         const controller = createTransportController();
         const emitWithAck = vi.fn(async () => {

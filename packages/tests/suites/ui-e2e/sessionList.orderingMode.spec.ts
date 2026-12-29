@@ -22,6 +22,7 @@ import {
   buildSessionOrganizationImportRequestFromFolderSettings,
   importSessionOrganization,
 } from '../../src/testkit/uiE2e/sessionOrganization';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 
 const run = createRunDirs({ runLabel: 'ui-e2e-session-list-ordering-mode' });
@@ -181,6 +182,7 @@ test.describe('ui e2e: session list ordering mode', () => {
         experiments: true,
         featureToggles: { 'sessions.folders': true },
         sessionFolderViewModeV1: 'tree',
+        sessionListLayoutV1: 'list',
         sessionListActiveGroupingV1: 'project',
         sessionListInactiveGroupingV1: 'project',
         sessionListOrderingModeV1: 'custom',
@@ -250,9 +252,9 @@ test.describe('ui e2e: session list ordering mode', () => {
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 300_000);
     await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
-    await expect(page.getByTestId(`session-list-item-${oldestSessionId}`)).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(`session-list-item-${middleSessionId}`)).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(`session-list-item-${newestSessionId}`)).toHaveCount(1, { timeout: 120_000 });
+    for (const sessionId of [oldestSessionId, middleSessionId, newestSessionId]) {
+      await expect(sessionListRow(page, sessionId)).toHaveCount(1, { timeout: 120_000 });
+    }
 
     await expect(page.locator('[data-testid^="session-list-project-header:"]').first()).toHaveCount(1, { timeout: 120_000 });
 

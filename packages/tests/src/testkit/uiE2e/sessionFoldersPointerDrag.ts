@@ -33,8 +33,9 @@ async function scrollConnectedTestIdIntoView(
 }
 
 async function revealSessionReorderHandle(page: Page, sourceTestId: string): Promise<void> {
+  // The row's buttons, the handle among them, are drawn while the mouse is on the row.
   const sourceContainer = page.getByTestId(sourceTestId);
-  await sourceContainer.getByTestId('session-item-right-area').hover();
+  await sourceContainer.hover();
   await sourceContainer.getByTestId('session-item-reorder-handle').waitFor({ state: 'visible' });
 }
 
@@ -288,9 +289,7 @@ export type CapturedRect = Readonly<{
  * Geometry observed at the held mid-drag pointer position, just before the
  * drop is committed.
  *
- * This is the evidence vehicle for the drag-geometry refactor's headline fixes
- * (`.project/plans/session-list-drag-geometry-performance-unification.md`
- * sections 1.4, 8): the single viewport-level drop overlay must render its
+ * The single viewport-level drop overlay must render its
  * indicator at the pointer's target row — NOT offset by several rows — even
  * after the list has been scrolled.
  */
@@ -572,7 +571,7 @@ export type LongTaskSummary = Readonly<{
  * Drives a session drag while a `PerformanceObserver` records `longtask`
  * entries on the main thread, returning a coarse long-task summary.
  *
- * This is the optional, intentionally forgiving perf probe from Phase 7: it
+ * This is the optional, intentionally forgiving performance probe: it
  * exists to catch a *catastrophic* main-thread regression (the pre-fix drag
  * measured ~1742 ms of blocking across 14 long tasks). Precise FPS / frame
  * timing belongs in manual QA — CI thresholds here must stay generous so the

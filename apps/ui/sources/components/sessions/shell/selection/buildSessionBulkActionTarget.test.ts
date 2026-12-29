@@ -69,7 +69,6 @@ function createSettings(params: Readonly<{
         hideInactiveSessions: false,
         showServerBadge: false,
         showPinnedServerBadge: false,
-        agentActivityCountEnabled: false,
         tagsEnabled: false,
         sessionTagsByKey: {},
         allKnownTags: [],

@@ -4,11 +4,12 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import chalk from 'chalk';
-import { createStepPrinter, definitionList, sectionTitle, warn } from '@piggercode/cli-common/output';
+import { createStepPrinter, definitionList, ok, sectionTitle, warn } from '@piggercode/cli-common/output';
 
 import { wantsJson, printJsonEnvelope } from '@/cli/output/jsonEnvelope';
 import { configuration, reloadConfiguration } from '@/configuration';
 import { isInteractiveTerminal, promptInput } from '@/terminal/prompts/promptInput';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { listCurrentMachineNetworkAddressCandidates } from '@/server/reachability/currentMachineReachableServerUrlCandidates';
 import { buildServerUrlReachabilityHintLines } from '@/server/reachability/serverUrlReachabilityHint';
 import { getActiveServerProfile, upsertServerProfileByUrl, type ServerProfile } from '@/server/serverProfiles';
@@ -19,12 +20,11 @@ import {
   resolveManagedCliReleaseChannelSync,
   resolveRelayRuntimeDefaults,
 } from '@piggercode/cli-common/firstPartyRuntime';
-import { createRelayHostEngine } from '@piggercode/cli-common/relayHost';
+import { createRelayHostEngine, type RelayHostInstallResult } from '@piggercode/cli-common/relayHost';
 import {
   installRemoteFirstPartyComponent,
   normalizeRemoteReleaseArch,
   normalizeRemoteReleaseOs,
-  type RelayRuntimeStatusSnapshot,
   type RelayRuntimeTaskParams,
   type SystemTaskSshConnectionConfig,
 } from '@piggercode/cli-common/systemTasks';
@@ -44,20 +44,6 @@ import {
   offerAndPublishRelayOnTailnet,
   shouldProbeTailscaleForServeOffer,
 } from './hostTailscaleServe';
-
-type RelayHostStatusJson = Readonly<{
-  installed: boolean;
-  version: string | null;
-  service: RelayRuntimeStatusSnapshot['service'];
-  relayUrl: string | null;
-  healthy: boolean | null;
-  warnings?: readonly string[];
-}>;
-
-type RelayHostInstallJson = Readonly<{
-  relayUrl: string;
-  mode: 'user' | 'system';
-}>;
 
 function normalizeRelayUrlForComparison(raw: string): string {
   const value = String(raw ?? '').trim();
@@ -138,6 +124,16 @@ function resolveInstalledRelayProfileTarget(params: Readonly<{
     serverUrl: relayUrl,
     webappUrl: defaultWebappUrlFromServerUrl(relayUrl),
   };
+}
+
+/**
+ * Whether this computer was pointed at another relay than the one with these addresses. The built-in profile
+ * without an address is what a computer has before anyone chose a relay.
+ */
+function usesAnotherRelay(active: ServerProfile | null, relayUrls: readonly string[]): active is ServerProfile {
+  if (!active || isUnsetRelayUrl(active.serverUrl)) return false;
+  return ![configuration.apiServerUrl, active.serverUrl, active.localServerUrl ?? '']
+    .some((inUse) => relayUrls.some((relayUrl) => relayUrlsMatch(inUse, relayUrl)));
 }
 
 /**
@@ -541,7 +537,7 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
   const json = wantsJson(args);
   const op = String(args[0] ?? '').trim();
   if (!op) {
-    throw new Error('Usage: piggercode relay host <install|status|start|stop|restart|uninstall> [--ssh <user@host>] [--mode user|system] [--channel stable|preview|dev] [--env KEY=VALUE]... [--server-binary <path>] [--lan | --expose | --host <ip>] [--preserve-active-server] [--yes] [--json]');
+    throw new Error('Usage: piggercode relay host <install|status|start|stop|restart|uninstall> [--ssh <user@host>] [--mode user|system] [--channel stable|preview|dev] [--env KEY=VALUE]... [--server-binary <path>] [--lan | --expose | --host <ip>] [--use | --preserve-active-server] [--yes] [--json]');
   }
 
   let rest = args.slice(1);
@@ -567,6 +563,8 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
   rest = trustedHostKey.rest;
   const port = takeFlagValue(rest, '--port');
   rest = port.rest;
+  const useFlag = takeFlag(rest, '--use');
+  rest = useFlag.rest;
   const preserveActiveServerFlag = takeFlag(rest, '--preserve-active-server');
   rest = preserveActiveServerFlag.rest;
   const lanFlag = takeFlag(rest, '--lan');
@@ -593,6 +591,12 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
   }
   if (bindFlagCount > 0 && op !== 'install') {
     throw createInvalidArgumentsError('--lan, --expose, and --host can only be used with the install subcommand.');
+  }
+  if (useFlag.present && (op !== 'install' || sshFlag.value)) {
+    throw createInvalidArgumentsError('--use can only be used with a local install. For a relay on another computer run `piggercode server add --server-url <address> --use`.');
+  }
+  if (useFlag.present && preserveActiveServerFlag.present) {
+    throw createInvalidArgumentsError('--use and --preserve-active-server are mutually exclusive.');
   }
 
   const channel = normalizeChannel(channelFlag.value);
@@ -694,6 +698,7 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
         homeDir: homedir(),
       }).dataDir;
     const relayDataDirExistedBeforeInstall = localRelayDataDir ? existsSync(localRelayDataDir) : true;
+    const relayBeforeInstall = ssh ? null : await localEngine.readStatus(taskParams);
 
     let bindHost: string | null = null;
     if (exposeFlag.present || hostFlag.value?.trim() === '0.0.0.0') {
@@ -855,10 +860,16 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
         })();
 
     const activeProfileBeforeInstall = await getActiveServerProfile().catch(() => null);
-    const payload: RelayHostInstallJson = await result;
+    const payload: RelayHostInstallResult = await result;
+    const printInstalledEnvelope = async () => {
+      await printJsonEnvelope({ ok: true, kind: 'relay_host_install', data: payload });
+    };
 
     if (!json) {
       console.log(chalk.gray(`  ${payload.relayUrl}`));
+      if (payload.afterLogout) {
+        console.log(`  ${(payload.afterLogout.ok ? ok : warn)(payload.afterLogout.message)}`);
+      }
       if (localRelayDataDir && !relayDataDirExistedBeforeInstall) {
         console.log('');
         console.log(`  ${warn('This relay generated a master secret in')}`);
@@ -869,7 +880,7 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
       }
 
       // A relay bound past loopback is reachable by whoever shares that network,
-      // and anonymous signup is on by default. Say so once, here, where the bind
+      // and the first to sign up owns it. Say so once, here, where the bind
       // was just chosen. Information only: no prompt, no policy, no changed env.
       // Read from the emitted env rather than `bindHost` so `--env
       // PIGGERCODE_SERVER_HOST=...` — the other way to move this bind — is not a
@@ -886,6 +897,32 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
       }
     }
 
+    // Installing again updates the relay; that says nothing about which one this computer uses. So a computer
+    // that was pointed at another relay (or at this one by an address of its own, such as a reverse proxy's)
+    // stays there. The relay's earlier address counts as well: one that moves to another port takes its own
+    // computer along. A relay on another computer reported the address it has there, which leads nowhere here.
+    const keptConnection = ssh
+      ? [
+          'This computer keeps its connection. To use that relay from here, run',
+          '`piggercode server add --server-url <address> --use`.',
+        ]
+      : !useFlag.present
+        && relayBeforeInstall?.installed
+        && usesAnotherRelay(activeProfileBeforeInstall, [relayBeforeInstall.baseUrl, payload.relayUrl])
+        ? [
+            `This computer keeps using ${activeProfileBeforeInstall.serverUrl}.`,
+            'To use this relay instead, run `piggercode relay host install --use`.',
+          ]
+        : null;
+    if (keptConnection) {
+      if (json) {
+        await printInstalledEnvelope();
+      } else {
+        for (const line of keptConnection) console.log(chalk.gray(`  ${line}`));
+      }
+      return;
+    }
+
     // The bind URL is what the relay listens on, not what a phone can reach.
     // Settle that here, before the profile is written, so `piggercode auth login`
     // binds the account to an address the user's other devices can actually
@@ -897,7 +934,7 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
       activeProfileBeforeInstall,
     });
     const shouldResolveReachableUrl =
-      !json && !ssh && relayUrlsMatch(configuredProfile.serverUrl, payload.relayUrl);
+      !json && relayUrlsMatch(configuredProfile.serverUrl, payload.relayUrl);
 
     // Publishing on the tailnet has to happen before candidates are collected:
     // the Serve URL is what makes a loopback relay reachable, and the collector
@@ -980,11 +1017,7 @@ export async function runRelayHostSubcommand(args: string[]): Promise<void> {
     reloadConfiguration();
 
     if (json) {
-      await printJsonEnvelope({
-        ok: true,
-        kind: 'relay_host_install',
-        data: payload,
-      });
+      await printInstalledEnvelope();
       return;
     }
 

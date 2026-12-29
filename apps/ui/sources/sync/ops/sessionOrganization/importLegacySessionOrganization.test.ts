@@ -29,7 +29,7 @@ describe('importLegacySessionOrganization op', () => {
         apiMocks.importLegacySessionOrganization.mockReset();
         apiMocks.setSessionTagAssignments.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('imports the legacy batch with tag assignments atomically and refreshes organization state', async () => {

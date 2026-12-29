@@ -30,8 +30,6 @@ export const KNOWN_CODEX_ROLLOUT_TOOL_NAMES = [
     'apply_patch',
 ] as const;
 
-export type KnownCodexRolloutToolName = (typeof KNOWN_CODEX_ROLLOUT_TOOL_NAMES)[number];
-
 export function canonicalizeCodexRolloutToolName(name: string): {
     canonicalToolName: string;
     visibility: CodexRolloutToolVisibility;

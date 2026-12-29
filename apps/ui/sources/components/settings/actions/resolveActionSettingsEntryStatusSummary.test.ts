@@ -15,14 +15,14 @@ function target(
 }
 
 describe('resolveActionSettingsEntryStatusSummary', () => {
-    it('counts allowed, ask-first, off, and unavailable target states from one action entry', () => {
+    it('counts allowed, ask-first and off targets of one action entry and leaves out unavailable ones', () => {
         const settings = normalizeActionsSettings({
             v: 1,
             actions: {
                 'review.start': {
                     enabledPlacements: [],
-                    disabledPlacements: ['command_palette'],
-                    disabledSurfaces: [],
+                    disabledPlacements: [],
+                    disabledSurfaces: ['session_agent'],
                     approvalRequiredSurfaces: ['cli'],
                 },
             },
@@ -33,23 +33,21 @@ describe('resolveActionSettingsEntryStatusSummary', () => {
             actionId: 'review.start',
             targets: [
                 target('cli'),
-                target('command_palette'),
+                target('session_agent'),
                 target('mcp', 'unavailable'),
             ],
         })).toEqual({
             allowedCount: 0,
             askFirstCount: 1,
             offCount: 1,
-            unavailableCount: 1,
         });
     });
 
-    it('omits unavailable targets from the user-facing compact status by default', () => {
+    it('lists only the states that occur', () => {
         expect(listActionSettingsEntryStatusParts({
             allowedCount: 1,
             askFirstCount: 0,
             offCount: 1,
-            unavailableCount: 6,
         }).map((part) => part.key)).toEqual(['allowedCount', 'offCount']);
     });
 });

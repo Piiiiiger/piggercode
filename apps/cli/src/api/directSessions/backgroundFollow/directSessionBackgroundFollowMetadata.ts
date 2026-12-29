@@ -109,16 +109,6 @@ export function updateMetadataWithDirectSessionObservedProgress(
   };
 }
 
-export function updateMetadataWithDirectSessionBackgroundFollow(
-  metadata: Metadata,
-  params: Readonly<{
-    observedProgress?: DirectSessionObservedProgress | null;
-    lastKnownActivityAtMs?: number | null;
-  }>,
-): Metadata {
-  return updateMetadataWithDirectSessionObservedProgress(metadata, params);
-}
-
 export async function updateSessionMetadataWithDirectSessionFollowPolicy(params: Readonly<{
   token: string;
   credentials: Credentials;
@@ -167,20 +157,4 @@ export async function updateSessionMetadataWithObservedDirectSessionProgress(par
       lastKnownActivityAtMs: params.lastKnownActivityAtMs ?? null,
     }),
   });
-}
-
-export async function updateSessionMetadataWithDirectSessionBackgroundFollow(params: Readonly<{
-  token: string;
-  credentials: Credentials;
-  sessionId: string;
-  rawSession: Readonly<{
-    metadata: string;
-    metadataVersion: number;
-    encryptionMode?: unknown;
-    dataEncryptionKey?: unknown;
-  }>;
-  observedProgress?: DirectSessionObservedProgress | null;
-  lastKnownActivityAtMs?: number | null;
-}>): Promise<void> {
-  await updateSessionMetadataWithObservedDirectSessionProgress(params);
 }

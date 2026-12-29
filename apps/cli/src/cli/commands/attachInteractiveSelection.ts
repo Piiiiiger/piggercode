@@ -1,6 +1,5 @@
 import { getAgentLocalControlCapabilityForSession, type AgentId } from '@piggercode/agents';
 import { compareMachineHosts } from '@piggercode/protocol';
-import type { AccountSettings } from '@piggercode/protocol';
 
 import { getProviderAttachOps } from '@/backends/catalog';
 import { configuration } from '@/configuration';
@@ -15,10 +14,6 @@ import {
   type AttachIneligibilityCategory,
   type AttachIneligibilityExplanation,
 } from '@/session/attach/explainAttachIneligibility';
-import {
-  resolveEffectiveSessionTmuxFromAccountSettings,
-  type EffectiveSessionTmuxResolution,
-} from '@/session/attach/resolveEffectiveSessionTmuxFromAccountSettings';
 import type { fetchSessionsPage, RawSessionListRow } from '@/session/transport/http/sessionsHttp';
 import type { TerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
 import type { SessionActionSelectorRow } from '@/ui/ink/SessionActionSelector';
@@ -41,12 +36,6 @@ export type AttachSelectionFooterHint = Readonly<{
   dominantCategory: AttachIneligibilityCategory | null;
   attachableCount: number;
   ineligibleCount: number;
-  /**
-   * The effective "spawn sessions in tmux" preference for the current
-   * machine, mirroring the UI's `resolveTerminalSpawnOptions` resolver.
-   * `null` when account settings could not be loaded.
-   */
-  effectiveSessionTmux: EffectiveSessionTmuxResolution | null;
 }>;
 
 export type AttachSelectionModel = Readonly<{
@@ -112,7 +101,6 @@ export async function buildAttachSelectionModel(params: Readonly<{
   fetchSessionsPageFn: FetchSessionsPageFn;
   readTerminalAttachmentInfoFn: ReadTerminalAttachmentInfoFn;
   isTmuxAvailableFn: IsTmuxAvailableFn;
-  accountSettings: AccountSettings | null;
 }>): Promise<AttachSelectionModel> {
   const page = await params.fetchSessionsPageFn({
     token: params.credentials.token,
@@ -233,10 +221,6 @@ export async function buildAttachSelectionModelFromSessions(params: Readonly<
     dominantCategory: resolveDominantAttachIneligibilityCategory(ineligibilityExplanations),
     attachableCount: rows.filter((row) => !row.disabled).length,
     ineligibleCount: ineligibilityExplanations.length,
-    effectiveSessionTmux: resolveEffectiveSessionTmuxFromAccountSettings({
-      accountSettings: params.accountSettings,
-      currentMachineId: params.currentMachineId,
-    }),
   };
 
   return {
@@ -266,25 +250,18 @@ export async function buildAttachSelectionModelFromSessions(params: Readonly<
 export function formatAttachIneligibilityFooter(hint: AttachSelectionFooterHint): string | null {
   if (hint.ineligibleCount === 0) return null;
 
-  const tmux = hint.effectiveSessionTmux;
   const ineligible = hint.ineligibleCount;
   const sessionWord = ineligible === 1 ? 'session' : 'sessions';
   const beVerb = ineligible === 1 ? 'is' : 'are';
 
   switch (hint.dominantCategory) {
     case 'started_outside_tmux': {
-      if (tmux && !tmux.useTmux) {
-        const scope = tmux.source === 'machine-override'
-          ? 'on this computer'
-          : '';
-        return `${ineligible} ${sessionWord} on this machine were started outside tmux and can't be attached. `
-          + `Enable “Spawn Sessions in Tmux”${scope ? ` ${scope}` : ''} in the PiggerCode app → Session Settings, then start a new session.`;
-      }
-      return `${ineligible} ${sessionWord} on this machine were started before "Spawn Sessions in Tmux" was enabled. `
-        + `New sessions you start now will be attachable.`;
+      const them = ineligible === 1 ? 'it' : 'them';
+      return `${ineligible} ${sessionWord} on this machine ${ineligible === 1 ? 'was' : 'were'} started outside tmux by an earlier version and can't be attached. `
+        + `Stop ${them} with \`piggercode session stop <session-id>\`, then reopen ${them} with \`piggercode resume <session-id>\`.`;
     }
     case 'tmux_unavailable':
-      return `tmux isn't installed on this computer. Install tmux (e.g. \`brew install tmux\` on macOS) to make codex/claude sessions attachable.`;
+      return `tmux isn't installed on this computer, and sessions need it. Install tmux (e.g. \`brew install tmux\` on macOS), then try again.`;
     case 'windows_hidden':
       return `${ineligible} hidden Windows ${sessionWord} can't be attached after start. `
         + `Restart ${ineligible === 1 ? 'it' : 'them'} with a visible terminal if you need to attach later.`;
@@ -295,7 +272,7 @@ export function formatAttachIneligibilityFooter(hint: AttachSelectionFooterHint)
       return `${ineligible} ${sessionWord} ${beVerb} running on other machines. Use \`piggercode session list --active\` to see all running sessions.`;
     case 'no_local_state':
       return `${ineligible} ${sessionWord} ${beVerb} running but ${ineligible === 1 ? 'its' : 'their'} local attachment state isn't visible. `
-        + `Try \`piggercode daemon start\` and re-run, or attach from the original terminal.`;
+        + `Try \`piggercode service start\` and re-run, or attach from the original terminal.`;
     case 'archived_or_inactive':
       return `${ineligible} ${sessionWord} ${beVerb} no longer active. Use \`piggercode resume\` to revive a stopped session.`;
     case 'metadata_unreadable':

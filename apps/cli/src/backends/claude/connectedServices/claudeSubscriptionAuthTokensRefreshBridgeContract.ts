@@ -42,9 +42,3 @@ export const ClaudeSubscriptionAuthTokensRefreshResponseSchema = z.object({
 
 export type ClaudeSubscriptionAuthTokensRefreshResponse =
   z.infer<typeof ClaudeSubscriptionAuthTokensRefreshResponseSchema>;
-
-export function resolveClaudeSubscriptionAuthTokensRefreshProfileId(
-  selection: ClaudeSubscriptionAuthTokensRefreshSelection,
-): string {
-  return selection.kind === 'group' ? selection.activeProfileId : selection.profileId;
-}

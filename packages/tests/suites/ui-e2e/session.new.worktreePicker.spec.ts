@@ -1,51 +1,7 @@
 /**
- * Phase 5.7 — Worktree picker UI e2e smoke (agent-input-selection-list-popover-unification).
- *
- * SCOPE (smoke-only): this spec verifies the browser-level wiring that the
- * migrated worktree picker continues to mount the SelectionList popover from
- * the agent-input checkout chip and exposes the quick-actions root step. The
- * actual assertions in the test body (see :138-146) are:
- *
- *   - A real pointer click on the new-session checkout chip
- *     (`new-session-checkout-chip`) keeps `/new` mounted, preserves the
- *     composer draft, and renders the shared
- *     `agent-input-selection-list-popover` shell.
- *   - The root step `worktree-root` exposes the quick-actions options
- *     `current_path` and `create_git_worktree` via the option testID scheme
- *     `selection-list:worktree-root:option:<id>`.
- *
- * FR4-17.3 normalization 2026-05-12: this header previously also claimed
- * coverage for the create step drill-down, existing-worktree status/age
- * accessory testIDs (`worktree-row-age:<path>`, `worktree-row-status:<path>`),
- * and branch reuse pills (`worktree-branch-reuse:<branch>`). The test body
- * does NOT assert any of those today — adding the missing Playwright
- * assertions requires provisioning a real multi-worktree git repo with SCM
- * enrichment in the test stack, which is deferred to the deep-journey e2e
- * tracked as RV-6 child task T1 (plan §Phase 5.7) and T2 (plan §Phase 7.4).
- *
- * The status pill variant resolution, age text formatting, reuse vs create
- * routing, search filtering, back navigation, and drill-down semantics are
- * exercised by deterministic vitest suites (these own the contract; this
- * spec only proves the browser-level mount + root step renders):
- *
- *   - `apps/ui/sources/components/sessions/new/hooks/screenModel/buildWorktreeSelectionListSteps.test.tsx`
- *     (status pill variant, reuse vs create routing, branch row construction).
- *   - `apps/ui/sources/components/ui/selectionList/__tests__/SelectionList.test.tsx`
- *     (back navigation, search filtering, dynamic section state).
- *   - `apps/ui/sources/components/ui/selectionList/__tests__/SelectionList.dynamicSectionState.test.tsx`
- *     (loading/error/empty states for dynamic branch sections).
- *
- * The vitest path is preferred for those domain transformations because (1)
- * the unit tests can drive the snapshot deterministically without
- * provisioning a real remote git repo with multiple worktrees, (2) Playwright
- * keyboard simulation against a real `repoScmBranchService` RPC is slow and
- * adds little additional signal over the unit tests, (3) the browser-level
- * keyboard handling (Tab focus management, reduced-motion, ghost width
- * measurement) is owned by `SelectionListInputController` and tested there.
- *
- * Anything that requires a real session draft + machine + popover anchor
- * (the popover wiring, the chip → popover → SelectionList composition, the
- * testID contract surface) is what this e2e spec is for.
+ * The worktree picker in a real browser: a click on the checkout chip opens the shared selection list with its quick
+ * actions and keeps the text of the first message. Creating a worktree, the list of existing ones, search and going back
+ * are covered by `buildWorktreeSelectionListSteps.test.tsx` and the tests of `SelectionList` in the app.
  */
 
 import { test, expect, type Page } from '@playwright/test';
@@ -90,7 +46,7 @@ async function selectGitWorkingDirectory(params: Readonly<{
         .toBe(1);
 }
 
-test.describe('ui e2e: /new worktree picker (Phase 5 SelectionList migration)', () => {
+test.describe('ui e2e: /new worktree picker', () => {
     test.describe.configure({ mode: 'serial' });
 
     const suiteDir = run.testDir('new-session-worktree-picker-suite');

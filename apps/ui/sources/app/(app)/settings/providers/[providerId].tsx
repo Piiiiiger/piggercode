@@ -6,21 +6,16 @@ import { useUnistyles } from 'react-native-unistyles';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
-import { AppPaneScopeHost } from '@/components/appShell/panes/AppPaneScopeHost';
-import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import { Switch } from '@/components/ui/forms/Switch';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
-import { BadgeGrid, type BadgeGridItem } from '@/components/ui/layout/BadgeGrid';
 import { useAllMachines, useMachineListByServerId, useSettings } from '@/sync/domains/state/storage';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import { useApplySettings } from '@/sync/store/settingsWriters';
 import { isAgentId, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { getProviderSettingsPlugin } from '@/agents/providers/registry/providerSettingsRegistry';
-import { getProviderLocalAuthPlugin } from '@/agents/providers/registry/providerLocalAuthRegistry';
 import type { ProviderSettingFieldDef } from '@/agents/providers/shared/providerSettingsPlugin';
-import type { ProviderLocalAuthLaunch } from '@/agents/providers/shared/providerLocalAuthPlugin';
 import { t } from '@/text';
 import {
     buildBackendTargetKey,
@@ -29,25 +24,14 @@ import {
     buildConnectedServicesDefaultAuthSettingsPatch,
     type ConnectedServicesProviderStateSharingSettingsV1,
 } from '@piggercode/protocol';
-import { getAgentSessionModeDescriptor, getAgentStaticModels, getProviderCliRuntimeSpec, isAgentAuthProbeSafeForBackgroundChecks } from '@piggercode/agents';
-import {
-    buildCatalogModelList,
-    classifySessionModeDescriptor,
-    describeResumeSupportKind,
-} from '@/agents/catalog/providerDetailsInfo';
+import { getAgentStaticModels, getProviderCliRuntimeSpec } from '@piggercode/agents';
+import { buildCatalogModelList } from '@/agents/catalog/providerDetailsInfo';
 import { useCLIDetection } from '@/hooks/auth/useCLIDetection';
 import { useCapabilityInstallability } from '@/hooks/machine/useCapabilityInstallability';
 import { ProviderCliInstallItem } from '@/components/settings/providers/ProviderCliInstallItem';
 import { buildAgentCliCapabilityId } from '@/capabilities/agentCliCapabilityId';
 import { getPermissionModeLabelForAgentType, getPermissionModeOptionsForAgentType } from '@/sync/domains/permissions/permissionModeOptions';
 import type { PermissionMode } from '@/sync/domains/permissions/permissionTypes';
-import { ProviderAuthenticationCard } from '@/components/settings/providers/authentication/ProviderAuthenticationCard';
-import { ProviderAuthenticationTerminalPane } from '@/components/settings/providers/authentication/ProviderAuthenticationTerminalPane';
-import { ProviderAuthenticationLinkLogin } from '@/components/settings/providers/authentication/ProviderAuthenticationLinkLogin';
-import { scheduleProviderAuthenticationRefreshes } from '@/components/settings/providers/authentication/scheduleProviderAuthenticationRefreshes';
-import { useProviderAuthenticationState } from '@/components/settings/providers/authentication/useProviderAuthenticationState';
-import { resolveEffectiveConfiguredRuntimeControlSurface } from '@/sync/domains/session/control/effectiveRuntimeControlSurface';
-import { buildProviderSettingsFieldPatch, readProviderSettingsFieldValue } from '@/components/settings/providers/providerSettingsFieldBinding';
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useProfile } from '@/sync/store/hooks';
@@ -66,8 +50,6 @@ import {
     readConnectedServiceProfileKindFromServices,
     resolveConnectedServiceProfileActionRoute,
 } from '@/sync/domains/connectedServices/resolveConnectedServiceProfileActionRoute';
-
-const PROVIDER_AUTH_TERMINAL_TAB_ID = 'provider-auth-terminal';
 
 function resolveActiveServerMachineIds(params: Readonly<{
     capabilityServerId: string | null;
@@ -123,32 +105,20 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
     providerId: AgentId;
     core: ProviderSettingsCore;
     plugin: ReturnType<typeof getProviderSettingsPlugin>;
-    authPlugin: ReturnType<typeof getProviderLocalAuthPlugin>;
 }>) {
     const { theme } = useUnistyles();
     const supportsDesktopControls = isTauriDesktop();
-    const { providerId, core, plugin, authPlugin } = props;
+    const { providerId, core, plugin } = props;
     const settings = useSettings();
     const profile = useProfile();
     const router = useRouter();
     const connectedServicesEnabled = useFeatureEnabled('connectedServices');
     const accountGroupsEnabled = useFeatureEnabled('connectedServices.accountGroups');
-    const paneScopeId = React.useMemo(
-        () => `settings:provider:${providerId}`,
-        [providerId],
-    );
-    const pane = useAppPaneScope(paneScopeId);
     const applySettings = useApplySettings();
 
     const popoverBoundaryRef = React.useRef<any>(null);
     const [openMenu, setOpenMenu] = React.useState<null | string>(null);
-    const [localInputs, setLocalInputs] = React.useState<Record<string, string>>({});
 
-    const setSetting = React.useCallback((key: string, value: unknown) => {
-        applySettings({ [key]: value } as Partial<typeof settings>);
-    }, [applySettings]);
-
-    const sessionModeDescriptor = getAgentSessionModeDescriptor(providerId);
     const providerCliRuntimeSpec = getProviderCliRuntimeSpec(providerId);
     const providerTargetKey = buildBackendTargetKey({ kind: 'builtInAgent', agentId: providerId });
     const backendEnabledByTargetKey = settings.backendEnabledByTargetKey;
@@ -210,37 +180,6 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
         });
     };
 
-    const effectiveRuntimeControlSurface = React.useMemo(
-        () => resolveEffectiveConfiguredRuntimeControlSurface({
-            agentId: providerId,
-            accountSettings: settings as Record<string, unknown>,
-        }),
-        [providerId, settings],
-    );
-    const runtimeVendorResumeSupport = effectiveRuntimeControlSurface.resume.vendorResume;
-    const resumeSupportKind = describeResumeSupportKind({
-        supportsVendorResume: runtimeVendorResumeSupport === 'supported' || runtimeVendorResumeSupport === 'experimental',
-        experimental: runtimeVendorResumeSupport === 'experimental',
-    });
-    const resumeSupport = {
-        supported: t('settingsProviders.resumeSupportSupported'),
-        supportedExperimental: t('settingsProviders.resumeSupportSupportedExperimental'),
-        notSupported: t('settingsProviders.resumeSupportNotSupported'),
-    }[resumeSupportKind];
-    const { sessionModeKind, runtimeSwitchKind } = classifySessionModeDescriptor(sessionModeDescriptor);
-    const sessionModeSupport = {
-        none: t('settingsProviders.sessionModeNone'),
-        acpPolicyPresets: t('settingsProviders.sessionModeAcpPolicyPresets'),
-        acpAgentModes: t('settingsProviders.sessionModeAcpAgentModes'),
-        staticAgentModes: t('settingsProviders.sessionModeStaticAgentModes'),
-    }[sessionModeKind];
-    const runtimeSwitchSupport = {
-        none: t('settingsProviders.runtimeSwitchNone'),
-        metadataGating: t('settingsProviders.runtimeSwitchMetadataGating'),
-        acpSetSessionMode: t('settingsProviders.runtimeSwitchAcpSetSessionMode'),
-        acpConfigOption: t('settingsProviders.runtimeSwitchSessionModeApi'),
-        providerNative: t('settingsProviders.runtimeSwitchProviderNative'),
-    }[runtimeSwitchKind];
     const catalogModelList = buildCatalogModelList({
         defaultMode: core.model.defaultMode,
         allowedModes: core.model.allowedModes,
@@ -253,29 +192,12 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
     const dynamicProbe = core.model.dynamicProbe === 'static-only'
         ? t('settingsProviders.dynamicModelProbeStaticOnly')
         : t('settingsProviders.dynamicModelProbeAuto');
-    const nonAcpApplyScope = core.model.nonAcpApplyScope === 'spawn_only'
-        ? t('settingsProviders.nonAcpApplyScopeSpawnOnly')
-        : t('settingsProviders.nonAcpApplyScopeNextPrompt');
-    const acpApplyBehavior = core.model.acpApplyBehavior === 'set_model'
-        ? t('settingsProviders.acpApplyBehaviorSetModel')
-        : core.model.acpApplyBehavior === 'restart_session'
-            ? t('settingsProviders.acpApplyBehaviorRestartSession')
-            : t('settingsProviders.notAvailable');
-    const installInfo = core.cli.installBanner.installKind === 'command'
-        ? (core.cli.installBanner.installCommand ?? t('settingsProviders.installInfoSeeSetupGuide'))
-        : t('settingsProviders.installInfoUseProviderCliInstaller');
+    const installInfo = t('settingsProviders.installInfoUseProviderCliInstaller');
 
     const machines = useAllMachines();
     const machineListByServerId = useMachineListByServerId();
     type MachineRecord = (typeof machines)[number];
     const activeServerSnapshot = useActiveServerSnapshot();
-    const activeServerId = React.useMemo(
-        () => {
-            const value = activeServerSnapshot.serverId;
-            return typeof value === 'string' && value.trim().length > 0 ? value : null;
-        },
-        [activeServerSnapshot.serverId],
-    );
     const capabilityServerId = React.useMemo(
         () => String(activeServerSnapshot.serverId ?? '').trim() || null,
         [activeServerSnapshot.serverId],
@@ -309,10 +231,6 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
         setSelectedMachineId(defaultMachineId);
     }, [activeServerMachineIds, defaultMachineId, selectedMachineId, setSelectedMachineId]);
     const primaryMachine = machines.find((m) => m.id === selectedMachineId) ?? null;
-    const automaticLoginStatusAgentIds = React.useMemo(
-        () => (isAgentAuthProbeSafeForBackgroundChecks(providerId) ? [providerId] : []),
-        [providerId],
-    );
     const machineItems = React.useMemo((): DropdownMenuItem[] => {
         return activeServerMachines.map((machine: MachineRecord) => ({
             id: machine.id,
@@ -324,27 +242,8 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
     const cliAvailability = useCLIDetection(primaryMachine?.id ?? null, {
         autoDetect: true,
         agentIds: [providerId],
-        includeLoginStatus: true,
-        includeLoginStatusForAgentIds: automaticLoginStatusAgentIds,
         serverId: capabilityServerId,
     });
-    const providerAuthentication = useProviderAuthenticationState({
-        providerId,
-        cliAvailability,
-        authPlugin,
-        desktopControls: supportsDesktopControls,
-        primaryMachine,
-    });
-    const [selectedAuthLaunchKind, setSelectedAuthLaunchKind] = React.useState<ProviderLocalAuthLaunch['kind'] | null>(null);
-    const selectedAuthLaunch = providerAuthentication.authLaunches.find((launch) => launch.kind === selectedAuthLaunchKind) ?? null;
-    const selectedAuthLaunchSurface = selectedAuthLaunchKind === 'primary'
-        ? providerAuthentication.primaryLaunchSurface
-        : selectedAuthLaunchKind === 'device_code'
-            ? providerAuthentication.deviceCodeLaunchSurface
-            : null;
-    const linkLoginOpen = selectedAuthLaunch !== null && selectedAuthLaunchSurface === 'link';
-    /** A new number starts the link login over (a new link). */
-    const [linkLoginAttempt, setLinkLoginAttempt] = React.useState(0);
     const providerCliAvailable = cliAvailability.available[providerId];
     const providerCliManagedInstalled = cliAvailability.resolutionSource[providerId] === 'managed';
     const providerCliCapabilityId = buildAgentCliCapabilityId(providerId);
@@ -384,94 +283,19 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
             ? theme.colors.state.danger.foreground
             : theme.colors.text.secondary;
 
-    const capabilityBadges: BadgeGridItem[] = [
-        {
-            id: 'resume',
-            label: t('settingsProviders.resumeSupportTitle'),
-            status: resumeSupportKind === 'supported' || resumeSupportKind === 'supportedExperimental' ? 'positive' : resumeSupportKind === 'notSupported' ? 'negative' : 'neutral',
-            detail: resumeSupport,
-        },
-        {
-            id: 'sessionMode',
-            label: t('settingsProviders.sessionModeSupportTitle'),
-            status: sessionModeKind !== 'none' ? 'positive' : 'negative',
-            detail: sessionModeSupport,
-        },
-        {
-            id: 'runtimeSwitch',
-            label: t('settingsProviders.runtimeModeSwitchingTitle'),
-            status: runtimeSwitchKind !== 'none' ? 'positive' : 'negative',
-            detail: runtimeSwitchSupport,
-        },
-        {
-            id: 'localControl',
-            label: t('settingsProviders.localControlTitle'),
-            status: effectiveRuntimeControlSurface.localControl?.supported === true ? 'positive' : 'negative',
-            detail: effectiveRuntimeControlSurface.localControl?.supported === true ? t('settingsProviders.supported') : t('settingsProviders.notSupported'),
-        },
-    ];
-    const authTerminalOpen =
-        pane.scopeState?.bottom?.isOpen === true
-        && pane.scopeState?.bottom?.activeTabId === PROVIDER_AUTH_TERMINAL_TAB_ID;
-    const cancelPendingAuthRefreshesRef = React.useRef<(() => void) | null>(null);
-    const triggerProviderAuthRefreshes = React.useCallback(() => {
-        cancelPendingAuthRefreshesRef.current?.();
-        cancelPendingAuthRefreshesRef.current = scheduleProviderAuthenticationRefreshes({
-            refresh: () => {
-                cliAvailability.refresh({
-                    bypassCache: true,
-                    includeLoginStatusForAgentIds: [providerId],
-                });
-            },
-        });
-    }, [cliAvailability, providerId]);
-    const closeProviderAuthTerminal = React.useCallback(() => {
-        setSelectedAuthLaunchKind(null);
-        pane.closeBottom();
-        triggerProviderAuthRefreshes();
-    }, [pane, triggerProviderAuthRefreshes]);
-    const handleProviderAuthTerminalExit = React.useCallback(() => {
-        closeProviderAuthTerminal();
-    }, [closeProviderAuthTerminal]);
-    const closeProviderLinkLogin = React.useCallback(() => {
-        setSelectedAuthLaunchKind(null);
-        triggerProviderAuthRefreshes();
-    }, [triggerProviderAuthRefreshes]);
-    const restartProviderLinkLogin = React.useCallback(() => {
-        setLinkLoginAttempt((attempt) => attempt + 1);
-    }, []);
     const readFieldValue = React.useCallback((field: ProviderSettingFieldDef) => {
-        return readProviderSettingsFieldValue({
-            field,
-            settings,
-            activeServerId,
-        });
-    }, [activeServerId, settings]);
+        return (settings as Readonly<Record<string, unknown>>)[field.key];
+    }, [settings]);
     const setFieldValue = React.useCallback((field: ProviderSettingFieldDef, value: unknown) => {
-        applySettings(buildProviderSettingsFieldPatch({
-            field,
-            value,
-            settings,
-            activeServerId,
-        }) as Partial<typeof settings>);
-    }, [activeServerId, applySettings, settings]);
-
-    React.useEffect(() => {
-        return () => {
-            cancelPendingAuthRefreshesRef.current?.();
-            cancelPendingAuthRefreshesRef.current = null;
-        };
-    }, []);
+        applySettings({ [field.key]: value } as Partial<typeof settings>);
+    }, [applySettings]);
 
     return (
         <View
             ref={popoverBoundaryRef}
             style={{ flex: 1, minHeight: 0 }}
         >
-            <AppPaneScopeHost
-                scopeId={paneScopeId}
-                main={(
-                    <ItemList style={{ paddingTop: 0 }}>
+            <ItemList style={{ paddingTop: 0 }}>
                 <ContextBar
                     mode="machine_only"
                     machine={{
@@ -585,44 +409,12 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                     />
                 ) : null}
 
-                    <ProviderAuthenticationCard
-                        providerId={providerId}
-                        state={providerAuthentication}
-                        showActions={providerAuthentication.showActions}
-                        onCheckNow={() => cliAvailability.refresh({ bypassCache: true, includeLoginStatusForAgentIds: [providerId] })}
-                        activeAuthLaunchKind={authTerminalOpen || linkLoginOpen ? selectedAuthLaunchKind : null}
-                        onLaunchAuth={(kind) => {
-                            const surface = kind === 'primary'
-                                ? providerAuthentication.primaryLaunchSurface
-                                : providerAuthentication.deviceCodeLaunchSurface;
-                            if (!providerAuthentication.canLaunchAuth || !surface) return;
-                            setSelectedAuthLaunchKind(kind);
-                            if (surface === 'terminal') {
-                                pane.openBottom({ tabId: PROVIDER_AUTH_TERMINAL_TAB_ID });
-                            }
-                        }}
-                    />
-                    {linkLoginOpen && selectedAuthLaunch ? (
-                        <ProviderAuthenticationLinkLogin
-                            key={`${providerAuthentication.machineId ?? 'none'}:${providerId}:${linkLoginAttempt}`}
-                            providerId={providerId}
-                            machineId={providerAuthentication.machineId}
-                            machineHomeDir={providerAuthentication.machineHomeDir}
-                            authLaunch={selectedAuthLaunch}
-                            onEnded={triggerProviderAuthRefreshes}
-                            onRequestClose={closeProviderLinkLogin}
-                            onRestart={restartProviderLinkLogin}
-                        />
-                    ) : null}
-
                 <ProviderSettingsFields
                     sections={plugin?.uiSections ?? []}
                     readFieldValue={readFieldValue}
                     setFieldValue={setFieldValue}
                     openMenu={openMenu}
                     setOpenMenu={setOpenMenu}
-                    localInputs={localInputs}
-                    setLocalInputs={setLocalInputs}
                     popoverBoundaryRef={popoverBoundaryRef}
                 />
 
@@ -707,25 +499,22 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                             }}
                         />
                     ) : null}
-                    {core.cli.installBanner.guideUrl ? (
+                    {core.cli.installGuideUrl ? (
                         <Item
                             title={t('settingsProviders.setupGuideUrlTitle')}
-                            subtitle={core.cli.installBanner.guideUrl}
+                            subtitle={core.cli.installGuideUrl}
                             icon={<Icon name="link" size={29} color={theme.colors.text.secondary} />}
                             mode="info"
-                            copy={core.cli.installBanner.guideUrl}
+                            copy={core.cli.installGuideUrl}
                         />
                     ) : null}
                     <Item
+                        testID="settings-provider-account"
                         title={t('settingsProviders.connectedServiceTitle')}
-                        subtitle={core.uiConnectedService.label}
+                        subtitle={t('settingsProviders.connectedServiceSubtitle')}
                         icon={<Icon name="cloud" size={29} color={theme.colors.text.secondary} />}
-                        mode="info"
+                        onPress={() => router.push('/settings/connected-services')}
                     />
-                </ItemGroup>
-
-                <ItemGroup title={t('settingsProviders.capabilities')}>
-                    <BadgeGrid items={capabilityBadges} columns={2} />
                 </ItemGroup>
 
                 <ItemGroup title={t('settingsProviders.models')}>
@@ -759,40 +548,8 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                         icon={<Icon name="pulse" size={29} color={theme.colors.text.secondary} />}
                         mode="info"
                     />
-                    <Item
-                        title={t('settingsProviders.nonAcpApplyScopeTitle')}
-                        subtitle={nonAcpApplyScope}
-                        icon={<Icon name="arrow-right" size={29} color={theme.colors.text.secondary} />}
-                        mode="info"
-                    />
-                    <Item
-                        title={t('settingsProviders.acpApplyBehaviorTitle')}
-                        subtitle={acpApplyBehavior}
-                        icon={<Icon name="arrows-clockwise" size={29} color={theme.colors.text.secondary} />}
-                        mode="info"
-                    />
-                    <Item
-                        title={t('settingsProviders.acpConfigOptionTitle')}
-                        subtitle={core.model.acpModelConfigOptionId ?? t('settingsProviders.notAvailable')}
-                        icon={<Icon name="sliders-horizontal" size={29} color={theme.colors.text.secondary} />}
-                        mode="info"
-                    />
                 </ItemGroup>
-                    </ItemList>
-                )}
-                bottomPane={
-                    supportsDesktopControls && authTerminalOpen ? (
-                        <ProviderAuthenticationTerminalPane
-                            providerId={providerId}
-                            machineId={providerAuthentication.machineId}
-                            machineHomeDir={providerAuthentication.machineHomeDir}
-                            authLaunch={selectedAuthLaunchSurface === 'terminal' ? selectedAuthLaunch : null}
-                            onRequestClose={closeProviderAuthTerminal}
-                            onTerminalExit={handleProviderAuthTerminalExit}
-                        />
-                    ) : null
-                }
-            />
+            </ItemList>
         </View>
     );
 });
@@ -805,7 +562,6 @@ export default React.memo(function ProviderSettingsScreen() {
 
     const core = providerId ? getAgentCore(providerId) : null;
     const plugin = providerId ? getProviderSettingsPlugin(providerId) : null;
-    const authPlugin = providerId ? getProviderLocalAuthPlugin(providerId) : null;
 
     if (!providerId || !core) {
         return <ProviderSettingsNotFound theme={theme} />;
@@ -816,7 +572,6 @@ export default React.memo(function ProviderSettingsScreen() {
             providerId={providerId}
             core={core}
             plugin={plugin}
-            authPlugin={authPlugin}
         />
     );
 });

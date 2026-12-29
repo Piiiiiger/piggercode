@@ -59,55 +59,28 @@ describe('desktopPetOverlayBridge', () => {
         });
     });
 
-    it('serializes every native command name exactly once through the bridge', async () => {
+    it('calls each native command once under its own name', async () => {
         const bridge = await import('./desktopPetOverlayBridge');
 
         await bridge.getDesktopPetOverlayWindowState();
-        await bridge.setDesktopPetOverlayInputLocked({ locked: true, reason: 'hidden' });
-        await bridge.startDesktopPetOverlayDragSession({
-            pointerId: 9,
-            screenX: 100,
-            screenY: 200,
-            startedAtMs: 300,
-        });
-        await bridge.applyDesktopPetOverlayDragDelta({
-            pointerId: 9,
-            dx: 12,
-            dy: -8,
-            coordinateSpace: 'screen',
-        });
-        await bridge.releaseDesktopPetOverlayDragVelocity({
-            pointerId: 9,
-            vx: 640,
-            vy: -320,
-            sampleWindowMs: 100,
-        });
-        await bridge.applyDesktopPetOverlayMomentumDelta({
-            generation: 42,
-            dx: 6,
-            dy: -3,
-        });
+        await bridge.startDesktopPetOverlayDragSession({ pointerId: 9, screenX: 100, screenY: 200, startedAtMs: 300 });
+        await bridge.applyDesktopPetOverlayDragDelta({ pointerId: 9, dx: 12, dy: -8, coordinateSpace: 'screen' });
+        await bridge.releaseDesktopPetOverlayDragVelocity({ pointerId: 9, vx: 640, vy: -320, sampleWindowMs: 100 });
+        await bridge.applyDesktopPetOverlayMomentumDelta({ generation: 42, dx: 6, dy: -3 });
         await bridge.syncDesktopPetOverlayElementMetrics({
             isTrayVisible: true,
             mascot: { x: 240, y: 188, width: 116, height: 124 },
             tray: { x: 24, y: 28, width: 276, height: 112 },
             controls: { x: 310, y: 176, width: 30, height: 30 },
         });
-        await bridge.endDesktopPetOverlayDragSession({
-            pointerId: 9,
-            cancelled: false,
-            screenX: 112,
-            screenY: 192,
-        });
+        await bridge.endDesktopPetOverlayDragSession({ pointerId: 9, cancelled: false, screenX: 112, screenY: 192 });
         await bridge.resetDesktopPetOverlayPosition();
-        await bridge.emitDesktopPetOverlayInteractionResult({ requestId: 'request-1', ok: true });
         await bridge.showMainWindowFromDesktopPetOverlay({ reason: 'mascot-click' });
         await bridge.takePendingDesktopPetOverlayShowMainWindowRequest();
         await bridge.popupDesktopPetOverlayContextMenu({ closeLabel: 'Close pet' });
 
         expect(invokeTauriMock.mock.calls.map(([command]) => command)).toEqual([
             'desktop_pet_overlay_read_window_state',
-            'desktop_pet_overlay_set_input_locked',
             'desktop_pet_overlay_start_drag_session',
             'desktop_pet_overlay_apply_drag_delta',
             'desktop_pet_overlay_release_drag_velocity',
@@ -115,42 +88,35 @@ describe('desktopPetOverlayBridge', () => {
             'desktop_pet_overlay_sync_element_metrics',
             'desktop_pet_overlay_end_drag_session',
             'desktop_pet_overlay_reset_position',
-            'emit_desktop_pet_overlay_interaction_result',
             'desktop_pet_overlay_show_main_window',
             'desktop_pet_overlay_take_pending_show_main_window_request',
             'desktop_pet_overlay_popup_context_menu',
         ]);
         expect(invokeTauriMock).toHaveBeenCalledWith('desktop_pet_overlay_apply_drag_delta', {
-            payload: {
-                pointerId: '9',
-                dx: 12,
-                dy: -8,
-                coordinateSpace: 'screen',
-            },
+            payload: { pointerId: '9', dx: 12, dy: -8, coordinateSpace: 'screen' },
         });
         expect(invokeTauriMock).toHaveBeenCalledWith('desktop_pet_overlay_release_drag_velocity', {
-            payload: {
-                pointerId: '9',
-                vx: 640,
-                vy: -320,
-                sampleWindowMs: 100,
-            },
+            payload: { pointerId: '9', vx: 640, vy: -320, sampleWindowMs: 100 },
         });
-        expect(invokeTauriMock).toHaveBeenCalledWith('desktop_pet_overlay_apply_momentum_delta', {
-            payload: {
-                generation: 42,
-                dx: 6,
-                dy: -3,
-            },
-        });
-        expect(invokeTauriMock).toHaveBeenCalledWith('desktop_pet_overlay_sync_element_metrics', {
-            payload: {
-                isTrayVisible: true,
-                mascot: { x: 240, y: 188, width: 116, height: 124 },
-                tray: { x: 24, y: 28, width: 276, height: 112 },
-                controls: { x: 310, y: 176, width: 30, height: 30 },
-            },
-        });
+    });
+
+    it('listens to the events the native side emits', async () => {
+        listenTauriEventMock.mockResolvedValue(() => {});
+        const bridge = await import('./desktopPetOverlayBridge');
+
+        await bridge.listenDesktopPetOverlayWindowState(() => {});
+        await bridge.listenDesktopPetOverlayShowMainWindowRequested(() => {});
+        await bridge.listenDesktopPetOverlayNativeMouse(() => {});
+        await bridge.listenDesktopPetOverlayCloseRequested(() => {});
+        await bridge.listenDesktopPetOverlayMenuBarModeChanged(() => {});
+
+        expect(listenTauriEventMock.mock.calls.map(([eventName]) => eventName)).toEqual([
+            'desktop_pet_overlay_window_state_changed',
+            'desktop_pet_overlay_show_main_window_requested',
+            'desktop_pet_overlay_native_mouse_changed',
+            'desktop_pet_overlay_close_requested',
+            'desktop_pet_overlay_menu_bar_mode_changed',
+        ]);
     });
 
     it('ignores element metric sync outside the Tauri desktop shell', async () => {
@@ -266,37 +232,6 @@ describe('desktopPetOverlayBridge', () => {
         ]);
     });
 
-    it('subscribes only to native-emitted pet overlay event channels', async () => {
-        listenTauriEventMock.mockResolvedValue(() => {});
-        const bridge = await import('./desktopPetOverlayBridge');
-
-        await bridge.listenDesktopPetOverlayWindowState(() => {});
-        await bridge.listenDesktopPetOverlayInteractionResult(() => {});
-        expect(typeof bridge.listenDesktopPetOverlayShowMainWindowRequested).toBe('function');
-        await bridge.listenDesktopPetOverlayShowMainWindowRequested(() => {});
-        expect(typeof bridge.listenDesktopPetOverlayNativeMouse).toBe('function');
-        await bridge.listenDesktopPetOverlayNativeMouse(() => {});
-        await bridge.listenDesktopPetOverlayCloseRequested(() => {});
-        await bridge.listenDesktopPetOverlayMenuBarModeChanged(() => {});
-
-        expect(bridge.DESKTOP_PET_OVERLAY_EVENTS).toEqual({
-            windowStateChanged: 'desktop_pet_overlay_window_state_changed',
-            interactionResult: 'desktop_pet_overlay_interaction_result',
-            showMainWindowRequested: 'desktop_pet_overlay_show_main_window_requested',
-            nativeMouseChanged: 'desktop_pet_overlay_native_mouse_changed',
-            closeRequested: 'desktop_pet_overlay_close_requested',
-            menuBarModeChanged: 'desktop_pet_overlay_menu_bar_mode_changed',
-        });
-        expect(listenTauriEventMock.mock.calls.map(([eventName]) => eventName)).toEqual([
-            'desktop_pet_overlay_window_state_changed',
-            'desktop_pet_overlay_interaction_result',
-            'desktop_pet_overlay_show_main_window_requested',
-            'desktop_pet_overlay_native_mouse_changed',
-            'desktop_pet_overlay_close_requested',
-            'desktop_pet_overlay_menu_bar_mode_changed',
-        ]);
-    });
-
     it('keeps TypeScript command labels aligned with registered Rust commands', async () => {
         const { DESKTOP_PET_OVERLAY_COMMANDS } = await import('./desktopPetOverlayBridge');
         const rustLib = readFileSync('src-tauri/src/lib.rs', 'utf8');
@@ -306,13 +241,5 @@ describe('desktopPetOverlayBridge', () => {
             expect(rustOverlay).toContain(`pub fn ${command}`);
             expect(rustLib).toContain(`pet_overlay::${command}`);
         }
-    });
-
-    it('keeps TypeScript overlay padding aligned with the Rust monitor placement clamp', async () => {
-        const { DESKTOP_PET_OVERLAY_PLACEMENT_PADDING_PX } = await import('../desktopPetOverlayGeometry');
-        const rustOverlay = readFileSync('src-tauri/src/pet_overlay.rs', 'utf8');
-        const rustPadding = /const PET_OVERLAY_PLACEMENT_PADDING_PX: f64 = ([\d.]+);/.exec(rustOverlay)?.[1];
-
-        expect(Number(rustPadding)).toBe(DESKTOP_PET_OVERLAY_PLACEMENT_PADDING_PX);
     });
 });

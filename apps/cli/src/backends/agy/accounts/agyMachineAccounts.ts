@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { AGY_DEFAULT_ACCOUNT_ID } from '@piggercode/protocol';
 
 import { configuration } from '@/configuration';
+import { usageLimitContinuation } from '@/daemon/connectedServices/continuation/continuationResumePrompt';
 import { resolveConnectedServiceQuotaFreshnessMs } from '@/daemon/connectedServices/quotas/quotaFreshness';
 import { DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS } from '@/daemon/connectedServices/quotas/quotaFetchTimeout';
 import { resolveProviderCliLaunchSpec } from '@/runtime/managedTools/requireProviderCliLaunchSpec';
+import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 
 import { createAgyAccountBroker, type AgyAccountBroker } from './agyAccountBroker';
 import { createAgyNamespaceSupportCheck, isAgyLoginComplete, type AgyNamespaceSupport } from './agyAccountNamespace';
@@ -69,6 +71,7 @@ function createAgyMachineAccounts(): AgyMachineAccounts {
       isLoginComplete: isAgyLoginComplete,
       namespaceSupport,
       isLoginGone: usage.isGone,
+      continuation: () => usageLimitContinuation(getActiveAccountSettingsSnapshot()?.settings),
       quotaFreshnessMs: resolveConnectedServiceQuotaFreshnessMs(),
     }),
   };

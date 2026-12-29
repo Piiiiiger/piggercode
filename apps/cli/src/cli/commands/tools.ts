@@ -185,11 +185,25 @@ function printHumanToolList(params: Readonly<{
   }
 }
 
+const TOOLS_USAGE = `
+${chalk.bold('piggercode tools')} - List and call the tools of a session
+
+${chalk.bold('Usage:')}
+  piggercode tools list [--session-id <id>] [--directory <path>] [--json]
+  piggercode tools call --source <source> --tool <name> --args-json <json> --session-id <id> [--directory <path>] [--json]
+
+A source is "piggercode" or the name of an MCP server, as "tools list" shows it.
+`;
+
 export async function handleToolsCommand(args: string[], overrides?: Partial<ToolsCommandDeps>): Promise<void> {
   const deps = resolveToolsCommandDeps(overrides);
   const json = wantsJson(args);
   const kind = resolveCommandKind(args);
   const subcommand = String(args[0] ?? '').trim();
+  if (subcommand === 'help') {
+    console.log(TOOLS_USAGE);
+    return;
+  }
 
   try {
     if (subcommand === 'list') {

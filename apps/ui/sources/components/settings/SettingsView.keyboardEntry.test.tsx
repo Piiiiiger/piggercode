@@ -23,7 +23,6 @@ installSettingsViewCommonModuleMocks({
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
-            useEntitlement: () => false,
             useLocalSettingMutable: () => [shared.devModeEnabled, vi.fn()],
             useSetting: (key: string) => {
                 if (key === 'serverSelectionGroups') return [];
@@ -65,18 +64,12 @@ vi.mock('@/auth/context/AuthContext', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'paywall unavailable' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 vi.mock('@/hooks/ui/useMultiClick', () => ({ useMultiClick: (callback: () => void) => callback }));
 vi.mock('@/components/ui/layout/layout', () => ({ layout: { maxWidth: 1000 } }));
 vi.mock('@/hooks/ui/useHappyAction', () => ({ useHappyAction: (handler: () => unknown) => [false, handler] }));
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({ disconnectVendorToken: vi.fn(async () => {}) }));
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sync/domains/profiles/profile')>();
     return {
@@ -97,10 +90,6 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => ({
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({ useFeatureEnabled: () => false }));
 vi.mock('@/hooks/auth/useScannedAuthUrlProcessor', () => ({
     useScannedAuthUrlProcessor: () => ({ processAuthUrl: vi.fn() }),
-}));
-vi.mock('@/utils/system/requestReview', () => ({
-    canRequestReview: vi.fn(async () => false),
-    requestReview: vi.fn(),
 }));
 vi.mock('@/utils/platform/tauri', () => ({ isTauriDesktop: () => false }));
 vi.mock('@/utils/platform/navigateWithBlurOnWeb', () => ({ navigateWithBlurOnWeb: (action: () => void) => action() }));

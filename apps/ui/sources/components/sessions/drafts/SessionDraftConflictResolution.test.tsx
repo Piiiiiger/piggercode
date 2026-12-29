@@ -3,7 +3,6 @@ import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderScreen, standardCleanup } from '@/dev/testkit';
-import { ComposerBannerCollapseProvider, useComposerBannerCollapse } from '@/components/sessions/composerBanners/ComposerBannerCollapseProvider';
 
 const repositoryMocks = vi.hoisted(() => ({
     resolve: vi.fn(async () => undefined),
@@ -69,7 +68,7 @@ describe('SessionDraftConflictResolution', () => {
         expect(repositoryMocks.resolve).not.toHaveBeenCalled();
     });
 
-    it('collapses only its own composer banner and resets for a materially new conflict', async () => {
+    it('hides the banner from its badge and shows it again for a materially new conflict', async () => {
         const { useSessionDraftConflictComposerBanner } = await import('./SessionDraftConflictResolution');
         const first = {
             fields: [{
@@ -83,23 +82,16 @@ describe('SessionDraftConflictResolution', () => {
 
         function Harness() {
             const presentation = useSessionDraftConflictComposerBanner(conflict);
-            const otherBanner = useComposerBannerCollapse('usageLimitRecovery');
             return React.createElement('ConflictState', {
                 testID: 'conflict-state',
                 collapsed: presentation.collapsed,
                 expanded: presentation.statusBadge?.accessibilityState?.expanded,
                 onClick: () => presentation.statusBadge?.onPress?.(),
-                onDoubleClick: otherBanner.toggle,
             });
         }
 
-        const screen = await renderScreen(
-            <ComposerBannerCollapseProvider><Harness /></ComposerBannerCollapseProvider>,
-        );
+        const screen = await renderScreen(<Harness />);
         const state = () => screen.findByTestId('conflict-state');
-        expect(state()?.props.collapsed).toBe(false);
-
-        act(() => state()?.props.onDoubleClick());
         expect(state()?.props.collapsed).toBe(false);
 
         act(() => state()?.props.onClick());
@@ -109,9 +101,7 @@ describe('SessionDraftConflictResolution', () => {
         conflict = {
             fields: [{ ...first.fields[0], synced: 'new synced value' }],
         };
-        await act(async () => screen.tree.update(
-            <ComposerBannerCollapseProvider><Harness /></ComposerBannerCollapseProvider>,
-        ));
+        await act(async () => screen.tree.update(<Harness />));
         expect(state()?.props.collapsed).toBe(false);
     });
 });

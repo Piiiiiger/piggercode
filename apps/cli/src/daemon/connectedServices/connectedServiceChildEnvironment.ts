@@ -4,7 +4,6 @@ import {
   type ConnectedServiceBindingSelectionV1,
   type ConnectedServiceId,
   type ConnectedServiceCredentialRevisionV1,
-  type ConnectedServiceProfileId,
 } from '@piggercode/protocol';
 
 export const PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY = 'PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON';
@@ -265,28 +264,4 @@ export function findConnectedServiceBindingSelectionFromSessionMetadata(
   if (!parsed.success) return null;
 
   return parsed.data.bindingsByServiceId[serviceId] ?? null;
-}
-
-export function resolveConnectedServiceRuntimeAuthContextFromSessionMetadata(
-  session: ConnectedServiceRuntimeAuthMetadataSession,
-  serviceId: ConnectedServiceId,
-): ConnectedServiceRuntimeAuthContext {
-  const binding = findConnectedServiceBindingSelectionFromSessionMetadata(session, serviceId);
-  if (!binding || binding.source !== 'connected') {
-    return { serviceId, profileId: null, groupId: null };
-  }
-
-  if (binding.selection === 'group') {
-    return {
-      serviceId,
-      profileId: binding.profileId ?? null,
-      groupId: binding.groupId,
-    };
-  }
-
-  return {
-    serviceId,
-    profileId: binding.profileId as ConnectedServiceProfileId,
-    groupId: null,
-  };
 }

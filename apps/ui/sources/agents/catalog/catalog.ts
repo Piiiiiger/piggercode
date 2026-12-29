@@ -1,4 +1,4 @@
-import type { AgentCoreConfig, MachineLoginKey } from '@/agents/registry/registryCore';
+import type { AgentCoreConfig } from '@/agents/registry/registryCore';
 import {
     AGENT_IDS,
     DEFAULT_AGENT_ID,
@@ -10,35 +10,18 @@ import {
     type AgentId,
 } from '@/agents/registry/registryCore';
 
-import type { AgentUiConfig } from '@/agents/registry/registryUi';
 type RegistryUiModule = typeof import('@/agents/registry/registryUi');
 type AgentIconTintTheme = Parameters<RegistryUiModule['getAgentIconTintColor']>[1];
 
 import type { AgentUiBehavior } from '@/agents/registry/registryUiBehavior';
 import {
     AGENTS_UI_BEHAVIOR,
-    buildResumeCapabilityOptionsFromUiState,
-    buildNewSessionOptionsFromUiState,
-    canSelectAgentWithoutDetectedCli,
-    getNewSessionAgentInputExtraActionChips,
-    buildSpawnEnvironmentVariablesFromUiState,
-    buildResumeSessionExtrasFromUiState,
     buildSpawnSessionExtrasFromUiState,
-    buildWakeResumeExtras,
-    getAgentResumeExperimentsFromSettings,
-    getNewSessionPreflightIssues,
-    getNewSessionRelevantInstallableDepKeys,
+    getNewSessionInstallableDepKeys,
 } from '@/agents/registry/registryUiBehavior';
 
 export { AGENT_IDS, DEFAULT_AGENT_ID };
-export type { AgentId, MachineLoginKey };
-
-export type AgentCatalogEntry = Readonly<{
-    id: AgentId;
-    core: AgentCoreConfig;
-    ui: AgentUiConfig;
-    behavior: AgentUiBehavior;
-}>;
+export type { AgentId };
 
 function registryUi() {
     // Lazily load UI assets so Node-side tests can import `@/agents/catalog`
@@ -48,10 +31,6 @@ function registryUi() {
 
 export function getAgentCore(id: AgentId): AgentCoreConfig {
     return getExpoAgentCore(id);
-}
-
-export function getAgentUi(id: AgentId): AgentUiConfig {
-    return registryUi().AGENTS_UI[id];
 }
 
 export function getAgentIconSource(agentId: AgentId): ReturnType<RegistryUiModule['getAgentIconSource']> {
@@ -95,29 +74,11 @@ export function getAgentBehavior(id: AgentId): AgentUiBehavior {
     return AGENTS_UI_BEHAVIOR[id];
 }
 
-export function getAgent(id: AgentId): AgentCatalogEntry {
-    return {
-        id,
-        core: getAgentCore(id),
-        ui: getAgentUi(id),
-        behavior: getAgentBehavior(id),
-    };
-}
-
 export {
     isAgentId,
     resolveAgentIdFromFlavor,
     resolveAgentIdFromCliDetectKey,
     resolveAgentIdFromConnectedServiceId,
-    getAgentResumeExperimentsFromSettings,
-    buildResumeCapabilityOptionsFromUiState,
-    getNewSessionPreflightIssues,
-    buildNewSessionOptionsFromUiState,
-    canSelectAgentWithoutDetectedCli,
-    getNewSessionAgentInputExtraActionChips,
-    getNewSessionRelevantInstallableDepKeys,
-    buildSpawnEnvironmentVariablesFromUiState,
+    getNewSessionInstallableDepKeys,
     buildSpawnSessionExtrasFromUiState,
-    buildResumeSessionExtrasFromUiState,
-    buildWakeResumeExtras,
 };

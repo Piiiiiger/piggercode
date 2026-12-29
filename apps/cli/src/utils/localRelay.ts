@@ -1,6 +1,6 @@
 import { createRelayHostEngine } from '@piggercode/cli-common/relayHost';
 import { resolveManagedCliReleaseChannelSync } from '@piggercode/cli-common/firstPartyRuntime';
-import { getReleaseRingPublicLabel, type PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
+import { getReleaseRingPublicLabel } from '@piggercode/release-runtime/releaseRings';
 
 const LOCAL_RELAY_CHANNELS: readonly ('stable' | 'preview' | 'dev')[] = ['stable', 'preview', 'dev'];
 
@@ -49,10 +49,6 @@ export async function readLocalRelayUrlForChannel(channel: 'stable' | 'preview' 
   } catch {
     return null;
   }
-}
-
-function publicLabelToRing(label: 'stable' | 'preview' | 'dev'): PublicReleaseRingId {
-  return label === 'dev' ? 'publicdev' : label;
 }
 
 /**
@@ -120,6 +116,3 @@ export async function buildMissingLocalRelayError(channel: 'stable' | 'preview' 
   const list = others.map((e) => `${e.channel} (${e.url})`).join(', ');
   return `${base}\n  Other installed relays: ${list}. Pass --local-channel <stable|preview|dev> to target one explicitly.`;
 }
-
-// Keep this export in case unrelated modules need the ring-id form.
-export { publicLabelToRing };

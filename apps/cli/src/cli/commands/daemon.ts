@@ -19,7 +19,6 @@ import { runDoctorCommand } from '@/ui/doctor';
 import { listDaemonStatusesForAllKnownServers, stopAllDaemonsBestEffort } from '@/daemon/multiDaemon';
 import { spawnDetachedDaemonStartSync } from '@/daemon/runtime/spawnDetachedDaemonStartSync';
 import { readCredentials, updateSettings } from '@/persistence';
-import { resolveLaunchAgentPlistPath, resolveSystemdUserUnitPath } from '@/daemon/service/plan';
 import { configuration } from '@/configuration';
 import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
 import { waitForDaemonRunningWithinBudget } from '@/daemon/waitForDaemonRunningWithinBudget';
@@ -48,6 +47,7 @@ import { resolveDaemonServiceCliRuntimeFromEnv } from '@/daemon/service/cli';
 
 import type { CommandContext } from '@/cli/commandRegistry';
 import { writeJsonStdout } from '@/cli/output/jsonEnvelope';
+import { printNoRelayYet } from '@/cli/output/noRelayYet';
 import { cmd, createStepPrinter, definitionList, errorFrame, fail, ok, warn } from '@piggercode/cli-common/output';
 
 async function printDaemonJson(payload: unknown): Promise<void> {
@@ -82,9 +82,9 @@ function printDaemonHelp(): void {
 ${chalk.bold('Usage:')}
   piggercode daemon start [--takeover]  Start the daemon (detached)
   piggercode daemon restart [--takeover]  Restart the daemon (stop -> start)
-  piggercode daemon restart --restart-session-runners  Restart the daemon, preserve sessions, then restart tracked session runners on the current CLI
-  piggercode daemon restart-session-runners [--session-id <id>] [--dry-run] [--force-current-cli]  Restart eligible tracked session runners on the current CLI
-  piggercode daemon restart-session-runners --on-update on|off  Automatically restart idle stale session runners whenever the daemon starts on a newer CLI
+  piggercode daemon restart --restart-session-runners  Restart the daemon, then every idle session, each in the same conversation
+  piggercode daemon restart-session-runners [--session-id <id>] [--dry-run] [--force-current-cli]  Restart the idle sessions that run an older CLI (--force-current-cli: also the others); text typed but not sent is lost
+  piggercode daemon restart-session-runners --on-update on|off  Restart them whenever the daemon starts on a newer CLI
   piggercode daemon stop               Stop a manual daemon (sessions stay alive; use piggercode service stop for installed background services)
   piggercode daemon stop --kill-sessions  Stop a manual daemon and its tracked sessions
   piggercode daemon stop --all         Stop daemons for all configured relays
@@ -108,12 +108,9 @@ ${chalk.bold('Usage:')}
 
   For installed background services, use piggercode service start|stop|restart.
 
-  If you want to kill all piggercode related processes run
-  ${cmd('piggercode doctor clean')}
-
 ${chalk.bold('Note:')} The daemon is the local PiggerCode process on this computer. Automatic startup is provided by installed background services (\`piggercode service\`).
 
-${chalk.bold('To clean up runaway processes:')} Use ${cmd('piggercode doctor clean')}
+${chalk.bold('To end the service and every session on this computer:')} Use ${cmd('piggercode doctor clean')}
 `);
 }
 
@@ -186,6 +183,23 @@ async function handleSessionRunnerOnUpdateOption(
   process.exit(0);
 }
 
+function formatSessionRunnerRestartStatus(result: RestartSessionRunnerResultV1): string {
+  const reason = result.ok ? null : result.reasonCode;
+  return `${result.status}${reason ? ` (${reason})` : ''}`;
+}
+
+function formatSessionRunnerRestartResultLine(result: RestartSessionRunnerResultV1): string {
+  return `  ${result.sessionId}: ${formatSessionRunnerRestartStatus(result)}`;
+}
+
+/** Which sessions were left alone, and why: the counts do not say what to wait for. */
+function printSessionRunnersLeftAlone(result: RestartAllDaemonSessionRunnersResult): void {
+  for (const entry of result.results) {
+    if (entry.status === 'restarted' || entry.status === 'dry_run_restartable') continue;
+    console.log(formatSessionRunnerRestartResultLine(entry));
+  }
+}
+
 function printSessionRunnerRestartSummary(result: RestartAllDaemonSessionRunnersResult, dryRun: boolean): void {
   const verb = dryRun ? 'would restart' : 'restarted';
   console.log(`Session runner restart ${dryRun ? 'dry run' : 'complete'}:`);
@@ -193,11 +207,7 @@ function printSessionRunnerRestartSummary(result: RestartAllDaemonSessionRunners
   console.log(`  skipped: ${result.skippedCount}`);
   console.log(`  failed: ${result.failedCount}`);
   console.log(`  requested: ${result.requestedCount}`);
-}
-
-function formatSessionRunnerRestartResultLine(result: RestartSessionRunnerResultV1): string {
-  const reason = result.ok ? null : result.reasonCode;
-  return `  ${result.sessionId}: ${result.status}${reason ? ` (${reason})` : ''}`;
+  printSessionRunnersLeftAlone(result);
 }
 
 function printSessionRunnerRestartFailureAfterDaemonRestart(result: RestartAllDaemonSessionRunnersResult): void {
@@ -214,7 +224,7 @@ function printSessionRunnerRestartFailureAfterDaemonRestart(result: RestartAllDa
 function printSingleSessionRunnerRestartSummary(result: RestartSessionRunnerResultV1, dryRun: boolean): void {
   console.log(`Session runner restart ${dryRun ? 'dry run' : 'complete'}:`);
   console.log(`  session: ${result.sessionId}`);
-  console.log(`  status: ${result.status}`);
+  console.log(`  status: ${formatSessionRunnerRestartStatus(result)}`);
 }
 
 function isChildProcessAlive(child: Readonly<{ pid?: number }>): boolean {
@@ -756,6 +766,7 @@ export async function handleDaemonCliCommand(context: CommandContext): Promise<v
             }]
             : []),
         ], { indent: '  ' }));
+        if (sessionRunnerRestart) printSessionRunnersLeftAlone(sessionRunnerRestart);
       }
       process.exit(0);
     }
@@ -845,6 +856,7 @@ export async function handleDaemonCliCommand(context: CommandContext): Promise<v
 
     if (args.includes('--all')) {
       const statuses = await listDaemonStatusesForAllKnownServers();
+      if (statuses.length === 0) printNoRelayYet();
       for (const entry of statuses) {
         const state = entry.daemon.presence === 'unverified' ? 'unverified (authenticated control unavailable)' : entry.daemon.running ? `running (pid ${entry.daemon.pid ?? '—'})` : 'not running';
         console.log(`${entry.name} (${entry.serverId})`);

@@ -20,7 +20,8 @@ import tweetnacl from "tweetnacl";
 import { encodeCredentialTokenBytes } from "@/app/api/routes/connect/connectedServicesV2/credentialTokenCodec";
 import { encryptString } from "@/modules/encrypt";
 import { encodeUtf8Bytes } from "@/app/api/routes/connect/connectedServicesV3/bytesCodec";
-import { mutateConnectedServiceCredentialInTx } from "@/app/api/routes/connect/credentials/mutation";
+import { buildConnectedServiceCredentialMetadataV3 } from "@/app/api/routes/connect/connectedServicesV3/credentialMetadataV3";
+import { mutateConnectedServiceCredentialInTx, readStoredCredentialIdentity } from "@/app/api/routes/connect/credentials/mutation";
 import {
     deleteConnectedServiceUsageSourcesForAccount,
     deleteProviderAccountUsageRecordsForAccount,
@@ -43,7 +44,7 @@ class AccountEncryptionMigrationMachineRejectedError extends Error {
 }
 
 class AccountEncryptionMigrationCredentialRejectedError extends Error {
-    constructor(status: string) {
+    constructor(readonly status: Exclude<Awaited<ReturnType<typeof mutateConnectedServiceCredentialInTx>>["status"], "written">) {
         super(`Connected service credential migration rejected: ${status}`);
         this.name = "AccountEncryptionMigrationCredentialRejectedError";
     }
@@ -223,15 +224,22 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                     }
                 }
 
+                const storedOrganizationIds = new Map<string, string | null>();
                 if (connectedServices.action === "assert_empty") {
                     const count = await tx.serviceAccountToken.count({ where: { accountId: userId } });
                     if (count > 0) return { type: "connected-services-not-empty" as const };
                 } else if (connectedServices.action === "migrate") {
                     const existing = await tx.serviceAccountToken.findMany({
                         where: { accountId: userId },
-                        select: { vendor: true, profileId: true },
+                        select: { vendor: true, profileId: true, metadata: true },
                     });
-                    const existingKeys = new Set(existing.map((row) => `${row.vendor}:${row.profileId}`));
+                    for (const row of existing) {
+                        storedOrganizationIds.set(
+                            `${row.vendor}:${row.profileId}`,
+                            readStoredCredentialIdentity(row.metadata)?.providerOrganizationId ?? null,
+                        );
+                    }
+                    const existingKeys = new Set(storedOrganizationIds.keys());
                     const incomingKeys = new Set(connectedServices.credentials.map((row) => `${row.serviceId}:${row.profileId}`));
                     if (
                         incomingKeys.size !== connectedServices.credentials.length
@@ -339,13 +347,10 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                                 record.kind === "oauth"
                                     ? record.oauth?.providerAccountId ?? null
                                     : record.token?.providerAccountId ?? null;
-                            const metadata = {
-                                v: 3,
-                                storage: atRest === "server_sealed" ? "server_sealed_json_v1" : "plain_json_v1",
-                                kind: record.kind,
-                                providerEmail,
-                                providerAccountId,
-                            };
+                            const metadata = buildConnectedServiceCredentialMetadataV3(
+                                record,
+                                atRest === "server_sealed" ? "server_sealed_json_v1" : "plain_json_v1",
+                            );
                             const expiresAt =
                                 typeof record.expiresAt === "number" && Number.isFinite(record.expiresAt)
                                     ? new Date(record.expiresAt)
@@ -360,6 +365,7 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                                 storageMode: "plain",
                                 incomingIdentity: { providerEmail, providerAccountId },
                                 allowProviderIdentityChange: false,
+                                expectedCredentialRevision: cred.expectedCredentialRevision,
                             });
                             if (mutation.status !== "written") {
                                 throw new AccountEncryptionMigrationCredentialRejectedError(mutation.status);
@@ -377,6 +383,11 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                             kind: meta?.kind ?? "oauth",
                             providerEmail: meta?.providerEmail ?? null,
                             providerAccountId: meta?.providerAccountId ?? null,
+                            // A sealed login does not show its organization. What the replaced row says about it holds
+                            // only for the very login that was sealed, which the revision proves.
+                            providerOrganizationId: cred.expectedCredentialRevision
+                                ? storedOrganizationIds.get(`${cred.serviceId}:${cred.profileId}`) ?? null
+                                : null,
                         };
                         const expiresAt =
                             typeof meta?.expiresAt === "number" && Number.isFinite(meta.expiresAt)
@@ -395,6 +406,7 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                                 providerAccountId: meta?.providerAccountId ?? null,
                             },
                             allowProviderIdentityChange: false,
+                            expectedCredentialRevision: cred.expectedCredentialRevision,
                         });
                         if (mutation.status !== "written") {
                             throw new AccountEncryptionMigrationCredentialRejectedError(mutation.status);
@@ -509,7 +521,7 @@ export function registerAccountEncryptionMigrateRoutes(app: Fastify): void {
                 return reply.code(400).send({ error: "machines_migration_incomplete" });
             }
             if (error instanceof AccountEncryptionMigrationCredentialRejectedError) {
-                return reply.code(400).send({ error: "invalid-params" });
+                return reply.code(400).send({ error: error.status === "superseded" ? "connected_services_not_empty" : "invalid-params" });
             }
             return reply.code(500).send({ error: "internal" });
         }

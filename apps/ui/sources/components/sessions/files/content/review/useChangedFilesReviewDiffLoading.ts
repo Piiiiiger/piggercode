@@ -14,12 +14,6 @@ import {
     type ChangedFilesReviewDiffStateSource,
 } from '@/components/sessions/files/content/review/ChangedFilesReviewDiffStore';
 
-type DiffState = {
-    status: 'idle' | 'loading' | 'loaded' | 'error';
-    diff: string;
-    error: string | null;
-};
-
 function resolveReviewDiffPathsToEnsure(input: {
     requestedPaths: readonly string[] | null;
     tooLarge: boolean;
@@ -231,7 +225,6 @@ export function useChangedFilesReviewDiffLoading(input: {
                 }
 
                 diffStateSource.setDiffState(path, { status: 'loaded', diff: response.diff ?? '', error: null });
-
             } catch (err) {
                 if (cancelled) return;
                 diffStateSource.updateDiffState(path, (prev) => {

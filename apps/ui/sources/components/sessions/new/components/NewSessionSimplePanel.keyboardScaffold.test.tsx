@@ -68,7 +68,6 @@ installNewSessionComponentsCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
         });
     },
@@ -171,7 +170,6 @@ function createFloatingPanelProps() {
         selectedPath: '/repo',
         showResumePicker: false,
         resumeSessionId: null,
-        isResumeSupportChecking: false,
         useProfiles: false,
         selectedProfileId: null,
     } as unknown as React.ComponentProps<typeof import('./NewSessionSimplePanel').NewSessionSimplePanel>;
@@ -229,7 +227,6 @@ describe('NewSessionSimplePanel keyboard scaffold integration', () => {
                     selectedPath="/repo"
                     showResumePicker={false}
                     resumeSessionId={null}
-                    isResumeSupportChecking={false}
                     useProfiles={false}
                     selectedProfileId={null}
                 />,
@@ -470,7 +467,6 @@ describe('NewSessionSimplePanel keyboard scaffold integration', () => {
             selectedPath: '/repo',
             showResumePicker: false,
             resumeSessionId: null,
-            isResumeSupportChecking: false,
             useProfiles: false,
             selectedProfileId: null,
         } satisfies React.ComponentProps<typeof NewSessionSimplePanel>;

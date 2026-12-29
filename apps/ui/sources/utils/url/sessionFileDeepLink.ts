@@ -20,55 +20,6 @@ function parseOptionalSide(value: string | null): 'before' | 'after' | undefined
     return undefined;
 }
 
-function appendLineHash(parts: string[], key: string, value: string | undefined): void {
-    if (!value) return;
-    parts.push(`${key}=${encodeURIComponent(value)}`);
-}
-
-export function buildSessionFileDeepLink(params: {
-    sessionId: string;
-    filePath: string;
-    source?: ReviewCommentSource;
-    anchor?: ReviewCommentAnchor;
-}): string {
-    const base = `/session/${params.sessionId}/file?path=${encodeURIComponent(params.filePath)}`;
-    if (!params.anchor || !params.source) return base;
-
-    const anchor = params.anchor;
-    const parts: string[] = [
-        `source=${encodeURIComponent(params.source)}`,
-        `anchor=${encodeURIComponent(anchor.kind)}`,
-    ];
-
-    if (anchor.kind === 'fileLine') {
-        parts.push(`startLine=${encodeURIComponent(String(anchor.startLine))}`);
-        appendLineHash(parts, 'lineHash', anchor.lineHash);
-    } else if (anchor.kind === 'diffLine') {
-        parts.push(
-            `startLine=${encodeURIComponent(String(anchor.startLine))}`,
-            `side=${encodeURIComponent(anchor.side)}`,
-        );
-        if (typeof anchor.oldLine === 'number') parts.push(`oldLine=${encodeURIComponent(String(anchor.oldLine))}`);
-        if (typeof anchor.newLine === 'number') parts.push(`newLine=${encodeURIComponent(String(anchor.newLine))}`);
-        appendLineHash(parts, 'lineHash', anchor.lineHash);
-    } else if (anchor.kind === 'line') {
-        parts.push(`line=${encodeURIComponent(String(anchor.line))}`);
-        if (anchor.side) parts.push(`side=${encodeURIComponent(anchor.side)}`);
-        appendLineHash(parts, 'lineHash', anchor.lineHash);
-    } else if (anchor.kind === 'range') {
-        parts.push(
-            `startLine=${encodeURIComponent(String(anchor.startLine))}`,
-            `endLine=${encodeURIComponent(String(anchor.endLine))}`,
-        );
-        if (anchor.side) parts.push(`side=${encodeURIComponent(anchor.side)}`);
-        appendLineHash(parts, 'startLineHash', anchor.startLineHash);
-        appendLineHash(parts, 'endLineHash', anchor.endLineHash);
-        appendLineHash(parts, 'selectedTextHash', anchor.selectedTextHash);
-    }
-
-    return `${base}&${parts.join('&')}`;
-}
-
 export function parseSessionFileDeepLinkAnchor(params: ExpoLocalSearchParams): {
     source: ReviewCommentSource;
     anchor: ReviewCommentAnchor;

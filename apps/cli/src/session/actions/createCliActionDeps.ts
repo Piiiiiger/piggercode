@@ -9,7 +9,6 @@ import {
   ActionOperationListV1ResponseSchema,
   ActionOperationGetV1ResponseSchema,
   buildBackendTargetKey,
-  getActionSpec,
   normalizeSessionMetadataForRead,
   SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
   SessionUsageLimitRecoveryV1Schema,
@@ -59,7 +58,6 @@ import { listSpawnConnectedServiceItems } from '@/session/actions/options/spawnC
 import { previewSpawnMcpServers } from '@/session/actions/options/spawnMcpServerDiscovery';
 import { getSessionEvents } from '@/session/services/getSessionEvents';
 import { getSessionHistory } from '@/session/services/getSessionHistory';
-import { getSessionRecentMessages } from '@/session/services/getSessionRecentMessages';
 import { getSessionStatus } from '@/session/services/getSessionStatus';
 import { getSessionTranscript } from '@/session/services/getSessionTranscript';
 import { listSessions } from '@/session/services/listSessions';
@@ -1031,7 +1029,6 @@ export function createCliActionDeps(params: Readonly<{
     }
 
     const currentMachineIdentity = await readCurrentMachineControlIdentity();
-    const requestProvider = typeof request.provider === 'string' ? request.provider : null;
     const routeParams = {
       token: params.credentials.token,
       credentials: params.credentials,
@@ -2255,21 +2252,6 @@ export function createCliActionDeps(params: Readonly<{
           ? (session as any).pendingUserActionRequestCount
           : 0,
       };
-    },
-
-    sessionRecentMessagesGet: async ({ sessionId, limit, cursor, includeUser, includeAssistant, maxCharsPerMessage }) => {
-      if (!params.credentials) {
-        return { ok: false, errorCode: 'not_authenticated', errorMessage: 'not_authenticated' };
-      }
-      return await getSessionRecentMessages({
-        credentials: params.credentials,
-        idOrPrefix: sessionId,
-        ...(typeof limit === 'number' ? { limit } : {}),
-        ...(Object.prototype.hasOwnProperty.call({ cursor }, 'cursor') ? { cursor: cursor ?? null } : {}),
-        ...(typeof includeUser === 'boolean' ? { includeUser } : {}),
-        ...(typeof includeAssistant === 'boolean' ? { includeAssistant } : {}),
-        ...(Object.prototype.hasOwnProperty.call({ maxCharsPerMessage }, 'maxCharsPerMessage') ? { maxCharsPerMessage: maxCharsPerMessage ?? null } : {}),
-      });
     },
 
     resetGlobalVoiceAgent: () => {},

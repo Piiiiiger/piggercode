@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export function PinIcon(props: Readonly<{ size: number; color: string }>) {

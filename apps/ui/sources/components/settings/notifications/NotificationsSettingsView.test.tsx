@@ -22,6 +22,7 @@ const modalConfirmMock = vi.fn();
 const modalAlertMock = vi.fn();
 const routerPushMock = vi.fn();
 const isTauriDesktopState = vi.hoisted(() => ({ value: false }));
+const friendsState = vi.hoisted(() => ({ enabled: false }));
 const tauriIsPermissionGrantedMock = vi.hoisted(() => vi.fn(async () => true));
 const tauriRequestPermissionMock = vi.hoisted(() => vi.fn(async () => 'granted'));
 const useFeatureEnabledSpy = vi.hoisted(() => vi.fn((_featureId: string) => true));
@@ -63,7 +64,6 @@ const localSettingsState = {
     activityBadgeShowUnread: true,
     activityBadgeShowPendingPermissionRequests: true,
     activityBadgeShowPendingUserActionRequests: true,
-    activityBadgeShowQueuedUserInput: true,
     activityBadgeShowFriendRequestsInboxCount: true,
     activityBadgeShowDesktopNonNumericDot: true,
     localNotificationsEnabled: true,
@@ -152,6 +152,14 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
     useFeatureEnabled: (featureId: string) => useFeatureEnabledSpy(featureId),
 }));
 
+// Friends and the identity they need come from the relay.
+vi.mock('@/hooks/server/useFriendsEnabled', () => ({
+    useFriendsEnabled: () => friendsState.enabled,
+}));
+vi.mock('@/hooks/server/useFriendsIdentityReadiness', () => ({
+    useFriendsIdentityReadiness: () => ({ isReady: friendsState.enabled }),
+}));
+
 vi.mock('@/utils/platform/tauri', () => ({
     isTauriDesktop: () => isTauriDesktopState.value,
 }));
@@ -196,6 +204,7 @@ describe('NotificationsSettingsView', () => {
         useFeatureEnabledSpy.mockReset();
         useFeatureEnabledSpy.mockReturnValue(true);
         isTauriDesktopState.value = false;
+        friendsState.enabled = false;
 
         settingsState.notificationsSettingsV1 = createNotificationsSettings();
         settingsState.notificationChannelsV1 = [
@@ -255,6 +264,15 @@ describe('NotificationsSettingsView', () => {
         expect(screen.findRow('settings-notifications-local-enabled')).toBeTruthy();
         expect(screen.findRow('settings-notifications-push-enabled')).toBeTruthy();
         expect(screen.findRow('settings-notifications-add-webhook')).toBeTruthy();
+    });
+
+    it.each([true, false])('counts friend requests in the badge only where the app has friends (%s)', async (enabled) => {
+        friendsState.enabled = enabled;
+        const { NotificationsSettingsView } = await import('./NotificationsSettingsView');
+        const screen = await renderSettingsView(<NotificationsSettingsView />);
+
+        expect(Boolean(screen.findRowByTitle('settingsNotifications.badges.friendRequestsTitle'))).toBe(enabled);
+        expect(screen.findRowByTitle('settingsNotifications.badges.userActionsTitle')).toBeTruthy();
     });
 
     it('keeps focused-computer muting opt-in and persists the account setting', async () => {

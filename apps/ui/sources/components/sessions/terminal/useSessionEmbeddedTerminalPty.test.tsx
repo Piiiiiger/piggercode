@@ -31,7 +31,6 @@ vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalRepaint: (...args: unknown[]) => terminalRepaintSpy(...args),
     machineTerminalRestart: vi.fn(),
     machineTerminalStreamRead: (...args: unknown[]) => terminalReadSpy(...args),
-    machineTerminalClose: vi.fn(),
     machineTerminalInput: (...args: Parameters<typeof terminalInputSpy>) => terminalInputSpy(...args),
     machineTerminalResize: (...args: unknown[]) => terminalResizeSpy(...args),
 }));

@@ -8,10 +8,7 @@ import {
 } from '@piggercode/cli-common/firstPartyRuntime';
 import { projectPath } from '@/projectPath';
 import { isEmbeddedBunBundlePath } from '@/runtime/js/isEmbeddedBunBundlePath';
-import {
-  isRunnerSnapshotRuntimeRoot,
-  resolveRuntimeRootsFromLaunchedProcess,
-} from '@/runtime/resolveRuntimeEntrypointArgv';
+import { resolveRuntimeRootsFromLaunchedProcess } from '@/runtime/resolveRuntimeEntrypointArgv';
 
 const MANAGED_CLI_SHIM_INSTALLS = new Map(
   (['stable', 'preview', 'publicdev'] as const).flatMap((channel) => {
@@ -19,14 +16,7 @@ const MANAGED_CLI_SHIM_INSTALLS = new Map(
       componentId: 'happier-cli',
       channel,
     });
-    const legacyShimAliases =
-      channel === 'preview'
-        ? ['happier-preview']
-        : channel === 'publicdev'
-          ? ['happier-dev']
-          : [];
-    const shimNames = [...variant.installShims, ...legacyShimAliases];
-    return shimNames.map((shimName) => [
+    return variant.installShims.map((shimName) => [
       normalizeExecutableBase(shimName),
       { channel, installRootName: variant.installRootName },
     ] as const);
@@ -126,7 +116,7 @@ export function resolvePackagedRuntimeProjectRoots(): string[] {
   const candidateRoots = [
     ...resolveRuntimeRootsFromLaunchedProcess(),
     // The bin wrapper imports its runtime without changing argv. Under Node/Bun the
-    // loaded module therefore identifies this checkout/npm install (or runner snapshot).
+    // loaded module therefore identifies this checkout/npm install.
     isJavaScriptRuntimeExecutable(process.execPath) ? moduleRoot : null,
     resolveRuntimeRootFromInstalledShimPath(process.execPath),
     resolveRuntimeRootFromInstalledShimPath(process.argv[0]),
@@ -157,23 +147,9 @@ export function resolvePackagedRuntimeEntrypoint(
   let firstCandidate: string | null = null;
 
   for (const root of projectRoots) {
-    const isSnapshotRoot = isRunnerSnapshotRuntimeRoot(root);
-    if (options.packageDistOnly) {
-      const candidates = isSnapshotRoot
-        ? [join(root, normalizedRelativePath), join(root, 'package-dist', normalizedRelativePath)]
-        : [join(root, 'package-dist', normalizedRelativePath)];
-      firstCandidate ??= candidates[0] ?? null;
-      for (const candidate of candidates) {
-        if (existsSync(candidate)) {
-          return candidate;
-        }
-      }
-      continue;
-    }
     const candidates = [
-      ...(isSnapshotRoot ? [join(root, normalizedRelativePath)] : []),
       join(root, 'package-dist', normalizedRelativePath),
-      join(root, 'dist', normalizedRelativePath),
+      ...(options.packageDistOnly ? [] : [join(root, 'dist', normalizedRelativePath)]),
     ];
     firstCandidate ??= candidates[0] ?? null;
 

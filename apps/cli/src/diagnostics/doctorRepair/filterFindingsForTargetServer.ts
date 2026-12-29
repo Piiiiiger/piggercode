@@ -17,7 +17,6 @@ import type {
 const ORTHOGONAL_KINDS: ReadonlySet<RepairFindingKind> = new Set([
   'channel_switch_recommended',
   'no_active_stack_yet',
-  'dev_on_hosted_cloud_informational',
   'multi_stack_detected_informational',
   'local_relay_lane_missing',
   'local_relay_version_stale',
@@ -137,6 +136,7 @@ function findingTouchesTargetServer(
     case 'background_service_crash_looping':
       return automaticStartupEntryIsRelevantToTargetServer(finding.entry, context);
 
+    case 'background_service_not_connected':
     case 'running_daemon_cli_mismatch':
       return finding.daemon.serverId === target;
 

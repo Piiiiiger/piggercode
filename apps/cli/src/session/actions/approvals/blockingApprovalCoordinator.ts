@@ -25,7 +25,6 @@ export type BlockingApprovalCoordinator = Readonly<{
     request: ApprovalRequestV1;
     decision: 'approve' | 'reject';
   }>) => Promise<Readonly<{ resolved: boolean }>>;
-  cancelApproval: (artifactId: string, reason?: string) => void;
   dispose: (reason?: string) => void;
   getLiveWaiterCount: (artifactId: string) => number;
   getDetachedWaiterCount: (artifactId: string) => number;
@@ -194,9 +193,6 @@ export function createBlockingApprovalCoordinator(): BlockingApprovalCoordinator
         waiter.resolve(resolvedDecision);
       }
       return { resolved: true };
-    },
-    cancelApproval: (artifactId, reason = 'approval_wait_canceled') => {
-      rejectWaiters(normalizeId(artifactId), reason);
     },
     dispose: (reason = 'approval_coordinator_disposed') => {
       for (const artifactId of [...waitersByArtifactId.keys()]) {

@@ -381,6 +381,7 @@ describe('resolveSessionRuntimeSnapshot', () => {
         executionAuthorization: { provenance: 'user_request', requestId: 'message-1' },
         pendingFirstInput: { text: 'one-shot prompt', localId: 'spawn-first:nonce' },
         existingSessionAttachPayload: { v: 2, encryptionMode: 'plain' },
+        rememberedResume: 'conversation-the-daemon-remembers',
         permissionMode: 'yolo',
         permissionModeUpdatedAt: 100,
       }),
@@ -391,6 +392,7 @@ describe('resolveSessionRuntimeSnapshot', () => {
     expect(result.spawnOptions.executionAuthorization).toBeUndefined();
     expect(result.spawnOptions.pendingFirstInput).toBeUndefined();
     expect(result.spawnOptions.existingSessionAttachPayload).toBeUndefined();
+    expect(result.spawnOptions).not.toHaveProperty('rememberedResume');
     // Durable runtime controls are preserved.
     expect(result.spawnOptions.permissionMode).toBe('yolo');
     expect(result.spawnOptions.directory).toBe('/tmp/repo');

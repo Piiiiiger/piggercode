@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonServiceInventoryEntry, DaemonServiceListEntry } from '@/daemon/service/cli';
@@ -121,6 +124,9 @@ describe('handleServiceRepairCliCommand', () => {
   const envScope = createEnvKeyScope([
     'PIGGERCODE_HOME_DIR',
     'PIGGERCODE_ACTIVE_SERVER_ID',
+    'PIGGERCODE_SERVER_URL',
+    'PIGGERCODE_WEBAPP_URL',
+    'PIGGERCODE_PUBLIC_SERVER_URL',
     'PIGGERCODE_PUBLIC_RELEASE_CHANNEL',
     'PIGGERCODE_DAEMON_SERVICE_SYSTEM_USER',
     'SUDO_USER',
@@ -396,6 +402,131 @@ describe('handleServiceRepairCliCommand', () => {
     } finally {
       output.restore();
     }
+  });
+
+  it.each([
+    {
+      case: 'why the service has no connection',
+      relay: { connected: false, problem: 'unable to get local issuer certificate' },
+      shows: 'background service is not connected to the relay: unable to get local issuer certificate',
+      looksGood: false,
+    },
+    { case: 'that a first attempt has not ended', relay: { connected: false }, shows: 'is not connected to the relay yet', looksGood: false },
+    { case: 'that the service said nothing about it', relay: undefined, shows: 'did not say whether it is connected', looksGood: false },
+    { case: 'that all is well when the service is connected', relay: { connected: true }, shows: 'looks good', looksGood: true },
+  ])('reports $case', async ({ relay, shows, looksGood }) => {
+    const service = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', ...(relay ? { relay } : {}) }));
+    });
+    await new Promise<void>((resolve) => { service.listen(0, '127.0.0.1', resolve); });
+    const { port } = service.address() as AddressInfo;
+
+    await withTempDir('piggercode-report-relay-connection-', async (home) => {
+      process.env.PIGGERCODE_HOME_DIR = home;
+      process.env.PIGGERCODE_SERVER_URL = `http://127.0.0.1:${port}`;
+      vi.resetModules();
+      const { configuration } = await import('@/configuration');
+      const { writeCredentialsLegacy, writeDaemonState } = await import('@/persistence');
+      // Signed in, so that the connection is all the report can speak about.
+      await writeCredentialsLegacy({ token: 'token-test', secret: new Uint8Array(32).fill(7) });
+      const { authAndSetupMachineIfNeeded } = await import('@/ui/auth');
+      await authAndSetupMachineIfNeeded();
+      writeDaemonState({
+        pid: process.pid, httpPort: port, startedAt: Date.now(), controlToken: 'test-token',
+        startedWithCliVersion: configuration.currentCliVersion,
+      });
+      const snapshot = await buildDoctorSnapshotMock();
+      const serverId = configuration.activeServerId;
+      buildDoctorSnapshotMock.mockResolvedValue({
+        ...snapshot,
+        relays: { happier: { relays: [] } },
+        daemonStatus: {
+          ...snapshot.daemonStatus,
+          server: { ...snapshot.daemonStatus.server, activeServerId: serverId },
+          daemon: {
+            ...snapshot.daemonStatus.daemon,
+            pid: process.pid,
+            httpPort: port,
+            startedWithCliVersion: configuration.currentCliVersion,
+            startedWithPublicReleaseChannel: 'stable',
+            startupSource: 'background-service',
+            serviceManaged: true,
+          },
+        },
+      });
+      const { handleServiceRepairCliCommand } = await import('./handleServiceRepairCliCommand');
+      const output = captureConsoleText();
+      try {
+        await handleServiceRepairCliCommand({ argv: ['repair', '--report-only'], commandPath: 'piggercode doctor' });
+
+        expect(output.text()).toContain(shows);
+        // The guided repair has nothing to ask about any of these.
+        expect(output.text()).not.toContain('handle these interactively');
+        expect(output.text().includes('looks good')).toBe(looksGood);
+      } finally {
+        output.restore();
+      }
+    }).finally(() => new Promise((resolve) => { service.close(resolve); }));
+  });
+
+  it.each([
+    { case: 'that the service of the named relay has no connection', pid: process.pid, answers: 200, shows: 'is not connected to the relay: connect ECONNREFUSED' },
+    { case: 'that a service it cannot see gave no answer', pid: 4_194_305, answers: 503, shows: 'no background service answered for this relay' },
+    { case: 'that no service runs for the named relay', pid: null, answers: 200, shows: 'no background service answered for this relay' },
+  ])('reports $case', async ({ pid, answers, shows }) => {
+    const service = createServer((_req, res) => {
+      res.writeHead(answers, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', relay: { connected: false, problem: 'connect ECONNREFUSED' } }));
+    });
+    await new Promise<void>((resolve) => { service.listen(0, '127.0.0.1', resolve); });
+    const { port } = service.address() as AddressInfo;
+
+    await withTempDir('piggercode-report-named-relay-', async (home) => {
+      const noneInEnvironment = {
+        PIGGERCODE_ACTIVE_SERVER_ID: undefined, PIGGERCODE_SERVER_URL: undefined,
+        PIGGERCODE_WEBAPP_URL: undefined, PIGGERCODE_PUBLIC_SERVER_URL: undefined,
+      };
+      envScope.patch({ PIGGERCODE_HOME_DIR: home, ...noneInEnvironment });
+      vi.resetModules();
+      const { reloadConfiguration } = await import('@/configuration');
+      const { writeCredentialsLegacy, writeDaemonState } = await import('@/persistence');
+      const { addServerProfile } = await import('@/server/serverProfiles');
+      const { authAndSetupMachineIfNeeded } = await import('@/ui/auth');
+      const named = `http://127.0.0.1:${port}`;
+      await addServerProfile({ name: 'named', serverUrl: named, webappUrl: named, use: true });
+      reloadConfiguration();
+      await writeCredentialsLegacy({ token: 'token-test', secret: new Uint8Array(32).fill(7) });
+      await authAndSetupMachineIfNeeded(); // it also names the relay in the environment
+      envScope.patch(noneInEnvironment);
+      if (pid) {
+        writeDaemonState({
+          pid, httpPort: port, startedAt: Date.now(), controlToken: 'test-token',
+          startedWithCliVersion: '0.0.1',
+        });
+      }
+      const active = await addServerProfile({ name: 'active', serverUrl: 'https://relay.example.test', webappUrl: 'https://relay.example.test', use: true });
+      reloadConfiguration();
+      const snapshot = await buildDoctorSnapshotMock();
+      buildDoctorSnapshotMock.mockResolvedValue({
+        ...snapshot,
+        relays: { happier: { relays: [] } },
+        daemonStatus: {
+          ...snapshot.daemonStatus,
+          server: { ...snapshot.daemonStatus.server, activeServerId: active.id },
+        },
+      });
+      const { handleServiceRepairCliCommand } = await import('./handleServiceRepairCliCommand');
+      const output = captureConsoleText();
+      try {
+        await handleServiceRepairCliCommand({ argv: ['repair', '--report-only', '--server', 'named'], commandPath: 'piggercode doctor' });
+
+        expect(output.text()).toContain(shows);
+        expect(output.text()).not.toContain('looks good');
+      } finally {
+        output.restore();
+      }
+    }).finally(() => new Promise((resolve) => { service.close(resolve); }));
   });
 
   it('aggregates user and system services when no explicit mode is provided', async () => {

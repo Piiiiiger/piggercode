@@ -102,21 +102,6 @@ export class RepoScmBranchService {
         });
     }
 
-    readCachedBranchesForMachinePath(input: Readonly<{
-        machineId: string;
-        path: string;
-        includeRemotes?: boolean;
-    }>): ReadonlyArray<ScmBranchListEntry> {
-        const request = resolveRepoScmMachinePathRequest(input);
-        if (!request) {
-            return [];
-        }
-
-        return this.branchCache.get(
-            this.createRequestKey(request.repoIdentityKey, input.includeRemotes === true),
-        ) ?? [];
-    }
-
     readCachedBranchesForSession(input: Readonly<{
         sessionId: string;
         includeRemotes?: boolean;

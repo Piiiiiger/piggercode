@@ -15,7 +15,6 @@ import {
   SessionUsageLimitWaitResumeEnableRequestV1Schema,
   SessionSkillCatalogListRequestV1Schema,
   normalizeSessionUsageLimitRecoveryOperationResultV1,
-  type SessionUsageLimitRecoveryV1,
   type SessionUsageLimitRecoveryOperationResultV1,
   type SessionConnectedServiceAuthApplyGenerationRequestV1,
   type SessionConnectedServiceAuthReadRuntimeIdentityRequestV1,
@@ -241,7 +240,6 @@ export function registerSessionControlHandlers(
   rpc: RpcHandlerRegistrar,
   opts: Readonly<{
     getSessionMetadata?: (() => Metadata | null) | null;
-    updateSessionMetadata?: ((handler: (metadata: Metadata) => Metadata) => Promise<void> | void) | null;
     updateSessionMetadataWithResult?: (<TResult>(handler: (metadata: Metadata) => Readonly<{
       metadata: Metadata;
       result: TResult;

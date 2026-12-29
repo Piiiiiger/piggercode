@@ -32,10 +32,12 @@ export type PtyForkOptions = Readonly<{
 }>;
 
 export type PtyProcess = Readonly<{
-  /** The launched program's pid, which leads its own process group; absent when a relay process owns the PTY. */
+  /** The launched program's pid, which leads its own process group; absent when a helper process owns the PTY. */
   pid?: number;
   write: (data: string) => void;
   resize: (cols: number, rows: number) => void;
+  /** Sends the program the signal of a changed window, for the helper process that owns the PTY. */
+  redraw?: () => void;
   kill: (signal?: string) => void;
   onData: (listener: (data: string) => void) => Disposable;
   onExit: (listener: (e: PtyExitEvent) => void) => Disposable;
@@ -288,26 +290,15 @@ export function createNodePtyProvider(params?: Readonly<{
   });
   const require = createRequire(requireBase);
   const hasFallbackProviderOverride = Object.prototype.hasOwnProperty.call(params ?? {}, 'fallbackProvider');
-  const defaultNodeRelayProvider = hasFallbackProviderOverride
-    ? null
-    : createNodePtyRelayProvider({
-      env: params?.env ?? process.env,
-      platform,
-      currentExecPath,
-    });
-  const defaultFallbackProvider = defaultNodeRelayProvider
-    ?? (hasFallbackProviderOverride
-      ? null
-      : createPythonPtyRelayProvider({
-        env: params?.env ?? process.env,
-        platform,
-      }));
+  const env = params?.env ?? process.env;
+  // Python comes first where there is one: the packaged node-pty needs a newer glibc than some systems have.
+  const pythonRelayProvider = hasFallbackProviderOverride ? null : createPythonPtyRelayProvider({ env, platform });
   const fallbackProvider = hasFallbackProviderOverride
     ? (params?.fallbackProvider ?? null)
-    : defaultFallbackProvider;
+    : pythonRelayProvider ?? createNodePtyRelayProvider({ env, platform, currentExecPath });
   const fallbackBackendName =
     params?.fallbackBackendName
-    ?? (fallbackProvider ? (defaultNodeRelayProvider ? 'node-relay' : 'python-relay') : null);
+    ?? (fallbackProvider ? (pythonRelayProvider ? 'python-relay' : 'node-relay') : null);
   const nativeLoadErrors: Array<{ id: string; message: string }> = [];
 
   const tryResolveModule = (moduleId: string): { id: string; module: typeof import('node-pty') } | null => {
@@ -329,7 +320,7 @@ export function createNodePtyProvider(params?: Readonly<{
 
   // Both POSIX backends use tty.ReadStream for the nonblocking PTY master.
   // Bun can return a successful spawn while silently losing input/output
-  // (oven-sh/bun#25822). Use the existing external relay until the bundled
+  // (oven-sh/bun#25822). Use an external helper until the bundled
   // Bun runtime passes interactive PTY input/output and cleanup validation.
   const useNativePty = platform === 'win32' || !isBun();
   const nodePty = useNativePty ? tryResolveModule('node-pty') : null;

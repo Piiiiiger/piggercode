@@ -31,10 +31,8 @@ let createSessionMessage: typeof import("./sessionWriteService").createSessionMe
 let patchSession: typeof import("./sessionWriteService").patchSession;
 let updateSessionAgentState: typeof import("./sessionWriteService").updateSessionAgentState;
 let updateSessionMetadata: typeof import("./sessionWriteService").updateSessionMetadata;
-let updateSessionReadCursor: typeof import("./sessionWriteService").updateSessionReadCursor;
 let applySessionReadCursorOperation: typeof import("./sessionWriteService").applySessionReadCursorOperation;
 let applySessionTurnMutation: typeof import("./sessionWriteService").applySessionTurnMutation;
-let reassertSessionLatestTurnStatus: typeof import("./sessionWriteService").reassertSessionLatestTurnStatus;
 
 describe("sessionWriteService", () => {
     const storagePolicyEnv = createEnvPatcher([
@@ -47,10 +45,8 @@ describe("sessionWriteService", () => {
             patchSession,
             updateSessionAgentState,
             updateSessionMetadata,
-            updateSessionReadCursor,
             applySessionReadCursorOperation,
             applySessionTurnMutation,
-            reassertSessionLatestTurnStatus,
         } = await import("./sessionWriteService"));
     });
 
@@ -96,99 +92,6 @@ describe("sessionWriteService", () => {
 
     afterEach(() => {
         vi.useRealTimers();
-    });
-
-    describe("reassertSessionLatestTurnStatus", () => {
-        it("persists a newer replayed terminal turn status and participant update projection", async () => {
-            currentTx.session.findUnique
-                .mockResolvedValueOnce({ accountId: "u1", encryptionMode: "e2ee" })
-                .mockResolvedValueOnce({
-                    seq: 10,
-                    latestReadyEventSeq: null,
-                    pendingCount: 0,
-                    pendingBlockedCount: 0,
-                    lastViewedSessionSeq: null,
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                    latestTurnId: "turn-1",
-                    latestTurnStatus: "in_progress",
-                    latestTurnStatusObservedAt: BigInt(100),
-                    lastRuntimeIssue: null,
-                    active: true,
-                    archivedAt: null,
-                });
-            currentTx.session.update.mockResolvedValue({});
-            getSessionParticipantUserIds.mockResolvedValue(["u1", "u2"]);
-            markAccountChanged.mockResolvedValueOnce(201).mockResolvedValueOnce(202);
-
-            const res = await reassertSessionLatestTurnStatus({
-                actorUserId: "u1",
-                sessionId: "s1",
-                latestTurnStatus: "completed",
-                latestTurnStatusObservedAt: 200,
-            });
-
-            expect(currentTx.session.update).toHaveBeenCalledWith({
-                where: { id: "s1" },
-                data: {
-                    latestTurnStatus: "completed",
-                    latestTurnStatusObservedAt: BigInt(200),
-                    // `latestTurnStatus` moves no fact this statement has to write: `unreadSince`
-                    // does not depend on it, and `needsAttention` is generated from this very
-                    // column, so the write is exactly the columns the caller asked for.
-                    thinking: false,
-                    thinkingAt: new Date(200),
-                },
-            });
-            expect(res).toEqual({
-                ok: true,
-                didApply: true,
-                latestTurnId: "turn-1",
-                latestTurnStatus: "completed",
-                latestTurnStatusObservedAt: 200,
-                lastRuntimeIssue: null,
-                participantCursors: [
-                    { accountId: "u1", cursor: 201 },
-                    { accountId: "u2", cursor: 202 },
-                ],
-                badgeAttentionChanged: false,
-            });
-        });
-
-        it("does not overwrite a newer materialized turn projection", async () => {
-            currentTx.session.findUnique
-                .mockResolvedValueOnce({ accountId: "u1", encryptionMode: "e2ee" })
-                .mockResolvedValueOnce({
-                    seq: 10,
-                    latestReadyEventSeq: null,
-                    pendingCount: 0,
-                    pendingBlockedCount: 0,
-                    lastViewedSessionSeq: null,
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                    latestTurnId: "turn-1",
-                    latestTurnStatus: "in_progress",
-                    latestTurnStatusObservedAt: BigInt(300),
-                    lastRuntimeIssue: null,
-                    active: true,
-                    archivedAt: null,
-                });
-
-            const res = await reassertSessionLatestTurnStatus({
-                actorUserId: "u1",
-                sessionId: "s1",
-                latestTurnStatus: "completed",
-                latestTurnStatusObservedAt: 200,
-            });
-
-            expect(currentTx.session.update).not.toHaveBeenCalled();
-            expect(res).toEqual(expect.objectContaining({
-                ok: true,
-                didApply: false,
-                latestTurnStatus: "in_progress",
-                latestTurnStatusObservedAt: 300,
-            }));
-        });
     });
 
     describe("createSessionMessage", () => {
@@ -2356,119 +2259,6 @@ describe("sessionWriteService", () => {
             });
 
             expect(res).toEqual({ ok: false, error: "session-not-found" });
-        });
-    });
-
-    describe("updateSessionReadCursor", () => {
-        it("applies a monotonic max update and marks participants", async () => {
-            currentTx.session.findUnique
-                .mockResolvedValueOnce({ accountId: "u1" })
-                .mockResolvedValueOnce({
-                    seq: 8,
-                    lastViewedSessionSeq: 3,
-                    pendingCount: 0,
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                    active: true,
-                    archivedAt: null,
-                });
-            currentTx.sessionShare.findUnique.mockResolvedValue(null);
-            currentTx.session.updateMany.mockResolvedValue({ count: 1 });
-            getSessionParticipantUserIds.mockResolvedValue(["u1"]);
-            markAccountChanged.mockResolvedValueOnce(200);
-
-            const res = await updateSessionReadCursor({
-                actorUserId: "u1",
-                sessionId: "s1",
-                lastViewedSessionSeq: 9,
-            });
-
-            expect(currentTx.session.updateMany).toHaveBeenCalledWith({
-                where: {
-                    id: "s1",
-                    OR: [{ lastViewedSessionSeq: { lt: 8 } }, { lastViewedSessionSeq: null }],
-                },
-                data: { lastViewedSessionSeq: 8, unreadSince: null },
-            });
-            expect(res).toEqual({
-                ok: true,
-                lastViewedSessionSeq: 8,
-                participantCursors: [{ accountId: "u1", cursor: 200 }],
-                badgeAttentionChanged: true,
-            });
-        });
-
-        it("persists when the existing cursor is null", async () => {
-            currentTx.session.findUnique
-                .mockResolvedValueOnce({ accountId: "u1" })
-                .mockResolvedValueOnce({
-                    seq: 8,
-                    lastViewedSessionSeq: null,
-                    // The session stays unread after this cursor move (8 > 4) and already carries its
-                    // edge instant, so the write must not touch `unreadSince`.
-                    unreadSince: new Date("2026-01-01T00:00:00.000Z"),
-                    pendingCount: 0,
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                    active: true,
-                    archivedAt: null,
-                });
-            currentTx.sessionShare.findUnique.mockResolvedValue(null);
-            currentTx.session.updateMany.mockResolvedValue({ count: 1 });
-            getSessionParticipantUserIds.mockResolvedValue(["u1"]);
-            markAccountChanged.mockResolvedValueOnce(200);
-
-            const res = await updateSessionReadCursor({
-                actorUserId: "u1",
-                sessionId: "s1",
-                lastViewedSessionSeq: 4,
-            });
-
-            expect(currentTx.session.updateMany).toHaveBeenCalledWith({
-                where: {
-                    id: "s1",
-                    OR: [{ lastViewedSessionSeq: { lt: 4 } }, { lastViewedSessionSeq: null }],
-                },
-                // The session is still unread afterwards and already carries its edge instant, so
-                // the statement writes only the cursor — the original instant survives untouched.
-                data: { lastViewedSessionSeq: 4 },
-            });
-            expect(res).toEqual({
-                ok: true,
-                lastViewedSessionSeq: 4,
-                participantCursors: [{ accountId: "u1", cursor: 200 }],
-                badgeAttentionChanged: false,
-            });
-        });
-
-        it("returns ok without marking participants when the incoming cursor does not advance", async () => {
-            currentTx.session.findUnique
-                .mockResolvedValueOnce({ accountId: "u1" })
-                .mockResolvedValueOnce({
-                    seq: 8,
-                    lastViewedSessionSeq: 5,
-                    pendingCount: 0,
-                    pendingPermissionRequestCount: 0,
-                    pendingUserActionRequestCount: 0,
-                    active: true,
-                    archivedAt: null,
-                });
-            currentTx.sessionShare.findUnique.mockResolvedValue(null);
-
-            const res = await updateSessionReadCursor({
-                actorUserId: "u1",
-                sessionId: "s1",
-                lastViewedSessionSeq: 4,
-            });
-
-            expect(currentTx.session.updateMany).not.toHaveBeenCalled();
-            expect(markAccountChanged).not.toHaveBeenCalled();
-            expect(res).toEqual({
-                ok: true,
-                lastViewedSessionSeq: 5,
-                participantCursors: [],
-                badgeAttentionChanged: false,
-            });
         });
     });
 

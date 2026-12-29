@@ -105,6 +105,8 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   cwd: string;
   env?: NodeJS.ProcessEnv;
   permissionMode: PermissionMode;
+  /** Only for a run that may only look. */
+  withoutTools?: boolean;
   start?: ExecutionRunBackendStartContext | null;
   permissionHandler?: Readonly<{
     handleToolCall: (toolCallId: string, toolName: string, input: unknown) => Promise<PermissionResult>;
@@ -233,6 +235,7 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
     },
     permissionHandler: args.permissionHandler ?? null,
     permissionMode: args.permissionMode,
+    withoutTools: args.withoutTools,
   });
 
   const ensureStarted = async (requestedSessionId?: SessionId): Promise<SessionId> => {
@@ -258,7 +261,8 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   }>;
 
   const startNativeReviewIfAvailable = async (): Promise<'started' | 'fallback'> => {
-    if (nativeReviewStartAttempted) return 'fallback';
+    // Codex starts the turns of its own review itself; the tools can be taken away only from a prompt's.
+    if (nativeReviewStartAttempted || args.withoutTools) return 'fallback';
     nativeReviewStartAttempted = true;
 
     const resolution = resolveCodexAppServerNativeReviewRequest({ start: args.start ?? null });

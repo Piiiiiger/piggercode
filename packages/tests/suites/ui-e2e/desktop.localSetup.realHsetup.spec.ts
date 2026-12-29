@@ -7,7 +7,6 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import * as privacyKit from 'privacy-kit';
 import tweetnacl from 'tweetnacl';
 import { readHappierCliChoiceSync } from '@piggercode/cli-common/firstPartyRuntime';
-import { writeUpdateCache } from '@piggercode/cli-common/update';
 import { SETUP_CLI_CHOICE_PROMPT_KIND, SETUP_PAIRING_PROMPT_KIND } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
@@ -17,6 +16,7 @@ import { fetchMachineIdentities, type MachineIdentityRow } from '../../src/testk
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
+import { requireAppCredentials } from '../../src/testkit/uiE2e/appCredentials';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
 import {
     attachDesktopSystemTaskHost,
@@ -37,7 +37,7 @@ import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../..
  * checkout (installed as the desktop-managed CLI) against a real relay, in a hermetic HOME whose
  * only test double is the systemd user manager. Every assertion reads UI state, task results or
  * relay/computer state; no step waits a fixed time. "Ready" is the production proof itself: the
- * machine answered the coordinator's read-only `capabilities.describe` through the relay (INV10),
+ * machine answered the coordinator's read-only `capabilities.describe` through the relay,
  * read from the page's relay socket.
  */
 
@@ -73,22 +73,6 @@ async function readAccountId(baseUrl: string, token: string): Promise<string> {
     return profile.data.id;
 }
 
-/** The app's own credentials for the relay it is signed in to (`auth_credentials__srv_*`). */
-async function readAppCredentials(page: Page): Promise<Readonly<{ token: string; secret: Uint8Array }>> {
-    const raw = await page.evaluate(() => {
-        for (let index = 0; index < localStorage.length; index += 1) {
-            const key = localStorage.key(index);
-            if (!key?.startsWith('auth_credentials__srv_')) continue;
-            const value = localStorage.getItem(key);
-            if (value) return value;
-        }
-        return null;
-    });
-    const parsed = raw ? JSON.parse(raw) as { token?: unknown; secret?: unknown } : null;
-    if (typeof parsed?.token !== 'string' || typeof parsed.secret !== 'string') throw new Error('app has no stored credentials');
-    return { token: parsed.token, secret: Uint8Array.from(Buffer.from(parsed.secret, 'base64url')) };
-}
-
 function accountIdHint(accountId: string): RegExp {
     // Prove both ends identify the same account without duplicating the UI's display formatter.
     return new RegExp(accountId.slice(0, 6) + '[^ ]*' + accountId.slice(-4));
@@ -103,7 +87,7 @@ type DesktopApp = Readonly<{ page: Page; host: DesktopSystemTaskHost; relay: Rel
 /**
  * Opens the app as the desktop shell would: Tauri internals present from the first script, system
  * tasks relayed to this computer's hsetup. `launchEnv` is what the shell that started the app adds
- * to hsetup's environment (a stack-launched app inherits its stack's relay selection).
+ * to hsetup's environment (such as a relay named there).
  */
 async function openDesktopApp(params: Readonly<{
     context: BrowserContext;
@@ -176,7 +160,7 @@ async function waitForActiveMachine(params: Readonly<{ baseUrl: string; token: s
 }
 
 /**
- * This computer was proven ready by the production proof (INV8 + INV10): the machine answered the
+ * This computer was proven ready by the production proof: the machine answered the
  * app's read-only `capabilities.describe` through the relay — a real acknowledgement, not the
  * armed fault — and the Home panel left with nothing blocking.
  */
@@ -203,6 +187,7 @@ async function expectThisComputerReady(app: DesktopApp, machineId: string, timeo
 async function setUpFromTerminal(computer: HermeticDesktopComputer, relayUrl: string, account: Readonly<{ token: string; secret: Uint8Array }>): Promise<Readonly<{ serverId: string }>> {
     const { serverId } = await seedCliAuthForServer({ cliHome: computer.happierHomeDir, serverUrl: relayUrl, token: account.token, secret: account.secret });
     await computer.runCli(['daemon', 'service', 'install', '--json'], { timeoutMs: 180_000 });
+    expect(computer.servicesOutliveLogout(), 'the terminal-installed service would end with the login').toBe(true);
     const status = await readDaemonStatus(computer);
     // The terminal setup itself must be healthy, or every later assertion reads a broken fixture.
     expect(status.runtimeConvergence, 'terminal-installed service did not converge').toEqual({
@@ -261,9 +246,10 @@ async function signUpInPlainBrowser(context: BrowserContext, uiBaseUrl: string):
     await page.setViewportSize({ width: 1280, height: 820 });
     await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 180_000);
     await ensureAccountReadyForConnect({ page, timeoutMs: 180_000 });
-    const credentials = await readAppCredentials(page);
+    const { token, secret } = await requireAppCredentials(page);
+    if (!secret) throw new Error('the new account has no key');
     await page.close();
-    return credentials;
+    return { token, secret: Uint8Array.from(Buffer.from(secret, 'base64url')) };
 }
 
 /** A proven-ready computer as the Home shows it: the panel left and a session can start on a machine. */
@@ -272,7 +258,7 @@ async function expectHomeOffersThisComputer(app: DesktopApp, machineId: string, 
     await expectThisComputerReady(app, machineId, timeoutMs);
 }
 
-/** R12's question as the executor asked it (the prompt events the app answered), newest last. */
+/** The question which command line to use, as the executor asked it (the prompt events the app answered), newest last. */
 function cliChoicePrompts(host: DesktopSystemTaskHost): Array<Readonly<{ command?: unknown; missing?: unknown }>> {
     return host.tasks().flatMap((task) => task.snapshot.events
         .filter((event) => event.type === 'prompt' && (event.data as { kind?: unknown } | null)?.kind === SETUP_CLI_CHOICE_PROMPT_KIND)
@@ -280,8 +266,8 @@ function cliChoicePrompts(host: DesktopSystemTaskHost): Array<Readonly<{ command
 }
 
 /**
- * Waits for this app's first R12 question, checks it names `command`, and answers it in the app:
- * `web-modal-button-0` is "Keep my own", `-1` "Let Happier manage it" (`presentCliChoice`).
+ * Waits for this app's first question which command line to use, checks it names `command`, and answers it in the app:
+ * `web-modal-button-0` is "Keep my own", `-1` "Let PiggerCode manage it" (`presentCliChoice`).
  */
 async function answerCliChoice(app: DesktopApp, command: string, answer: 'own' | 'managed', timeoutMs: number): Promise<Readonly<{ command?: unknown; missing?: unknown }>> {
     await expect.poll(() => cliChoicePrompts(app.host).length, { message: 'setup never asked which command line to use', timeout: timeoutMs })
@@ -349,7 +335,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
         const app = await openDesktopApp({ context, computer, uiBaseUrl });
         try {
             await ensureAccountReadyForConnect({ page: app.page, timeoutMs: 180_000 });
-            // R11: while this computer is still being set up the shell is already usable, and
+            // While this computer is still being set up the shell is already usable, and
             // leaving the Home does not pause setup (its owner is the shell, not the Home route).
             await expect.poll(async () => (await app.page.getByTestId('desktop-setup-panel:veil').count()) > 0
                 && await app.page.getByTestId('nav-settings').first().isVisible(), {
@@ -366,7 +352,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
             await navigateSpa(app.page, '/?happier_hmr=0');
             await expectHomeOffersThisComputer(app, machineId, 120_000);
 
-            const credentials = await readAppCredentials(app.page);
+            const credentials = await requireAppCredentials(app.page);
             await waitForActiveMachine({ baseUrl: server.baseUrl, token: credentials.token, machineId, timeoutMs: 60_000 });
             expect(userFacingPromptKinds(app.host)).toEqual([]);
             await expect(app.page.getByTestId('web-modal-confirm')).toHaveCount(0);
@@ -401,7 +387,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
             await expect(title).toHaveCount(0);
             await expect(app.page.getByTestId('nav-settings').first()).toBeVisible();
             await expect(app.page.getByTestId('desktop-setup-panel:veil')).toHaveCount(0, { timeout: 60_000 });
-            // The Home says, in one sentence with one action, that this computer stays with B (R17).
+            // The Home says, in one sentence with one action, that this computer stays with B.
             await expect(app.page.getByTestId('relay-drift-banner')).toContainText(accountIdHint(accountB.accountId), { timeout: 60_000 });
             // The same recovery action must remain readable inside the narrow desktop sidebar.
             await app.page.setViewportSize({ width: 1042, height: 680 });
@@ -441,7 +427,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
 
             const setup = await waitForSuccessfulSetupRun(app.host, 240_000);
             expect(setup.snapshot.result).toMatchObject({ ok: true, data: { credentialsChanged: true } });
-            const credentials = await readAppCredentials(app.page);
+            const credentials = await requireAppCredentials(app.page);
             await waitForActiveMachine({ baseUrl: server.baseUrl, token: credentials.token, machineId: readSetupMachineId(setup), timeoutMs: 120_000 });
             expect((await readDaemonStatus(computer)).auth?.accountId).toBe(setup.params && (setup.params as { expectedAccountId?: string }).expectedAccountId);
             await expectThisComputerReady(app, readSetupMachineId(setup), 120_000);
@@ -474,7 +460,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
         expect(setup.snapshot.result).toMatchObject({ ok: true, data: { relayChanged: true } });
         const machineId = readSetupMachineId(setup);
         if (options.proveReady !== false) await expectHomeOffersThisComputer(app, machineId, 180_000);
-        const credentials = await readAppCredentials(app.page);
+        const credentials = await requireAppCredentials(app.page);
         await waitForActiveMachine({ baseUrl: appRelayUrl, token: credentials.token, machineId, timeoutMs: 120_000 });
         const status = await readDaemonStatus(computer);
         expect(status.server?.serverUrl).toBe(appRelayUrl);
@@ -525,35 +511,22 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
         }
     });
 
-    test('daemon already set up from the terminal on this relay and account: a cold deep link asks nothing, changes nothing, and offers the CLI update', async ({ context }) => {
+    test('daemon already set up from the terminal on this relay and account: a cold deep link asks nothing and changes nothing', async ({ context }) => {
         test.setTimeout(180_000);
         if (!server) throw new Error('missing server');
         const computer = await newComputer('terminal');
         const account = await signUpInPlainBrowser(context, uiBaseUrl);
         await setUpFromTerminal(computer, server.baseUrl, account);
-        // What the CLI's own daily check records when its channel has a newer release (R17). The
-        // check itself calls the public release API, so this offline computer carries its result.
-        const latestVersion = '0.2.99-dev.1';
-        writeUpdateCache(join(computer.happierHomeDir, 'cache', 'update.dev.json'), {
-            checkedAt: Date.now(),
-            latest: latestVersion,
-            current: computer.managedCli.version,
-            runtimeVersion: null,
-            invokerVersion: null,
-            updateAvailable: true,
-            notifiedAt: null,
-        });
         const machineId = (await readDaemonStatus(computer)).auth?.machineId;
         if (!machineId) throw new Error('terminal setup left no machine id');
         const before = computer.stateFingerprint();
         const daemonPidsBefore = readRunningDaemonPids(computer);
         const mutatingCallsBefore = mutatingSystemctlCalls(computer).length;
 
-        // Cold deep link (R11 b): the lifecycle owner mounts at the shell, not the Home route.
+        // Cold deep link: the lifecycle owner mounts at the shell, not the Home route.
         const app = await openDesktopApp({ context, computer, uiBaseUrl, path: '/settings/machines/this-computer' });
         try {
             await expect(app.page.getByTestId('settings.localDaemonControl.cli')).toContainText(computer.managedCli.version, { timeout: 240_000 });
-            await expect(app.page.getByTestId('settings.localDaemonControl.updateCli')).toContainText(latestVersion);
 
             await navigateSpa(app.page, '/?happier_hmr=0');
             await expectHomeOffersThisComputer(app, machineId, 240_000);
@@ -603,8 +576,8 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
     });
 
     /**
-     * INV10, fail closed (the case the retired deterministic-runner spec carried): setup converged —
-     * service, daemon, machine id and CLI version agree (INV8) and the relay lists the machine — but
+     * Fail closed: setup converged —
+     * service, daemon, machine id and CLI version agree and the relay lists the machine — but
      * the machine never acknowledges the relay-forwarded proof (a half-open socket). The app must not
      * call this computer ready: one sentence naming the relay, Retry, and a usable shell. Once the
      * machine answers, Retry proves it ready.
@@ -631,7 +604,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
                 machineIdMatches: true,
                 cliVersionMatches: true,
             });
-            const credentials = await readAppCredentials(app.page);
+            const credentials = await requireAppCredentials(app.page);
             await waitForActiveMachine({ baseUrl: server.baseUrl, token: credentials.token, machineId, timeoutMs: 60_000 });
             const sentence = ((await app.page.getByTestId('desktop-setup-panel:status').textContent()) ?? '').trim();
             expect(sentence.split(/(?<=[.!?])\s+/).filter(Boolean)).toHaveLength(1);
@@ -647,16 +620,16 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
     });
 
     /**
-     * R12 + R13 (b), "Keep my own" round trip: the user's npm `happier` is kept (its pairing takes the
+     * "Keep my own" round trip: the user's npm `piggercode` is kept (its pairing takes the
      * one attended confirmation), then uninstalled. The kept CLI is still this computer's answer, so
      * the next app open asks again — about the copy that is gone — before any other CLI is used;
-     * "Let Happier manage it" then moves this computer onto the managed CLI and proves it ready.
+     * "Let PiggerCode manage it" then moves this computer onto the managed CLI and proves it ready.
      */
-    test('R12: Keep my own, then that CLI is uninstalled: the next open asks again before using another CLI', async ({ context }) => {
+    test('Keep my own, then that CLI is uninstalled: the next open asks again before using another CLI', async ({ context }) => {
         test.setTimeout(180_000);
         if (!server) throw new Error('missing server');
         // Cross-ring on purpose: this dev app's leftover managed CLI is dev while the kept npm CLI's
-        // service is the default channel's; Manage must still be a pure runtime switch (R13 b).
+        // service is the default channel's; Manage must still be a pure runtime switch.
         const computer = await newComputer('cli-keep', { foreignCli: true, foreignCliFirst: true });
         const own = computer.foreignCli!;
         const first = await openDesktopApp({ context, computer, uiBaseUrl });
@@ -679,7 +652,7 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
             expect(question.missing).toBe(true);
             const setup = await waitForSuccessfulSetupRun(second.host, 240_000);
             expect(readHappierCliChoiceSync({ processEnv: computer.env })).toEqual({ mode: 'managed' });
-            // R13 (b): the answer is the consent for moving the service to the managed CLI.
+            // The answer is the consent for moving the service to the managed CLI.
             expect(userFacingPromptKinds(second.host)).toEqual([SETUP_CLI_CHOICE_PROMPT_KIND]);
             await expectThisComputerReady(second, readSetupMachineId(setup), 180_000);
         } catch (error) {
@@ -688,11 +661,11 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
     });
 
     /**
-     * R12 + R13 (b): the managed stable CLI's `happier` shim leads PATH, so no CLI-choice question
+     * The managed stable CLI's `piggercode` shim leads PATH, so no CLI-choice question
      * is needed. The user's npm copy stays installed, and Settings › This computer names it with the command
      * that removes it (shown, never run): discovery walks past the managed shim.
      */
-    test('R12: managed CLI first needs no choice and Settings still lists the old copy', async ({ context }) => {
+    test('managed CLI first needs no choice and Settings still lists the old copy', async ({ context }) => {
         test.setTimeout(180_000);
         if (!server) throw new Error('missing server');
         const computer = await newComputer('cli-manage', { ring: 'stable', foreignCli: true });
@@ -716,12 +689,12 @@ test.describe('ui e2e: desktop local setup through the real hsetup (hermetic com
     });
 
     /**
-     * R13 (a): the app was started by a stack pinned to relay X (hsetup inherits X's server
-     * selection) while it is signed in to relay Y. Setup must run every command against Y — X's
+     * The app was started from a shell that names relay X (hsetup inherits it) while it is signed
+     * in to relay Y. Setup must run every command against Y — X's
      * credentials are never written, and the CLI, service and daemon all end on Y as the app's
      * account — and this computer must then be proven ready for Y.
      */
-    test('R13 (a): app launched pinned to another relay: setup puts everything on the app relay and proves it ready', async ({ context }) => {
+    test('app launched pinned to another relay: setup puts everything on the app relay and proves it ready', async ({ context }) => {
         test.setTimeout(180_000);
         if (!server) throw new Error('missing server');
         const { computer, otherRelay, otherRelayUrl, otherServerId } = await setUpOnAnotherRelay('relay-pinned');

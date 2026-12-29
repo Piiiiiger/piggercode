@@ -8,14 +8,11 @@ import {
   type AgentRuntimeDescriptorV1,
   type ActionOperationProgressV1,
   DirectSessionsSourceSchema,
-  type MachineTransferReceiveEnvelope,
-  type MachineTransferSendEnvelope,
   type SessionHandoffMetadataV2,
   type SessionHandoffPrepareTargetRequest,
   SessionHandoffPrepareTargetResultGetRequestSchema,
   type SessionHandoffPrepareTargetResultGetResponse,
   type SessionHandoffStartRequest,
-  MACHINE_TRANSFER_SERVER_ROUTED_MAX_BYTES_ENV_KEY,
   type TransferEndpointCandidate,
   SessionHandoffAbortRequestSchema,
   SessionHandoffTargetResumeRequestV2Schema,
@@ -87,9 +84,7 @@ import { validateSessionHandoffWorkspaceTransferSourcePath } from '../../session
 import { validateSessionHandoffWorkspaceTransferStrategy } from '../../session/handoff/validateSessionHandoffWorkspaceTransferStrategy';
 import {
   createSessionHandoffWorkspaceReplicationAdapter,
-  createSessionHandoffWorkspaceReplicationBlobPackPayloadSource,
   parseSessionHandoffWorkspaceBlobPackTransferId,
-  resolveSessionHandoffWorkspaceReplicationSourceOffer,
   type SessionHandoffWorkspaceReplicationMetadata,
 } from '../../session/handoff/workspaceReplicationAdapter/sessionHandoffWorkspaceReplicationAdapter';
 import {

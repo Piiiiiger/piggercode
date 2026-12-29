@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import { SelectionList, resolvePopoverSelectionListHeightBehavior } from '@/components/ui/selectionList';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 

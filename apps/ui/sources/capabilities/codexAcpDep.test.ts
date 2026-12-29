@@ -6,9 +6,6 @@ import {
     buildCodexAcpLatestVersionDetectRequest,
     getCodexAcpDepData,
     getCodexAcpDetectResult,
-    getCodexAcpLatestVersion,
-    getCodexAcpLatestVersionError,
-    isCodexAcpUpdateAvailable,
     shouldPrefetchCodexAcpLatestVersion,
 } from './codexAcpDep';
 import { runCodexDepCapabilityContract } from './codexDepCapability.testHelpers';
@@ -18,9 +15,6 @@ runCodexDepCapabilityContract<CodexAcpDepData>({
     depId: CODEX_ACP_DEP_ID,
     getDetectResult: getCodexAcpDetectResult,
     getDepData: getCodexAcpDepData,
-    getLatestVersion: getCodexAcpLatestVersion,
-    getRegistryError: getCodexAcpLatestVersionError,
-    isUpdateAvailable: isCodexAcpUpdateAvailable,
     shouldPrefetchRegistry: shouldPrefetchCodexAcpLatestVersion,
 });
 

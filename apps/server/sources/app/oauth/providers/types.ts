@@ -23,7 +23,6 @@ export type OAuthFlowProvider = Readonly<{
     id: string;
     resolveStatus: (env: NodeJS.ProcessEnv) => OAuthProviderStatus;
     isConfigured: (env: NodeJS.ProcessEnv) => boolean;
-    resolveRedirectUrl: (env: NodeJS.ProcessEnv) => string | null;
     resolveScope: (params: { env: NodeJS.ProcessEnv; flow: "auth" | "connect" }) => string;
     resolveAuthorizeUrl: (params: {
         env: NodeJS.ProcessEnv;

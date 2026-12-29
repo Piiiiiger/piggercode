@@ -26,8 +26,8 @@ export function classifyLocalRelays(params: Readonly<{
   latestRelayVersionForCurrentChannel: string | null;
 }>): readonly RepairFinding[] {
   const findings: RepairFinding[] = [];
-  // If the user has no local relays installed at all, they're a hosted-cloud
-  // (or self-hosted-server) user — we don't nag them to install a local relay.
+  // If the user has no local relays installed at all, their relay runs
+  // elsewhere — we don't nag them to install a local relay.
   // `local_relay_lane_missing` only fires when the user clearly uses local
   // relays (they have at least one installed) but none match the current
   // CLI's channel.

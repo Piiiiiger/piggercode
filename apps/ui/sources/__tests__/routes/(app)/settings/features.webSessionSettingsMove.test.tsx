@@ -81,7 +81,6 @@ beforeEach(() => {
         if (key === 'showEnvironmentBadge') return createNoopMutable(false);
         if (key === 'useEnhancedSessionWizard') return createNoopMutable(false);
         if (key === 'useMachinePickerSearch') return createNoopMutable(false);
-        if (key === 'usePathPickerSearch') return createNoopMutable(false);
         return createNoopMutable(null);
     });
 
@@ -100,6 +99,5 @@ describe('FeaturesSettingsScreen (web settings moved)', () => {
 
         expect(titles).not.toContain('settingsFeatures.enterToSend');
         expect(titles).not.toContain('settingsFeatures.historyScope');
-        expect(titles).not.toContain('settingsFeatures.enhancedSessionWizard');
     });
 });

@@ -9,6 +9,7 @@ import type {
 } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
 import { getDefaultClaudeCodePathForAgentSdk, isClaudeAgentSdkJavaScriptEntrypoint } from '@/backends/claude/sdk/utils';
 import { buildClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
+import { isFolderTrusted } from '@/agent/permissions/isFolderTrusted';
 import { resolveClaudeSettingSources } from '@/backends/claude/utils/resolveClaudeSettingSources';
 import { ensureJavaScriptRuntimeExecutable } from '@/runtime/js/ensureJavaScriptRuntimeExecutable';
 import { PushableAsyncIterable } from '@/utils/PushableAsyncIterable';
@@ -53,6 +54,7 @@ export async function probeClaudeCatalogs(params: PreflightSessionControlsProbeP
       ? await ensureJavaScriptRuntimeExecutable({ isBunRuntime: isBun(), processEnv })
       : null;
     if (isJavaScriptEntrypoint && !runtimeExecutable) throw new Error('Claude catalog probe requires a JavaScript runtime');
+    const folderIsTrusted = await isFolderTrusted(params.cwd);
     remainingCatalogProbeMs(probeLifecycle);
     const response = query({
       prompt: messages,
@@ -63,7 +65,11 @@ export async function probeClaudeCatalogs(params: PreflightSessionControlsProbeP
         executable: 'node',
         abortController,
         persistSession: false,
-        settingSources: resolveClaudeSettingSources(params.accountSettings ?? {}),
+        settingSources: resolveClaudeSettingSources(params.accountSettings ?? {})
+          .filter((source) => source === 'user' || folderIsTrusted),
+        // Reading the list of commands starts nothing else: no hook and no MCP server, not even the user's own.
+        settings: JSON.stringify({ disableAllHooks: true }),
+        strictMcpConfig: true,
         spawnClaudeCodeProcess: (options) => {
           probeLifecycle.signal.throwIfAborted();
           // The SDK's runtime aliases must resolve through Happier's binary-safe runtime owner.

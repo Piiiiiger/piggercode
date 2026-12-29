@@ -39,9 +39,3 @@ export function resolveVisibleMachinesForActiveServerFromState(state: any): Mach
         .filter(isVisibleMachine)
         .sort(sortVisibleMachines);
 }
-
-export function resolveMachineForActiveServerFromState(state: any, machineIdRaw: unknown): Machine | null {
-    const machineId = typeof machineIdRaw === 'string' ? machineIdRaw.trim() : '';
-    if (!machineId) return null;
-    return resolveVisibleMachinesForActiveServerFromState(state).find((machine) => machine.id === machineId) ?? null;
-}

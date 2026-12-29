@@ -20,7 +20,6 @@ const authState = vi.hoisted(() => ({
 const runtimeRenderCounts = vi.hoisted(() => ({
     desktopPetOverlay: 0,
     petCompanion: 0,
-    releaseNotes: 0,
 }));
 
 type ReactActEnvironmentGlobal = typeof globalThis & {
@@ -92,15 +91,6 @@ vi.mock('@/components/pets/runtime/DesktopPetOverlayRuntimeMount', () => ({
     },
 }));
 
-vi.mock('@/changelog/releaseNotes', () => ({
-    ReleaseNotesAutoShowMount: () => {
-        runtimeRenderCounts.releaseNotes += 1;
-        return React.createElement('ReleaseNotesAutoShowMount', {
-            testID: 'release-notes-auto-show-mount',
-        });
-    },
-}));
-
 vi.mock('@/components/pets/desktop/runtime/isDesktopPetOverlayWindowContext', () => ({
     isDesktopPetOverlayWindowContext: () => desktopPetOverlayWindowContextState.current,
 }));
@@ -134,7 +124,6 @@ afterEach(() => {
     desktopPetOverlayWindowContextState.current = false;
     runtimeRenderCounts.desktopPetOverlay = 0;
     runtimeRenderCounts.petCompanion = 0;
-    runtimeRenderCounts.releaseNotes = 0;
     vi.restoreAllMocks();
     vi.resetModules();
     standardCleanup();
@@ -164,7 +153,6 @@ describe('App RootLayout pets', () => {
 
         expect(runtimeRenderCounts.desktopPetOverlay).toBe(renderCountsAfterMount.desktopPetOverlay);
         expect(runtimeRenderCounts.petCompanion).toBe(renderCountsAfterMount.petCompanion);
-        expect(runtimeRenderCounts.releaseNotes).toBe(renderCountsAfterMount.releaseNotes);
     });
 
     it('does not mount pet runtimes on unauthenticated public routes', async () => {

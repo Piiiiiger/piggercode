@@ -308,7 +308,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
             },
             connectedServicesFeatureEnabled: params.connectedServicesFeatureEnabled === true,
             accountGroupsFeatureEnabled: params.connectedServicesAccountGroupsFeatureEnabled === true,
-        }).connectedServicesBindingsPayload;
+        });
     }, [
         params.accountProfileConnectedServicesV2,
         params.agentNewSessionOptionStateByAgentId,

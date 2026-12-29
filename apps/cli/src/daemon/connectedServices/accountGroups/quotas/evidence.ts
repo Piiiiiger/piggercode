@@ -15,10 +15,6 @@ export type QuotaLifecycleEvidenceDecision =
   | Readonly<{ ok: true }>
   | Readonly<{ ok: false; reason: QuotaLifecycleEvidenceRejectionReason }>;
 
-export function canDisplayAccountUsageForQuota(snapshot: ProviderAccountUsageSnapshotV1): boolean {
-  return snapshot.state !== 'not_loaded';
-}
-
 export function canDriveQuotaLifecycleEdge(input: Readonly<{
   snapshot: ProviderAccountUsageSnapshotV1;
   expectedGroupGeneration: number;
@@ -56,20 +52,4 @@ export function canDriveQuotaLifecycleEdge(input: Readonly<{
   }
 
   return { ok: true };
-}
-
-export function canDriveSoftSwitch(input: Readonly<{
-  snapshot: ProviderAccountUsageSnapshotV1;
-  expectedGroupGeneration: number;
-  observedGroupGeneration: number;
-  nowMs: number;
-  quotaFreshnessMs: number;
-}>): QuotaLifecycleEvidenceDecision {
-  return canDriveQuotaLifecycleEdge({
-    snapshot: input.snapshot,
-    expectedGroupGeneration: input.expectedGroupGeneration,
-    observedGroupGeneration: input.observedGroupGeneration,
-    nowMs: input.nowMs,
-    quotaFreshnessMs: input.quotaFreshnessMs,
-  });
 }

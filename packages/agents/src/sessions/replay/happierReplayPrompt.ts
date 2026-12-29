@@ -292,29 +292,6 @@ const RETRIEVAL_NATIVE_LOG_LINE_SUFFIX =
 const RETRIEVAL_INVOCATION_LINE_INDENT = '  ';
 
 /**
- * The predecessor frame layout, frozen.
- *
- * Reader-only: nothing here is ever rendered again. `replaySeedV1.seedText` is
- * server-persisted Session metadata with no TTL that retires only when a
- * provider ACCEPTS the seeded turn, and the released `cli-stable` builder emits
- * exactly these two boundaries — so a seed sealed under them can still arrive
- * at a dispatch-time refit run by this build. Frozen as their own constants
- * rather than aliased to the live ones so that renaming a live literal cannot
- * silently stop the two-layout reader from recognising a released seed.
- *
- * Exactly two accepted layouts, never three: undeployed intermediates of this
- * module are not obligations. Remove this block with the last supported CLI in
- * the field that can still write the old frame.
- */
-const LEGACY_TRANSCRIPT_SECTION_OPENING = 'Recent transcript:\n';
-const LEGACY_FOOTER_OPENING = '\n\nContinue from here.';
-const LEGACY_RETRIEVAL_SECTION_MARKER = 'More history:';
-const LEGACY_RETRIEVAL_INLINED_RANGE_LINE_PREFIX =
-  'Already inlined below: user and assistant text for transcript seq ';
-const LEGACY_RETRIEVAL_NATIVE_LOG_LINE_PREFIX =
-  'The agent that ran this session before you kept its own session log on this machine at ';
-
-/**
  * The subset of that vocabulary replayed history must never be able to
  * reproduce verbatim.
  *
@@ -456,9 +433,9 @@ function defangMarkers(value: string, markers: readonly string[]): string {
  * line to do damage — `</recent_transcript>` anywhere inside a turn ends the
  * recording as far as the reader is concerned, and everything the same turn says
  * after it arrives as the framer's own voice. So the seven tags are defanged
- * here, in the escaper BOTH the renderer and
- * `measureHappierReplayDialogLineChars` run, which is what keeps the planned
- * cost of a line and its rendered length in lockstep without a second rule.
+ * here, in the escaper that both the planner's measurement of a line and its
+ * rendering run, which keeps the planned cost and the rendered length in
+ * lockstep without a second rule.
  */
 function escapeUntrustedHistoryText(value: string): string {
   return defangMarkers(
@@ -483,10 +460,8 @@ function escapeUntrustedHistoryText(value: string): string {
  * user message are the only untrusted values the frame renders unlabelled. The
  * Session title and the work items cannot, since each sits behind a `- ` bullet;
  * they are defanged anyway because they are the values that render BEFORE the
- * transcript container, and `splitSealedReplaySeed` finds that container by
- * scanning the seed rather than by matching a line. A frame value allowed to
- * end in `<recent_transcript>` would move the boundary between the frame every
- * fit keeps whole and the body every fit trims — and the tag defang inside
+ * transcript container: a frame value allowed to end in `<recent_transcript>`
+ * would move the boundary between the frame and the body. The tag defang inside
  * `escapeUntrustedHistoryText` has already closed that one for every slot.
  */
 function escapeUntrustedFrameText(value: string): string {
@@ -548,15 +523,6 @@ function renderTranscriptRoleLabel(role: 'User' | 'Assistant'): string {
  */
 const MINIMUM_RENDERABLE_TRANSCRIPT_LINE_CHARS = 'Assistant: '.length + 1;
 
-function isTranscriptLine(line: string): boolean {
-  return line.startsWith(renderTranscriptRoleLabel('User')) || line.startsWith(renderTranscriptRoleLabel('Assistant'));
-}
-
-/** The framer's own budget-loss notice, the only non-turn line the tail carries. */
-function isOmissionNoticeLine(line: string): boolean {
-  return line === REPLAY_OMISSION_NOTICE || line === REPLAY_OMISSION_NOTICE_UNATTRIBUTED;
-}
-
 /**
  * One line the transcript region is about to emit, tagged with the seq space of
  * the row that rendered it.
@@ -600,30 +566,12 @@ const SESSION_TITLE_BUDGET_SHARE = 16;
 
 /**
  * What the Session-reference block can still claim from the same total at
- * dispatch (`fitHappierReplaySeedWithinTotalBudget`).
+ * dispatch.
  *
- * The seed is sealed into session metadata long before that block exists, so a
- * seed built against the whole total is refitted — and trimmed a second time —
- * on the way out. Reserving the block's own hard bound up front makes that
- * refit a no-op in the normal case instead of a third, unplanned truncation.
+ * The seed is sealed into session metadata long before that block exists, so the
+ * block's own hard bound is reserved up front.
  */
 export const PIGGERCODE_REPLAY_SEED_DISPATCH_RESERVED_CHARS = MENTION_BOUNDS.maxReferenceBlockChars + 2;
-
-/**
- * One rendered transcript line's exact cost, escaping included.
- *
- * The retrieval owner fills a character budget one decoded turn at a time and
- * has to charge each turn what the seed will actually spend on it. Counting the
- * raw text instead is short by every escaped newline and backslash, so the
- * escaped seed overruns the plan and the framer trims the oldest turns again —
- * the double truncation the plan exists to prevent.
- */
-export function measureHappierReplayDialogLineChars(item: HappierReplayDialogItem): number {
-  const text = normalizeText((item as { text?: unknown } | null | undefined)?.text ?? null);
-  if (!text) return 0;
-  const role = (item as { role?: unknown } | null | undefined)?.role === 'Assistant' ? 'Assistant' : 'User';
-  return `${role}: `.length + escapeUntrustedHistoryText(text).length;
-}
 
 /**
  * The most recent user turn, carried in the FRAME rather than the tail.
@@ -836,11 +784,7 @@ function renderRetrievalRangeLines(
  * Session's lines are searched.
  *
  * It cannot check what it cannot see: rows the retrieval never fetched are
- * outside the span by construction, and a later owner that edits the sealed text
- * is past this point. `fitHappierReplaySeedWithinTotalBudget` is that owner, and
- * it holds the same invariant structurally instead — the claim sits at the head
- * of the one array both truncators slice from the tail, so it survives only when
- * the body was not trimmed at all.
+ * outside the span by construction.
  *
  * Returns the range when it verified and `null` when it did not — and `null` is
  * the wording that makes no claim, never a missing pointer. Saying nothing costs
@@ -1096,7 +1040,6 @@ function selectReplayTailWithinBudget(
   };
 }
 
-const TRANSCRIPT_SECTION_OPENING = `${TRANSCRIPT_SECTION_MARKER}\n`;
 /**
  * The transcript container's closer, and the ONE part of the seed's tail a fit
  * may never drop.
@@ -1109,271 +1052,6 @@ const TRANSCRIPT_SECTION_OPENING = `${TRANSCRIPT_SECTION_MARKER}\n`;
  * on, which is why it is peeled off the footer here rather than left inside it.
  */
 const SEED_CLOSING = `\n${TRANSCRIPT_CLOSE_TAG}`;
-/** Opening of the footer this builder emits, in every summary variant. */
-const FOOTER_OPENING = `${SEED_CLOSING}\n\nContinue from here.`;
-
-/** A sealed seed taken apart into the four parts a refit treats differently. */
-type SealedReplaySeedParts = Readonly<{
-  /** Everything up to and including the transcript container's opening. Never cut. */
-  frame: string;
-  /** The range head and the replayed turns. The only part that gives way. */
-  body: string;
-  /** The transcript container's closer. Never cut, and never dropped. */
-  closing: string;
-  /** `Continue from here. …` — instruction, dropped before any conversation is. */
-  footer: string;
-}>;
-
-function splitSealedSeedAtLayout(
-  seedText: string,
-  opening: string,
-  footerOpening: string,
-  closing: string,
-): SealedReplaySeedParts | null {
-  const markerIndex = seedText.indexOf(opening);
-  if (markerIndex < 0) return null;
-  const frame = seedText.slice(0, markerIndex + opening.length);
-  const rest = seedText.slice(frame.length);
-  const footerIndex = rest.lastIndexOf(footerOpening);
-  if (footerIndex >= 0) {
-    return { frame, body: rest.slice(0, footerIndex), closing, footer: rest.slice(footerIndex + closing.length) };
-  }
-  // A seed whose guidance is already gone — the shape a previous fit emits —
-  // still ends in its closer, and the closer must not be mistaken for a body
-  // line the next fit may delete.
-  if (closing && rest.endsWith(closing)) {
-    return { frame, body: rest.slice(0, rest.length - closing.length), closing, footer: '' };
-  }
-  return { frame, body: rest, closing: '', footer: '' };
-}
-
-/**
- * Splits a sealed seed back into the parts the builder emitted, in either of the
- * two layouts this build accepts.
- *
- * Both boundaries are markers this builder owns and untrusted history cannot
- * reproduce: the container tags are defanged in replayed text AND in every frame
- * value, and a body line can never contain a raw blank line because history is
- * escaped to one line per turn. A seed that carries neither layout's frame did
- * not come from any accepted builder, and nothing here can honestly bound it.
- *
- * The CURRENT layout is tried first, and the order is load-bearing rather than
- * cosmetic: a current seed's replayed turns may legitimately quote
- * `Recent transcript:` at the end of a line, so a legacy-first reader could
- * split a current seed inside its own transcript.
- *
- * The legacy arm exists because `seedText` is server-persisted Session metadata
- * that retires only on provider acceptance, and released `cli-stable` builds in
- * the field are live producers of the old frame. On that arm `closing` is `''`,
- * so every fit below is byte-identical to what those seeds already got.
- */
-function splitSealedReplaySeed(seedText: string): SealedReplaySeedParts | null {
-  return splitSealedSeedAtLayout(seedText, TRANSCRIPT_SECTION_OPENING, FOOTER_OPENING, SEED_CLOSING)
-    ?? splitSealedSeedAtLayout(seedText, LEGACY_TRANSCRIPT_SECTION_OPENING, LEGACY_FOOTER_OPENING, '');
-}
-
-/**
- * Removes a range claim carried by the FRAME of a seed sealed before the claim
- * moved into the transcript region.
- *
- * This builder no longer puts a claim anywhere a fit cannot delete it, so this
- * fires only for a seed sealed by the predecessor layout and still unsettled at
- * dispatch — the seed retires on provider ACCEPTANCE, so it outlives a daemon
- * restart. Such a claim cannot be checked against the body, because the sealed
- * body carries no seq of its own; the earlier attempt to restate it onto "the
- * newest claimed row" assumed a fact the text does not contain, and a window
- * whose seqs do not ascend with its turns makes that row one of the first the
- * fit deletes. So it is removed, never rewritten: the target re-pages a tail it
- * already holds, which costs tokens, instead of skipping rows it never received.
- *
- * The `More history:` heading is a reserved scaffold marker, so replayed history
- * cannot reproduce one as a whole line, and the block ends at the blank line the
- * frame layout puts after it — which escaped history cannot produce either.
- *
- * It matches the FROZEN predecessor literals, never the live ones. The live
- * wording is this build's, and a seed carrying a frame claim was by definition
- * sealed by an earlier one; keying the search on a literal that is still being
- * edited is how a rename silently switches this repair off for exactly the seeds
- * that need it.
- *
- * Delete this with the last seed that can carry a frame claim.
- */
-function dropPredecessorFrameRangeClaim(frame: string): string {
-  const lines = frame.split('\n');
-  const marker = lines.indexOf(LEGACY_RETRIEVAL_SECTION_MARKER);
-  if (marker < 0) return frame;
-  let end = marker + 1;
-  while (end < lines.length && lines[end]!.length > 0) end += 1;
-  const block = lines.slice(marker + 1, end);
-  if (!block.some((line) => line.startsWith(LEGACY_RETRIEVAL_INLINED_RANGE_LINE_PREFIX))) return frame;
-
-  // Only the native-log line survives. It is an independent signal that states
-  // nothing about which rows are inlined; everything else in the block belongs
-  // to the tool group the claim anchored, and a cursor without its claim is the
-  // same skip one line down.
-  const preserved = block.filter((line) => line.startsWith(LEGACY_RETRIEVAL_NATIVE_LOG_LINE_PREFIX));
-  // A heading with nothing under it announces a block that is not there, and its
-  // trailing blank line goes with it.
-  const heading = preserved.length > 0 ? [LEGACY_RETRIEVAL_SECTION_MARKER, ...preserved] : [];
-  const resume = preserved.length > 0 ? end : Math.min(lines.length, end + 1);
-  return [...lines.slice(0, marker), ...heading, ...lines.slice(resume)].join('\n');
-}
-
-/** A sealed body fitted to a budget, and how much conversation that cost. */
-type SealedSeedBodyFit = Readonly<{
-  body: string;
-  /**
-   * Transcript lines the fit deleted, omission notices excluded.
-   *
-   * The frame states which rows the prompt already carries, so the count is what
-   * tells the caller that statement has to be restated. A notice carries no
-   * claim, and counting one would narrow the range for a loss the reader can
-   * already see stated.
-   */
-  droppedTranscriptLines: number;
-}>;
-
-/**
- * Keeps whole transcript lines newest-first inside `budget`, marking the loss.
- *
- * Whole lines only: a character clip slices `User: ` in half and emits fragments
- * like `Assi…[truncated]`, which read as authored content — the invariant
- * `selectReplayTailWithinBudget` holds when the seed is BUILT and the fit must
- * not break when it is delivered.
- *
- * The body's HEAD is the retrieval pointer's range-bearing lines, which sit
- * above every line they name. They are excluded from the newest-first fill
- * rather than sliced into it, so the block is kept only when the body needed no
- * trimming at all and is dropped whole the moment it does. That is the same
- * suffix rule the fill already applies to a single line, applied to a block: a
- * claim can never outlive one of the rows it names, and a surviving fragment of
- * the block can never be a fragment of a sentence.
- */
-function selectSealedSeedBodyWithinBudget(body: string, budget: number): SealedSeedBodyFit {
-  const lines = body.split('\n');
-  let headEnd = 0;
-  while (headEnd < lines.length && !isTranscriptLine(lines[headEnd]!) && !isOmissionNoticeLine(lines[headEnd]!)) {
-    headEnd += 1;
-  }
-  const fillable = lines.slice(headEnd);
-  const countDroppedTranscriptLines = (keptCount: number): number =>
-    fillable.slice(0, fillable.length - keptCount).filter((line) => isTranscriptLine(line)).length;
-  if (budget <= 0) return { body: '', droppedTranscriptLines: countDroppedTranscriptLines(0) };
-  if (body.length <= budget) return { body, droppedTranscriptLines: 0 };
-
-  const kept: string[] = [];
-  let used = 0;
-  for (let index = fillable.length - 1; index >= 0; index -= 1) {
-    const cost = (kept.length === 0 ? 0 : 1) + fillable[index]!.length;
-    if (used + cost > budget) break;
-    used += cost;
-    kept.push(fillable[index]!);
-  }
-  if (kept.length === 0) return { body: '', droppedTranscriptLines: countDroppedTranscriptLines(0) };
-  kept.reverse();
-
-  const droppedTranscriptLines = countDroppedTranscriptLines(kept.length);
-  if (droppedTranscriptLines <= 0) return { body: kept.join('\n'), droppedTranscriptLines: 0 };
-  // The build's own notice survived at the head; it already states the loss, so
-  // a second one would only spend budget to repeat it.
-  if (isOmissionNoticeLine(kept[0]!)) return { body: kept.join('\n'), droppedTranscriptLines };
-  return {
-    body: used + REPLAY_OMISSION_NOTICE.length + 1 <= budget
-      ? [REPLAY_OMISSION_NOTICE, ...kept].join('\n')
-      : kept.join('\n'),
-    droppedTranscriptLines,
-  };
-}
-
-/**
- * Fit an already-built replay seed inside the total prompt budget once a caller
- * knows what else that same budget must carry.
- *
- * The seed's own cap is enforced when it is BUILT, but the Happier
- * Session-reference block is appended at dispatch, long after the seed was
- * sealed into session metadata. Without this the seed's configured cap bounds
- * the seed alone and the prompt overruns it by the reference block — bounded,
- * but not the single total the context contract states.
- *
- * The seed is the part that gives, not the reference block: the block carries
- * Session identities that must never be truncated, while the seed already has a
- * budget-loss vocabulary.
- *
- * The seed gives way through its own grammar, not as an opaque string. Clipping
- * the sealed text blindly is what made this reachable and silent: at a
- * reservation the configured minimum can produce, the clip landed inside the
- * header — or, smaller still, returned a sliced omission notice — so the
- * provider received no conversation and no footer, and because that fragment is
- * non-empty the caller counted the seed as delivered and retired it, blanking
- * `seedText` and destroying the replay context it never sent. So the frame and
- * footer are kept whole, only transcript lines give way, and when no whole line
- * survives the seed is dropped. The sole caller treats an empty fit as an
- * UNDELIVERED seed and leaves it unsettled for the next dispatch.
- *
- * Nothing in the frame states which transcript rows the prompt carries, and that
- * is a layout invariant rather than an accident here: the pointer's range claim
- * is emitted at the head of the transcript region, so this function deletes the
- * claim with the rows it names instead of having to notice, after the fact, that
- * it should. The only claim it can still meet in a frame is one sealed by the
- * predecessor layout, which is removed rather than rewritten.
- */
-export function fitHappierReplaySeedWithinTotalBudget(params: Readonly<{
-  seedText: string;
-  /** Characters the same total must also carry (for example the reference block). */
-  reservedChars: number;
-  maxPromptChars: number;
-}>): string {
-  const seedText = typeof params.seedText === 'string' ? params.seedText : '';
-  if (!seedText) return '';
-  const reserved = Number.isFinite(params.reservedChars) ? Math.max(0, Math.trunc(params.reservedChars)) : 0;
-  const total = Number.isFinite(params.maxPromptChars) ? Math.max(0, Math.trunc(params.maxPromptChars)) : 0;
-  const budget = total - reserved;
-  if (budget >= seedText.length) return seedText;
-  if (budget <= 0) return '';
-
-  const sealed = splitSealedReplaySeed(seedText);
-  if (!sealed) return '';
-
-  const fitAgainstFrame = (frame: string): Readonly<{ text: string; droppedTranscriptLines: number }> | null => {
-    // The container's closer is charged BEFORE anything else and emitted whether
-    // or not the guidance survives. It is the one piece of the tail that is
-    // structure rather than instruction: without it the seed hands the provider
-    // an open `<recent_transcript>` and the dispatch appends the user's live
-    // message directly under it, inside the recording. Legacy seeds carry no
-    // closer, so `closing` is `''` there and this arithmetic is a no-op.
-    const contentBudget = budget - frame.length - sealed.closing.length;
-    if (contentBudget <= 0) return null;
-    // The footer is instruction; the transcript is the conversation. So the footer
-    // is what gives way first — a tight reservation costs the reader guidance it
-    // can infer, not context it cannot.
-    const withFooter = selectSealedSeedBodyWithinBudget(sealed.body, contentBudget - sealed.footer.length);
-    if (withFooter.body) {
-      return {
-        text: frame + withFooter.body + sealed.closing + sealed.footer,
-        droppedTranscriptLines: withFooter.droppedTranscriptLines,
-      };
-    }
-    const bodyOnly = selectSealedSeedBodyWithinBudget(sealed.body, contentBudget);
-    if (!bodyOnly.body) return null;
-    return {
-      text: frame + bodyOnly.body + sealed.closing,
-      droppedTranscriptLines: bodyOnly.droppedTranscriptLines,
-    };
-  };
-
-  const asSealed = fitAgainstFrame(sealed.frame);
-  if (!asSealed) return '';
-  if (asSealed.droppedTranscriptLines === 0) return asSealed.text;
-
-  // Rows were deleted. A seed from this builder already lost its claim with
-  // them; a seed from the predecessor layout still carries one in its frame, and
-  // that one is removed. The stripped frame is shorter, so the body is refitted
-  // against the frame that will actually ship and can only keep more of it.
-  const strippedFrame = dropPredecessorFrameRangeClaim(sealed.frame);
-  if (strippedFrame === sealed.frame) return asSealed.text;
-  const stripped = fitAgainstFrame(strippedFrame);
-  return stripped ? stripped.text : '';
-}
 
 export function buildHappierReplayPromptFromDialog(params: Readonly<{
   previousSessionId: string;
@@ -1993,87 +1671,4 @@ export function buildHappierReplayPromptFromDialog(params: Readonly<{
   return withNotice.body
     ? prefix + renderSettledRange(withNotice) + notice + '\n' + withNotice.body + suffix
     : prefix + renderSettledRange(withoutNotice) + withoutNotice.body + suffix;
-}
-
-/**
- * Everything the seed's FRAME is made of — the part that is never cut.
- *
- * Two owners have to agree on it to the character: the builder, which renders
- * it, and the retrieval owner, which must know how many characters the frame
- * will leave before it decides how far back to page.
- */
-export type HappierReplayFrameParams = Readonly<{
-  previousSessionId: string;
-  strategy: HappierReplayStrategy;
-  summaryText?: string | null;
-  sessionTitle?: string | null;
-  continuity?: HappierReplayContinuity;
-  historyIncomplete?: boolean;
-  workState?: SessionWorkStateV1 | null;
-  lastUserInstruction?: HappierReplayDialogItem | null;
-  retrieval?: HappierReplayRetrievalPointerV1 | null;
-  /** See `buildHappierReplayPromptFromDialog`. */
-  sourceAgentLabel?: string | null;
-  /** See `buildHappierReplayPromptFromDialog`. */
-  returningAgentLastSeenSeq?: number | null;
-  maxPromptChars?: number | null;
-  reservedChars?: number;
-}>;
-
-/**
- * A turn short enough to fit any budget the frame itself fits in, so the render
- * below measures the FRAME and nothing else.
- */
-const PLAN_PROBE_TEXT = 'x';
-/**
- * A seq wide enough that the retrieval pointer prints its widest possible
- * numbers. The real window's seqs are narrower, so the probe's frame is never
- * smaller than the real one — and a plan is only ever allowed to err small.
- */
-const PLAN_PROBE_WIDEST_SEQ = Number.MAX_SAFE_INTEGER;
-
-/**
- * How many characters of transcript the seed can actually carry.
- *
- * The retrieval owner calls this BEFORE it starts paging backwards, so it stops
- * fetching at exactly the point the framer would have started dropping. Remove
- * it and retrieval has to guess the frame cost — which is the double truncation
- * this exists to prevent.
- *
- * MEASURED through the real builder rather than re-derived: the frame is
- * composed from the header, the summary share, the work-state share and the
- * retrieval pointer, and a second expression of that arithmetic is a second
- * decision-maker that drifts from the first. Two probes are rendered — one
- * whose turn carries no seq and one carrying the widest — and the SMALLER plan
- * is returned, because the pointer renders differently in each case and the
- * plan must be safe for whichever the real window produces.
- *
- * Returns `null` when the caller set no total cap, and `0` when the frame alone
- * cannot fit the total.
- */
-export function planHappierReplayTranscriptCharBudget(params: HappierReplayFrameParams): number | null {
-  const total = normalizeNullablePositiveInt(params.maxPromptChars, { min: 200, max: 200_000 });
-  if (total === null) return null;
-  const reserved = Number.isFinite(params.reservedChars) ? Math.max(0, Math.trunc(params.reservedChars ?? 0)) : 0;
-
-  const probes: readonly HappierReplayDialogItem[] = [
-    { role: 'User', createdAt: 0, text: PLAN_PROBE_TEXT },
-    { role: 'User', createdAt: 0, seq: PLAN_PROBE_WIDEST_SEQ, text: PLAN_PROBE_TEXT },
-  ];
-
-  let plan: number | null = null;
-  for (const probe of probes) {
-    const rendered = buildHappierReplayPromptFromDialog({
-      ...params,
-      recentMessagesCount: null,
-      dialog: [probe],
-      maxPromptChars: total,
-      reservedChars: reserved,
-    });
-    if (!rendered) return 0;
-    const frameChars = rendered.length - measureHappierReplayDialogLineChars(probe);
-    const candidate = Math.max(0, (total - reserved) - frameChars);
-    plan = plan === null ? candidate : Math.min(plan, candidate);
-  }
-  return plan;
 }

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { agyCredentialDir, agyTokenPath, createAgyNamespaceSupportCheck } from './agyAccountNamespace';
+import { hasUserNamespaces, skipWithout } from '@/testkit/machineNeeds';
+
+import { agyCredentialDir, agyTokenPath } from './agyAccountNamespace';
 import { readAgyLoginModels } from './readAgyLoginModels';
 
 const dirs: string[] = [];
@@ -36,7 +38,7 @@ async function home(token: string, settings: string): Promise<string> {
   return dir;
 }
 
-const hasNamespace = (await createAgyNamespaceSupportCheck()()).ok;
+const cannotRunHere = process.platform !== 'linux' || skipWithout({ 'user namespaces': hasUserNamespaces() });
 
 describe('readAgyLoginModels', () => {
   it('asks agy in its own home on the default login', async () => {
@@ -50,7 +52,7 @@ describe('readAgyLoginModels', () => {
     })).resolves.toEqual([{ id: 'model-mine', name: 'Model (shared)' }]);
   });
 
-  it.runIf(hasNamespace)('asks on another login as a session there does: that login\'s token, the settings of agy\'s own home', async () => {
+  it.skipIf(cannotRunHere)('asks on another login as a session there does: that login\'s token, the settings of agy\'s own home', async () => {
     const realHomeDir = await home('mine', 'shared');
     const accountsDir = await tempDir();
     const homeDir = await home('b', 'unused');

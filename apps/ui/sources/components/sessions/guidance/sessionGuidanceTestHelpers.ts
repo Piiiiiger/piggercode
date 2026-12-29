@@ -21,7 +21,7 @@ const sessionGuidanceTranslations: Record<string, string> = {
     'sessionGettingStarted.title.createSession': 'Create a session',
     'sessionGettingStarted.title.selectSession': 'Select a session',
     'sessionGettingStarted.title.loading': 'Loading…',
-    'sessionGettingStarted.subtitle.createSession': 'Start a new session with the + button, or from your terminal.',
+    'sessionGettingStarted.subtitle.createSession': 'Choose “New session”, or start one from your terminal.',
     'sessionGettingStarted.subtitle.selectSession': 'Pick a session from the sidebar to view it here.',
     'sessionGettingStarted.subtitle.loading': 'Fetching your machines and sessions…',
     'sessionGettingStarted.steps.openSetup.title': 'Use the desktop setup flow',
@@ -43,10 +43,10 @@ const sessionGuidanceTranslations: Record<string, string> = {
     'sessionGettingStarted.manualDisclosure.show': 'Show manual terminal steps',
     'sessionGettingStarted.manualDisclosure.hide': 'Hide manual terminal steps',
     'sessionGettingStarted.steps.createSession.title': 'Create a session',
-    'sessionGettingStarted.steps.createSession.description': 'Use the + button in the app, or run one of these from your terminal.',
+    'sessionGettingStarted.steps.createSession.description': 'Choose “New session” in the app, or run one of these from your terminal.',
     'sessionGettingStarted.steps.createSession.copyLabel': 'Create session',
     'sessionGettingStarted.steps.startSession.title': 'Start a session from your computer',
-    'sessionGettingStarted.steps.startSession.description': 'Or use the + button in the app.',
+    'sessionGettingStarted.steps.startSession.description': 'Or choose “New session” in the app.',
     'sessionGettingStarted.steps.startSession.copyLabel': 'Start session',
 };
 

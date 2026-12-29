@@ -21,7 +21,8 @@ export type ClaudeNativeTerminalLaunch = Readonly<{
  * device views a session through its own tmux client, and the window takes the size of the device in use; the
  * fullscreen renderer draws its screen anew at every size, while the default one reflows what it printed into
  * broken, repeated lines (2026-11-14, phone and computer open at once).
- * Claude reads one `--settings` flag, so Ultracode, when chosen on or off, goes in the same one.
+ * Claude reads one `--settings` flag, so Ultracode, when chosen on or off, and the account's subagent limit go in the
+ * same one.
  */
 export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
   mcpConfigFilePath: string;
@@ -30,8 +31,21 @@ export type ClaudeNativeTerminalAuditLaunchConfig = Readonly<{
   httpAuditUrl: string;
 }>;
 
+/**
+ * The account's limit on subagents running at once (null: Claude's own). Claude Code 2.1.217 and later reads the number
+ * from this variable and ignores a 0 there, so 0 takes away what starts them: the Agent tool and workflows. Ultracode
+ * chosen for the session is the choice to have many agents at work; Claude exempts it from the number, and 0 leaves it
+ * alone as well.
+ */
+function claudeSubagentSettings(limit: number | null, ultracode: boolean | null): Record<string, unknown> {
+  if (limit === null) return {};
+  if (limit > 0) return { env: { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(limit) } };
+  return ultracode === true ? {} : { permissions: { deny: ['Agent'] }, disableWorkflows: true };
+}
+
 function claudeSettingsArgs(
   ultracode: boolean | null,
+  subagentLimit: number | null,
   statusLineCommand?: string | null,
   auditHookCommand?: string | null,
 ): string[] {
@@ -39,6 +53,7 @@ function claudeSettingsArgs(
   const settings: Record<string, unknown> = {
     tui: 'fullscreen',
     ...(ultracode !== null ? { ultracode } : {}),
+    ...claudeSubagentSettings(subagentLimit, ultracode),
     ...(statusLineCommand
       ? {
           statusLine: {
@@ -102,6 +117,8 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
    */
   reportedEffortLevels?: ClaudeReportedEffortLevels | null;
   newClaudeSessionId: () => string;
+  /** The most subagents the account lets run at once; null (or nothing) leaves that to Claude, 0 turns them off. */
+  subagentLimit?: number | null;
   statusLineCommand?: string | null;
   appendSystemPrompt?: string | null;
   audit?: ClaudeNativeTerminalAuditLaunchConfig | null;
@@ -120,7 +137,12 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
     ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
     supportedLevels,
   });
-  const settings = claudeSettingsArgs(ultracode, params.statusLineCommand, params.audit?.claudeHookCommand ?? null);
+  const settings = claudeSettingsArgs(
+    ultracode,
+    params.subagentLimit ?? null,
+    params.statusLineCommand,
+    params.audit?.claudeHookCommand ?? null,
+  );
   const mcpArgs = params.audit?.mcpConfigFilePath ? ['--mcp-config', params.audit.mcpConfigFilePath] : [];
   const choices = claudeControlArgs({ controls: params.controls, modelId, effort, supportedLevels });
   const appendedPrompt = params.appendSystemPrompt?.trim()

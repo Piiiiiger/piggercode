@@ -1,5 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
+import { resolveHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
+
+import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
+import { resolveClaudeConfigDirOverride } from '@/backends/claude/utils/resolveClaudeConfigDirOverride';
 import { writeJsonAtomic } from '@/utils/fs/writeJsonAtomic';
 
 export type ClaudeRootConfigJson = Record<string, unknown>;
@@ -8,6 +13,23 @@ function readObject(value: unknown): ClaudeRootConfigJson | null {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
     ? value as ClaudeRootConfigJson
     : null;
+}
+
+/** Where Claude keeps its root file with this environment: a configured folder first, then the user's home. */
+export function resolveClaudeRootConfigPaths(env: NodeJS.ProcessEnv): readonly string[] {
+  const configuredDir = resolveClaudeConfigDirOverride(env);
+  return [...new Set([
+    ...(configuredDir ? [configuredDir] : []),
+    resolveHomeDirFromEnvironment(env),
+    resolveConfiguredClaudeConfigDir({ env }),
+  ].map((dir) => resolve(join(dir, '.claude.json'))))];
+}
+
+/** The folders the user has told Claude they trust, as Claude writes them down. */
+export function readClaudeTrustedFolders(rootConfig: ClaudeRootConfigJson | null): ReadonlySet<string> {
+  return new Set(Object.entries(readObject(rootConfig?.projects) ?? {})
+    .filter(([, project]) => readObject(project)?.hasTrustDialogAccepted === true)
+    .map(([folder]) => folder));
 }
 
 export async function readClaudeRootConfigFile(path: string): Promise<ClaudeRootConfigJson | null> {
@@ -41,12 +63,6 @@ export function sanitizeClaudeRootConfig(
   }
   const { oauthAccount: _ignoredOauthAccount, ...rest } = rootConfig;
   return rest;
-}
-
-export async function sanitizeClaudeRootConfigFile(path: string): Promise<void> {
-  const rootConfig = await readClaudeRootConfigFile(path);
-  if (!rootConfig) return;
-  await writeJsonAtomic(path, sanitizeClaudeRootConfig(rootConfig));
 }
 
 const CLAUDE_ACCOUNT_SCOPED_ROOT_KEYS = [
@@ -98,6 +114,34 @@ export async function reconcileClaudeAccountScopedRootConfigFile(params: Readonl
     providerEmail: params.providerEmail,
     providerOrganizationId: params.providerOrganizationId,
   }));
+}
+
+/** How much of an API key Claude Code writes down when the user has answered whether to use it. */
+const CLAUDE_REMEMBERED_API_KEY_LENGTH = 20;
+
+/**
+ * The root file of an API key account: what Claude remembers there stays (trusted folders, allowed tools, history),
+ * another login in it goes. As for a subscription the login is settled, so Claude shows no first-run pages; and the
+ * key counts as accepted: otherwise Claude asks at the start of a session whether to use it, and "no" would leave the
+ * session without a login.
+ */
+export async function reconcileClaudeApiKeyRootConfigFile(params: Readonly<{
+  path: string;
+  apiKey: string;
+}>): Promise<void> {
+  const { oauthAccount: _otherLogin, primaryApiKey: _otherKey, ...rootConfig } = await readClaudeRootConfigFile(params.path) ?? {};
+  const responses = readObject(rootConfig.customApiKeyResponses) ?? {};
+  const rememberedKey = params.apiKey.slice(-CLAUDE_REMEMBERED_API_KEY_LENGTH);
+  const withoutKey = (list: unknown) => (Array.isArray(list) ? list.filter((entry) => entry !== rememberedKey) : []);
+  await writeJsonAtomic(params.path, {
+    ...rootConfig,
+    hasCompletedOnboarding: true,
+    customApiKeyResponses: {
+      ...responses,
+      approved: [...withoutKey(responses.approved), rememberedKey],
+      rejected: withoutKey(responses.rejected),
+    },
+  });
 }
 
 function readNonBlankString(value: unknown): string | null {

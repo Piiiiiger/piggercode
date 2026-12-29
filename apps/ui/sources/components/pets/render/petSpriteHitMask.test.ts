@@ -3,7 +3,6 @@ import { PET_ATLAS_V1 } from '@piggercode/protocol';
 
 import {
     computePetAtlasHitMasksFromRgba,
-    isPointInsidePetHitMask,
     PET_SPRITE_HIT_MASK_GRID_SIZE,
 } from './petSpriteHitMask';
 
@@ -30,6 +29,7 @@ function createTestAtlasRgba(paintPixel: (row: number, frame: number, x: number,
 }
 
 describe('petSpriteHitMask', () => {
+
     it('builds dilated 32x32 state masks and tight bounds that exclude empty space around the pet', () => {
         const rgba = createTestAtlasRgba((row, frame, x, y) => {
             if (row === 0 && frame < 6 && x >= 48 && x < 144 && y >= 64 && y < 176) {
@@ -46,17 +46,11 @@ describe('petSpriteHitMask', () => {
         expect(masks).not.toBeNull();
         const idle = masks!.byState.idle;
         expect(idle.mask).toHaveLength(PET_SPRITE_HIT_MASK_GRID_SIZE);
-        expect(isPointInsidePetHitMask(idle.mask, 0.5, 0.6)).toBe(true);
-        expect(isPointInsidePetHitMask(idle.mask, 0.05, 0.6)).toBe(false);
-        expect(isPointInsidePetHitMask(idle.mask, 0.95, 0.6)).toBe(false);
-        expect(isPointInsidePetHitMask(idle.mask, 0.5, 0.08)).toBe(false);
-        expect(isPointInsidePetHitMask(idle.mask, 0.5, 0.96)).toBe(false);
         expect(idle.tightBounds.leftRatio).toBeGreaterThan(0.18);
         expect(idle.tightBounds.topRatio).toBeGreaterThan(0.24);
         expect(idle.tightBounds.widthRatio).toBeLessThan(0.65);
         expect(idle.tightBounds.heightRatio).toBeLessThan(0.68);
     });
-
     it('returns null when an atlas has no visible pixels so callers safely fall back', () => {
         const empty = new Uint8Array(PET_ATLAS_V1.width * PET_ATLAS_V1.height * 4);
         expect(computePetAtlasHitMasksFromRgba(empty, PET_ATLAS_V1.width, PET_ATLAS_V1.height)).toBeNull();

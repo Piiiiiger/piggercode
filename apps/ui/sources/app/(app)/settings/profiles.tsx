@@ -8,7 +8,7 @@ import { t } from '@/text';
 import { Modal } from '@/modal';
 import { promptUnsavedChangesAlert } from '@/utils/ui/promptUnsavedChangesAlert';
 import { type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
-import { DEFAULT_PROFILES, getBuiltInProfileNameKey, isProfileEnabled, resolveProfileById, setProfileEnabledOverride } from '@/sync/domains/profiles/profileUtils';
+import { DEFAULT_PROFILES, getBuiltInProfileNameKey, isProfileEnabled, setProfileEnabledOverride } from '@/sync/domains/profiles/profileUtils';
 import type { ItemAction } from '@/components/ui/lists/itemActions';
 import { ProfileEditForm } from '@/components/profiles/edit';
 import { ItemList } from '@/components/ui/lists/ItemList';
@@ -219,19 +219,6 @@ const ProfileManager = React.memo(function ProfileManager({ onProfileSelect, sel
         if (selectedProfileId === profile.id && onProfileSelect) {
             onProfileSelect(null);
         }
-    };
-
-    const handleSelectProfile = (profileId: string | null) => {
-        let profile: AIBackendProfile | null = null;
-
-        if (profileId) {
-            profile = resolveProfileById(profileId, profiles);
-        }
-
-        if (onProfileSelect) {
-            onProfileSelect(profile);
-        }
-        setLastUsedProfile(profileId);
     };
 
     const buildProfileEnablementActions = React.useCallback((profile: AIBackendProfile): ItemAction[] => {

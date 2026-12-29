@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+
 import {
   readCodexEnvironmentAuthState,
   readCodexEnvironmentAuthTokens,
@@ -100,6 +102,24 @@ describe('readCodexEnvironmentAuthState', () => {
       method: 'api_key_env',
       accountLabel: null,
     });
+  });
+
+  it("reads an account's Codex by the account's own file, whatever key the environment holds", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'piggercode-codex-auth-state-account-'));
+    tempDirs.push(dir);
+    await writeFile(join(dir, 'auth.json'), JSON.stringify({
+      tokens: { id_token: buildJwt({ email: 'account@example.test', exp: 4_102_444_800 }) },
+    }), 'utf8');
+
+    expect(readCodexEnvironmentAuthState({
+      HOME: dir,
+      USERPROFILE: dir,
+      CODEX_HOME: dir,
+      OPENAI_API_KEY: 'computer-key',
+      [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([
+        { kind: 'profile', serviceId: 'openai-codex', profileId: 'work' },
+      ]),
+    })).toEqual({ method: 'credentials_file', accountLabel: 'account@example.test' });
   });
 
   it('expands ~/ CODEX_HOME against the provided HOME before reading auth.json', async () => {

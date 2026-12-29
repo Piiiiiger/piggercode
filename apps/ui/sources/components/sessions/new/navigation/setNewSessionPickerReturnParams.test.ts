@@ -26,7 +26,7 @@ describe('resolveNewSessionPickerReturnRouteKey', () => {
             routes: [
                 { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                 { key: 'new-route', name: '(app)/new/index', path: '/new', params: { machineId: 'm1' } },
-                { key: 'path-picker', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                { key: 'secret-picker', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
             ],
         })).toBe('new-route');
     });
@@ -37,8 +37,8 @@ describe('resolveNewSessionPickerReturnRouteKey', () => {
             routes: [
                 { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                 { key: 'new-route', name: '(app)/new/index', path: '/new', params: { machineId: 'm1' } },
-                { key: 'profile-picker', name: '(app)/new/pick/profile', path: '/new/pick/profile', params: { profileId: 'profile-1' } },
-                { key: 'path-picker', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                { key: 'profile-picker', name: '(app)/new/pick/profile-edit', path: '/new/pick/profile-edit', params: { profileId: 'profile-1' } },
+                { key: 'secret-picker', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
             ],
         })).toBe('new-route');
     });
@@ -48,7 +48,7 @@ describe('resolveNewSessionPickerReturnRouteKey', () => {
             index: 1,
             routes: [
                 { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
-                { key: 'path-picker', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                { key: 'secret-picker', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
             ],
         })).toBeNull();
     });
@@ -59,7 +59,7 @@ describe('resolveNewSessionPickerReturnRouteKey', () => {
             routes: [
                 { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                 { key: 'legacy-workspace-route', name: 'workspace-legacy', path: '/legacy', params: { workspaceId: 'ws_payments' } },
-                { key: 'path-picker', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                { key: 'secret-picker', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
             ],
         })).toBeNull();
     });
@@ -69,7 +69,7 @@ describe('resolveNewSessionPickerReturnRouteKey', () => {
             index: 1,
             routes: [
                 { key: 'new-route' },
-                { key: 'server-picker-route', name: '(app)/new/pick/server', path: '/new/pick/server' },
+                { key: 'machine-preview-route', name: '(app)/new/pick/preview-machine', path: '/new/pick/preview-machine' },
             ],
         })).toBe('new-route');
     });
@@ -88,7 +88,7 @@ describe('setNewSessionPickerReturnParams', () => {
                     routes: [
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                         { key: 'new-route', name: '(app)/new/index', path: '/new', params: { machineId: 'm1' } },
-                        { key: 'picker-route', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                        { key: 'picker-route', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
                     ],
                 }),
             },
@@ -120,7 +120,7 @@ describe('setNewSessionPickerReturnParams', () => {
                     routes: [
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                         { key: 'new-route', name: '(app)/new/index', path: '/new', params: { machineId: 'm1' } },
-                        { key: 'picker-route', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                        { key: 'picker-route', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
                     ],
                 }),
             },
@@ -152,8 +152,8 @@ describe('setNewSessionPickerReturnParams', () => {
                     routes: [
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
                         { key: 'new-route', name: '(app)/new/index', path: '/new', params: { machineId: 'm1' } },
-                        { key: 'profile-picker', name: '(app)/new/pick/profile', path: '/new/pick/profile', params: { profileId: 'profile-1' } },
-                        { key: 'path-picker', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                        { key: 'profile-picker', name: '(app)/new/pick/profile-edit', path: '/new/pick/profile-edit', params: { profileId: 'profile-1' } },
+                        { key: 'secret-picker', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
                     ],
                 }),
             },
@@ -184,7 +184,7 @@ describe('setNewSessionPickerReturnParams', () => {
                     index: 1,
                     routes: [
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
-                        { key: 'picker-route', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                        { key: 'picker-route', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
                     ],
                 }),
             },
@@ -215,7 +215,7 @@ describe('setNewSessionPickerReturnParams', () => {
                     index: 1,
                     routes: [
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1', params: { id: 's1' } },
-                        { key: 'picker-route', name: '(app)/new/pick/path', path: '/new/pick/path' },
+                        { key: 'picker-route', name: '(app)/new/pick/secret-requirement', path: '/new/pick/secret-requirement' },
                     ],
                 }),
             },
@@ -256,8 +256,8 @@ describe('setNewSessionPickerReturnParams', () => {
                         { key: 'session-route', name: '(app)/session/[id]', path: '/session/s1' },
                         {
                             key: 'picker-route',
-                            name: '(app)/new/pick/path',
-                            path: '/new/pick/path',
+                            name: '(app)/new/pick/secret-requirement',
+                            path: '/new/pick/secret-requirement',
                             params: { draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e' },
                         },
                     ],
@@ -294,8 +294,8 @@ describe('setNewSessionPickerReturnParams', () => {
                         },
                         {
                             key: 'picker-route',
-                            name: '(app)/new/pick/path',
-                            path: '/new/pick/path',
+                            name: '(app)/new/pick/secret-requirement',
+                            path: '/new/pick/secret-requirement',
                             params: {
                                 dataId: 'draft-1',
                                 machineId: 'm1',

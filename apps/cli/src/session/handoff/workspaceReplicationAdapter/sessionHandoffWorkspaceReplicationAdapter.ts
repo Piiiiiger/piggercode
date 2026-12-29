@@ -8,11 +8,8 @@ import type {
   TransferEndpointCandidate,
 } from '@piggercode/protocol';
 
-import { relative, resolve, sep } from 'node:path';
-
 import { rewriteDirectPeerEndpointCandidatesForTransferId } from '@/machines/transfer/rewriteDirectPeerEndpointCandidatesForTransferId';
 import type { TransferPayloadSource } from '@/machines/transfer/transferPayloadSource';
-import type { ScmSourceControllerWorkspaceExportArtifacts } from '@/scm/sourceController/workspaceExportArtifacts';
 import { buildWorkspaceExportArtifactsWithSourceController } from '@/scm/sourceController/workspaceTransferResolution';
 import { createWorkspaceReplicationEngine } from '@/workspaces/replication/createWorkspaceReplicationEngine';
 import { createWorkspaceReplicationBaselineStore } from '@/workspaces/replication/baseline/workspaceReplicationBaselineStore';
@@ -71,29 +68,6 @@ export type SessionHandoffWorkspaceReplicationSourceOffer =
 
 function isMissingPathError(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-function resolveSafeWorkspaceFilePath(params: Readonly<{
-  workspaceRoot: string;
-  relativePath: string;
-}>): string | null {
-  const rawRelativePath = params.relativePath.trim();
-  if (!rawRelativePath) {
-    return null;
-  }
-  if (rawRelativePath.includes('\0')) {
-    return null;
-  }
-  const absolutePath = resolve(params.workspaceRoot, rawRelativePath);
-  const rel = relative(params.workspaceRoot, absolutePath);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`)) {
-    return null;
-  }
-  // Fail closed: disallow Windows-style absolute paths and any backslash segments.
-  if (rel.startsWith('\\') || rel.includes('\\')) {
-    return null;
-  }
-  return absolutePath;
 }
 
 const TERMINAL_WORKSPACE_REPLICATION_JOB_STATUSES = new Set<string>([

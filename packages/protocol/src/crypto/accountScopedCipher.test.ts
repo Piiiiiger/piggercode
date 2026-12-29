@@ -52,7 +52,7 @@ describe('accountScopedCipher', () => {
       const kind: AccountScopedBlobKind = 'account_settings';
       const machineKey = new Uint8Array(32).fill(9);
       const material: AccountScopedCryptoMaterial = { type: 'dataKey', machineKey };
-      const payload = { claudeLocalPermissionBridgeEnabled: true, schemaVersion: 1 };
+      const payload = { claudeCodeIncludeInNativeHistory: true, schemaVersion: 1 };
 
       const ciphertext = sealAccountScopedBlobCiphertext({
         kind,
@@ -75,7 +75,7 @@ describe('accountScopedCipher', () => {
     const kind: AccountScopedBlobKind = 'account_settings';
     const machineKey = new Uint8Array(32).fill(9);
     const material: AccountScopedCryptoMaterial = { type: 'dataKey', machineKey };
-    const payload = { claudeLocalPermissionBridgeEnabled: true, schemaVersion: 1 };
+    const payload = { claudeCodeIncludeInNativeHistory: true, schemaVersion: 1 };
 
     const ciphertext = sealAccountScopedBlobCiphertext({
       kind,
@@ -241,7 +241,7 @@ describe('accountScopedCipher', () => {
   it('opens legacy secretbox ciphertext encrypted with the recovery secret and unwraps serialized JSON envelopes (backcompat)', () => {
     const kind: AccountScopedBlobKind = 'account_settings';
     const recoverySecret = new Uint8Array(32).fill(3);
-    const payload = { analyticsOptOut: false };
+    const payload = { useMachinePickerSearch: false };
 
     const nonce = new Uint8Array(24).fill(4);
     const plaintext = new TextEncoder().encode(stringifySerializedJsonValue(payload));
@@ -279,7 +279,7 @@ describe('accountScopedCipher', () => {
   it('falls back to legacy secretbox opening even when nonce collides with account-scoped magic bytes', () => {
     const kind: AccountScopedBlobKind = 'account_settings';
     const recoverySecret = new Uint8Array(32).fill(3);
-    const payload = { analyticsOptOut: false };
+    const payload = { useMachinePickerSearch: false };
 
     // Collision case: legacy nonce begins with the account-scoped magic byte and kind byte.
     const nonce = new Uint8Array(24).fill(4);

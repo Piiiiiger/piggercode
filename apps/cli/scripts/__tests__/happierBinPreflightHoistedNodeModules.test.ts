@@ -64,7 +64,7 @@ describe('apps/cli bin/piggercode.mjs preflight', () => {
 
       copyCliBinRuntimeFiles({ binDir });
 
-      // Simulate the `hstack` clone setup behavior: only root node_modules exist.
+      // An install that keeps every dependency in the root node_modules.
       writeProtocolBundleStub({
         packageDir: join(tmp, 'node_modules', '@piggercode', 'protocol'),
       });

@@ -32,8 +32,3 @@ export const PlanOutputV1Schema = z.object({
   generatedAtMs: z.number().int().nonnegative(),
 }).passthrough();
 export type PlanOutputV1 = z.infer<typeof PlanOutputV1Schema>;
-
-export function parsePlanOutputV1(input: unknown): PlanOutputV1 | null {
-  const parsed = PlanOutputV1Schema.safeParse(input);
-  return parsed.success ? parsed.data : null;
-}

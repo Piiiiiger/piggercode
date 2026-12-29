@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 
-import { coerceHappyMonorepoRootFromPath } from '../../apps/stack/scripts/utils/paths/paths.mjs';
+import { findMonorepoRoot } from './monorepoPackages.mjs';
 
 export function workspacePackageBuildLockSlug(packageDir, packageJson) {
   const raw = String(packageJson?.name ?? '').trim() || resolve(packageDir);
@@ -9,7 +9,7 @@ export function workspacePackageBuildLockSlug(packageDir, packageJson) {
 }
 
 export function resolveWorkspacePackageBuildLockPath(packageDir, packageJson) {
-  const monorepoRoot = coerceHappyMonorepoRootFromPath(packageDir);
+  const monorepoRoot = findMonorepoRoot(packageDir);
   const slug = workspacePackageBuildLockSlug(packageDir, packageJson);
   if (monorepoRoot) {
     return join(monorepoRoot, '.project', 'tmp', 'workspace-dist-builds', `${slug}.lock`);

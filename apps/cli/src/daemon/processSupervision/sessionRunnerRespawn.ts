@@ -7,6 +7,7 @@
 
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 import type { TrackedSession } from '@/daemon/types';
+import { buildSessionReopenOptions } from '@/daemon/sessions/runtimeSnapshot/sessionReopenOptions';
 import {
   SPAWN_SESSION_ERROR_CODES,
   isConnectedServiceResumeUnreachableSpawnErrorDetail,
@@ -26,14 +27,6 @@ export type SessionRunnerRespawnManager = Readonly<{
     options?: Readonly<{ forceRestart?: boolean }>,
   ) => void;
 }>;
-
-export type SessionRunnerRespawnOptionsResolver = (input: Readonly<{
-  sessionId: string;
-  previousPid: number;
-  spawnOptions: SpawnSessionOptions;
-  vendorResumeId: string;
-  defaultOptions: SpawnSessionOptions;
-}>) => SpawnSessionOptions | Promise<SpawnSessionOptions>;
 
 export type SessionRunnerRespawnTerminalReason =
   | 'already_running'
@@ -106,25 +99,6 @@ function resolveRespawnKind(event: TerminationEvent): 'connected_service_intende
     : 'respawn_retry';
 }
 
-function buildRespawnOptions(params: Readonly<{
-  spawnOptions: SpawnSessionOptions;
-  sessionId: string;
-  vendorResumeId: string;
-}>): SpawnSessionOptions {
-  const resumeFromOptions = normalizeOptionalString(params.spawnOptions.resume);
-  const resumeFromTracked = normalizeOptionalString(params.vendorResumeId);
-  const effectiveResume = resumeFromOptions || resumeFromTracked;
-  // Recovery is a new launch, not a retry of the caller's already accepted request.
-  const { resume: _resume, spawnNonce: _spawnNonce, ...spawnOptionsWithoutResume } = params.spawnOptions;
-  return {
-    ...spawnOptionsWithoutResume,
-    ...(effectiveResume ? { resume: effectiveResume } : {}),
-    existingSessionId: params.sessionId,
-    sessionId: undefined,
-    approvedNewDirectoryCreation: true,
-  };
-}
-
 export function createSessionRunnerRespawnManager(params: Readonly<{
   enabled: boolean;
   maxRestarts: number | null;
@@ -145,7 +119,6 @@ export function createSessionRunnerRespawnManager(params: Readonly<{
   jitterMs: number;
   isSessionAlreadyRunning: (sessionId: string) => boolean | Promise<boolean>;
   spawnSession: (opts: SpawnSessionOptions) => Promise<unknown>;
-  resolveRespawnOptions?: SessionRunnerRespawnOptionsResolver;
   onRespawnSuccess?: (input: Readonly<{
     sessionId: string;
     previousPid: number;
@@ -288,17 +261,13 @@ export function createSessionRunnerRespawnManager(params: Readonly<{
           return;
         }
 
-        const defaultOptions = buildRespawnOptions({ spawnOptions, sessionId, vendorResumeId });
-        const respawnOptions = params.resolveRespawnOptions
-          ? await params.resolveRespawnOptions({ sessionId, previousPid, spawnOptions, vendorResumeId, defaultOptions })
-          : defaultOptions;
         params.logDebug(
           `[DAEMON RUN] Respawning runner for session ${sessionId} after ${delayMs}ms (attempt ${attempt})`,
           { exit: event, attempt, respawnKind: resolveRespawnKind(event) },
         );
 
         void params
-          .spawnSession(respawnOptions)
+          .spawnSession(buildSessionReopenOptions({ spawnOptions, sessionId, vendorResumeId }))
           .then((result) => {
             if (result && typeof result === 'object' && (result as any).type === 'success') {
               params.onRespawnSuccess?.({ sessionId, previousPid, result });

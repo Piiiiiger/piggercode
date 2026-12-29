@@ -1,6 +1,5 @@
 import * as React from 'react';
 import {
-    buildBackendTargetKey,
     type AcpConfigOptionOverridesV1,
     type BackendTargetRefV1,
 } from '@piggercode/protocol';
@@ -149,21 +148,4 @@ export function useDeferredRememberedEngineSelection(
     }, [flushPendingCommit]);
 
     return rememberEngineSelection;
-}
-
-export function useDeferredCurrentRememberedEngineSelection(
-    params: DeferredRememberedEngineSelectionParams & DeferredRememberedEngineSelectionRequest,
-): void {
-    const rememberEngineSelection = useDeferredRememberedEngineSelection(params);
-    const targetKey = React.useMemo(() => buildBackendTargetKey(params.backendTarget), [params.backendTarget]);
-    const selectionSignature = buildStableSignature(params.selection);
-
-    React.useEffect(() => {
-        rememberEngineSelection(params.backendTarget, params.selection);
-    }, [
-        rememberEngineSelection,
-        params.backendTarget,
-        selectionSignature,
-        targetKey,
-    ]);
 }

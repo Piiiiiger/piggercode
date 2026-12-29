@@ -126,7 +126,7 @@ describe('reduced-motion policy', () => {
 describe('config identity', () => {
     it('returns one stable object per (role, reducedMotion) pair', () => {
         // Call sites put the config in `useEffect` / `useCallback` dependency arrays
-        // (SlideTransitionSwitch and StoryDeckSlideTransition already do). A fresh object per call
+        // (SlideTransitionSwitch already does). A fresh object per call
         // would re-run every one of those effects on every render.
         for (const role of MOTION_SPRING_ROLES) {
             expect(resolveMotionSpring(role, { reducedMotion: false })).toBe(

@@ -4,7 +4,6 @@ import { AgentProviderIdV1Schema } from '../../providers/agentProviderIdsV1.js';
 import { AgentRuntimeDescriptorV1Schema } from '../../sessionMetadata/agentRuntimeDescriptorV1.js';
 
 import {
-  SessionHandoffCodexAffinitySchema,
   SessionHandoffCodexBackendModeSchema,
   SessionHandoffConflictPolicySchema,
   SessionHandoffStorageModeSchema,

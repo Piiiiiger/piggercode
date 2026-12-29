@@ -33,9 +33,3 @@ export const ReviewFindingsV1Schema = z.object({
 }).passthrough();
 
 export type ReviewFindingsV1 = z.infer<typeof ReviewFindingsV1Schema>;
-
-export function parseReviewFindingsV1(payload: unknown): ReviewFindingsV1 | null {
-  const parsed = ReviewFindingsV1Schema.safeParse(payload);
-  if (!parsed.success) return null;
-  return parsed.data;
-}

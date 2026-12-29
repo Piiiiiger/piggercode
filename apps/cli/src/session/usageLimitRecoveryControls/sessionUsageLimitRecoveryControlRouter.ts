@@ -7,7 +7,6 @@ import {
 import {
   SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
   SessionRuntimeIssueV1Schema,
-  SessionUsageLimitRecoveryV1Schema,
   readSessionUsageLimitRecoveryForIssue,
   type SessionUsageLimitRecoveryV1,
 } from '@piggercode/protocol';

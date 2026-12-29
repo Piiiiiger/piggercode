@@ -28,7 +28,9 @@ import {
   writeSessionMarker,
   type DaemonSessionMarker,
 } from '../sessionRegistry';
+import { isOwnProcessRunning } from '../processRunState';
 import { extractResumeIdFromCommand } from './extractResumeIdFromCommand';
+import { isMarkerOfSessionProcess } from './trackedSessionActiveTurn';
 import {
   readTerminalAttachmentState,
 } from '@/terminal/attachment/terminalAttachmentInfo';
@@ -201,6 +203,8 @@ async function recoverMarkerlessDaemonSpawnedSessions(params: Readonly<{
     metadata?: unknown;
     respawn?: unknown;
     connectedServiceRestartIntent?: DaemonSessionMarker['connectedServiceRestartIntent'];
+    processInstanceFingerprint?: string;
+    activeTurnId?: string;
   }>>;
   markedPids: ReadonlySet<number>;
   pidToTrackedSession: Map<number, TrackedSession>;
@@ -292,6 +296,10 @@ async function recoverMarkerlessDaemonSpawnedSessions(params: Readonly<{
       vendorResumeId,
     });
     const processInstanceFingerprint = readProcessInstanceFingerprintSync(processInfo.pid) ?? undefined;
+    const activeTurnId = incompleteMarker
+      && isMarkerOfSessionProcess(incompleteMarker, { happySessionId, processInstanceFingerprint })
+      ? incompleteMarker.activeTurnId
+      : undefined;
     const trackedSession: TrackedSession = {
       startedBy: 'daemon',
       happySessionId,
@@ -300,6 +308,7 @@ async function recoverMarkerlessDaemonSpawnedSessions(params: Readonly<{
       ...(processInstanceFingerprint ? { processInstanceFingerprint } : {}),
       processCommand: processInfo.command,
       reattachedFromDiskMarker: true,
+      ...(activeTurnId ? { activeTurnId } : {}),
       ...(vendorResumeId ? { vendorResumeId } : {}),
       ...(spawnOptions ? { spawnOptions } : {}),
     };
@@ -417,56 +426,54 @@ export async function reattachTrackedSessionsFromMarkers(params: Readonly<{
     });
     const aliveMarkers = [];
     for (const marker of markers) {
-      try {
-        process.kill(marker.pid, 0);
+      if (await isOwnProcessRunning(marker.pid)) {
         aliveMarkers.push(marker);
-      } catch {
-        const sessionId = normalizeSessionId(marker.happySessionId);
-        const markerAgentId = normalizeMarkerAgentId(marker.respawn?.backendTarget?.kind === 'builtInAgent'
-          ? marker.respawn.backendTarget.agentId
-          : marker.flavor);
-        // Immutable terminal attachment identity is independent of provider hook/MCP control.
-        // Read it first so a missing provider descriptor remains a supervised, recoverable host
-        // instead of being collapsed into an ordinary dead-runner orphan.
-        const attachmentState = marker.startedBy === 'daemon' && sessionId
-          ? await readTerminalAttachmentState({ happyHomeDir: marker.happyHomeDir, sessionId })
-          : { status: 'absent' as const };
-        if (
-          attachmentState.status === 'unreadable'
-          || (attachmentState.status === 'present' && attachmentState.info.version !== 2)
-        ) {
-          unresolvedTerminalHostSessionIds.push(sessionId);
-          continue;
-        }
-        const attachment = attachmentState.status === 'present' ? attachmentState.info : null;
-        const controlDescriptorStatus = attachment?.version === 2
-          ? await (params.resolveTerminalAttachmentControlDescriptorStatus
-              ?? resolveTerminalAttachmentControlDescriptorStatusThroughCatalog)(markerAgentId, {
-                happyHomeDir: marker.happyHomeDir,
-                sessionId,
-                attachmentId: attachment.attachmentId,
-              })
-          : 'not_applicable';
-        if (attachment?.version === 2) {
-          disconnectedTerminalHostCandidates.push({
-            sessionId,
-            pid: marker.pid,
-            ...(marker.activeTurnId ? { activeTurnId: marker.activeTurnId } : {}),
-            happyHomeDir: marker.happyHomeDir,
-            attachmentId: attachment.attachmentId,
-            handle: attachment.handle,
-            controlDescriptorStatus,
-          });
-          continue;
-        }
-        if (marker.startedBy === 'daemon' && sessionId) {
-          orphanedDeadDaemonSessions.push({
-            sessionId,
-            pid: marker.pid,
-            ...(marker.activeTurnId ? { activeTurnId: marker.activeTurnId } : {}),
-          });
-        }
         continue;
+      }
+      const sessionId = normalizeSessionId(marker.happySessionId);
+      const markerAgentId = normalizeMarkerAgentId(marker.respawn?.backendTarget?.kind === 'builtInAgent'
+        ? marker.respawn.backendTarget.agentId
+        : marker.flavor);
+      // Immutable terminal attachment identity is independent of provider hook/MCP control.
+      // Read it first so a missing provider descriptor remains a supervised, recoverable host
+      // instead of being collapsed into an ordinary dead-runner orphan.
+      const attachmentState = marker.startedBy === 'daemon' && sessionId
+        ? await readTerminalAttachmentState({ happyHomeDir: marker.happyHomeDir, sessionId })
+        : { status: 'absent' as const };
+      if (
+        attachmentState.status === 'unreadable'
+        || (attachmentState.status === 'present' && attachmentState.info.version !== 2)
+      ) {
+        unresolvedTerminalHostSessionIds.push(sessionId);
+        continue;
+      }
+      const attachment = attachmentState.status === 'present' ? attachmentState.info : null;
+      const controlDescriptorStatus = attachment?.version === 2
+        ? await (params.resolveTerminalAttachmentControlDescriptorStatus
+            ?? resolveTerminalAttachmentControlDescriptorStatusThroughCatalog)(markerAgentId, {
+              happyHomeDir: marker.happyHomeDir,
+              sessionId,
+              attachmentId: attachment.attachmentId,
+            })
+        : 'not_applicable';
+      if (attachment?.version === 2) {
+        disconnectedTerminalHostCandidates.push({
+          sessionId,
+          pid: marker.pid,
+          ...(marker.activeTurnId ? { activeTurnId: marker.activeTurnId } : {}),
+          happyHomeDir: marker.happyHomeDir,
+          attachmentId: attachment.attachmentId,
+          handle: attachment.handle,
+          controlDescriptorStatus,
+        });
+        continue;
+      }
+      if (marker.startedBy === 'daemon' && sessionId) {
+        orphanedDeadDaemonSessions.push({
+          sessionId,
+          pid: marker.pid,
+          ...(marker.activeTurnId ? { activeTurnId: marker.activeTurnId } : {}),
+        });
       }
     }
     logger.debug('[DAEMON RUN] Startup reattach alive marker scan finished', {
@@ -521,6 +528,8 @@ export async function reattachTrackedSessionsFromMarkers(params: Readonly<{
             metadata: marker.metadata,
             respawn: marker.respawn,
             connectedServiceRestartIntent: marker.connectedServiceRestartIntent,
+            processInstanceFingerprint: marker.processInstanceFingerprint,
+            activeTurnId: marker.activeTurnId,
           },
         ] as const),
     );

@@ -84,15 +84,6 @@ export function createApiRateLimitKeyGenerator(
     };
 }
 
-export function gateRateLimitConfig(
-    env: Record<string, string | undefined>,
-    rateLimit: ApiRouteRateLimitConfig,
-): ApiRouteRateLimitConfig {
-    const enabled = parseBooleanEnv(env.PIGGERCODE_API_RATE_LIMITS_ENABLED, true);
-    if (!enabled) return false;
-    return rateLimit;
-}
-
 export function resolveApiRateLimitPluginOptions(
     env: Record<string, string | undefined>,
 ): Readonly<{ global: boolean; max?: number; timeWindow?: string; keyGenerator?: (request: any) => string | Promise<string> }> {

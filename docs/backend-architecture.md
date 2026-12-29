@@ -1,6 +1,6 @@
 # Backend Architecture
 
-This document describes the Happier backend structure as implemented in `apps/server`. It focuses on how the server is wired, how data flows through the system, and which subsystems handle which responsibilities.
+This document describes the PiggerCode backend structure as implemented in `apps/server`. It focuses on how the server is wired, how data flows through the system, and which subsystems handle which responsibilities.
 
 ## System overview
 
@@ -12,7 +12,7 @@ graph TB
         Daemon[Machine Daemon]
     end
 
-    subgraph "Happier Server"
+    subgraph "PiggerCode Server"
         API[Fastify API]
         Socket[Socket.IO]
         Events[Event Router]
@@ -217,7 +217,7 @@ Socket.IO connections are tagged by scope:
 The router implements recipient filters so updates go only to interested connections (e.g., all session listeners or a specific machine).
 
 ### Update sequence numbers
-- `Account.seq` is the per-user update counter. It is incremented by `allocateUserSeq` and used as `UpdatePayload.seq`.
+- `Account.seq` is the per-user update counter. It is incremented by `markAccountChanged` and used as `UpdatePayload.seq`.
 - Sessions and artifacts maintain their own `seq` for per-object ordering.
 
 ## Presence and activity
@@ -370,12 +370,12 @@ This pattern is used for multi-write operations like batch KV mutation and sessi
 
 ### Blob storage (S3/MinIO)
 The server uses S3-compatible storage for user assets (e.g., avatars):
-- `storage/files.ts` configures the S3 client.
+- `storage/blob/files.ts` configures the S3 client.
 - `uploadImage` processes and stores files and writes metadata to `UploadedFile`.
 - Public URLs are derived from `S3_PUBLIC_URL`.
 
 ### Redis
-A Redis client is initialized in `main.ts` and pinged at startup. It can be expanded for caching or pub/sub if needed.
+Only the Redis Streams socket adapter needs Redis; the server checks the connection at startup when that adapter is on.
 
 ## Data confidentiality model
 

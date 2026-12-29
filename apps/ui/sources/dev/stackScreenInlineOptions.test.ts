@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const EXCLUDED_RELATIVE_APP_FILES = new Set(['_layout.tsx']);
-const EXCLUDED_DIR_NAMES = new Set(['__tests__', '__testdata__']);
+const EXCLUDED_DIR_NAMES = new Set(['__tests__']);
 const EXCLUDED_FILE_SUFFIXES = ['.test.ts', '.test.tsx', '.spec.ts', '.spec.tsx'];
 
 function shouldSkipTypeScriptFile(path: string) {

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { resolveCodexPetRootsWithDiagnostics } from './resolveCodexPetRoots';
+
 const createdRoots = new Set<string>();
 
 function tempRoot(): string {
@@ -20,15 +22,7 @@ afterEach(() => {
   createdRoots.clear();
 });
 
-async function loadRootsModule() {
-  const modulePath = './resolveCodexPetRoots';
-  const mod = await import(modulePath).catch(() => null);
-  expect(mod).not.toBeNull();
-  if (!mod) throw new Error('expected resolveCodexPetRoots module');
-  return mod;
-}
-
-describe('resolveCodexPetRoots', () => {
+describe('resolveCodexPetRootsWithDiagnostics', () => {
   it('reuses the configured Codex home and connected-service home layout', async () => {
     const root = tempRoot();
     const userCodexHome = join(root, 'codex-home');
@@ -46,18 +40,14 @@ describe('resolveCodexPetRoots', () => {
     await mkdir(join(userCodexHome, 'pets'), { recursive: true });
     await mkdir(join(connectedCodexHome, 'pets'), { recursive: true });
 
-    const mod = await loadRootsModule();
-    const roots = await mod.resolveCodexPetRoots({
+    const { roots } = await resolveCodexPetRootsWithDiagnostics({
       env: { CODEX_HOME: userCodexHome, HOME: root },
       activeServerDir,
       includeUserCodexHome: true,
       includeConnectedServiceCodexHomes: true,
     });
 
-    expect(roots.map((entry: { homeKind: string; petsPath: string }) => ({
-      homeKind: entry.homeKind,
-      petsPath: entry.petsPath,
-    }))).toEqual([
+    expect(roots.map(({ homeKind, petsPath }) => ({ homeKind, petsPath }))).toEqual([
       { homeKind: 'user', petsPath: join(userCodexHome, 'pets') },
       { homeKind: 'connectedService', petsPath: join(connectedCodexHome, 'pets') },
     ]);
@@ -89,8 +79,7 @@ describe('resolveCodexPetRoots', () => {
     await mkdir(join(firstCodexHome, 'pets'), { recursive: true });
     await mkdir(join(secondCodexHome, 'pets'), { recursive: true });
 
-    const mod = await loadRootsModule();
-    const result = await mod.resolveCodexPetRootsWithDiagnostics({
+    const result = await resolveCodexPetRootsWithDiagnostics({
       env: { HOME: root },
       activeServerDir,
       includeUserCodexHome: false,
@@ -100,6 +89,6 @@ describe('resolveCodexPetRoots', () => {
 
     expect(result.roots).toHaveLength(1);
     expect(result.partial).toBe(true);
-    expect(result.diagnostics.map((item: { code: string }) => item.code)).toContain('root_limit_exceeded');
+    expect(result.diagnostics.map((item) => item.code)).toContain('root_limit_exceeded');
   });
 });

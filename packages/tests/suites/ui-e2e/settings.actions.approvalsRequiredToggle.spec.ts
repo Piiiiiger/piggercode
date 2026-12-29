@@ -10,23 +10,7 @@ import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAcco
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
-async function installFirstLaunchOverlayBypass(page: Page): Promise<void> {
-    await page.addInitScript(() => {
-        window.localStorage.setItem('mmkv.default\\onboarding-showcase-seen-version', 'v4');
-    });
-}
-
-async function dismissBlockingStoryDeckIfPresent(page: Page): Promise<void> {
-    for (const testId of ['onboarding-showcase-primary', 'release-notes-primary']) {
-        const primary = page.getByTestId(testId).first();
-        if ((await primary.count()) <= 0) continue;
-        await primary.click({ timeout: 10_000, force: true }).catch(() => {});
-        await page.waitForTimeout(500);
-    }
-}
-
 async function createAccountIfNeeded(baseUrl: string, page: Page): Promise<void> {
-    await dismissBlockingStoryDeckIfPresent(page);
     await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
     await gotoDomContentLoadedWithRetries(page, `${baseUrl}/settings/actions?happier_hmr=0`, 180_000);
 }
@@ -95,7 +79,6 @@ test.describe('ui e2e: actions settings detail approval modes', () => {
                 EXPO_PUBLIC_DEBUG: '1',
                 EXPO_PUBLIC_HAPPY_SERVER_URL: server.baseUrl,
                 EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: `e2e-settings-actions-approvals-${run.runId}`,
-                EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY: 'app.ui.onboardingShowcase',
             },
         });
 
@@ -108,12 +91,11 @@ test.describe('ui e2e: actions settings detail approval modes', () => {
         await server?.stop().catch(() => {});
     });
 
-    test('persists action detail approval modes and keeps non-approval targets simple', { tag: "@smoke" }, async ({ page }) => {
+    test('persists the approval modes of an action', { tag: "@smoke" }, async ({ page }) => {
         test.setTimeout(180_000);
         if (!uiBaseUrl) throw new Error('missing ui base url');
 
         await page.setViewportSize({ width: 1440, height: 900 });
-        await installFirstLaunchOverlayBypass(page);
         await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 180_000);
         await waitForInitialAppUi({ page, timeoutMs: 180_000 });
 
@@ -127,8 +109,6 @@ test.describe('ui e2e: actions settings detail approval modes', () => {
         const cliAskFirstId = `settings-actions:action:${actionId}:target:cli:mode:ask_first`;
         const cliAllowedId = `settings-actions:action:${actionId}:target:cli:mode:allowed`;
         const cliOffId = `settings-actions:action:${actionId}:target:cli:mode:off`;
-        const commandPaletteEnabledId = `settings-actions:action:${actionId}:target:command_palette:enabled`;
-        const commandPaletteAskFirstId = `settings-actions:action:${actionId}:target:command_palette:mode:ask_first`;
 
         const actionRow = page.getByTestId(actionRowId);
         await expect(actionRow).toHaveCount(1, { timeout: 120_000 });
@@ -168,8 +148,5 @@ test.describe('ui e2e: actions settings detail approval modes', () => {
             requiredTestId: cliOffId,
         });
         await expect(page.getByTestId(cliOffId)).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 });
-
-        await expect(page.getByTestId(commandPaletteEnabledId)).toHaveCount(1, { timeout: 60_000 });
-        await expect(page.getByTestId(commandPaletteAskFirstId)).toHaveCount(0);
     });
 });

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   MachineReplacementFieldsSchema,
   MachineReplacementReasonSchema,
-  readMachineReplacementRegistrationIntent,
 } from './machineReplacement.js';
 
 describe('machine replacement protocol', () => {
@@ -18,22 +17,4 @@ describe('machine replacement protocol', () => {
     });
   });
 
-  it('treats missing or malformed replacement intent as absent for compatibility', () => {
-    expect(readMachineReplacementRegistrationIntent({})).toBeNull();
-    expect(readMachineReplacementRegistrationIntent({
-      replacesMachineId: '',
-      replacementReason: 'rotation',
-    })).toBeNull();
-    expect(readMachineReplacementRegistrationIntent({
-      replacesMachineId: 'machine-old',
-      replacementReason: '',
-    })).toBeNull();
-    expect(readMachineReplacementRegistrationIntent({
-      replacesMachineId: 'machine-old',
-      replacementReason: 'rotation',
-    })).toEqual({
-      replacesMachineId: 'machine-old',
-      replacementReason: 'rotation',
-    });
-  });
 });

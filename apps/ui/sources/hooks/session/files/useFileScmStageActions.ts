@@ -14,8 +14,7 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import { isAtomicCommitStrategy, type ScmCommitStrategy } from '@/scm/settings/commitStrategy';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { applyFileStageAction } from '@/scm/operations/applyFileStageAction';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 import { useMountedRef } from '@/hooks/ui/useMountedRef';
@@ -72,7 +71,6 @@ export function useFileScmStageActions(input: {
                 scmWriteEnabled,
                 commitStrategy: scmCommitStrategy,
                 stage,
-                surface: 'file',
                 shouldContinue: () => mountedRef.current,
             });
             return;
@@ -88,7 +86,6 @@ export function useFileScmStageActions(input: {
                 scmWriteEnabled,
                 commitStrategy: scmCommitStrategy,
                 stage,
-                surface: 'file',
                 refreshAll: async () => {
                     if (!mountedRef.current) return;
                     await refreshAll();
@@ -135,8 +132,6 @@ export function useFileScmStageActions(input: {
                     status: 'success',
                     path: filePath,
                     detail: t('files.sourceControlOperationsLog.details.selectedLines', { path: filePath, count: selectedLineKeys.size }),
-                    surface: 'file',
-                    tracking,
                 });
                 setSelectedLineKeys(new Set());
             return;
@@ -150,13 +145,6 @@ export function useFileScmStageActions(input: {
             commitStrategy: scmCommitStrategy,
         });
         if (!preflight.allowed) {
-            trackBlockedScmOperation({
-                operation: stageSelected ? 'stage' : 'unstage',
-                reason: 'preflight',
-                message: preflight.message,
-                surface: 'file',
-                tracking,
-            });
             Modal.alert(t('common.error'), preflight.message);
             return;
         }
@@ -184,9 +172,6 @@ export function useFileScmStageActions(input: {
                             status: 'failed',
                             path: filePath,
                             detail: errorMessage,
-                            errorCode: response.errorCode,
-                            surface: 'file',
-                            tracking,
                         });
                         const shownDaemonUnavailable = tryShowDaemonUnavailableAlertForScmOperationFailure({
                             errorCode: response.errorCode,
@@ -208,8 +193,6 @@ export function useFileScmStageActions(input: {
                         status: 'success',
                         path: filePath,
                         detail: t('files.sourceControlOperationsLog.details.selectedLines', { path: filePath, count: selectedLineKeys.size }),
-                        surface: 'file',
-                        tracking,
                     });
                     if (mountedRef.current) {
                         setSelectedLineKeys(new Set());
@@ -224,13 +207,6 @@ export function useFileScmStageActions(input: {
             },
         });
         if (!lockResult.started) {
-            trackBlockedScmOperation({
-                operation: stageSelected ? 'stage' : 'unstage',
-                reason: 'lock',
-                message: lockResult.message,
-                surface: 'file',
-                tracking,
-            });
             Modal.alert(t('common.error'), lockResult.message);
         }
     }, [

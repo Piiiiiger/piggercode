@@ -1,16 +1,11 @@
 import sodium from '@/encryption/libsodium.lib';
 import { getRandomBytes } from '@/platform/cryptoRandom';
 import {
-    deriveBoxPublicKeyFromSeed,
     openBoxBundle,
     parseSerializedJsonValue,
     sealBoxBundle,
     stringifySerializedJsonValue,
 } from '@piggercode/protocol';
-
-export function getPublicKeyForBox(secretKey: Uint8Array): Uint8Array {
-    return deriveBoxPublicKeyFromSeed(secretKey);
-}
 
 export function encryptBox(data: Uint8Array, recipientPublicKey: Uint8Array): Uint8Array {
     return sealBoxBundle({

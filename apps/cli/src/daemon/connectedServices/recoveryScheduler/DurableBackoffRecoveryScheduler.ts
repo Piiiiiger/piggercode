@@ -426,50 +426,6 @@ export class DurableBackoffRecoveryScheduler<TIntent> {
     return intent;
   }
 
-  /**
-   * Clears a durable in-flight effect claim only after the caller has independently
-   * proven that its previous owner no longer exists and a fresh user action has
-   * authorized recovery in the current process epoch. Claims never expire on time:
-   * expiry could overlap a slow live owner with its replacement.
-   */
-  async rearmAfterConfirmedEffectOwnerLossByKey(input: Readonly<{
-    recoveryKey: string;
-    authorization: 'fresh_user_action_after_owner_loss';
-  }>): Promise<TIntent | null> {
-    if (!this.deps.store?.transact) return this.readByKeyPassive(input.recoveryKey);
-    const rearmed = await this.deps.store.transact(input.recoveryKey, (current) => {
-      const intent = current.intent === null ? null : this.deps.normalizeIntent(current.intent);
-      if (!intent || current.effectClaimToken === null) {
-        return {
-          intent,
-          effectClaimToken: current.effectClaimToken,
-          result: intent,
-        };
-      }
-      const status = this.deps.getStatus(intent);
-      if (status === 'cancelled' || status === 'exhausted') {
-        return {
-          intent,
-          effectClaimToken: null,
-          result: intent,
-        };
-      }
-      const next = this.deps.markWaiting(intent, {
-        nextRetryAtMs: this.deps.nowMs() + this.computeBackoffMs(this.deps.getAttemptCount(intent)),
-        lastError: 'recovery_effect_owner_lost',
-      });
-      return {
-        intent: next,
-        effectClaimToken: null,
-        result: next,
-      };
-    });
-    if (!rearmed) return null;
-    this.memoryStore.set(input.recoveryKey, rearmed);
-    this.schedule(input.recoveryKey, rearmed);
-    return rearmed;
-  }
-
   async pruneTerminalRecords(): Promise<ReadonlyArray<string>> {
     if (this.terminalRecordRetentionMs === null || !this.deps.getTerminalPruneReferenceMs) return [];
     const cutoffMs = this.deps.nowMs() - this.terminalRecordRetentionMs;

@@ -2,7 +2,6 @@
  * Tests for building Happier CLI subprocess invocations across runtimes (node/bun).
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -32,9 +31,6 @@ describe('happier-cli subprocess invocation', () => {
                 PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
                 PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
                 PIGGERCODE_VARIANT: undefined,
-                PIGGERCODE_STACK_REPO_DIR: undefined,
-                PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-                PIGGERCODE_STACK_STACK: undefined,
                 PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
             });
             const mod = (await import('@/utils/spawnHappyCLI')) as typeof import('@/utils/spawnHappyCLI');
@@ -59,9 +55,6 @@ describe('happier-cli subprocess invocation', () => {
                 PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
                 PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
                 PIGGERCODE_VARIANT: undefined,
-                PIGGERCODE_STACK_REPO_DIR: undefined,
-                PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-                PIGGERCODE_STACK_STACK: undefined,
                 PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'bun',
             });
             const mod = (await import('@/utils/spawnHappyCLI')) as typeof import('@/utils/spawnHappyCLI');
@@ -80,9 +73,6 @@ describe('happier-cli subprocess invocation', () => {
                 PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
                 PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
                 PIGGERCODE_VARIANT: undefined,
-                PIGGERCODE_STACK_REPO_DIR: undefined,
-                PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-                PIGGERCODE_STACK_STACK: undefined,
                 PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
             });
 
@@ -107,9 +97,6 @@ describe('happier-cli subprocess invocation', () => {
             PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
             PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
             PIGGERCODE_VARIANT: undefined,
-            PIGGERCODE_STACK_REPO_DIR: undefined,
-            PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-            PIGGERCODE_STACK_STACK: undefined,
             PIGGERCODE_CLI_SUBPROCESS_ENTRYPOINT: undefined,
             PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
         });
@@ -145,9 +132,6 @@ describe('happier-cli subprocess invocation', () => {
     it('falls back to tsx source entrypoint in dev mode when dist entrypoint is missing', async () => {
         envScope.patch({
             PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
-            PIGGERCODE_STACK_REPO_DIR: undefined,
-            PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-            PIGGERCODE_STACK_STACK: undefined,
             PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
             PIGGERCODE_VARIANT: 'dev',
             PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '1',
@@ -175,9 +159,6 @@ describe('happier-cli subprocess invocation', () => {
                 PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
                 PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
                 PIGGERCODE_VARIANT: undefined,
-                PIGGERCODE_STACK_REPO_DIR: undefined,
-                PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-                PIGGERCODE_STACK_STACK: undefined,
                 PIGGERCODE_CLI_SUBPROCESS_RUNTIME: 'node',
             });
             process.execArgv = ['--preserve-symlinks'];

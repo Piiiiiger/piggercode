@@ -1,7 +1,6 @@
 import type { AvatarStyleId } from '@/sync/domains/settings/registry/account/avatarStyleSetting';
 import { createGeneratedAvatarCacheKey } from '@/components/ui/avatar/generation/cache/key';
 import { readAvatarXmlFromMemory, writeAvatarXmlToMemory } from '@/components/ui/avatar/generation/cache/memory';
-import { scheduleAvatarXmlStoreWrite } from '@/components/ui/avatar/generation/cache/store';
 import { getMeshGradientVariantForAvatarStyle } from '@/components/ui/avatar/avatarStyleOptions';
 import { deriveMeshGradientAvatar } from '@/components/ui/avatar/meshGradient/deriveMeshGradientAvatar';
 import type { MeshGradientThemeInput } from '@/components/ui/avatar/meshGradient/meshGradientTypes';
@@ -53,8 +52,4 @@ export function getCachedMeshGradientAvatarXml(params: Params): string {
     const xml = renderMeshGradientSvg(model, RENDER_SIZE);
     writeAvatarXmlToMemory(cacheKey, xml);
     return xml;
-}
-
-export function scheduleCachedMeshGradientAvatarXmlPersistence(params: Params, xml: string): void {
-    scheduleAvatarXmlStoreWrite(getMeshGradientAvatarCacheKey(params), xml);
 }

@@ -18,6 +18,7 @@ import {
   fetchSessionOrganizationSnapshot,
   readPinnedSessionIdsFromOrganizationSnapshot,
 } from '../../src/testkit/uiE2e/sessionOrganization';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 
 const run = createRunDirs({ runLabel: 'ui-e2e-session-list-multi-select-actions' });
@@ -32,7 +33,6 @@ const IDENTITY_HEADERS = {
 const SESSION_CREATE_TIMESTAMP_SEPARATION_MS = 35;
 
 const testIds = {
-  row: (sessionId: string) => `session-list-item-${sessionId}`,
   selectionCheckbox: (sessionId: string) => `session-list-selection-checkbox-${sessionId}`,
   selectionActionBar: 'session-list-selection-action-bar',
   selectionCount: 'session-list-selection-count',
@@ -54,13 +54,6 @@ function createDeferred(): Deferred {
     resolve = innerResolve;
   });
   return { promise, resolve };
-}
-
-/** A session's row in the list itself: the groups above the tree show some of the same rows again. */
-function listRow(page: Page, sessionId: string): Locator {
-  return page.locator(
-    `xpath=//*[@data-testid="${testIds.row(sessionId)}"][not(ancestor::*[@data-testid="session-list-overview"])]`,
-  );
 }
 
 function safeActionId(actionId: string): string {
@@ -97,7 +90,7 @@ async function expectPinnedSessions(params: Readonly<{
 
 async function expectRowsVisible(page: Page, sessionIds: readonly string[]): Promise<void> {
   for (const sessionId of sessionIds) {
-    await expect(listRow(page, sessionId)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, sessionId)).toHaveCount(1, { timeout: 120_000 });
   }
 }
 
@@ -333,11 +326,11 @@ test.describe('ui e2e: session list multi-select actions', () => {
     const selectedIds = [visibleIds[0]!, visibleIds[2]!];
     const selectionModifier = platformSelectionModifier();
 
-    await listRow(page, selectedIds[0]!).click({ modifiers: [selectionModifier] });
+    await sessionListRow(page, selectedIds[0]!).click({ modifiers: [selectionModifier] });
     await expectSelectionCount(page, 1);
     await expectSessionSelectionState(page, selectedIds[0]!, true);
 
-    await listRow(page, selectedIds[1]!).click({ modifiers: [selectionModifier] });
+    await sessionListRow(page, selectedIds[1]!).click({ modifiers: [selectionModifier] });
     await expectSelectionCount(page, 2);
     await expectSessionSelectionState(page, selectedIds[0]!, true);
     await expectSessionSelectionState(page, selectedIds[1]!, true);
@@ -373,10 +366,10 @@ test.describe('ui e2e: session list multi-select actions', () => {
     const rangeIds = visibleIds.slice(1, 4);
     const selectionModifier = platformSelectionModifier();
 
-    await listRow(page, rangeIds[0]!).click({ modifiers: [selectionModifier] });
+    await sessionListRow(page, rangeIds[0]!).click({ modifiers: [selectionModifier] });
     await expectSelectionCount(page, 1);
 
-    await listRow(page, rangeIds[rangeIds.length - 1]!).click({ modifiers: ['Shift'] });
+    await sessionListRow(page, rangeIds[rangeIds.length - 1]!).click({ modifiers: ['Shift'] });
     await expectSelectionCount(page, rangeIds.length);
     for (const sessionId of rangeIds) {
       await expectSessionSelectionState(page, sessionId, true);
@@ -402,7 +395,7 @@ test.describe('ui e2e: session list multi-select actions', () => {
       expect(delayedFirstArchive).toBe(true);
       expect(pendingSessionId).not.toBeNull();
       // Minimal rows put status on the accessible trailing indicator instead of a subtitle.
-      const pendingStatus = listRow(page, pendingSessionId!)
+      const pendingStatus = sessionListRow(page, pendingSessionId!)
         .getByRole('img', { name: /archiving/i });
       await expect(pendingStatus).toBeVisible({ timeout: 60_000 });
 
@@ -415,7 +408,7 @@ test.describe('ui e2e: session list multi-select actions', () => {
     }
 
     for (const sessionId of rangeIds) {
-      await expect(listRow(page, sessionId)).toHaveCount(0, { timeout: 120_000 });
+      await expect(sessionListRow(page, sessionId)).toHaveCount(0, { timeout: 120_000 });
     }
 
     await dismissSelectionResult(page);
@@ -448,7 +441,7 @@ test.describe('ui e2e: session list multi-select actions', () => {
       await page.getByTestId('session-explorer-select-sessions').click();
       await expectSelectionCount(page, 0);
       for (const sessionId of deletedIds) {
-        await listRow(page, sessionId).click();
+        await sessionListRow(page, sessionId).click();
       }
       await expectSelectionCount(page, deletedIds.length);
       for (const sessionId of deletedIds) {
@@ -462,9 +455,9 @@ test.describe('ui e2e: session list multi-select actions', () => {
 
       await expectBulkResult({ page, succeeded: deletedIds.length });
       for (const sessionId of deletedIds) {
-        await expect(listRow(page, sessionId)).toHaveCount(0, { timeout: 120_000 });
+        await expect(sessionListRow(page, sessionId)).toHaveCount(0, { timeout: 120_000 });
       }
-      await expect(listRow(page, keptId!)).toHaveCount(1);
+      await expect(sessionListRow(page, keptId!)).toHaveCount(1);
       await page.screenshot({ path: join(screenshotDir, 'bulk-delete-2-result.png') });
 
       const trashed = await fetchTrashedSessionIds({ baseUrl: server.baseUrl, token });
@@ -491,12 +484,12 @@ test.describe('ui e2e: session list multi-select actions', () => {
       const [keptId, deletedId] = await readVisibleOrderForSeededSessions(page, seededIds);
 
       // A right-click opens the row's ⋯ menu; Delete asks first.
-      await listRow(page, deletedId!).click({ button: 'right' });
+      await sessionListRow(page, deletedId!).click({ button: 'right' });
       await page.getByTestId('dropdown-option-ui_session_delete').click();
       await page.getByTestId('web-modal-confirm').click();
 
-      await expect(listRow(page, deletedId!)).toHaveCount(0, { timeout: 120_000 });
-      await expect(listRow(page, keptId!)).toHaveCount(1);
+      await expect(sessionListRow(page, deletedId!)).toHaveCount(0, { timeout: 120_000 });
+      await expect(sessionListRow(page, keptId!)).toHaveCount(1);
       await expect.poll(async () => (await fetchTrashedSessionIds({ baseUrl: server!.baseUrl, token: token! })).includes(deletedId!), {
         timeout: 60_000,
       }).toBe(true);

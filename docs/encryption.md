@@ -286,7 +286,9 @@ match the persisted row's mode, including encrypted history in a plain Account.
 
 The Account mode migration accepts a complete Machine census and converts all
 owned records in the same transaction as the Account mode, in either direction.
-Missing records or stale key/version preconditions abort that transition. Omission
+Missing records or stale key/version preconditions abort that transition. So does a
+provider login that was renewed after the app had read it: every login in the request
+names its revision (`expectedCredentialRevision`). Omission
 of the Machine directive preserves released-client opt-out behavior; enabling
 E2EE while an explicitly plain Machine remains returns `machines_require_upgrade`.
 After explicit conversion, an older running daemon must restart and refetch the
@@ -759,7 +761,7 @@ and sets a new password.
 - Password login: `packages/protocol/src/auth/passwordLogin.ts`, `apps/server/sources/app/api/routes/auth/registerPasswordAuthRoutes.ts`, `apps/ui/sources/auth/password/`
 - Session message format: `apps/cli/src/api/types.ts`
 - Server message ingestion: `apps/server/sources/app/api/socket/sessionUpdateHandler.ts`
-- Artifact/KV routes: `apps/server/sources/app/api/routes/artifactsRoutes.ts`, `apps/server/sources/app/kv/kvMutate.ts`
+- Artifact/KV routes: `apps/server/sources/app/api/routes/artifacts/artifactsRoutes.ts`, `apps/server/sources/app/kv/kvMutate.ts`
 - Plain Machine format: `packages/protocol/src/machines/machineStoredContent.ts`
 - Machine conversion: `apps/cli/src/api/machine/resolveMachineRegistrationContent.ts`, `apps/server/sources/app/machines/transitionMachineContentKey.ts`, `apps/server/sources/app/machines/migrateMachineAccountEncryptionInTx.ts`
 - Credential variants: `packages/protocol/src/crypto/terminalProvisioningV2.ts`, `apps/ui/sources/auth/flows/buildAccountLinkResponse.ts`

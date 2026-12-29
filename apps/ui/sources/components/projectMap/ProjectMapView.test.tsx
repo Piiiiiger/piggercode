@@ -7,7 +7,7 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { createExpoRouterMock, createModalModuleMock, renderScreen, standardCleanup, type RenderScreenResult } from '@/dev/testkit';
 import { getPersistenceStorage } from '@/sync/domains/state/persistence';
 import { storage } from '@/sync/domains/state/storage';
-import { clearTempData, peekTempData } from '@/utils/sessions/tempDataStore';
+import { peekTempData } from '@/utils/sessions/tempDataStore';
 
 import { createProjectMapTestMachine } from './projectMapTestHelpers';
 
@@ -142,7 +142,6 @@ const escape = async (screen: RenderScreenResult, extra: Record<string, unknown>
 beforeEach(() => {
     boundary.clipboard = [];
     modal.spies.alert.mockClear();
-    clearTempData();
     getPersistenceStorage().clearAll();
     router.spies.push.mockClear();
 });

@@ -26,19 +26,17 @@ describe('commit result survives refresh failure', () => {
         rpc.mockReset().mockResolvedValue({ success: true, commitSha: 'abc123' });
         alert.mockReset();
     });
-    it.each(['status', 'history', 'feedback', 'reporting'] as const)('preserves success and only retries refresh after %s fails', async (failure) => {
+    it.each(['status', 'history', 'feedback'] as const)('preserves success and only retries refresh after %s fails', async (failure) => {
         const refreshScmData = vi.fn(async () => {});
         const loadCommitHistory = vi.fn(async () => {});
         const setScmOperationStatus = vi.fn<(status: string | null) => void>();
-        const capture = vi.fn();
         const refreshAttempts = failure === 'status' || failure === 'history' ? 1 : 0;
-        if (failure === 'reporting') capture.mockImplementationOnce(() => { throw new Error('telemetry unavailable'); });
-        else if (failure === 'feedback') setScmOperationStatus.mockImplementationOnce(() => { throw new Error('feedback unavailable'); });
+        if (failure === 'feedback') setScmOperationStatus.mockImplementationOnce(() => { throw new Error('feedback unavailable'); });
         else (failure === 'status' ? refreshScmData : loadCommitHistory).mockRejectedValueOnce(new Error('RPC method not available'));
         const result = await executeScmCommit({
             sessionId: 's1', commitMessage: 'commit', scmCommitStrategy: 'atomic',
             commitSelectionPaths: ['a.txt'], commitSelectionPatches: [{ path: 'b.txt', patch: 'patch' }],
-            refreshScmData, loadCommitHistory, setScmOperationBusy: vi.fn(), setScmOperationStatus, tracking: { capture },
+            refreshScmData, loadCommitHistory, setScmOperationBusy: vi.fn(), setScmOperationStatus,
         });
         expect(refreshScmData).toHaveBeenCalledTimes(refreshAttempts);
         expect(result.ok).toBe(true);

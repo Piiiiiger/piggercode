@@ -91,7 +91,6 @@ const saveWorkspaceCheckoutMock = vi.hoisted(() => vi.fn(async (_input?: unknown
 const deleteWorkspaceCheckoutMock = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 const deleteWorkspaceMock = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 const detachWorkspaceLocationMock = vi.hoisted(() => vi.fn(async () => ({ success: true })));
-const captureExceptionIfEnabledMock = vi.hoisted(() => vi.fn());
 const captureSessionDraftLaunchCurrentnessMock = vi.hoisted(() => vi.fn((params: Readonly<{ address: unknown }>) => ({
     address: params.address,
     mutationIds: {},
@@ -169,8 +168,6 @@ installNewSessionScreenModelCommonModuleMocks({
             storage: createStorageStoreMock({
                 settings: settingsDefaults,
                 sessions: storedSessionsState.sessions,
-                updateSessionPermissionMode: updateSessionPermissionModeMock,
-                updateSessionModelMode: updateSessionModelModeMock,
                 markSessionOptimisticThinking: markSessionOptimisticThinkingMock,
                 markSessionResuming: vi.fn(),
                 armSessionResumingFallback: vi.fn(),
@@ -211,19 +208,13 @@ vi.mock('@/sync/domains/features/featureLocalPolicy', () => ({
     resolveLocalFeaturePolicyEnabled: vi.fn((featureId: string, settings: { featureToggles?: Record<string, boolean> }) => settings.featureToggles?.[featureId] === true),
 }));
 
-vi.mock('@/utils/system/sentry', () => ({
-    captureExceptionIfEnabled: captureExceptionIfEnabledMock,
-}));
-
 vi.mock('@/sync/sync', () => ({
     sync: {
         getCredentials: vi.fn(() => ({ token: 't' })),
         encryption: {
             encryptRaw: vi.fn(async (value: unknown) => value),
-            encryptAutomationTemplateRaw: vi.fn(async (value: unknown) => value),
         },
         decryptSecretValue: vi.fn(),
-        refreshAutomations: vi.fn(async () => {}),
         refreshSessions: vi.fn(async () => {}),
         ensureSessionVisibleForMessageRoute: ensureSessionVisibleForMessageRouteMock,
         refreshMachines: vi.fn(async () => {}),
@@ -241,8 +232,6 @@ vi.mock('@/sync/sync', () => ({
             localId: options?.localId ?? 'pending-local-id',
             accepted: true,
         })),
-        createAutomation: vi.fn(async () => ({})),
-        publishSessionAcpSessionModeOverrideToMetadata: vi.fn(async () => {}),
     },
 }));
 
@@ -272,9 +261,6 @@ vi.mock('@/sync/domains/state/persistence', async (importOriginal) => {
         savePendingSettings: vi.fn(),
         loadLocalSettings: () => ({}),
         saveLocalSettings: vi.fn(),
-        loadThemePreference: () => 'adaptive',
-        loadPurchases: () => ({}),
-        savePurchases: vi.fn(),
         loadSessionDrafts: loadSessionDraftsMock,
         saveSessionDrafts: saveSessionDraftsMock,
         loadSessionReviewCommentsDrafts: () => ({}),
@@ -408,7 +394,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             settings: {
                 ...testSettingsDefaults,
                 experiments: true,
@@ -434,7 +419,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -469,7 +453,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             settings: testSettingsDefaults,
             useProfiles: false,
             selectedProfileId: null,
@@ -490,7 +473,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
             draftScope,
@@ -546,7 +528,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -576,7 +557,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: ['server-a'],
         } satisfies Parameters<typeof typecheck>[0];
@@ -630,7 +610,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -660,7 +639,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -698,7 +676,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo/packages/app',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -728,7 +705,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -761,7 +737,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating,
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -791,7 +766,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
             disableDraftPersistence,
@@ -837,7 +811,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -867,7 +840,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -909,7 +881,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -939,7 +910,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -979,7 +949,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1009,7 +978,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1050,7 +1018,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1080,7 +1047,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1128,7 +1094,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1158,7 +1123,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1192,7 +1156,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1222,7 +1185,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1254,7 +1216,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1284,7 +1245,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1300,10 +1260,6 @@ describe('useCreateNewSession (worktree gating)', () => {
         expect(detachWorkspaceLocationMock).not.toHaveBeenCalled();
         expect(machineBashMock).not.toHaveBeenCalled();
         expect(consoleErrorSpy).not.toHaveBeenCalledWith('Failed to start session', expect.anything());
-        expect(captureExceptionIfEnabledMock).not.toHaveBeenCalledWith(
-            expect.objectContaining({ message: 'attach failed' }),
-            expect.anything(),
-        );
 
         consoleErrorSpy.mockRestore();
     });
@@ -1324,7 +1280,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating: vi.fn(),
-            setIsResumeSupportChecking: vi.fn(),
             checkoutCreationDraft: {
                 kind: 'git_worktree' as const,
                 displayName: 'feature/auth',
@@ -1354,7 +1309,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
         } satisfies Parameters<typeof typecheck>[0];
@@ -1372,17 +1326,8 @@ describe('useCreateNewSession (worktree gating)', () => {
             '/repo',
             expect.objectContaining({ serverId: expect.anything() }),
         );
-        expect(consoleErrorSpy).not.toHaveBeenCalledWith('Failed to roll back new session artifacts', expect.anything());
+        expect(consoleErrorSpy).not.toHaveBeenCalledWith('[new-session] could not remove what was created for a session that did not start', expect.anything());
         expect(consoleErrorSpy).not.toHaveBeenCalledWith('Failed to start session', expect.anything());
-        expect(captureExceptionIfEnabledMock).toHaveBeenCalledTimes(1);
-        expect(captureExceptionIfEnabledMock).toHaveBeenNthCalledWith(
-            1,
-            expect.objectContaining({ message: 'spawn exploded' }),
-            expect.objectContaining({
-                tags: expect.objectContaining({ area: 'new_session', action: 'create_session' }),
-                extra: expect.objectContaining({ phase: 'create_session' }),
-            }),
-        );
         expect(vi.mocked(Modal.alert)).toHaveBeenCalledWith('common.error', 'newSession.startFailed\n\nspawn exploded');
 
         consoleErrorSpy.mockRestore();
@@ -1404,7 +1349,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             selectedPath: '/repo',
             selectedMachine: { id: 'machine-1', metadata: {} },
             setIsCreating,
-            setIsResumeSupportChecking: vi.fn(),
             settings: {
                 ...testSettingsDefaults,
                 experiments: true,
@@ -1429,7 +1373,6 @@ describe('useCreateNewSession (worktree gating)', () => {
             secretBindingsByProfileId: {},
             selectedSecretIdByProfileIdByEnvVarName: {},
             sessionOnlySecretValueByProfileIdByEnvVarName: {},
-            selectedMachineCapabilities: null,
             targetServerId: null,
             allowedTargetServerIds: [],
             disableDraftPersistence,

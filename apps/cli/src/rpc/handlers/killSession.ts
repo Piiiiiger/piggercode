@@ -1,5 +1,5 @@
 import type { RpcHandlerRegistrar } from "@/api/rpc/types";
-import { logger } from "@/lib";
+import { logger } from '@/ui/logger';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 interface KillSessionRequest {

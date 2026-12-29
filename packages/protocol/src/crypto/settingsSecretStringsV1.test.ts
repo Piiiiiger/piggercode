@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  type EncryptedStringV1,
   type SecretStringV1,
   decryptSecretValueWithKeysV1,
   decryptSecretStringV1,
-  decryptSecretValueV1,
   deriveSettingsSecretsKeySetV1,
   deriveSettingsSecretsKeyV1,
   encryptSecretStringV1,
   resealSecretsDeepV1,
   sealSecretsDeepV1,
-  unsealSecretsDeepV1,
 } from './settingsSecretStringsV1.js';
 import { deriveAccountMachineKeyFromRecoverySecret } from './accountScopedCipher.js';
 
@@ -55,21 +52,6 @@ describe('settingsSecretStringsV1', () => {
     );
   });
 
-  it('decryptSecretValueV1 returns plaintext value when present (does not mutate input)', () => {
-    const key = new Uint8Array(32).fill(7);
-    const input: SecretStringV1 = { _isSecretValue: true, value: 'sk-plain' };
-    const out = decryptSecretValueV1(input, key);
-    expect(out).toBe('sk-plain');
-    expect(input.value).toBe('sk-plain');
-    expect(input.encryptedValue).toBeUndefined();
-  });
-
-  it('decryptSecretValueV1 preserves significant plaintext whitespace', () => {
-    const input: SecretStringV1 = { _isSecretValue: true, value: '  sk-plain  ' };
-
-    expect(decryptSecretValueV1(input, new Uint8Array(32).fill(7))).toBe('  sk-plain  ');
-  });
-
   it('sealSecretsDeepV1 encrypts SecretString.value into SecretString.encryptedValue and drops SecretString.value', () => {
     const key = new Uint8Array(32).fill(7);
     const randomBytes = deterministicRandomBytesFactory();
@@ -107,39 +89,6 @@ describe('settingsSecretStringsV1', () => {
     const delta = { value: 'not-a-secret', encryptedValue: undefined };
     const sealed = sealSecretsDeepV1(delta, key, randomBytes);
     expect((sealed as any).value).toBe('not-a-secret');
-  });
-
-  it('unsealSecretsDeepV1 decrypts encryptedValue into value and drops encryptedValue', () => {
-    const key = new Uint8Array(32).fill(7);
-    const randomBytes = deterministicRandomBytesFactory();
-    const sealed = sealSecretsDeepV1({ secret: { _isSecretValue: true, value: 'sk-test' } satisfies SecretStringV1 }, key, randomBytes);
-    const container = readSecret(sealed);
-    expect(container.encryptedValue?.t).toBe('enc-v1');
-
-    const unsealed = unsealSecretsDeepV1(sealed, key);
-    const out = readSecret(unsealed);
-    expect(out.value).toBe('sk-test');
-    expect(out.encryptedValue).toBeUndefined();
-  });
-
-  it('unsealSecretsDeepV1 drops encryptedValue even when plaintext already exists', () => {
-    const key = new Uint8Array(32).fill(7);
-    const randomBytes = deterministicRandomBytesFactory();
-    const encryptedValue: EncryptedStringV1 = encryptSecretStringV1('sk-test', key, randomBytes);
-    const input: SecretContainer = {
-      secret: {
-        _isSecretValue: true,
-        value: 'sk-test',
-        encryptedValue,
-      },
-    };
-
-    const unsealed = unsealSecretsDeepV1(input, key);
-
-    expect(readSecret(unsealed)).toEqual({
-      _isSecretValue: true,
-      value: 'sk-test',
-    });
   });
 
   it('reseals legacy settings secrets onto the canonical machine-key write key while preserving legacy reads', () => {

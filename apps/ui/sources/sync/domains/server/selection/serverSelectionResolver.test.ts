@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
     getEffectiveServerSelection,
-    getNewSessionServerTargeting,
     listServerSelectionTargets,
     resolveActiveServerSelection,
     resolveNewSessionServerTarget,
@@ -105,23 +104,6 @@ describe('serverSelectionResolver', () => {
             enabled: false,
             serverIds: ['server-a'],
             presentation: 'grouped',
-        });
-    });
-
-    it('new-session targeting enables picker when group selection has multiple servers', () => {
-        const targeting = getNewSessionServerTargeting({
-            activeServerId: 'server-a',
-            availableServerIds: ['server-a', 'server-b', 'server-c'],
-            settings: {
-                serverSelectionGroups: groupProfiles,
-                serverSelectionActiveTargetKind: 'group',
-                serverSelectionActiveTargetId: 'grp-dev',
-            },
-        });
-
-        expect(targeting).toEqual({
-            allowedServerIds: ['server-b', 'server-c'],
-            pickerEnabled: true,
         });
     });
 

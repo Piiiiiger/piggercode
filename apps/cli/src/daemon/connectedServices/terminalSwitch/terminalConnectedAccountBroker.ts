@@ -29,17 +29,25 @@ import {
   type ConnectedServiceAuthGroupPolicyV1,
 } from '@/daemon/connectedServices/accountGroups/selection/selectConnectedServiceAuthGroupCandidate';
 import { agentConnectedServiceIds } from '@/daemon/connectedServices/agentConnectedServiceIds';
-import { buildContinuationResumePrompt } from '@/daemon/connectedServices/continuation/continuationResumePrompt';
 import {
   connectedServiceManagementDeniedError,
   type ConnectedServiceManagementDecision,
+  type ConnectedServiceManagementDenialReason,
 } from '@/daemon/connectedServices/management/connectedServiceManagement';
+import { logger } from '@/ui/logger';
 
 export const TERMINAL_QUOTA_FLOOR_PERCENT = 5;
 
 const LIMIT_PROBE_MIN_INTERVAL_MS = 15_000;
 const PREPARE_FAILURE_COOLDOWN_MS = 60_000;
 const HOUR_MS = 3_600_000;
+const SETTINGS_UNCONFIRMED = 'settings_unconfirmed' satisfies ConnectedServiceManagementDenialReason;
+
+/**
+ * The relay did not say which accounts there are, or whether this machine may use them. Nothing is known then, so
+ * nothing is decided about a running session: it keeps its account and asks again with its next signals.
+ */
+class AccountsUnreadableError extends Error {}
 
 export const TERMINAL_ACCOUNT_POLICY: ConnectedServiceAuthGroupPolicyV1 = {
   ...DEFAULT_CONNECTED_SERVICE_AUTH_GROUP_POLICY_V1,
@@ -201,8 +209,6 @@ export type TerminalConnectedAccountBroker = Readonly<{
   handleSession: (request: TerminalAccountSessionRequestV1) => Promise<TerminalAccountSessionResponseV1>;
   hasSession: (sessionId: string) => boolean;
   notifyProfileDeleted: (serviceId: ConnectedServiceId, profileId: string) => void;
-  notifyProfileConnected: (serviceId: ConnectedServiceId, profileId: string) => void;
-  markProfileCooldown: (serviceId: ConnectedServiceId, profileId: string) => void;
 }>;
 
 type LaunchAccountPreview = TerminalConnectedAccountBroker['previewLaunchSelection'];
@@ -253,7 +259,11 @@ export function buildConcreteConnectedServiceBindingsForSelection(
 }
 
 export function createTerminalConnectedAccountBroker(deps: Readonly<{
-  listProfiles: (serviceId: ConnectedServiceId) => Promise<readonly TerminalConnectedProfileSummary[]>;
+  /** The accounts of a service, as read in the last few seconds; `fresh` asks the relay now. Rejects when it does not answer. */
+  listProfiles: (
+    serviceId: ConnectedServiceId,
+    options?: Readonly<{ fresh: boolean }>,
+  ) => Promise<readonly TerminalConnectedProfileSummary[]>;
   /** Whether this machine may launch with the service's logins now (`ConnectedServiceManagement.decideLaunch`). */
   decideLaunch?: (serviceId: ConnectedServiceId) => Promise<ConnectedServiceManagementDecision> | ConnectedServiceManagementDecision;
   readQuotaSnapshot: (serviceId: ConnectedServiceId, profileId: string, nowMs: number) => ConnectedServiceQuotaSnapshotV1 | null;
@@ -274,6 +284,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     target: TerminalRuntimeAccountSelectionV1;
     staged: StagedTerminalSwitch;
   }>) => Promise<Readonly<{ ok: true }> | Readonly<{ ok: false; errorCode: string }>>;
+  /** What a turn the limit cut off is gone on with (`usageLimitContinuation`). */
+  continuation: () => Readonly<{ continuationPrompt?: string }>;
   quotaFreshnessMs: number;
   now?: () => number;
   newRequestId?: () => string;
@@ -288,6 +300,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
   const claims = new Map<string, Readonly<{ key: string; atMs: number }>>();
   const globalCooldownStartedAtMs = new Map<string, number>();
   const deletedProfileKeys = new Set<string>();
+  /** Sessions whose last request found the accounts unreadable: an outage is logged once for each. */
+  const undecidedSessionIds = new Set<string>();
 
   const profileKey = (serviceId: ConnectedServiceId, profileId: string): string => `${serviceId}\0${profileId}`;
 
@@ -438,9 +452,35 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     earliestResetAtMs: number | null;
   }>;
 
-  const mayLaunch = async (serviceId: ConnectedServiceId): Promise<boolean> => (
-    !deps.decideLaunch || (await deps.decideLaunch(serviceId)).allowed
-  );
+  /** Where an unreadable list decides nothing: for a running session, and for why a start is refused. */
+  const listProfiles: typeof deps.listProfiles = async (serviceId, options) => {
+    try {
+      return await deps.listProfiles(serviceId, options);
+    } catch (error) {
+      throw new AccountsUnreadableError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  /** For a start: it has no account to keep, and what one service cannot list may still be found at another. */
+  const listProfilesForStart: typeof deps.listProfiles = async (serviceId, options) => {
+    try {
+      return await deps.listProfiles(serviceId, options);
+    } catch (error) {
+      logger.warn(
+        `[terminal accounts] The ${serviceId} accounts could not be read; the start goes on without them`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return [];
+    }
+  };
+
+  const mayLaunch = async (serviceId: ConnectedServiceId): Promise<boolean> => {
+    const decision = await deps.decideLaunch?.(serviceId);
+    if (decision && !decision.allowed && decision.reason === SETTINGS_UNCONFIRMED) {
+      throw new AccountsUnreadableError(SETTINGS_UNCONFIRMED);
+    }
+    return decision?.allowed ?? true;
+  };
 
   const rankProfiles = async (input: Readonly<{
     serviceId: ConnectedServiceId;
@@ -448,10 +488,10 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     exceptSessionKey?: string;
     probeStale: boolean;
     sessionRecord?: SessionRecord | null;
-    /** The caller has just decided this launch may go ahead; deciding again could answer differently. */
-    launchAllowed?: true;
+    /** A start, which has just been allowed: deciding again could answer differently. */
+    forStart?: Readonly<{ freshList: boolean }>;
   }>): Promise<RankedProfiles> => {
-    if (input.launchAllowed !== true && !(await mayLaunch(input.serviceId))) {
+    if (!input.forStart && !(await mayLaunch(input.serviceId))) {
       return {
         serviceId: input.serviceId,
         allProfiles: [],
@@ -461,7 +501,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
         earliestResetAtMs: null,
       };
     }
-    const listed = await deps.listProfiles(input.serviceId);
+    const readList = input.forStart ? listProfilesForStart : listProfiles;
+    const listed = await readList(input.serviceId, { fresh: input.forStart?.freshList === true });
     for (const item of listed) {
       deletedProfileKeys.delete(profileKey(input.serviceId, item.profileId));
     }
@@ -478,7 +519,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       }
     }
 
-    const afterListed = await deps.listProfiles(input.serviceId);
+    const afterListed = await readList(input.serviceId);
     const afterSet = new Set(
       afterListed
         .filter((item) => item.status === 'connected' && !deletedProfileKeys.has(profileKey(input.serviceId, item.profileId)))
@@ -594,6 +635,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
   ): Promise<TerminalLaunchSelectionChoice> => {
     const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(input.agentId);
     const assignment = normalizeAssignmentForAgent(input.agentId, input.assignment);
+    // A start often follows right after its account was added, so it does not go by the list kept from before.
+    const freshList = !options.preview;
     // Only connected choices of this agent's own services count. A service left unbound, or another provider's
     // account, leaves the choice to automatic selection.
     const supportedServiceIds = agentConnectedServiceIds(input.agentId);
@@ -605,7 +648,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
 
     // Non-subscription API key profile explicitly assigned or bound (`openai` / `anthropic`).
     if (assignment?.mode === 'profile' && assignment.serviceId !== primaryServiceId) {
-      const profiles = await deps.listProfiles(assignment.serviceId);
+      const profiles = await listProfilesForStart(assignment.serviceId, { fresh: freshList });
       const ok = profiles.some((p) => p.profileId === assignment.profileId && p.status === 'connected');
       if (ok) {
         const sel: TerminalRuntimeAccountSelectionV1 = {
@@ -628,7 +671,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     if (explicitProfileEntry && explicitProfileEntry[0] !== primaryServiceId) {
       const serviceId = explicitProfileEntry[0] as ConnectedServiceId;
       const profileId = (explicitProfileEntry[1] as { profileId: string }).profileId;
-      const profiles = await deps.listProfiles(serviceId);
+      const profiles = await listProfilesForStart(serviceId, { fresh: freshList });
       if (profiles.some((p) => p.profileId === profileId && p.status === 'connected')) {
         const sel: TerminalRuntimeAccountSelectionV1 = { kind: 'profile', serviceId, profileId };
         return {
@@ -649,7 +692,12 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     // Decided once for this launch: a second read of the settings could answer differently.
     const decision = deps.decideLaunch ? await deps.decideLaunch(primaryServiceId) : null;
     if (decision && !decision.allowed) {
-      return { kind: 'management_denied', serviceId: primaryServiceId, decision };
+      // Without any account, that is what is missing first, whichever machine may use one. A list that cannot be
+      // read does not say so.
+      const accounts = await listProfiles(primaryServiceId, { fresh: freshList }).catch(() => null);
+      return accounts?.length === 0
+        ? { kind: 'none', reason: 'no_usable_account' }
+        : { kind: 'management_denied', serviceId: primaryServiceId, decision };
     }
 
     const ranked = await rankProfiles({
@@ -657,7 +705,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       activeProfileId: preferredProfileId,
       exceptSessionKey: input.sessionKey,
       probeStale: !options.preview,
-      launchAllowed: true,
+      forStart: { freshList },
     });
 
     const chosenProfileId = (preferredProfileId
@@ -756,7 +804,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     if (!(await mayLaunch(selection.serviceId))) return false;
     if (deletedProfileKeys.has(profileKey(selection.serviceId, selection.profileId))) return false;
     if (isCoolingDown(selection.serviceId, selection.profileId, record)) return false;
-    const profiles = await deps.listProfiles(selection.serviceId);
+    const profiles = await listProfiles(selection.serviceId);
     return profiles.some((p) => p.profileId === selection.profileId && p.status === 'connected');
   };
 
@@ -818,9 +866,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
           toSelection: pending.toSelection,
           reason,
         },
-        ...(reason === 'exhausted' || reason === 'low'
-          ? { continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }) }
-          : {}),
+        ...(reason === 'exhausted' || reason === 'low' ? deps.continuation() : {}),
         handledAssignedAtMs: record.handledAssignedAtMs,
       };
     };
@@ -829,7 +875,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     if (record.currentSelection.kind === 'profile') {
       const curService = record.currentSelection.serviceId;
       const curProfile = record.currentSelection.profileId;
-      const listed = await deps.listProfiles(curService);
+      const listed = await listProfiles(curService);
       const found = listed.find((p) => p.profileId === curProfile);
       const isGone = deletedProfileKeys.has(profileKey(curService, curProfile)) || !found || found.status !== 'connected';
       if (isGone) {
@@ -1014,7 +1060,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       && (!assignment || assignment.mode === 'auto')
       && withinHourlyCap
     ) {
-      const listed = await deps.listProfiles(primaryServiceId);
+      const listed = await listProfiles(primaryServiceId);
       const curProfileId = record.currentSelection.profileId;
       const curPrio = listed.find((p) => p.profileId === curProfileId)?.priority ?? 0;
       const higherUsableIds = listed
@@ -1087,7 +1133,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       record.earliestResetAtMs = null;
       return {
         action: 'recovered',
-        continuationPrompt: buildContinuationResumePrompt({ resumePromptMode: 'standard', recoveryKind: 'usage_limit' }),
+        ...deps.continuation(),
         handledAssignedAtMs: record.handledAssignedAtMs,
       };
     }
@@ -1194,6 +1240,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     });
 
     if (!prepared.ok) {
+      // The relay went away after the check above.
+      if (prepared.errorCode === SETTINGS_UNCONFIRMED) throw new AccountsUnreadableError(prepared.errorCode);
       record.targetCooldownUntilMs.set(selectionKey(target), now() + PREPARE_FAILURE_COOLDOWN_MS);
       if (pendingForFailure?.assignmentHandledAtMs !== undefined) {
         record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, pendingForFailure.assignmentHandledAtMs);
@@ -1358,6 +1406,27 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     return { ok: false, errorCode: 'no_usable_account', errorMessage: NO_USABLE_ACCOUNT_MESSAGE };
   };
 
+  const answerSession: TerminalConnectedAccountBroker['handleSession'] = async (request) => {
+    switch (request.kind) {
+      case 'signals':
+        return { ok: true, decision: await handleSignals(request) };
+      case 'prepare_switch':
+        return await handlePrepareSwitch(request);
+      case 'commit_switch':
+        return await handleCommitSwitch(request);
+      case 'abort_switch':
+        abortStagedForSession(request.sessionId);
+        return { ok: true, handledAssignedAtMs: sessions.get(request.sessionId)?.handledAssignedAtMs };
+      case 'result':
+        return await handleResult(request);
+      case 'ended':
+        abortStagedForSession(request.sessionId);
+        sessions.delete(request.sessionId);
+        claims.delete(request.sessionId);
+        return { ok: true };
+    }
+  };
+
   return {
     chooseLaunchSelection,
     previewLaunchSelection,
@@ -1366,32 +1435,21 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     notifyProfileDeleted: (serviceId, profileId) => {
       deletedProfileKeys.add(profileKey(serviceId, profileId));
     },
-    notifyProfileConnected: (serviceId, profileId) => {
-      const key = profileKey(serviceId, profileId);
-      deletedProfileKeys.delete(key);
-      globalCooldownStartedAtMs.delete(key);
-    },
-    markProfileCooldown: (serviceId, profileId) => {
-      globalCooldownStartedAtMs.set(profileKey(serviceId, profileId), now());
-    },
     handleSession: async (request) => {
-      switch (request.kind) {
-        case 'signals':
-          return { ok: true, decision: await handleSignals(request) };
-        case 'prepare_switch':
-          return await handlePrepareSwitch(request);
-        case 'commit_switch':
-          return await handleCommitSwitch(request);
-        case 'abort_switch':
-          abortStagedForSession(request.sessionId);
-          return { ok: true, handledAssignedAtMs: sessions.get(request.sessionId)?.handledAssignedAtMs };
-        case 'result':
-          return await handleResult(request);
-        case 'ended':
-          abortStagedForSession(request.sessionId);
-          sessions.delete(request.sessionId);
-          claims.delete(request.sessionId);
-          return { ok: true };
+      try {
+        const answer = await answerSession(request);
+        undecidedSessionIds.delete(request.sessionId);
+        return answer;
+      } catch (error) {
+        if (!(error instanceof AccountsUnreadableError)) throw error;
+        if (!undecidedSessionIds.has(request.sessionId)) {
+          undecidedSessionIds.add(request.sessionId);
+          logger.warn(
+            `[terminal accounts] Session ${request.sessionId} keeps its account: the relay did not say which accounts there are`,
+            error.message,
+          );
+        }
+        return { ok: false, errorCode: 'accounts_unreadable' };
       }
     },
   };

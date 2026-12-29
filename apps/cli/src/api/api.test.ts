@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ApiClient, MachineReplacedError } from './api';
-import axios from 'axios';
 import { connectionState } from '@/api/offline/serverConnectionErrors';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { captureConsoleText } from '@/testkit/logger/captureOutput';
@@ -60,11 +59,6 @@ vi.mock('@/configuration', () => ({
         apiServerUrl: 'https://api.example.com',
         sessionControlHttpTimeoutMs: 60_000,
     }
-}));
-
-// Mock libsodium encryption
-vi.mock('./libsodiumEncryption', () => ({
-    libsodiumEncryptForPublicKey: vi.fn((data: any) => new Uint8Array(32))
 }));
 
 // Global test metadata

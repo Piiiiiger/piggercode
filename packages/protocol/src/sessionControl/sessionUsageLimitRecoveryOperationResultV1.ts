@@ -429,9 +429,3 @@ export function normalizeSessionUsageLimitRecoveryOperationResultV1(
 
   return normalizeRawRecord(raw, options, 0);
 }
-
-export function isSessionUsageLimitRecoveryOperationResultV1(
-  value: unknown,
-): value is SessionUsageLimitRecoveryOperationResultV1 {
-  return SessionUsageLimitRecoveryOperationResultV1Schema.safeParse(value).success;
-}

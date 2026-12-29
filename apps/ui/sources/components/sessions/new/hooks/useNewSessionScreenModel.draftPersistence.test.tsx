@@ -12,11 +12,8 @@ import {
     clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
     preflightModelsProbeState,
-    featureFlags,
     flushInteractionQueue,
     loadNewSessionDraftMock,
-    machineMcpServersPreviewMock,
-    makeTestAutomationDraft,
     makeTestProfile,
     makeTestWorkspace,
     makeTestWorkspaceCheckout,
@@ -203,41 +200,6 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
         );
     });
 
-    it('treats the source-context recipe as part of the new-session launch intent', async () => {
-        searchParamsState.value = { dataId: 'source-context-a' };
-        const sourceContextA = {
-            v: 1 as const,
-            kind: 'session_replay' as const,
-            sourceSessionId: 'source-session-a',
-            forkPoint: { type: 'seq' as const, upToSeqInclusive: 12 },
-        };
-        tempSessionDataState.value = {
-            sourceContext: sourceContextA,
-            sourceContextServerId: 'server-a',
-        };
-
-        const hook = await renderNewSessionScreenModel(() => {});
-        const signatureForSourceA = useCreateNewSessionArgsRef.current?.launchIntentSignature;
-        expect(signatureForSourceA).toEqual(expect.any(String));
-        expect(JSON.parse(signatureForSourceA as string)).toMatchObject({ sourceContext: sourceContextA });
-
-        searchParamsState.value = { dataId: 'source-context-b' };
-        const sourceContextB = {
-            ...sourceContextA,
-            sourceSessionId: 'source-session-b',
-        };
-        tempSessionDataState.value = {
-            sourceContext: sourceContextB,
-            sourceContextServerId: 'server-a',
-        };
-        await hook.rerender();
-
-        const signatureForSourceB = useCreateNewSessionArgsRef.current?.launchIntentSignature;
-        expect(signatureForSourceB).toEqual(expect.any(String));
-        expect(signatureForSourceB).not.toBe(signatureForSourceA);
-        expect(JSON.parse(signatureForSourceB as string)).toMatchObject({ sourceContext: sourceContextB });
-    });
-
     // The server the screen targets, as the launch draft records it.
     async function savedTargetServerId(): Promise<string | undefined> {
         await renderNewSessionScreenModel(() => {});
@@ -281,91 +243,6 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
 
         expect(saveNewSessionDraftMock).toHaveBeenCalledWith(expect.objectContaining({
             targetServerId: 'server-b',
-        }));
-    });
-
-    it('hydrates and persists a Windows remote launch override for the matching machine', async () => {
-        allMachinesState.value = [
-            { id: 'machine-1', metadata: { displayName: 'Machine One', host: 'one', homeDir: '/home/one', happyHomeDir: '/home/one', happyCliVersion: '1.0.0', platform: 'darwin' } },
-            { id: 'machine-2', metadata: { displayName: 'Machine Two', host: 'two', homeDir: '/home/two', happyHomeDir: '/home/two', happyCliVersion: '1.0.0', platform: 'win32' } },
-        ];
-        persistedDraft.windowsRemoteSessionLaunchModeOverride = {
-            machineId: 'machine-2',
-            mode: 'windows_terminal',
-        };
-
-        await renderNewSessionScreenModel(() => {});
-
-        expect(useCreateNewSessionArgsRef.current?.windowsRemoteSessionLaunchModeOverride).toBe('windows_terminal');
-
-        await act(async () => {
-            persistDraftNowRef.current?.();
-        });
-
-        expect(saveNewSessionDraftMock).toHaveBeenCalledWith(expect.objectContaining({
-            windowsRemoteSessionLaunchModeOverride: {
-                machineId: 'machine-2',
-                mode: 'windows_terminal',
-            },
-        }));
-    });
-
-    it('ignores a persisted Windows remote launch override for a different machine', async () => {
-        allMachinesState.value = [
-            { id: 'machine-1', metadata: { displayName: 'Machine One', host: 'one', homeDir: '/home/one', happyHomeDir: '/home/one', happyCliVersion: '1.0.0', platform: 'win32' } },
-            { id: 'machine-2', metadata: { displayName: 'Machine Two', host: 'two', homeDir: '/home/two', happyHomeDir: '/home/two', happyCliVersion: '1.0.0', platform: 'win32' } },
-        ];
-        persistedDraft.windowsRemoteSessionLaunchModeOverride = {
-            machineId: 'machine-1',
-            mode: 'windows_terminal',
-        };
-
-        await renderNewSessionScreenModel(() => {});
-
-        expect(useCreateNewSessionArgsRef.current?.windowsRemoteSessionLaunchModeOverride).toBeNull();
-
-        await act(async () => {
-            persistDraftNowRef.current?.();
-        });
-
-        expect(saveNewSessionDraftMock.mock.calls.at(-1)?.[0]).not.toEqual(expect.objectContaining({
-            windowsRemoteSessionLaunchModeOverride: expect.anything(),
-        }));
-    });
-
-    it('clears the Windows remote launch override from persisted drafts after the user changes machines', async () => {
-        allMachinesState.value = [
-            { id: 'machine-1', metadata: { displayName: 'Machine One', host: 'one', homeDir: '/home/one', happyHomeDir: '/home/one', happyCliVersion: '1.0.0', platform: 'win32' } },
-            { id: 'machine-2', metadata: { displayName: 'Machine Two', host: 'two', homeDir: '/home/two', happyHomeDir: '/home/two', happyCliVersion: '1.0.0', platform: 'win32' } },
-        ];
-        persistedDraft.windowsRemoteSessionLaunchModeOverride = {
-            machineId: 'machine-2',
-            mode: 'windows_terminal',
-        };
-
-        let model: any = null;
-        await renderNewSessionScreenModel((nextModel) => {
-            model = nextModel;
-        });
-
-        const content = model?.simpleProps?.machinePopover?.renderContent({ requestClose: vi.fn() });
-        const machineSelectionContent = content as React.ReactElement<{
-            onSelectMachine: (machine: { id: string; metadata: { displayName: string; host: string; homeDir: string; happyHomeDir: string; happyCliVersion: string; platform: string } }) => void;
-        }>;
-        await act(async () => {
-            machineSelectionContent.props.onSelectMachine({
-                id: 'machine-1',
-                metadata: { displayName: 'Machine One', host: 'one', homeDir: '/home/one', happyHomeDir: '/home/one', happyCliVersion: '1.0.0', platform: 'win32' },
-            });
-            await flushHookEffects({ cycles: 1, turns: 2 });
-        });
-
-        await act(async () => {
-            persistDraftNowRef.current?.();
-        });
-
-        expect(saveNewSessionDraftMock.mock.calls.at(-1)?.[0]).not.toEqual(expect.objectContaining({
-            windowsRemoteSessionLaunchModeOverride: expect.anything(),
         }));
     });
 
@@ -676,13 +553,9 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
     });
 
     it('does not invalidate the screen model when focus reloads an equivalent draft', async () => {
-        let model: any = null;
         let renderCount = 0;
 
-        await renderNewSessionScreenModel((nextModel) => {
-            model = nextModel;
-            renderCount += 1;
-        });
+        await renderNewSessionScreenModel(() => { renderCount += 1; });
 
         const renderedCount = renderCount;
 
@@ -938,31 +811,6 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
         expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
         expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_docs' })).toBeNull();
         expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_workspace' })).toBeNull();
-    });
-
-    it('shows a not-logged-in subtitle for profiles whose only backend auth is logged out', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-        settingsState.lastUsedAgent = 'codex';
-        settingsState.profiles = [
-            makeTestProfile({ id: 'profile-1', title: 'Profile One', compatibility: { codex: true, claude: false } }),
-        ];
-        cliDetectionState.value = {
-            timestamp: 1,
-            available: { claude: true, codex: true },
-            authStatus: {
-                codex: { state: 'logged_out', checkedAt: 1 },
-            },
-        } as any;
-
-        const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
-
-        let model: any = null;
-        const Probe = () => { model = useNewSessionScreenModel(); return null; };
-
-        await renderScreen(React.createElement(Probe));
-
-        expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile-1' })).toBe('profiles.machineLogin.status.notLoggedIn');
     });
 
     it('rejects a profile route param when the profile is not selectable in the current backend set', async () => {

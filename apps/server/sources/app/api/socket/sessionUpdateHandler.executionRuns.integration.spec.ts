@@ -10,15 +10,8 @@ const emitEphemeral = vi.fn();
 const websocketEventsCounterInc = vi.fn();
 
 vi.mock("@/app/monitoring/metrics2", () => ({
-    sessionAliveEventsCounter: { inc: vi.fn() },
     socketMessageAckCounter: { inc: vi.fn() },
     websocketEventsCounter: { inc: websocketEventsCounterInc },
-}));
-
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: {
-        isSessionValid: vi.fn(async () => true),
-    },
 }));
 
 vi.mock("@/app/session/sessionWriteService", () => ({

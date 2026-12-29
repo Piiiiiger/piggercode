@@ -60,7 +60,6 @@ installNavigationShellCommonModuleMocks({
             useFriendRequestCount: () => friendRequestsState.items.length,
             useSetting: () => false,
             useSyncError: () => syncErrorState.value as any,
-            useRealtimeStatus: () => 'disconnected',
         });
     },
     text: async () => {
@@ -127,10 +126,6 @@ vi.mock('@/sync/runtime/appVariant', () => ({
 
 vi.mock('@/config', () => ({
     config: { variant: 'prod' },
-}));
-
-vi.mock('@/sync/domains/server/serverContext', () => ({
-    isStackContext: () => false,
 }));
 
 vi.mock('@/sync/domains/server/serverConfig', () => ({

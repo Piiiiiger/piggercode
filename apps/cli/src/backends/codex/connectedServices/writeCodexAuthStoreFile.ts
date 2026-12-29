@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 
 import type { ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
-import { requireConnectedServiceOauthCredentialRecord } from '@/daemon/connectedServices/shared/connectedServiceCredentialRecord';
+import {
+  requireConnectedServiceOauthCredentialRecord,
+  requireConnectedServiceTokenCredentialRecord,
+} from '@/daemon/connectedServices/shared/connectedServiceCredentialRecord';
 import { writeJsonAtomic } from '@/utils/fs/writeJsonAtomic';
 import { withConnectedServiceStateSharingLocks } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingLock';
 import type { ConnectedServiceSharedGenerationMutationCurrentness } from '@/daemon/connectedServices/credentials/lifecycleTypes';
@@ -142,18 +145,38 @@ export async function writeCodexAuthStoreFile(params: Readonly<{
    */
   withoutRefreshToken?: boolean;
 }>): Promise<boolean> {
+  const writeLogin = params.record.serviceId === 'openai'
+    ? apiKeyWriter(params.codexHome, params.record)
+    : subscriptionWriter(params);
+  return await withConnectedServiceStateSharingLocks([params.codexHome], async () => {
+    if (params.validateCurrentBeforeMutation && !(await params.validateCurrentBeforeMutation()).current) return false;
+    await writeLogin();
+    return true;
+  }, { providerId: 'codex' });
+}
+
+/** Codex never renews an API key, so its file simply says what the relay holds. */
+function apiKeyWriter(codexHome: string, record: ConnectedServiceCredentialRecordV1): () => Promise<void> {
+  const { token } = requireConnectedServiceTokenCredentialRecord(record);
+  return async () => await writeJsonAtomic(join(codexHome, 'auth.json'), { auth_mode: 'apikey', OPENAI_API_KEY: token.token });
+}
+
+function subscriptionWriter(params: Readonly<{
+  codexHome: string;
+  record: ConnectedServiceCredentialRecordV1;
+  withoutRefreshToken?: boolean;
+}>): () => Promise<void> {
   const source = sourceProjection(params.record);
   const tokens: CodexAuthStoreTokens = params.withoutRefreshToken ? { ...source.tokens, refresh_token: '' } : source.tokens;
   const fingerprint = params.withoutRefreshToken ? fingerprintTokens(tokens) : source.fingerprint;
   const projectionPath = join(params.codexHome, PROJECTION_FILE);
-  return await withConnectedServiceStateSharingLocks([params.codexHome], async () => {
-    if (params.validateCurrentBeforeMutation && !(await params.validateCurrentBeforeMutation()).current) return false;
+  return async () => {
     // Compare the last Happier source, not the mutable native file: native disk-auth clients can
     // rotate it independently. Unchanged source must not roll a newer native refresh token back.
-    if (await matchesSourceProjection(params.codexHome, { tokens, fingerprint })) return true;
+    if (await matchesSourceProjection(params.codexHome, { tokens, fingerprint })) return;
     // Nor may a changed source: until the native rotation is read back (or deliberately superseded
     // by the refresh owner), the native refresh token is the only valid one for this account.
-    if (await readUnsyncedNativeRotation(params.codexHome, tokens.account_id)) return true;
+    if (await readUnsyncedNativeRotation(params.codexHome, tokens.account_id)) return;
     await writeJsonAtomic(join(params.codexHome, 'auth.json'), {
       auth_mode: 'chatgpt',
       OPENAI_API_KEY: null,
@@ -163,8 +186,7 @@ export async function writeCodexAuthStoreFile(params: Readonly<{
       last_refresh: new Date().toISOString(),
     });
     await writeJsonAtomic(projectionPath, { v: 1, fingerprint });
-    return true;
-  }, { providerId: 'codex' });
+  };
 }
 
 export type CodexAuthStoreRotation =

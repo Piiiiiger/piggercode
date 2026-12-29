@@ -31,12 +31,6 @@ type UpdateMessagePayloadOptions = Readonly<{
     attentionImpact?: SessionMessageAttentionImpact;
 }>;
 
-function serializeOptionalMillis(value: number | bigint | null | undefined): number | null {
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.floor(value);
-    if (typeof value === "bigint" && value >= BigInt(0) && value <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(value);
-    return null;
-}
-
 function serializeRuntimeActivityInteger(value: unknown): unknown {
     if (typeof value !== "bigint") return value;
     return value >= BigInt(0) && value <= BigInt(Number.MAX_SAFE_INTEGER)
@@ -310,93 +304,6 @@ export function buildPendingChangedUpdate(
     };
 }
 
-export function buildAutomationUpsertUpdate(
-    data: { automationId: string; version: number; enabled: boolean; updatedAt: number },
-    updateSeq: number,
-    updateId: string,
-): UpdatePayload {
-    return {
-        id: updateId,
-        seq: updateSeq,
-        body: {
-            t: "automation-upsert",
-            automationId: data.automationId,
-            version: data.version,
-            enabled: data.enabled,
-            updatedAt: data.updatedAt,
-        },
-        createdAt: Date.now(),
-    };
-}
-
-export function buildAutomationDeleteUpdate(
-    data: { automationId: string; deletedAt: number },
-    updateSeq: number,
-    updateId: string,
-): UpdatePayload {
-    return {
-        id: updateId,
-        seq: updateSeq,
-        body: {
-            t: "automation-delete",
-            automationId: data.automationId,
-            deletedAt: data.deletedAt,
-        },
-        createdAt: Date.now(),
-    };
-}
-
-export function buildAutomationRunUpdatedUpdate(
-    data: {
-        runId: string;
-        automationId: string;
-        state: "queued" | "claimed" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-        scheduledAt: number;
-        startedAt?: number | null;
-        finishedAt?: number | null;
-        updatedAt: number;
-        machineId?: string | null;
-    },
-    updateSeq: number,
-    updateId: string,
-): UpdatePayload {
-    return {
-        id: updateId,
-        seq: updateSeq,
-        body: {
-            t: "automation-run-updated",
-            runId: data.runId,
-            automationId: data.automationId,
-            state: data.state,
-            scheduledAt: data.scheduledAt,
-            startedAt: data.startedAt ?? null,
-            finishedAt: data.finishedAt ?? null,
-            updatedAt: data.updatedAt,
-            machineId: data.machineId ?? null,
-        },
-        createdAt: Date.now(),
-    };
-}
-
-export function buildAutomationAssignmentUpdatedUpdate(
-    data: { machineId: string; automationId: string; enabled: boolean; updatedAt: number },
-    updateSeq: number,
-    updateId: string,
-): UpdatePayload {
-    return {
-        id: updateId,
-        seq: updateSeq,
-        body: {
-            t: "automation-assignment-updated",
-            machineId: data.machineId,
-            automationId: data.automationId,
-            enabled: data.enabled,
-            updatedAt: data.updatedAt,
-        },
-        createdAt: Date.now(),
-    };
-}
-
 export function buildDeleteSessionUpdate(sessionId: string, updateSeq: number, updateId: string): UpdatePayload {
     return {
         id: updateId,
@@ -550,15 +457,6 @@ export function buildUsageEphemeral(sessionId: string, key: string, tokens: Reco
     };
 }
 
-export function buildMachineStatusEphemeral(machineId: string, online: boolean): EphemeralPayload {
-    return {
-        type: 'machine-status',
-        machineId,
-        online,
-        timestamp: Date.now()
-    };
-}
-
 export function buildNewArtifactUpdate(artifact: {
     id: string;
     seq: number;
@@ -610,26 +508,6 @@ export function buildDeleteArtifactUpdate(artifactId: string, updateSeq: number,
         body: {
             t: 'delete-artifact',
             artifactId
-        },
-        createdAt: Date.now()
-    };
-}
-
-export function buildRelationshipUpdatedEvent(
-    data: {
-        uid: string;
-        status: 'none' | 'requested' | 'pending' | 'friend' | 'rejected';
-        timestamp: number;
-    },
-    updateSeq: number,
-    updateId: string
-): UpdatePayload {
-    return {
-        id: updateId,
-        seq: updateSeq,
-        body: {
-            t: 'relationship-updated',
-            ...data
         },
         createdAt: Date.now()
     };

@@ -7,7 +7,12 @@ import {
 import { dirname, join } from 'node:path';
 
 import { configuration } from '@/configuration';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { resolveInvokerName } from '@/cli/runtime/resolveInvokerName';
+import { readDaemonRelayConnection, readServiceRelayConnection } from '@/daemon/controlClient';
+import { readDaemonStateForServerId } from '@/daemon/multiDaemon';
+import { resolveDaemonStartupSourceServiceManagedState } from '@/daemon/ownership/daemonOwnershipMetadata';
+import type { RelayConnection } from '@/daemon/relayConnection';
 import { resolveCliVersionFromBinary } from '@/daemon/service/resolveCliVersionFromBinary';
 import type { BackgroundServiceRepairPlan } from '@/diagnostics/backgroundServiceRepair';
 import { resolveBackgroundServiceRepairPlanForCurrentRuntime } from '@/diagnostics/backgroundServiceRepair/resolveBackgroundServiceRepairPlanForCurrentRuntime';
@@ -82,11 +87,14 @@ export async function resolveDoctorRepairReport(params: Readonly<{
     plan,
     overrideActiveServerId: targetServerId,
   });
-  const currentlyRunning = buildCurrentlyRunningEntries({
-    snapshot,
-    currentCliReleaseChannel: currentCli.releaseChannel,
-    currentCliVersion: currentCli.version,
-  });
+  const currentlyRunning = targetServerId && targetServerId !== configuration.activeServerId
+    ? await readRunningServiceOf(targetServerId)
+    : buildCurrentlyRunningEntries({
+        snapshot,
+        relayConnection: snapshot?.daemonStatus?.daemon.running === true ? await readDaemonRelayConnection() : null,
+        currentCliReleaseChannel: currentCli.releaseChannel,
+        currentCliVersion: currentCli.version,
+      });
   const localRelays = buildLocalRelayEntries(snapshot);
 
   // Doctor repair is the explicit "check everything now" moment — force a
@@ -258,7 +266,7 @@ function buildAutomaticStartupEntries(params: Readonly<{
   // `overrideActiveServerId` lets `doctor repair --server <id>` scope this
   // resolution to a specific profile without mutating settings.
   const activeServerId = String(params.overrideActiveServerId ?? configuration.activeServerId ?? '').trim() || null;
-  const activeRelayUrl = String(configuration.serverUrl ?? '').trim() || null;
+  const activeRelayUrl = isUnsetRelayUrl(configuration.serverUrl) ? null : String(configuration.serverUrl ?? '').trim() || null;
 
   return params.inventory.map((e): AutomaticStartupEntry => {
     const ringId = e.ring as PublicReleaseRingId;
@@ -311,6 +319,7 @@ function inferReleaseChannelFromVersion(version: string | null | undefined): Pub
 
 function buildCurrentlyRunningEntries(params: Readonly<{
   snapshot: DoctorSnapshot | null;
+  relayConnection: RelayConnection | null;
   currentCliReleaseChannel: PublicReleaseRingLabel;
   currentCliVersion: string;
 }>): readonly RunningDaemonEntry[] {
@@ -348,6 +357,30 @@ function buildCurrentlyRunningEntries(params: Readonly<{
     matchesCurrentCli: matches,
     staleStateFile: false,
     relayUrl,
+    relayConnection: params.relayConnection,
+  }];
+}
+
+/**
+ * The snapshot knows only the active relay's service. The version of another one is not judged, because the repairs for
+ * that act on the active relay.
+ */
+async function readRunningServiceOf(serverId: string): Promise<readonly RunningDaemonEntry[]> {
+  const published = await readDaemonStateForServerId(serverId);
+  if (!published?.running) return [];
+  const { state } = published;
+  const serviceManaged = resolveDaemonStartupSourceServiceManagedState(state.startupSource, state.serviceLabel);
+  return [{
+    serverId,
+    pid: state.pid,
+    httpPort: state.httpPort,
+    startedBy: serviceManaged === null ? 'unknown' : serviceManaged ? 'automatic-startup' : 'manual',
+    startedWithReleaseChannel: inferReleaseChannelFromVersion(state.startedWithCliVersion),
+    startedWithCliVersion: state.startedWithCliVersion,
+    matchesCurrentCli: null,
+    staleStateFile: false,
+    relayUrl: relayUrlFromLoopbackServerId(serverId),
+    relayConnection: await readServiceRelayConnection(state),
   }];
 }
 

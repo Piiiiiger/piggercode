@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AGENTS_CORE } from '@piggercode/agents';
 import { AccountProfileSchema } from '@piggercode/protocol';
+import { CONNECTED_SERVICES_BINDINGS_KEY } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 import {
     buildConnectedServiceAccountGroupOptionsByServiceId,
     buildConnectedServiceProfileOptionsByServiceId,
@@ -307,5 +308,58 @@ describe('buildConnectedServiceAccountGroupOptionsByServiceId', () => {
             enabledMemberCount: 2,
             status: 'exhausted',
         })]);
+    });
+});
+
+describe('resolveNewSessionConnectedServicesBindingsForAgent', () => {
+    const codexAccounts = AccountProfileSchema.shape.connectedServicesV2.parse([{
+        serviceId: 'openai-codex',
+        profiles: [
+            { profileId: 'work', status: 'connected', kind: 'oauth', providerEmail: 'work@example.com' },
+            { profileId: 'home', status: 'connected', kind: 'oauth', providerEmail: 'home@example.com' },
+        ],
+        groups: [{ groupId: 'pool', displayName: 'Pool', activeProfileId: 'home', memberProfileIds: ['work', 'home'] }],
+    }]);
+
+    function resolveForCodex(params: Readonly<{ stored?: unknown; draft?: Record<string, unknown> }>) {
+        return resolveNewSessionConnectedServicesBindingsForAgent({
+            agentId: 'codex',
+            agentCore: AGENTS_CORE.codex,
+            agentOptionState: params.draft ?? null,
+            accountProfileConnectedServicesV2: codexAccounts,
+            settings: {
+                connectedServicesProfileLabelByKey: {},
+                connectedServicesDefaultProfileByServiceId: {},
+                connectedServicesDefaultAuthByAgentIdV1: params.stored,
+            },
+            connectedServicesFeatureEnabled: true,
+            accountGroupsFeatureEnabled: true,
+        });
+    }
+
+    const defaultFor = (binding: Record<string, unknown>) => ({
+        v: 1,
+        bindingsByAgentId: { codex: { v: 1, bindingsByServiceId: { 'openai-codex': binding } } },
+    });
+    const work = { source: 'connected', selection: 'profile', profileId: 'work' };
+    const home = { source: 'connected', selection: 'profile', profileId: 'home' };
+
+    it('starts with the account the settings name for the agent, unless the draft names another', () => {
+        expect(resolveForCodex({ stored: defaultFor(work) })?.bindingsByServiceId['openai-codex']).toEqual(work);
+        expect(resolveForCodex({
+            stored: defaultFor(work),
+            draft: { [CONNECTED_SERVICES_BINDINGS_KEY]: { 'openai-codex': home } },
+        })?.bindingsByServiceId['openai-codex']).toEqual(home);
+        expect(resolveForCodex({})).toBeNull();
+    });
+
+    it('starts with the pool the settings name, whichever of its accounts was in use when that was stored', () => {
+        expect(resolveForCodex({
+            stored: defaultFor({ source: 'connected', selection: 'group', groupId: 'pool', profileId: 'work' }),
+        })?.bindingsByServiceId['openai-codex']).toEqual({ source: 'connected', selection: 'group', groupId: 'pool' });
+    });
+
+    it('names no account when the stored settings cannot be read', () => {
+        expect(resolveForCodex({ stored: { v: 1, bindingsByAgentId: 'broken' } })).toBeNull();
     });
 });

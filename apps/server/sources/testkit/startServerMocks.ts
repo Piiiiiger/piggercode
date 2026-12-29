@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { applyEnvValues, restoreEnvValues, snapshotEnvValues, type EnvValues } from './env'
+import { snapshotEnvValues, type EnvValues } from './env'
 
 export { applyEnvValues, restoreEnvValues, snapshotEnvValues, type EnvValues } from './env'
 

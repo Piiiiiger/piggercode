@@ -24,8 +24,6 @@ import {
 } from '@/components/pets/activity';
 import {
     closeAppShellPetCompanion,
-    openDesktopPetOverlayTrayItem,
-    sendDesktopPetOverlayQuickReply,
 } from '@/components/pets/desktop/actions/desktopPetOverlayActions';
 import { DesktopPetOverlayContextActions } from '@/components/pets/desktop/actions/DesktopPetOverlayContextActions';
 import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdown/ContextMenu';
@@ -57,11 +55,12 @@ import {
     type PetCompanionViewportMetrics,
 } from '@/sync/domains/pets/companionPosition/companionPosition';
 import { useLocalSetting } from '@/sync/domains/state/storage';
-import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
 import { useApplyLocalSettings } from '@/sync/store/settingsWriters';
 import { useKeyboardHeight } from '@/hooks/ui/useKeyboardHeight';
 import { useRuntimeActive } from '@/hooks/runtime/useRuntimeActive';
+import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
+import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const PET_TAP_REACTION_STATE = 'jumping' satisfies PetAnimationStateV1;
 
@@ -157,7 +156,7 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
     const hasTrayItems = trayItemCount > 0;
     const rootWidth = hasTrayItems ? geometry.expandedWindowWidth : metrics.spriteWidth;
     const rootHeight = hasTrayItems ? geometry.expandedWindowHeight : metrics.spriteHeight;
-    const actionExecutor = React.useMemo(() => createDefaultActionExecutor(), []);
+    const navigateToSession = useNavigateToSession();
 
     React.useEffect(() => {
         setTrayOpen((current) => {
@@ -229,16 +228,9 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
             handleClosePet();
         }
     }, [handleClosePet]);
-    const handleOpenTrayItem = React.useCallback(async (item: PetCompanionTrayItem) => {
-        await openDesktopPetOverlayTrayItem({
-            item,
-            executor: actionExecutor,
-            showMainWindow: async () => undefined,
-        });
-    }, [actionExecutor]);
-    const handleQuickReply = React.useCallback(async (item: PetCompanionTrayItem, message: string) => {
-        await sendDesktopPetOverlayQuickReply({ item, message, executor: actionExecutor });
-    }, [actionExecutor]);
+    const handleOpenTrayItem = React.useCallback((item: PetCompanionTrayItem) => {
+        fireAndForget(navigateToSession(item.sessionId), { tag: 'PetAppShellCompanionMount.openTrayItem' });
+    }, [navigateToSession]);
 
     return (
         <GestureDetector gesture={pan.gesture}>
@@ -269,7 +261,6 @@ const NativePetCompanionInteractiveLayer = React.memo(function NativePetCompanio
                             open={trayOpen}
                             onOpenItem={handleOpenTrayItem}
                             onDismissItem={props.dismissTrayItem}
-                            onQuickReply={handleQuickReply}
                         />
                     </PetNoDragRegion>
                 ) : null}

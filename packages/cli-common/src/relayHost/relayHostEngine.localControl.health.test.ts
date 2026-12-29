@@ -661,7 +661,7 @@ describe('RelayHostEngine (local health control)', () => {
         channel: 'dev',
         action: 'start',
       })).rejects.toThrow(
-        'Systemd user service is unavailable. Ensure the host has a user systemd session (e.g. enable lingering) or use system mode.',
+        'This user has no systemd session here',
       );
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform });

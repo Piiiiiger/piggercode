@@ -4,9 +4,7 @@ import {
     type CodexBackendMode,
 } from '@piggercode/agents';
 import {
-    SessionAuthoringTerminalV1Schema,
     SessionAuthoringValueV1Schema,
-    type SessionAuthoringTerminalV1,
     type SessionAuthoringValueV1,
 } from '@piggercode/protocol';
 
@@ -39,56 +37,11 @@ export function resolveCanonicalCodexBackendMode(params: Readonly<{
     return params.experimentalCodexAcp === true ? 'acp' : null;
 }
 
-export function normalizeOptionalRecord(value: unknown): Record<string, unknown> | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return null;
-    }
-    return value as Record<string, unknown>;
-}
-
-export function normalizeTranscriptStorage(value: unknown): 'direct' | 'persisted' | null {
-    return value === 'direct' || value === 'persisted' ? value : null;
-}
-
 export function normalizeSessionAuthoringConnectedServices(
     value: unknown,
 ): SessionAuthoringValueV1['connectedServices'] {
     const parsed = SessionAuthoringValueV1Schema.shape.connectedServices.safeParse(value);
     return parsed.success ? parsed.data : null;
-}
-
-export function normalizeSessionAuthoringTerminal(
-    value: unknown,
-): SessionAuthoringTerminalV1 | null {
-    const parsed = SessionAuthoringTerminalV1Schema.nullable().safeParse(value);
-    return parsed.success ? parsed.data : null;
-}
-
-export function normalizeTerminalFromSessionMetadata(session: Pick<Session, 'metadata'>): SessionAuthoringTerminalV1 | null {
-    const terminal = normalizeOptionalRecord(session.metadata?.terminal);
-    if (!terminal) {
-        return null;
-    }
-    const mode = terminal.mode;
-    if (mode !== 'plain' && mode !== 'tmux' && mode !== 'windows_terminal' && mode !== 'windows_console') {
-        return null;
-    }
-    const tmux = normalizeOptionalRecord(terminal.tmux);
-    return {
-        mode,
-        ...(mode === 'tmux'
-            ? {
-                tmux: {
-                    ...(typeof tmux?.target === 'string' && tmux.target.trim().length > 0
-                        ? { sessionName: tmux.target.trim() }
-                        : {}),
-                    ...(typeof tmux?.tmpDir === 'string' || tmux?.tmpDir === null
-                        ? { tmpDir: tmux.tmpDir }
-                        : {}),
-                },
-            }
-            : {}),
-    };
 }
 
 export function resolveMetadataModelOverride(session: Pick<Session, 'metadata'>): Readonly<{

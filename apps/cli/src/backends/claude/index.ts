@@ -120,12 +120,15 @@ export const agent = {
     await (await import('./sessionHandoff/resolveExistingSessionHandoffState')).resolveExistingClaudeSessionHandoffState(params),
   needsAccountSettingsForProbes: true,
   resolveModelsProbeVariant: ({ connectedServices }) => {
-    const binding = connectedServices?.bindingsByServiceId?.['claude-subscription'];
-    if (!binding || binding.source !== 'connected') return 'claude:native';
-    const selectionId = binding.selection === 'group'
-      ? `group:${binding.groupId ?? 'unknown'}:profile:${binding.profileId ?? 'unknown'}`
-      : `profile:${binding.profileId ?? 'unknown'}`;
-    return `claude:connected:${selectionId}`;
+    for (const serviceId of AGENTS_CORE.claude.connectedServices.supportedServiceIds) {
+      const binding = connectedServices?.bindingsByServiceId?.[serviceId];
+      if (binding?.source !== 'connected') continue;
+      const selectionId = binding.selection === 'group'
+        ? `group:${binding.groupId ?? 'unknown'}:profile:${binding.profileId ?? 'unknown'}`
+        : `profile:${binding.profileId ?? 'unknown'}`;
+      return `claude:connected:${serviceId}:${selectionId}`;
+    }
+    return 'claude:native';
   },
   getPreflightSessionControlsProbeAdapter: async () => (await import('@/backends/claude/preflight/claudePreflightModelsProbeAdapter')).claudePreflightModelsProbeAdapter,
 } satisfies AgentCatalogEntry;

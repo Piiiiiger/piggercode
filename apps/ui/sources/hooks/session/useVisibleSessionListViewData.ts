@@ -686,10 +686,6 @@ function resolvePreviousVisibleSessionListForRetention(
     return previousVisible ?? retainedVisible ?? null;
 }
 
-export function countVisibleSessionListSessions(data: SessionListViewItem[] | null): number {
-    return countRenderedSessions(data);
-}
-
 export type VisibleSessionListSessionSummary = Readonly<{
     sessionsReady: boolean;
     visibleSessionCount: number;
@@ -1030,22 +1026,6 @@ export function useVisibleSessionListViewData(
 ): SessionListViewItem[] | null {
     const state = useSessionListDataState(storageFilter, options);
     return useVisibleSessionListComputation(state, storageFilter, options).visible;
-}
-
-export function useHasHiddenInactiveSessions(
-    storageFilter: SessionListStorageFilter = 'all',
-    options: VisibleSessionListViewDataOptions = {},
-): boolean {
-    const state = useSessionListDataState(storageFilter, options);
-    const computation = useVisibleSessionListComputation(state, storageFilter, options);
-
-    return React.useMemo(() => {
-        if (!state.source || state.hideInactiveSessions !== true) return false;
-        const visibleSessionCount = countRenderedSessions(computation.visible);
-        if (visibleSessionCount > 0) return false;
-        const unhidden = computation.buildWithHiddenFilter(false);
-        return countRenderedSessions(unhidden) > visibleSessionCount;
-    }, [computation, state.hideInactiveSessions, state.source]);
 }
 
 export function useVisibleSessionListPaneState(

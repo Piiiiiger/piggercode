@@ -29,7 +29,7 @@ import type { PublicReleaseRingId } from '@piggercode/release-runtime/releaseRin
  * promoted a payload under `~/.piggercode` and recorded `current.version` next to it at
  * `versions/<versionId>/`, and both that record and the binary it names are present. The marker is
  * a plain text file in the user's own home, so `managed` states "this app's install path put it
- * there", never "this binary was cryptographically proven to be official Happier" — any process
+ * there", never "this binary was cryptographically proven to be official PiggerCode" — any process
  * running as the user can write both the marker and the binary. What the acquisition path does
  * verify (minisign-checked release checksums in
  * `prepareFirstPartyComponentPayloadFromGitHubRelease`) is verified at download time, not re-proved
@@ -85,7 +85,7 @@ export function resolveExplicitOrInstalledLocalFirstPartyCommand(
     }
     throw new SystemTaskExecutionError(
       'cli_choice_required',
-      `The Happier CLI this computer keeps, at ${choice.command}, is no longer there. Choose which command line Happier uses to continue.`,
+      `The PiggerCode CLI this computer keeps, at ${choice.command}, is no longer there. Choose which command line PiggerCode uses to continue.`,
     );
   }
 
@@ -176,60 +176,27 @@ export function resolveInstalledLocalFirstPartyCommand(params: Readonly<{
   return null;
 }
 
+/** The CLI of the source checkout the task runs in, or of the one `PIGGERCODE_BOOTSTRAP_REPO_DIR` names. */
 function resolveRepoLocalFirstPartyCommandPath(params: Readonly<{
   componentId: FirstPartyComponentId;
   processEnv: NodeJS.ProcessEnv;
 }>): string | null {
-  const repoRoot = resolveRepoRootForFirstPartyComponent(params.processEnv);
-  if (!repoRoot) {
+  if (params.componentId !== 'happier-cli') {
     return null;
   }
 
-  const candidates =
-    params.componentId === 'hstack'
-      ? [
-          join(repoRoot, 'apps', 'stack', 'bin', 'hstack.mjs'),
-          join(repoRoot, 'packages', 'stack', 'bin', 'hstack.mjs'),
-        ]
-      : params.componentId === 'happier-cli'
-        ? [
-            join(repoRoot, 'apps', 'cli', 'bin', 'piggercode.mjs'),
-            join(repoRoot, 'packages', 'cli', 'bin', 'piggercode.mjs'),
-          ]
-        : [];
-
-  for (const candidate of candidates) {
+  let cursor = resolve(String(params.processEnv.PIGGERCODE_BOOTSTRAP_REPO_DIR ?? '').trim() || process.cwd());
+  while (true) {
+    const candidate = join(cursor, 'apps', 'cli', 'bin', 'piggercode.mjs');
     if (existsSync(candidate)) {
       return candidate;
     }
-  }
-
-  return null;
-}
-
-function resolveRepoRootForFirstPartyComponent(processEnv: NodeJS.ProcessEnv): string | null {
-  const explicitRepoRoot = String(processEnv.PIGGERCODE_STACK_REPO_DIR ?? processEnv.PIGGERCODE_STACK_CLI_ROOT_DIR ?? '').trim();
-  const startDir = explicitRepoRoot || process.cwd();
-  if (!startDir) {
-    return null;
-  }
-
-  let cursor = resolve(startDir);
-  while (true) {
-    const stackBin = join(cursor, 'apps', 'stack', 'bin', 'hstack.mjs');
-    const cliBin = join(cursor, 'apps', 'cli', 'bin', 'piggercode.mjs');
-    if (existsSync(stackBin) || existsSync(cliBin)) {
-      return cursor;
-    }
-
     const parent = dirname(cursor);
-    if (!parent || parent === cursor) {
-      break;
+    if (parent === cursor) {
+      return null;
     }
     cursor = parent;
   }
-
-  return null;
 }
 
 type PreparedPayload = Pick<PreparedFirstPartyComponentPayload, 'versionId' | 'payloadRoot' | 'cleanup'>;

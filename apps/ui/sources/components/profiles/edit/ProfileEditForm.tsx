@@ -18,27 +18,16 @@ import { EnvironmentVariablesList } from '@/components/profiles/environmentVaria
 import { useSetting, useSettings, useAllMachines, useMachine, useSettingMutable } from '@/sync/domains/state/storage';
 import { Modal } from '@/modal';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
-import { useCLIDetection } from '@/hooks/auth/useCLIDetection';
-import { getActiveServerId } from '@/sync/domains/server/serverProfiles';
 import { layout } from '@/components/ui/layout/layout';
 import { SecretRequirementModal, type SecretRequirementModalResult } from '@/components/secrets/requirements';
 import { parseEnvVarTemplate } from '@/utils/profiles/envVarTemplate';
-import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useEnabledAgentIds } from '@/agents/hooks/useEnabledAgentIds';
-import { DEFAULT_AGENT_ID, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
+import { getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { getResolvedBackendCatalogEntries, type ResolvedBackendCatalogEntry } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import {
-    buildBackendTargetKey,
-    resolveCodingPromptBehaviorV1,
-    type CodingPromptBehaviorModeV1,
-    type CodingPromptSessionTitleUpdatesModeV1,
-} from '@piggercode/protocol';
-import { supportsDirectTranscriptStorageForNewSession } from '@/components/sessions/new/modules/newSessionTranscriptStorage';
-import { readAccountTranscriptStorageDefaults, type SessionTranscriptStorageMode } from '@/sync/domains/session/transcriptStorageDefaults';
+import { buildBackendTargetKey } from '@piggercode/protocol';
 import { MachinePreviewModal } from './MachinePreviewModal';
-import { resolveMachineLoginRequirementForProfileTargets } from './resolveMachineLoginRequirementForProfileTargets';
 import {
     isProfileCompatibleWithResolvedBackendEntry,
     readProfileTargetKeyValueForEntry,
@@ -46,10 +35,6 @@ import {
 } from './profileBackendEntryStorage';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { Icon } from '@/components/ui/icons/Icon';
-import {
-    getCodingPromptResponseOptionsModeItems,
-    getCodingPromptTitleUpdatesModeItems,
-} from '@/components/settings/session/codingPromptBehaviorOptions';
 
 function stripUndefinedRecordValues<TValue>(
     record: Readonly<Record<string, TValue | undefined>>,
@@ -87,21 +72,15 @@ export function ProfileEditForm({
     containerStyle,
     saveRef,
 }: ProfileEditFormProps) {
-    const { theme, rt } = useUnistyles();
+    const { theme } = useUnistyles();
     const router = useRouter();
     const routeParams = useLocalSearchParams<{ previewMachineId?: string | string[] }>();
     const previewMachineIdParam = Array.isArray(routeParams.previewMachineId) ? routeParams.previewMachineId[0] : routeParams.previewMachineId;
-    const selectedIndicatorColor = rt.themeName === 'dark' ? theme.colors.text.primary : theme.colors.button.primary.background;
     const styles = stylesheet;
     const popoverBoundaryRef = React.useRef<any>(null);
     const enabledAgentIds = useEnabledAgentIds();
     const machines = useAllMachines();
     const settings = useSettings();
-    const accountCodingPromptBehavior = React.useMemo(
-        () => resolveCodingPromptBehaviorV1(settings),
-        [settings],
-    );
-    const directSessionsEnabled = useFeatureEnabled('sessions.direct');
     const [favoriteMachines, setFavoriteMachines] = useSettingMutable('favoriteMachines');
     const [secrets, setSecrets] = useSettingMutable('secrets');
     const secretBindingsByProfileId = useSetting('secretBindingsByProfileId');
@@ -125,7 +104,6 @@ export function ProfileEditForm({
 
     const resolvedMachineId = routeMachine ?? previewMachineId;
     const resolvedMachine = useMachine(resolvedMachineId ?? '');
-    const activeServerId = getActiveServerId();
     const backendEnabledByTargetKey = settings.backendEnabledByTargetKey;
     const resolvedBackendEntries = React.useMemo(() => {
         return getResolvedBackendCatalogEntries({
@@ -133,10 +111,6 @@ export function ProfileEditForm({
             backendEnabledByTargetKey,
         });
     }, [backendEnabledByTargetKey, enabledAgentIds]);
-    const cliDetection = useCLIDetection(resolvedMachineId, {
-        includeLoginStatus: Boolean(resolvedMachineId),
-        serverId: activeServerId,
-    });
 
     const getPermissionAgentIdForEntry = React.useCallback((entry: ResolvedBackendCatalogEntry): AgentId => {
         return entry.builtInAgentId ?? entry.iconAgentId;
@@ -191,15 +165,7 @@ export function ProfileEditForm({
     );
 
     const [name, setName] = React.useState(profile.name || '');
-    const [sessionTitleUpdatesOverride, setSessionTitleUpdatesOverride] = React.useState<CodingPromptSessionTitleUpdatesModeV1 | null>(
-        profile.codingPromptBehaviorV1?.sessionTitleUpdates ?? null,
-    );
-    const [responseOptionsOverride, setResponseOptionsOverride] = React.useState<CodingPromptBehaviorModeV1 | null>(
-        profile.codingPromptBehaviorV1?.responseOptions ?? null,
-    );
     const sessionDefaultPermissionModeByTargetKey = useSetting('sessionDefaultPermissionModeByTargetKey');
-    const newSessionDefaultPersistenceModeV1 = useSetting('newSessionDefaultPersistenceModeV1');
-    const newSessionDefaultPersistenceModeByTargetKeyV1 = useSetting('newSessionDefaultPersistenceModeByTargetKeyV1');
 
     const [defaultPermissionModesByTargetKey, setDefaultPermissionModesByTargetKey] = React.useState<Record<string, PermissionMode | null>>(() => {
         const explicitByTargetKey = (profile.defaultPermissionModeByTargetKey as Record<string, PermissionMode | undefined>) ?? {};
@@ -222,22 +188,6 @@ export function ProfileEditForm({
             const isCompat = isProfileCompatibleWithResolvedBackendEntry(profile, entry);
             if (!isCompat) continue;
             out[entry.targetKey] = normalizePermissionModeForAgentType(legacy, getPermissionAgentIdForEntry(entry));
-        }
-
-        return out;
-    });
-    const transcriptStorageSettings = React.useMemo(() => ({}), []);
-    const [defaultTranscriptStorageModesByTargetKey, setDefaultTranscriptStorageModesByTargetKey] = React.useState<Record<string, SessionTranscriptStorageMode | null>>(() => {
-        const explicitByTargetKey = (profile.defaultPersistenceModeByTargetKey as Record<string, SessionTranscriptStorageMode | undefined>) ?? {};
-        const out: Record<string, SessionTranscriptStorageMode | null> = {};
-
-        for (const entry of resolvedBackendEntries) {
-            const permissionAgentId = getPermissionAgentIdForEntry(entry);
-            const explicit = readProfileTargetKeyValueForEntry(explicitByTargetKey, entry);
-            out[entry.targetKey] = explicit === 'direct' || explicit === 'persisted' ? explicit : null;
-            if (!supportsDirectTranscriptStorageForNewSession({ agentId: permissionAgentId, settings: transcriptStorageSettings })) {
-                out[entry.targetKey] = null;
-            }
         }
 
         return out;
@@ -268,8 +218,6 @@ export function ProfileEditForm({
         });
     }, [profile.isBuiltIn, resolvedBackendEntries]);
 
-    const [authMode, setAuthMode] = React.useState<AIBackendProfile['authMode']>(profile.authMode);
-    const [requiresMachineLogin, setRequiresMachineLogin] = React.useState<AIBackendProfile['requiresMachineLogin']>(profile.requiresMachineLogin);
     /**
      * Requirements live in the env-var editor UI, but are persisted in `profile.envVarRequirements`
      * (derived) and `secretBindingsByProfileId` (per-profile default saved secret choice).
@@ -437,57 +385,10 @@ export function ProfileEditForm({
         }
     }, []);
 
-    const compatibleBackendEntries = React.useMemo(() => {
-        return resolvedBackendEntries.filter((entry) => compatibilityByTargetKeyState[entry.targetKey] === true);
-    }, [compatibilityByTargetKeyState, resolvedBackendEntries]);
-    const compatibleMachineLoginTargets = React.useMemo(() => {
-        return compatibleBackendEntries.map((entry) => ({
-            targetKey: entry.targetKey,
-            machineLoginKey: getAgentCore(getPermissionAgentIdForEntry(entry)).cli.machineLoginKey,
-        }));
-    }, [compatibleBackendEntries, getPermissionAgentIdForEntry]);
-    const machineLoginRequirement = React.useMemo(() => {
-        return resolveMachineLoginRequirementForProfileTargets({
-            compatibleTargets: compatibleMachineLoginTargets,
-        });
-    }, [compatibleMachineLoginTargets]);
-
     const [openPermissionProvider, setOpenPermissionProvider] = React.useState<null | string>(null);
-    const [openStorageProvider, setOpenStorageProvider] = React.useState<null | string>(null);
-    const [openPromptBehaviorMenu, setOpenPromptBehaviorMenu] = React.useState<null | 'title' | 'response'>(null);
-    const titleUpdatesModeItems = React.useMemo(getCodingPromptTitleUpdatesModeItems, []);
-    const responseOptionsModeItems = React.useMemo(getCodingPromptResponseOptionsModeItems, []);
-
-    const canSelectMachineLogin = machineLoginRequirement.selectableTargetKey !== null;
-    const effectiveAuthMode = authMode === 'machineLogin' && canSelectMachineLogin ? 'machineLogin' : undefined;
 
     const setDefaultPermissionModeForTarget = React.useCallback((targetKey: string, next: PermissionMode | null) => {
         setDefaultPermissionModesByTargetKey((prev) => {
-            if (prev[targetKey] === next) return prev;
-            return { ...prev, [targetKey]: next };
-        });
-    }, []);
-
-    const supportedDirectBackendEntries = React.useMemo(() => {
-        return resolvedBackendEntries.filter((entry) => supportsDirectTranscriptStorageForNewSession({
-            agentId: getPermissionAgentIdForEntry(entry),
-            settings: transcriptStorageSettings,
-        }));
-    }, [getPermissionAgentIdForEntry, resolvedBackendEntries, transcriptStorageSettings]);
-
-    const accountTranscriptStorageDefaults = React.useMemo(() => {
-        return readAccountTranscriptStorageDefaults({
-            globalDefault: newSessionDefaultPersistenceModeV1,
-            byTargetKey: newSessionDefaultPersistenceModeByTargetKeyV1,
-            enabledBackendTargets: supportedDirectBackendEntries.map((entry) => entry.target),
-        });
-    }, [newSessionDefaultPersistenceModeByTargetKeyV1, newSessionDefaultPersistenceModeV1, supportedDirectBackendEntries]);
-
-    const setDefaultTranscriptStorageModeForTarget = React.useCallback((
-        targetKey: string,
-        next: SessionTranscriptStorageMode | null,
-    ) => {
-        setDefaultTranscriptStorageModesByTargetKey((prev) => {
             if (prev[targetKey] === next) return prev;
             return { ...prev, [targetKey]: next };
         });
@@ -507,34 +408,14 @@ export function ProfileEditForm({
         return getPermissionModeOptionsForAgentType(agent).find((opt) => opt.value === mode)?.icon ?? 'shield-outline';
     }, []);
 
-    React.useEffect(() => {
-        if (authMode === 'machineLogin' && !canSelectMachineLogin) {
-            setAuthMode(undefined);
-        }
-        if (effectiveAuthMode !== 'machineLogin') {
-            if (!requiresMachineLogin) return;
-            setRequiresMachineLogin(undefined);
-            return;
-        }
-        if (!machineLoginRequirement.machineLoginKey) return;
-        if (requiresMachineLogin !== machineLoginRequirement.machineLoginKey) {
-            setRequiresMachineLogin(machineLoginRequirement.machineLoginKey);
-        }
-    }, [authMode, canSelectMachineLogin, effectiveAuthMode, machineLoginRequirement.machineLoginKey, requiresMachineLogin]);
-
     const initialSnapshotRef = React.useRef<string | null>(null);
         if (initialSnapshotRef.current === null) {
         initialSnapshotRef.current = JSON.stringify({
             name,
             environmentVariables,
             defaultPermissionModesByTargetKey,
-            defaultTranscriptStorageModesByTargetKey,
             compatibilityByTargetKeyState,
-            authMode,
-            requiresMachineLogin,
             derivedEnvVarRequirements,
-            sessionTitleUpdatesOverride,
-            responseOptionsOverride,
             // Bindings are settings-level but edited here; include for dirty tracking.
             secretBindings: secretBindingsDraft,
         });
@@ -545,28 +426,18 @@ export function ProfileEditForm({
             name,
             environmentVariables,
             defaultPermissionModesByTargetKey,
-            defaultTranscriptStorageModesByTargetKey,
             compatibilityByTargetKeyState,
-            authMode,
-            requiresMachineLogin,
             derivedEnvVarRequirements,
-            sessionTitleUpdatesOverride,
-            responseOptionsOverride,
             secretBindings: secretBindingsDraft,
         });
         return currentSnapshot !== initialSnapshotRef.current;
     }, [
-        authMode,
         compatibilityByTargetKeyState,
         defaultPermissionModesByTargetKey,
-        defaultTranscriptStorageModesByTargetKey,
         environmentVariables,
         name,
         derivedEnvVarRequirements,
-        responseOptionsOverride,
-        requiresMachineLogin,
         secretBindingsDraft,
-        sessionTitleUpdatesOverride,
     ]);
 
     React.useEffect(() => {
@@ -620,20 +491,6 @@ export function ProfileEditForm({
                 delete defaultPermissionModeByTargetKey[entry.targetKey];
             }
         }
-        const defaultPersistenceModeByTargetKey = stripLegacyProviderSentinelTargetKeys(
-            stripUndefinedRecordValues(
-                (profileBase.defaultPersistenceModeByTargetKey as Record<string, SessionTranscriptStorageMode | undefined>) ?? {},
-            ),
-            resolvedBackendEntries,
-        );
-        for (const entry of supportedDirectBackendEntries) {
-            const mode = defaultTranscriptStorageModesByTargetKey[entry.targetKey] as SessionTranscriptStorageMode | null | undefined;
-            if (mode === 'direct' || mode === 'persisted') {
-                defaultPersistenceModeByTargetKey[entry.targetKey] = mode;
-            } else {
-                delete defaultPersistenceModeByTargetKey[entry.targetKey];
-            }
-        }
         const compatibilityByTargetKey = stripLegacyProviderSentinelTargetKeys(
             stripUndefinedRecordValues(
                 (profileBase.compatibilityByTargetKey as Record<string, boolean | undefined>) ?? {},
@@ -644,51 +501,29 @@ export function ProfileEditForm({
             compatibilityByTargetKey[entry.targetKey] = compatibilityByTargetKeyState[entry.targetKey] === true;
         }
 
-        const persistedAuthMode = effectiveAuthMode;
         return onSave({
             ...profileBase,
             name: name.trim(),
             environmentVariables,
-            authMode: persistedAuthMode,
-            requiresMachineLoginTargetKey: persistedAuthMode === 'machineLogin'
-                ? machineLoginRequirement.selectableTargetKey
-                : undefined,
-            requiresMachineLogin: undefined,
             envVarRequirements: derivedEnvVarRequirements,
             // Prefer provider-specific defaults; clear legacy field on save.
             defaultPermissionMode: undefined,
             defaultPermissionModeByTargetKey,
             defaultPermissionModeByAgent: {},
-            defaultPersistenceModeByTargetKey,
-            defaultPersistenceModeByAgent: {},
             compatibilityByTargetKey,
             compatibility: {},
-            codingPromptBehaviorV1: sessionTitleUpdatesOverride || responseOptionsOverride
-                ? {
-                    v: 1,
-                    ...(sessionTitleUpdatesOverride ? { sessionTitleUpdates: sessionTitleUpdatesOverride } : {}),
-                    ...(responseOptionsOverride ? { responseOptions: responseOptionsOverride } : {}),
-                }
-                : undefined,
             updatedAt: Date.now(),
         }, secretBindingsDraft);
     }, [
         compatibilityByTargetKeyState,
         defaultPermissionModesByTargetKey,
-        defaultTranscriptStorageModesByTargetKey,
         derivedEnvVarRequirements,
         environmentVariables,
         resolvedBackendEntries,
         name,
         onSave,
         profile,
-        responseOptionsOverride,
-        authMode,
-        effectiveAuthMode,
-        machineLoginRequirement.selectableTargetKey,
         secretBindingsDraft,
-        sessionTitleUpdatesOverride,
-        supportedDirectBackendEntries,
     ]);
 
     React.useEffect(() => {
@@ -717,86 +552,6 @@ export function ProfileEditForm({
                 </React.Fragment>
             </ItemGroup>
 
-            <ItemGroup
-                title={t('settingsSession.promptPersonalization.title')}
-                footer={t('settingsSession.promptPersonalization.footer')}
-            >
-                <DropdownMenu
-                    open={openPromptBehaviorMenu === 'title'}
-                    onOpenChange={(open) => setOpenPromptBehaviorMenu(open ? 'title' : null)}
-                    variant="selectable"
-                    search={false}
-                    showCategoryTitles={false}
-                    selectedId={sessionTitleUpdatesOverride ?? '__account__'}
-                    matchTriggerWidth={true}
-                    connectToTrigger={true}
-                    rowKind="item"
-                    popoverBoundaryRef={popoverBoundaryRef}
-                    itemTrigger={{
-                        title: t('settingsSession.promptPersonalization.askAgentToRenameSessionsTitle'),
-                        subtitle: sessionTitleUpdatesOverride
-                            ? titleUpdatesModeItems.find((item) => item.id === sessionTitleUpdatesOverride)?.title
-                            : t('profiles.defaultPermissions.accountDefaultSubtitle', {
-                                label: titleUpdatesModeItems.find((item) => item.id === accountCodingPromptBehavior.sessionTitleUpdates)?.title ?? '',
-                            }),
-                        showSelectedSubtitle: false,
-                        itemProps: { testID: 'profile-session-title-updates-mode-trigger' },
-                    }}
-                    items={[
-                        {
-                            id: '__account__',
-                            title: t('profiles.defaultPermissions.useAccountDefault'),
-                            subtitle: t('profiles.defaultPermissions.currently', {
-                                label: titleUpdatesModeItems.find((item) => item.id === accountCodingPromptBehavior.sessionTitleUpdates)?.title ?? '',
-                            }),
-                        },
-                        ...titleUpdatesModeItems,
-                    ]}
-                    onSelect={(id) => {
-                        setSessionTitleUpdatesOverride(
-                            id === 'disabled' || id === 'initial' || id === 'ongoing' ? id : null,
-                        );
-                        setOpenPromptBehaviorMenu(null);
-                    }}
-                />
-                <DropdownMenu
-                    open={openPromptBehaviorMenu === 'response'}
-                    onOpenChange={(open) => setOpenPromptBehaviorMenu(open ? 'response' : null)}
-                    variant="selectable"
-                    search={false}
-                    showCategoryTitles={false}
-                    selectedId={responseOptionsOverride ?? '__account__'}
-                    matchTriggerWidth={true}
-                    connectToTrigger={true}
-                    rowKind="item"
-                    popoverBoundaryRef={popoverBoundaryRef}
-                    itemTrigger={{
-                        title: t('settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsTitle'),
-                        subtitle: responseOptionsOverride
-                            ? responseOptionsModeItems.find((item) => item.id === responseOptionsOverride)?.title
-                            : t('profiles.defaultPermissions.accountDefaultSubtitle', {
-                                label: responseOptionsModeItems.find((item) => item.id === accountCodingPromptBehavior.responseOptions)?.title ?? '',
-                            }),
-                        showSelectedSubtitle: false,
-                        itemProps: { testID: 'profile-response-options-mode-trigger' },
-                    }}
-                    items={[
-                        {
-                            id: '__account__',
-                            title: t('profiles.defaultPermissions.useAccountDefault'),
-                            subtitle: t('profiles.defaultPermissions.currently', {
-                                label: responseOptionsModeItems.find((item) => item.id === accountCodingPromptBehavior.responseOptions)?.title ?? '',
-                            }),
-                        },
-                        ...responseOptionsModeItems,
-                    ]}
-                    onSelect={(id) => {
-                        setResponseOptionsOverride(id === 'agent' || id === 'disabled' ? id : null);
-                        setOpenPromptBehaviorMenu(null);
-                    }}
-                />
-            </ItemGroup>
-
             {profile.isBuiltIn && profileDocs?.setupGuideUrl && (
                 <ItemGroup title={t('profiles.setupInstructions.title')} footer={profileDocs.description}>
                     <Item
@@ -807,81 +562,23 @@ export function ProfileEditForm({
                 </ItemGroup>
             )}
 
-            <ItemGroup title={t('profiles.requirements.sectionTitle')} footer={t('profiles.requirements.sectionSubtitle')}>
-                <Item
-                    title={t('profiles.machineLogin.title')}
-                    subtitle={t('profiles.machineLogin.subtitle')}
-                    leftElement={<Icon name="terminal" size={24} color={theme.colors.text.secondary} />}
-                    rightElement={(
-                        <Switch
-                            value={effectiveAuthMode === 'machineLogin'}
-                            disabled={!canSelectMachineLogin}
-                            onValueChange={(next) => {
-                                if (!canSelectMachineLogin) return;
-                                if (!next) {
-                                    setAuthMode(undefined);
-                                    setRequiresMachineLogin(undefined);
-                                    return;
-                                }
-                                setAuthMode('machineLogin');
-                                setRequiresMachineLogin(undefined);
-                            }}
-                        />
-                    )}
-                    showChevron={false}
-                    onPress={() => {
-                        if (!canSelectMachineLogin) return;
-                        const next = effectiveAuthMode !== 'machineLogin';
-                        if (!next) {
-                            setAuthMode(undefined);
-                            setRequiresMachineLogin(undefined);
-                            return;
-                        }
-                        setAuthMode('machineLogin');
-                        setRequiresMachineLogin(undefined);
-                    }}
-                    showDivider={false}
-                />
-            </ItemGroup>
-
             <ItemGroup title={t('profiles.aiBackend.title')}>
-                {(() => {
-                    const shouldShowLoginStatus = effectiveAuthMode === 'machineLogin' && Boolean(resolvedMachineId);
-
-                    const renderLoginStatus = (status: boolean) => (
-                        <Text style={[styles.aiBackendStatus, { color: status ? theme.colors.status.connected : theme.colors.status.disconnected }]}>
-                            {status ? t('profiles.machineLogin.status.loggedIn') : t('profiles.machineLogin.status.notLoggedIn')}
-                        </Text>
-                    );
-
+                {resolvedBackendEntries.map((entry, index) => {
+                    const core = getAgentCore(entry.iconAgentId);
+                    const enabled = compatibilityByTargetKeyState[entry.targetKey] === true;
                     return (
-                        <>
-                            {resolvedBackendEntries.map((entry, index) => {
-                                const core = getAgentCore(entry.iconAgentId);
-                                const permissionAgentId = getPermissionAgentIdForEntry(entry);
-                                const defaultSubtitle = entry.subtitle ?? t(core.subtitleKey);
-                                const loginStatus = shouldShowLoginStatus ? cliDetection.login[permissionAgentId] : null;
-                                const subtitle = shouldShowLoginStatus && typeof loginStatus === 'boolean'
-                                    ? renderLoginStatus(loginStatus)
-                                    : defaultSubtitle;
-                                const enabled = compatibilityByTargetKeyState[entry.targetKey] === true;
-                                const showDivider = index < resolvedBackendEntries.length - 1;
-                                return (
-                                    <Item
-                                        key={entry.targetKey}
-                                        title={entry.title}
-                                        subtitle={subtitle}
-                                        leftElement={<AgentIcon agentId={entry.iconAgentId} size={24} color={theme.colors.text.secondary} />}
-                                        rightElement={<Switch value={enabled} onValueChange={() => toggleCompatibility(entry.targetKey)} />}
-                                        showChevron={false}
-                                        onPress={() => toggleCompatibility(entry.targetKey)}
-                                        showDivider={showDivider}
-                                    />
-                                );
-                            })}
-                        </>
+                        <Item
+                            key={entry.targetKey}
+                            title={entry.title}
+                            subtitle={entry.subtitle ?? t(core.subtitleKey)}
+                            leftElement={<AgentIcon agentId={entry.iconAgentId} size={24} color={theme.colors.text.secondary} />}
+                            rightElement={<Switch value={enabled} onValueChange={() => toggleCompatibility(entry.targetKey)} />}
+                            showChevron={false}
+                            onPress={() => toggleCompatibility(entry.targetKey)}
+                            showDivider={index < resolvedBackendEntries.length - 1}
+                        />
                     );
-                })()}
+                })}
             </ItemGroup>
             <ItemGroup
                 title={t('profiles.defaultPermissions.title')}
@@ -891,7 +588,6 @@ export function ProfileEditForm({
                     .filter((entry) => compatibilityByTargetKeyState[entry.targetKey] === true)
                     .map((entry, index, items) => {
                         const permissionAgentId = getPermissionAgentIdForEntry(entry);
-                        const core = getAgentCore(entry.iconAgentId);
                         const override = defaultPermissionModesByTargetKey[entry.targetKey] as PermissionMode | null | undefined;
                         const accountTargetRaw = (sessionDefaultPermissionModeByTargetKey as any)?.[entry.targetKey] as PermissionMode | undefined;
                         const accountDefault = normalizePermissionModeForAgentType(
@@ -976,112 +672,6 @@ export function ProfileEditForm({
                         );
                     })}
             </ItemGroup>
-
-            {directSessionsEnabled && supportedDirectBackendEntries.filter((entry) => compatibilityByTargetKeyState[entry.targetKey] === true).length > 0 ? (
-                <ItemGroup
-                    title={t('profiles.defaultStorage.title')}
-                    footer={t('profiles.defaultStorage.footer')}
-                >
-                    {supportedDirectBackendEntries
-                        .filter((entry) => compatibilityByTargetKeyState[entry.targetKey] === true)
-                        .map((entry, index, items) => {
-                            const core = getAgentCore(entry.iconAgentId);
-                            const override = defaultTranscriptStorageModesByTargetKey[entry.targetKey] as SessionTranscriptStorageMode | null | undefined;
-                            const accountDefault = accountTranscriptStorageDefaults.byTargetKey[entry.targetKey]
-                                ?? accountTranscriptStorageDefaults.globalDefault;
-                            const effectiveMode = override ?? accountDefault;
-                            const showDivider = index < items.length - 1;
-
-                            return (
-                                <DropdownMenu
-                                    key={`storage-${entry.targetKey}`}
-                                    open={openStorageProvider === entry.targetKey}
-                                    onOpenChange={(next) => setOpenStorageProvider(next ? entry.targetKey : null)}
-                                    popoverBoundaryRef={popoverBoundaryRef}
-                                    variant="selectable"
-                                    search={false}
-                                    showCategoryTitles={false}
-                                    matchTriggerWidth={true}
-                                    connectToTrigger={true}
-                                rowKind="item"
-                                selectedId={override ?? '__account__'}
-                                trigger={({ open, toggle }) => (
-                                    <Item
-                                        selected={false}
-                                        title={entry.title}
-                                        subtitle={override
-                                            ? t(`sessionsList.storage${override === 'direct' ? 'Direct' : 'Persisted'}Tab`)
-                                            : t('profiles.defaultStorage.accountDefaultSubtitle', {
-                                                    label: t(`sessionsList.storage${accountDefault === 'direct' ? 'Direct' : 'Persisted'}Tab`),
-                                                })
-                                            }
-                                            icon={<AgentIcon agentId={entry.iconAgentId} size={29} color={theme.colors.text.secondary} />}
-                                            rightElement={(
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                                    <Icon
-                                                        name={effectiveMode === 'direct' ? 'radio' : 'floppy-disk'}
-                                                        size={20}
-                                                        color={theme.colors.text.secondary}
-                                                    />
-                                                    <Icon
-                                                        name={open ? 'caret-up' : 'caret-down'}
-                                                        size={20}
-                                                        color={theme.colors.text.secondary}
-                                                    />
-                                                </View>
-                                            )}
-                                            showChevron={false}
-                                            onPress={toggle}
-                                            showDivider={showDivider}
-                                        />
-                                    )}
-                                    items={[
-                                        {
-                                            id: '__account__',
-                                            title: t('profiles.defaultStorage.useAccountDefault'),
-                                            subtitle: t('profiles.defaultStorage.currently', {
-                                                label: t(`sessionsList.storage${accountDefault === 'direct' ? 'Direct' : 'Persisted'}Tab`),
-                                            }),
-                                            icon: (
-                                                <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                                    <Icon name="sliders-horizontal" size={20} color={theme.colors.text.secondary} />
-                                                </View>
-                                            ),
-                                        },
-                                        {
-                                            id: 'persisted',
-                                            title: t('sessionsList.storagePersistedTab'),
-                                            subtitle: t('settingsSession.defaultStorage.persistedSubtitle'),
-                                            icon: (
-                                                <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                                    <Icon name="floppy-disk" size={20} color={theme.colors.text.secondary} />
-                                                </View>
-                                            ),
-                                        },
-                                        {
-                                            id: 'direct',
-                                            title: t('sessionsList.storageDirectTab'),
-                                            subtitle: t('settingsSession.defaultStorage.directSubtitle'),
-                                            icon: (
-                                                <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                                    <Icon name="radio" size={20} color={theme.colors.text.secondary} />
-                                                </View>
-                                            ),
-                                        },
-                                    ]}
-                                    onSelect={(id) => {
-                                        if (id === '__account__') {
-                                            setDefaultTranscriptStorageModeForTarget(entry.targetKey, null);
-                                        } else {
-                                            setDefaultTranscriptStorageModeForTarget(entry.targetKey, id as SessionTranscriptStorageMode);
-                                        }
-                                        setOpenStorageProvider(null);
-                                    }}
-                                />
-                            );
-                        })}
-                </ItemGroup>
-            ) : null}
 
             {!routeMachine && (
                 <ItemGroup title={t('profiles.previewMachine.title')}>
@@ -1196,12 +786,6 @@ const stylesheet = StyleSheet.create((theme) => ({
         fontSize: 13,
         color: theme.colors.text.secondary,
         marginBottom: 4,
-    },
-    aiBackendStatus: {
-        ...Typography.default('regular'),
-        fontSize: Platform.select({ ios: 15, default: 14 }),
-        lineHeight: 20,
-        letterSpacing: Platform.select({ ios: -0.24, default: 0.1 }),
     },
     textInput: {
         ...Typography.default('regular'),

@@ -134,7 +134,7 @@ async function ensureSharedDepsBuiltOnce(projectRoot: string): Promise<void> {
   })
 }
 
-async function ensureDistBuiltOnce(projectRoot: string): Promise<void> {
+export async function ensureDistBuiltOnce(projectRoot: string): Promise<void> {
   const distEntrypoint = resolveDistEntrypointPath(projectRoot)
   await ensureBuildArtifactsReadyOnce({
     lockPath: resolveBuildLockPath(projectRoot),

@@ -1,29 +1,3 @@
-/** Common fields shared by all elicitation requests */
-interface CodexElicitationBase {
-    message: string;
-    codex_elicitation: 'exec-approval' | 'patch-approval';
-    codex_mcp_tool_call_id: string;
-    codex_event_id: string;
-    codex_call_id: string;
-}
-
-/** Exec approval request params (command execution) */
-interface ExecApprovalParams extends CodexElicitationBase {
-    codex_elicitation: 'exec-approval';
-    codex_command: string[];
-    codex_cwd: string;
-    codex_parsed_cmd?: Array<{ cmd: string; args?: string[] }>;
-}
-
-/** Patch approval request params (code changes) */
-interface PatchApprovalParams extends CodexElicitationBase {
-    codex_elicitation: 'patch-approval';
-    codex_reason?: string;
-    codex_grant_root?: string;
-    codex_changes: Record<string, unknown>;
-}
-
-export type CodexElicitationParams = ExecApprovalParams | PatchApprovalParams;
 export type ElicitationAction = 'accept' | 'decline' | 'cancel';
 
 export type ExecpolicyAmendmentDecision = {

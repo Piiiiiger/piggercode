@@ -51,13 +51,13 @@ describe('machine terminal ops (server-scoped routing)', () => {
         }));
     });
 
-    it('routes terminal restart with an initial command through server-scoped machine rpc', async () => {
+    it('routes terminal restart through server-scoped machine rpc', async () => {
         machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, terminalId: 't2', reused: false });
         const { machineTerminalRestart } = await import('./machineTerminal');
 
         const res = await machineTerminalRestart(
             'machine-1',
-            { terminalKey: 'provider-login:codex', cwd: '/tmp', cols: 100, rows: 30, initialCommand: 'codex login' },
+            { terminalKey: 'session:s1', cwd: '/tmp', cols: 100, rows: 30 },
             { serverId: 'server-a' },
         );
 
@@ -67,11 +67,10 @@ describe('machine terminal ops (server-scoped routing)', () => {
             serverId: 'server-a',
             method: RPC_METHODS.DAEMON_TERMINAL_RESTART,
             payload: expect.objectContaining({
-                terminalKey: 'provider-login:codex',
+                terminalKey: 'session:s1',
                 cwd: '/tmp',
                 cols: 100,
                 rows: 30,
-                initialCommand: 'codex login',
             }),
         }));
     });
@@ -94,7 +93,7 @@ describe('machine terminal ops (server-scoped routing)', () => {
         await expect(machineTerminalRepaint('machine-1', { terminalId: 't1' })).rejects.toThrow('daemon.terminal.repaint');
     });
 
-    it('applies bounded default RPC timeouts to ensure, restart, repaint, and close unless overridden', async () => {
+    it('applies bounded default RPC timeouts to ensure, restart and repaint unless overridden', async () => {
         const mod = await import('./machineTerminal') as Record<string, any>;
         expect(mod.DEFAULT_MACHINE_TERMINAL_CONTROL_TIMEOUT_MS).toBe(12_000);
         expect(mod.DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS).toBe(8_000);
@@ -122,12 +121,6 @@ describe('machine terminal ops (server-scoped routing)', () => {
 
         machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, cursor: 10 });
         await mod.machineTerminalRepaint('machine-1', { terminalId: 't1' });
-        expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
-            timeoutMs: 8_000,
-        }));
-
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true });
-        await mod.machineTerminalClose('machine-1', { terminalId: 't1' });
         expect(machineRpcWithServerScopeMock).toHaveBeenLastCalledWith(expect.objectContaining({
             timeoutMs: 8_000,
         }));

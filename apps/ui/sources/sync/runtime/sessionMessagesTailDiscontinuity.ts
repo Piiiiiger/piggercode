@@ -40,11 +40,6 @@ export type OpaqueSessionMessagesTailDiscontinuity = Readonly<{
 
 export type SessionMessagesTailDiscontinuity = SequenceSessionMessagesTailDiscontinuity | OpaqueSessionMessagesTailDiscontinuity;
 
-/** Display-only projection of the same gap; cursors remain owned by Sync. */
-export type SessionMessagesTailBoundary =
-    | Readonly<{ kind: 'seq'; seq: number }>
-    | Readonly<{ kind: 'messageIds'; messageIds: readonly string[] }>;
-
 function normalizeSeq(value: unknown): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
     return Math.trunc(value);
@@ -68,27 +63,6 @@ export function openTailDiscontinuityFromSnapshot(params: Readonly<{
         prefixMaxSeq: params.prev ? params.prev.prefixMaxSeq : prefixMaxSeq,
         walkCursor: snapshotMinSeq,
     };
-}
-
-export function applyTailDiscontinuityOlderPage(params: Readonly<{
-    prev: SequenceSessionMessagesTailDiscontinuity;
-    pageMinSeq: number | null;
-    nextBeforeSeq: number | null;
-}>): SequenceSessionMessagesTailDiscontinuity | null {
-    const pageMinSeq = normalizeSeq(params.pageMinSeq);
-    const nextBeforeSeq = normalizeSeq(params.nextBeforeSeq);
-    // Empty terminal page: nothing exists below the walk cursor any more (server-side
-    // truncation or purge). The hole cannot be filled, so close the NETWORK walk. The
-    // caller intentionally retains the canonical discontinuity record and its last
-    // contiguous display floor; network exhaustion is not evidence that a stale
-    // materialized prefix became contiguous.
-    if (pageMinSeq == null && nextBeforeSeq == null) return null;
-
-    const candidate = Math.min(pageMinSeq ?? Number.POSITIVE_INFINITY, nextBeforeSeq ?? Number.POSITIVE_INFINITY);
-    const walkCursor = Math.min(params.prev.walkCursor, candidate);
-    if (walkCursor <= params.prev.prefixMaxSeq + 1) return null;
-    if (walkCursor === params.prev.walkCursor) return params.prev;
-    return { kind: 'seq', prefixMaxSeq: params.prev.prefixMaxSeq, walkCursor };
 }
 
 function intersects(left: readonly string[], right: readonly string[]): boolean {
@@ -123,22 +97,6 @@ export function openTailDiscontinuityFromOpaqueSnapshot(params: Readonly<{
         // A rewritten tool result can update a prefix row without bridging the source hole.
         boundaryMessageIds: islandBoundaryIds(prefixMaterializedMessageIds, params.snapshotMaterializedMessageIds),
     };
-}
-
-export function applyTailDiscontinuityOpaqueOlderPage(params: Readonly<{
-    prev: OpaqueSessionMessagesTailDiscontinuity;
-    pageMessageIds: readonly string[];
-    pageMaterializedMessageIds: readonly string[];
-    nextCursor: string | null;
-}>): OpaqueSessionMessagesTailDiscontinuity | null {
-    if (intersects(params.prev.prefixMessageIds, params.pageMessageIds)) return null;
-    if (params.nextCursor === params.prev.walkCursor) return params.prev;
-    const candidates = islandBoundaryIds(params.prev.prefixMaterializedMessageIds, params.pageMaterializedMessageIds);
-    const unchangedBoundary = candidates.length === 0 || (candidates.length === params.prev.boundaryMessageIds.length
-        && candidates.every((id, index) => id === params.prev.boundaryMessageIds[index]));
-    const boundaryMessageIds = unchangedBoundary ? params.prev.boundaryMessageIds : candidates;
-    // Terminal exhaustion stops the existing network pager, but leaves the display gap truthful.
-    return { ...params.prev, walkCursor: params.nextCursor, boundaryMessageIds };
 }
 
 /** Accepted forward rows can make an invisible island visible, but cannot bridge its source hole. */

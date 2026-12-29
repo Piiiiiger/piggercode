@@ -1,6 +1,5 @@
 import {
   SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
-  SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID,
   SessionUsageLimitRecoveryV1Schema,
   type ConnectedServiceQuotaRecoveryCreditsV1,
   type SessionUsageLimitRecoveryAuthSelectionV1,
@@ -18,7 +17,6 @@ import { DurableBackoffRecoveryScheduler } from '../recoveryScheduler/DurableBac
 import type { DurableRecoveryGateResult } from '../recoveryScheduler/DurableBackoffRecoveryScheduler';
 import {
   hasSameUsageLimitRecoveryIdentity,
-  mergeUsageLimitRecoveryIntent,
   mergeUsageLimitRecoveryRearm,
   mergeUsageLimitRecoverySchedule,
 } from '@/session/usageLimitRecoveryControls/mergeUsageLimitRecoveryIntent';
@@ -27,7 +25,6 @@ import {
   type ProviderOutcomeProofKind,
 } from '../recovery/providerOutcomeProof';
 
-export const RUNTIME_USAGE_LIMIT_RECOVERY_FIELD = SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID;
 export const METADATA_SESSION_USAGE_LIMIT_RECOVERY_V1_KEY = SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY;
 
 export type UsageLimitRecoveryIntent = SessionUsageLimitRecoveryV1;

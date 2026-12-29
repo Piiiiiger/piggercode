@@ -22,7 +22,6 @@ export function prepareClaudeSubprocessEnv(params: Readonly<{
   if (typeof params.envOverlay?.CLAUDE_CODE_ENTRYPOINT === 'string') {
     env.CLAUDE_CODE_ENTRYPOINT = params.envOverlay.CLAUDE_CODE_ENTRYPOINT;
   }
-  delete env[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
   return isolateClaudeRuntimeAuthEnv(env);
 }
 
@@ -58,6 +57,7 @@ export function buildClaudeSubprocessEnv(params?: Readonly<{
     'HAPPY_E2E_FAKE_CLAUDE_SESSION_ID',
     PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
     PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
+    PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR,
   ]);
 
   if (process.platform === 'win32') {
@@ -93,7 +93,6 @@ export function buildClaudeSubprocessEnv(params?: Readonly<{
     }
   }
 
-  delete out[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
   const env = prepareClaudeSubprocessEnv({
     baseEnv: out,
     envOverlay: {

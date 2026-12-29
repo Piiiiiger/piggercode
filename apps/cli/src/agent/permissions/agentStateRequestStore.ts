@@ -94,12 +94,6 @@ export class AgentStateRequestStore {
             typeof params.getAccountSettingsSecretsReadKeys === 'function' ? params.getAccountSettingsSecretsReadKeys : (() => []);
     }
 
-    updateSession(session: SessionLike): void {
-        this.session = session;
-        this.permissionRequestPushNotifier?.dispose();
-        this.permissionRequestPushNotifier = null;
-    }
-
     hasOutstandingRequest(requestId: string): boolean {
         return this.readOutstandingRequest(requestId) !== null;
     }

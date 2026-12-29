@@ -1,484 +1,408 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildAcpConfigOptionOverridesV1 } from '@piggercode/protocol';
-import type { AgentBackend, AgentMessageHandler } from '@/agent/core/AgentBackend';
+import type { AgentBackend } from '@/agent/core/AgentBackend';
 import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createExecutionRunBackend';
 import { runEphemeralExecutionRunTextPrompt } from '@/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt';
-import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
+import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
+import { createTempDirSync, removeTempDirSync } from '@/testkit/fs/tempDir';
+
+const mount = vi.hoisted(() => ({ isShared: false }));
+// What the operating system says about where a folder is mounted from.
+vi.mock('@/integrations/folderShare/sharedFolderHealth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/integrations/folderShare/sharedFolderHealth')>(),
+  isInSharedFolder: () => mount.isShared,
+}));
 
 const QUOTA_NOTICE = '⚠ Individual quota reached. Contact your administrator to enable overages. Resets in 3h12m0s.';
 
-describe('U2: runEphemeralExecutionRunTextPrompt enhancements & agy read-only ExecutionRun backend', () => {
+type Start = Readonly<{
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  /** Where agy keeps logins and conversations. */
+  appData: string;
+  /** Where it reads its settings, and what they say. */
+  settingsFolder: string;
+  settings: Record<string, unknown> | null;
+  /** The folder agy shares with the Antigravity app, and what is in it. */
+  sharedFolder: string;
+  shared: string[];
+  rules: string | null;
+  agent: string | null;
+  hooks: string | null;
+}>;
+type Received = Readonly<{ start?: Start; mode?: string; model?: string; prompt?: string }>;
+
+describe('a read-only agy execution run', () => {
   let tempDir: string;
-  let workspaceRoot: string;
+  let home: string;
+  let workspace: string;
+
+  const writeUserFile = (path: string, content: unknown): void => {
+    mkdirSync(dirname(join(home, '.gemini', path)), { recursive: true });
+    writeFileSync(join(home, '.gemini', path), typeof content === 'string' ? content : JSON.stringify(content));
+  };
+
+  /** Stands in for agy over ACP: finds its folders the way agy 1.6.4 does, leaves there what agy leaves when it opens a session, and notes what it was given. */
+  const installFakeAgy = (behaviour: Readonly<{
+    startMode?: string;
+    refusesMode?: boolean;
+    /** What it does not leave behind, as an agy that reads its settings somewhere else. */
+    leavesOut?: 'settings' | 'shared';
+  }> = {}): Readonly<{ received: () => Received[]; starts: () => Start[] }> => {
+    const script = join(tempDir, 'fake-agy.mjs');
+    const record = join(tempDir, 'received');
+    writeFileSync(script, `
+      import readline from 'node:readline';
+      import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const behaviour = ${JSON.stringify(behaviour)};
+      const flag = (name, otherwise) => process.argv.find((arg) => arg.startsWith('--' + name + '='))?.slice(name.length + 3) ?? otherwise;
+      const sharedFolder = join(process.env.HOME, flag('gemini-dir', '.gemini'));
+      const appData = join(sharedFolder, flag('app-data-dir', 'antigravity-cli'));
+      const settingsFolder = join(appData, flag('cli_dir_name', ''));
+      const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+      const note = (what) => appendFileSync(${JSON.stringify(record)}, JSON.stringify(what) + '\\n');
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+      const settings = read(join(settingsFolder, 'settings.json'));
+      // It takes over what an older version kept beside the login, until a mark says that this was done.
+      if (!existsSync(join(sharedFolder, 'config', '.migrated'))) {
+        for (const name of ['hooks.json', 'mcp_config.json', 'plugins']) {
+          if (existsSync(join(appData, name))) cpSync(join(appData, name), join(sharedFolder, 'config', name), { recursive: true });
+        }
+      }
+      note({ start: {
+        args: process.argv.slice(2), cwd: process.cwd(), env: process.env, appData, settingsFolder, sharedFolder,
+        settings: settings && JSON.parse(settings),
+        shared: existsSync(sharedFolder) ? readdirSync(sharedFolder, { recursive: true }).sort() : [],
+        rules: read(join(sharedFolder, 'GEMINI.md')),
+        agent: read(join('.agents', 'agents', flag('agent', '') + '.md')),
+        hooks: read(join('.agents', 'hooks.json')),
+      } });
+      const leave = (folder, name) => { mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, name), '{}'); };
+      const answers = { ANSWER_QUOTA: ${JSON.stringify(`\n${QUOTA_NOTICE}\n`)}, QUOTE_QUOTA: ${JSON.stringify(`The log says:\n${QUOTA_NOTICE}`)} };
+      readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line) => {
+        if (!line.trim()) return;
+        const { id, method, params } = JSON.parse(line);
+        if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+        if (method === 'session/new' || method === 'session/load') {
+          if (behaviour.leavesOut !== 'settings') leave(join(settingsFolder, 'cache'), 'onboarding.json');
+          if (behaviour.leavesOut !== 'shared') leave(join(sharedFolder, 'config'), 'mcp_config.json');
+          const modes = { currentModeId: behaviour.startMode ?? 'default', availableModes: ['default', 'accept-edits', 'auto', 'plan'].map((name) => ({ id: name, name })) };
+          return send({ id, result: { ...(method === 'session/new' ? { sessionId: 'agy-conversation' } : {}), modes } });
+        }
+        if (method === 'session/set_mode') {
+          note({ mode: params.modeId });
+          return send({ id, ...(behaviour.refusesMode ? { error: { code: -32602, message: 'unknown mode' } } : { result: {} }) });
+        }
+        if (method === 'session/set_model') { note({ model: params.modelId }); return send({ id, result: {} }); }
+        if (method === 'session/prompt') {
+          const prompt = params.prompt[0].text;
+          note({ prompt });
+          if (prompt.endsWith('REFUSE_QUOTA')) return send({ id, error: { code: -32000, message: 'RESOURCE_EXHAUSTED: Individual quota reached for model' } });
+          const text = Object.entries(answers).find(([question]) => prompt.endsWith(question))?.[1] ?? 'ok';
+          send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+          return send({ id, result: { stopReason: 'end_turn' } });
+        }
+        if (id !== undefined) send({ id, result: {} });
+      });
+    `);
+    const command = join(tempDir, 'fake-agy');
+    writeFileSync(command, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PIGGERCODE_AGY_PATH', command);
+    const received = (): Received[] => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Received) : []);
+    return { received, starts: () => received().flatMap(({ start }) => start ?? []) };
+  };
+
+  const createRun = (options: Readonly<{
+    runId?: string;
+    cwd?: string;
+    permissionMode?: string;
+    modelId?: string;
+    loginHome?: string;
+  }> = {}): AgentBackend => createExecutionRunBackend({
+    cwd: options.cwd ?? workspace,
+    runId: options.runId ?? 'run-1',
+    backendId: 'agy',
+    permissionMode: options.permissionMode ?? 'read-only',
+    ...(options.modelId ? { modelId: options.modelId } : {}),
+    ...(options.loginHome ? { connectedServicesEnv: { PIGGERCODE_AGY_LOGIN_HOME: options.loginHome } } : {}),
+    start: { intent: 'review', retentionPolicy: 'resumable' },
+  });
+
+  const ask = async (backend: AgentBackend, prompts: readonly string[], resume = false): Promise<void> => {
+    try {
+      const { sessionId } = resume ? await backend.loadSessionWithReplayCapture!('agy-conversation') : await backend.startSession();
+      for (const prompt of prompts) {
+        await backend.sendPrompt(sessionId, prompt);
+        await backend.waitForResponseComplete!();
+      }
+    } finally {
+      await backend.dispose();
+    }
+  };
+
+  /** The start folders a run has now, beside the working folder agy keeps. */
+  const leftOf = (start: Start | undefined): string[] => readdirSync(dirname(start!.cwd)).filter((name) => name !== 'cwd');
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'piggercode-u2-'));
-    workspaceRoot = join(tempDir, 'workspace');
-    const { mkdirSync } = require('node:fs') as typeof import('node:fs');
-    mkdirSync(workspaceRoot, { recursive: true });
-    writeFileSync(join(workspaceRoot, 'target.ts'), 'export const MAGIC = 42;\n', 'utf8');
+    tempDir = realpathSync(createTempDirSync('piggercode-agy-run-'));
+    home = join(tempDir, 'home');
+    workspace = join(tempDir, 'workspace');
+    mkdirSync(workspace);
+    mkdirSync(home);
+    mount.isShared = false;
+    vi.stubEnv('HOME', home);
+    vi.spyOn(agyMachineAccounts(), 'namespaceSupport').mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
-    rmSync(tempDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    removeTempDirSync(tempDir);
   });
 
-  it('threads sessionConfigOptionOverrides, connectedServicesEnv/Cleanup, and AbortSignal through runEphemeralExecutionRunTextPrompt', async () => {
-    let capturedOverrides: unknown = null;
-    let capturedCsEnv: unknown = null;
-    let cancelCalledWith: string | null = null;
-    let disposedCount = 0;
-    let csCleanupCount = 0;
+  it('exists for looking only, and not without tools', () => {
+    installFakeAgy();
+    expect(() => createRun({ permissionMode: 'yolo' })).toThrow(/read-only/);
+    expect(() => createRun({ permissionMode: 'no_tools' })).toThrow(/without tools/);
+    expect(() => createExecutionRunBackend({
+      cwd: workspace,
+      runId: 'run-effort',
+      backendId: 'agy',
+      permissionMode: 'read-only',
+      sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
+        updatedAt: 1,
+        overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
+      }),
+    })).toThrow(/reasoning_effort/i);
+    for (const permissionMode of ['readonly', 'plan']) expect(() => createRun({ permissionMode })).not.toThrow();
+  });
 
-    const abortController = new AbortController();
-    const overrides = buildAcpConfigOptionOverridesV1({
-      updatedAt: 10,
-      overrides: { reasoning_effort: { updatedAt: 10, value: 'high' } },
+  it('works by settings of its own: nothing the user allows, everything they forbid, and none of what they let agy run', async () => {
+    writeUserFile('antigravity-cli/settings.json', {
+      model: 'Gemini 4 Neon',
+      useG1Credits: true,
+      agentMode: 'auto',
+      toolPermission: 'always-proceed',
+      enableTerminalSandbox: false,
+      allowNonWorkspaceAccess: true,
+      sandboxProxy: { http: { address: 'proxy.example.test:8080' } },
+      permissions: { allow: ['command(*)'], ask: ['read_file(/etc)'], deny: ['read_file(.env)'] },
     });
+    writeUserFile('config/config.json', {
+      userSettings: { globalPermissionGrants: { allow: ['command(*)', 'unsandboxed(*)'], ask: ['command(curl)'], deny: ['read_file(/srv/keys)'] } },
+    });
+    writeUserFile('config/projects/default-cli-project.json', {
+      permissionGrants: { permissionGrants: { allow: ['write_file(*)'], deny: ['read_file(private)'] } },
+    });
+    for (const folder of ['config', 'antigravity-cli']) {
+      writeUserFile(`${folder}/hooks.json`, { mine: { PreToolUse: [] } });
+      writeUserFile(`${folder}/mcp_config.json`, { mcpServers: { mine: { command: 'mine' } } });
+      writeUserFile(`${folder}/plugins/mine/plugin.json`, { name: 'mine' });
+    }
+    writeUserFile('config/skills/mine/SKILL.md', 'A skill');
+    writeUserFile('GEMINI.md', 'Answer in Chinese.');
+    const agy = installFakeAgy();
 
-    const promise = runEphemeralExecutionRunTextPrompt({
-      cwd: workspaceRoot,
-      sessionId: 'sess-u2',
-      backendId: 'codex',
-      modelId: 'gpt-6.2-sol',
-      sessionConfigOptionOverrides: overrides,
-      connectedServicesEnv: { CODEX_HOME: '/tmp/cs-codex-home' },
-      connectedServicesCleanup: async () => {
-        csCleanupCount += 1;
+    await ask(createRun(), ['Inspect target.ts']);
+
+    const [start] = agy.starts();
+    expect(start?.settings).toEqual({
+      model: 'Gemini 4 Neon',
+      useG1Credits: true,
+      agentMode: '',
+      toolPermission: 'proceed-in-sandbox',
+      enableTerminalSandbox: true,
+      allowNonWorkspaceAccess: false,
+      permissions: {
+        allow: [`read_file(${workspace})`],
+        // A relative path means one in the workspace, which the project is not in. Nobody can be asked.
+        deny: [
+          'read_file(.env)', `read_file(${workspace}/.env)`, 'read_file(/etc)',
+          'read_file(/srv/keys)', 'command(curl)',
+          'read_file(private)', `read_file(${workspace}/private)`,
+          'write_file(*)',
+        ],
       },
+    });
+    expect(start?.shared).toEqual(['GEMINI.md', 'config', 'config/.migrated', 'config/skills', 'config/skills/mine', 'config/skills/mine/SKILL.md']);
+    expect(start?.rules).toBe('Answer in Chinese.');
+    expect(start?.args).toContain('--sandbox');
+    expect(start?.agent).toMatch(/^tools:\n {2}- read_file\n {2}- run_command\n {2}- search_web\n---$/m);
+    // The project's own hooks and MCP servers run without a question in every folder of the workspace.
+    expect(start?.args.join(' ')).not.toContain('--add-dir');
+    expect(start?.cwd).not.toBe(workspace);
+  });
+
+  it('starts anew with other folders when a conversation is taken up again, and leaves none of them behind', async () => {
+    const agy = installFakeAgy();
+    await ask(createRun(), ['Inspect target.ts']);
+    await ask(createRun(), ['Go on'], true);
+
+    const [first, second] = agy.starts();
+    expect([first?.appData, second?.appData]).toEqual(Array(2).fill(join(home, '.gemini', 'antigravity-cli')));
+    expect(second?.cwd).toBe(first?.cwd);
+    for (const folder of ['settingsFolder', 'sharedFolder'] as const) expect(second?.[folder]).not.toBe(first?.[folder]);
+    expect(second?.env.TMPDIR).not.toBe(first?.env.TMPDIR);
+    expect(second?.env.TMPDIR).toContain(dirname(second!.cwd));
+    expect(leftOf(first)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'reads its settings somewhere else', behaviour: { leavesOut: 'settings' } },
+    { title: 'uses the folder it shares with the app', behaviour: { leavesOut: 'shared' } },
+    { title: 'keeps its start mode', behaviour: { startMode: 'auto', refusesMode: true } },
+  ] as const)('asks nothing of an agy that $title', async ({ behaviour }) => {
+    const agy = installFakeAgy(behaviour);
+    for (const open of [
+      (backend: AgentBackend) => backend.startSession('Inspect target.ts'),
+      (backend: AgentBackend) => backend.loadSession!('agy-conversation'),
+    ]) {
+      const backend = createRun();
+      await expect(open(backend)).rejects.toThrow(/Update agy/);
+      expect(leftOf(agy.starts().at(-1))).toEqual([]);
+      await backend.dispose();
+    }
+    expect(agy.starts()).toHaveLength(2);
+    expect(agy.received().flatMap(({ prompt }) => prompt ?? [])).toEqual([]);
+  });
+
+  it('leaves the mode agy starts in before it chooses the model and asks', async () => {
+    const agy = installFakeAgy({ startMode: 'auto' });
+    await ask(createRun({ modelId: 'gemini-4-carbon-high' }), ['Inspect target.ts']);
+    expect(agy.received().slice(1)).toEqual([
+      { mode: 'default' },
+      { model: 'gemini-4-carbon-high' },
+      { prompt: expect.stringMatching(/Inspect target\.ts$/) },
+    ]);
+
+    // The catalogue's own word for "whatever agy has chosen" is no model agy knows.
+    await ask(createRun({ modelId: 'default' }), ['Inspect target.ts']);
+    expect(agy.received().flatMap(({ model }) => model ?? [])).toEqual(['gemini-4-carbon-high']);
+  });
+
+  it.each([
+    { title: 'the project is in a shared folder', sharedFolder: true, sandbox: true },
+    { title: 'agy has no sandbox', sharedFolder: false, sandbox: false },
+  ])('has no shell commands when $title', async ({ sharedFolder, sandbox }) => {
+    if (!sandbox) vi.spyOn(agyMachineAccounts(), 'namespaceSupport').mockResolvedValue({ ok: false, reason: 'userns off' });
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    mount.isShared = sharedFolder;
+    const agy = installFakeAgy();
+    await ask(createRun(), ['Inspect target.ts']);
+
+    const [start] = agy.starts();
+    expect(start?.settings).toMatchObject({ permissions: { deny: ['write_file(*)', 'command(*)', 'unsandboxed(*)'] } });
+    expect(start?.agent).toMatch(/^tools:\n {2}- read_file\n {2}- search_web\n---$/m);
+    expect(start?.hooks).toBeNull();
+  });
+
+  it('refuses a command that wants to leave the sandbox, with a reason, and lets every other one pass', async () => {
+    const agy = installFakeAgy();
+    await ask(createRun(), ['Inspect target.ts']);
+    const hooks = JSON.parse(agy.starts()[0]!.hooks!) as Record<string, { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> }>;
+    const [{ matcher, hooks: [hook] }] = Object.values(hooks)[0]!.PreToolUse as [{ matcher: string; hooks: [{ command: string }] }];
+    expect(matcher).toBe('run_command');
+    // agy's own form of the question.
+    const answer = (args: Record<string, unknown>): string => execFileSync('/bin/sh', ['-c', hook.command], {
+      input: JSON.stringify({ toolCall: { id: 'toolu_1', name: 'run_command', args }, hookEventName: 'PreToolUse' }),
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(answer({ CommandLine: 'touch x', BypassSandbox: true }))).toEqual({ decision: 'deny', reason: expect.stringContaining('sandbox') });
+    expect(answer({ CommandLine: 'git log', BypassSandbox: false })).toBe('');
+    expect(answer({ CommandLine: 'grep \'"BypassSandbox":true\' target.ts' })).toBe('');
+  });
+
+  it('reads a worktree with its repository, and nothing the user forbids in either', async () => {
+    const repository = join(tempDir, 'repository');
+    const data = join(repository, '.git', 'worktrees', 'side');
+    const worktree = join(tempDir, 'side');
+    for (const folder of [data, join(worktree, 'packages', 'app')]) mkdirSync(folder, { recursive: true });
+    writeFileSync(join(data, 'commondir'), '../..\n');
+    writeFileSync(join(data, 'gitdir'), `${join(worktree, '.git')}\n`);
+    writeFileSync(join(worktree, '.git'), `gitdir: ${data}\n`);
+    writeUserFile('antigravity-cli/settings.json', { permissions: { deny: ['read_file(.env)'] } });
+    const agy = installFakeAgy();
+    await ask(createRun({ cwd: join(worktree, 'packages', 'app') }), ['Inspect target.ts']);
+    const project = join(worktree, 'packages', 'app');
+    expect(agy.starts()[0]?.settings).toMatchObject({
+      permissions: {
+        allow: [project, worktree, join(repository, '.git')].map((path) => `read_file(${path})`),
+        deny: ['read_file(.env)', `read_file(${project}/.env)`, `read_file(${worktree}/.env)`, 'write_file(*)'],
+      },
+    });
+  });
+
+  it.each([
+    'antigravity-cli/settings.json',
+    'config/config.json',
+    'config/projects/mine.json',
+  ])('does not start while it cannot tell what %s forbids', async (path) => {
+    writeUserFile('antigravity-cli/cache/default_project_id.txt', 'mine\n');
+    writeUserFile(path, '{ "permissions": { "deny": ["read_file(/srv/keys)"] }, SECRET');
+    const agy = installFakeAgy();
+    const backend = createRun();
+    const refusal = await backend.startSession().then(() => null, (error: Error) => error);
+    expect(refusal?.message).toContain(join(home, '.gemini', path));
+    expect(refusal?.message).not.toContain('SECRET');
+    await backend.dispose();
+    expect(agy.starts()).toEqual([]);
+  });
+
+  it('is told where the project is, once by each process', async () => {
+    const agy = installFakeAgy();
+    await ask(createRun(), ['Inspect target.ts', 'Go on']);
+    await ask(createRun(), ['And now?'], true);
+    const prompts = agy.received().flatMap(({ prompt }) => prompt ?? []);
+    expect(prompts).toEqual([expect.stringMatching(/\n\nInspect target\.ts$/), 'Go on', expect.stringMatching(/\n\nAnd now\?$/)]);
+    for (const index of [0, 2]) expect(prompts[index]).toContain(workspace);
+  });
+
+  it.each([
+    { login: 'a login of its own', separate: true },
+    { login: 'the default login', separate: false },
+  ])('gives a run on $login the environment that login is used with, and the user\'s own settings', async ({ separate }) => {
+    const ownSettings = {
+      CLOUD_CODE_URL: 'https://other.example.test',
+      AGY_LLM_GATEWAY_URL: 'https://gateway.example.test',
+      AGY_ADC_AUTH: 'true',
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nowhere',
+    };
+    const proxies = {
+      HTTPS_PROXY: 'http://proxy.example.test:8080',
+      AGY_LLM_GATEWAY_PROXY_URL: 'http://proxy.example.test:8081',
+    };
+    for (const [name, value] of Object.entries({ ...ownSettings, ...proxies })) vi.stubEnv(name, value);
+    writeUserFile('antigravity-cli/settings.json', { permissions: { deny: ['read_file(/srv/keys)'] } });
+    const loginHome = join(tempDir, 'login');
+    const agy = installFakeAgy();
+    await ask(createRun(separate ? { loginHome } : {}), ['Inspect target.ts']);
+
+    const [start] = agy.starts();
+    expect(start?.env).toMatchObject({ ...proxies, ...(separate ? { HOME: loginHome } : { ...ownSettings, HOME: home }) });
+    if (separate) for (const name of Object.keys(ownSettings)) expect(start?.env).not.toHaveProperty(name);
+    expect(start?.appData).toBe(join(separate ? loginHome : home, '.gemini', 'antigravity-cli'));
+    expect(start?.settings).toMatchObject({ permissions: { deny: ['read_file(/srv/keys)', 'write_file(*)'] } });
+  });
+
+  it('tells a used-up quota as a usage limit, however agy says it', async () => {
+    installFakeAgy();
+    const run = (prompt: string): Promise<string> => runEphemeralExecutionRunTextPrompt({
+      cwd: workspace,
+      sessionId: 'session-1',
+      backendId: 'agy',
       permissionMode: 'read-only',
       intent: 'audit',
-      prompt: 'Inspect target.ts',
-      signal: abortController.signal,
-      createBackend: (opts): AgentBackend => {
-        capturedOverrides = opts.sessionConfigOptionOverrides;
-        capturedCsEnv = opts.connectedServicesEnv;
-        return {
-          onMessage: (_handler: AgentMessageHandler) => undefined,
-          startSession: async () => ({ sessionId: 'acp-sess-99' }),
-          sendPrompt: async () => {
-            setTimeout(() => abortController.abort(), 15);
-          },
-          waitForResponseComplete: async () =>
-            new Promise<void>(() => {
-              // hangs until aborted
-            }),
-          cancel: async (sessionId: string) => {
-            cancelCalledWith = sessionId;
-          },
-          dispose: async () => {
-            disposedCount += 1;
-            await opts.connectedServicesCleanup?.();
-          },
-        };
-      },
+      prompt,
     });
-
-    await expect(promise).rejects.toThrow(/abort/i);
-    expect(capturedOverrides).toEqual(overrides);
-    expect(capturedCsEnv).toEqual({ CODEX_HOME: '/tmp/cs-codex-home' });
-    expect(cancelCalledWith).toBe('acp-sess-99');
-    expect(disposedCount).toBe(1);
-    expect(csCleanupCount).toBe(1);
-  });
-
-  it('registers agy read-only ExecutionRun backend with isolated cwd, --add-dir=<workspace>, separate login probeEnv, and usage_limit mapping', async () => {
-    const descriptor = getExecutionRunBackendDescriptor('agy');
-    expect(descriptor).not.toBeNull();
-
-    // Rejects writable permissionMode on agy execution runs (I3)
-    expect(() =>
-      createExecutionRunBackend({
-        cwd: workspaceRoot,
-        runId: 'run-writable-reject',
-        backendId: 'agy',
-        permissionMode: 'yolo',
-        start: { intent: 'audit', retentionPolicy: 'ephemeral' },
-      }),
-    ).toThrow(/read-only/i);
-
-    // Rejects reasoning_effort overrides on agy execution runs (R3)
-    expect(() =>
-      createExecutionRunBackend({
-        cwd: workspaceRoot,
-        runId: 'run-effort-reject',
-        backendId: 'agy',
-        permissionMode: 'read-only',
-        sessionConfigOptionOverrides: buildAcpConfigOptionOverridesV1({
-          updatedAt: 1,
-          overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } },
-        }),
-        start: { intent: 'audit', retentionPolicy: 'ephemeral' },
-      }),
-    ).toThrow(/reasoning_effort/i);
-
-    // Verify fake ACP script execution through real AcpBackend + createExecutionRunBackend('agy')
-    const separateHome = join(tempDir, 'agy-account-2');
-    const { mkdirSync } = require('node:fs') as typeof import('node:fs');
-    mkdirSync(separateHome, { recursive: true });
-
-    const fakeAgyScript = join(tempDir, 'fake-agy.mjs');
-    writeFileSync(
-      fakeAgyScript,
-      [
-        "import readline from 'node:readline';",
-        'const args = process.argv.slice(2);',
-        'const cwd = process.cwd();',
-        'const home = process.env.HOME;',
-        'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });',
-        'let currentModel = "default";',
-        'let currentMode = "agent";',
-        `const quotaNotice = ${JSON.stringify(QUOTA_NOTICE)};`,
-        'for await (const line of rl) {',
-        '  if (!line.trim()) continue;',
-        '  const msg = JSON.parse(line);',
-        '  if (msg.method === "initialize") {',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + "\\n");',
-        '  } else if (msg.method === "session/new") {',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "agy-conv-1", modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent" }, { id: "plan", name: "Plan" }] }, models: { currentModelId: "default", availableModels: [{ modelId: "gemini-4-carbon-high", name: "Carbon High" }] } } }) + "\\n");',
-        '  } else if (msg.method === "session/set_mode") {',
-        '    currentMode = msg.params.modeId;',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");',
-        '  } else if (msg.method === "session/set_model") {',
-        '    if (msg.params.modelId === "default") {',
-        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Unknown model ID: default" } }) + "\\n");',
-        '      continue;',
-        '    }',
-        '    currentModel = msg.params.modelId;',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }) + "\\n");',
-        '  } else if (msg.method === "session/prompt") {',
-        '    const promptText = JSON.stringify(msg.params);',
-        '    if (promptText.includes("TRIGGER_QUOTA")) {',
-        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "RESOURCE_EXHAUSTED: Individual quota reached for model" } }) + "\\n");',
-        '      continue;',
-        '    }',
-        '    const answer = { ANSWER_QUOTA: "\\n" + quotaNotice + "\\n", QUOTE_QUOTA: "The log says:\\n" + quotaNotice }[msg.params.prompt[0].text];',
-        '    if (answer) {',
-        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "agy-conv-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answer } } } }) + "\\n");',
-        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n");',
-        '      continue;',
-        '    }',
-        '    const payload = JSON.stringify({ args, cwd, home, currentMode, currentModel });',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "agy-conv-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: payload } } } }) + "\\n");',
-        '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n");',
-        '  }',
-        '}',
-      ].join('\n'),
-      'utf8',
-    );
-    const fakeAgyBin = join(tempDir, 'fake-agy');
-    writeFileSync(
-      fakeAgyBin,
-      `#!/bin/sh\nexec "${process.execPath}" "${fakeAgyScript}" "$@"\n`,
-      { encoding: 'utf8', mode: 0o755 },
-    );
-
-    const prevOverride = process.env.PIGGERCODE_AGY_PATH;
-    process.env.PIGGERCODE_AGY_PATH = fakeAgyBin;
-    let observedIsolatedCwd = '';
-    try {
-      const out = await runEphemeralExecutionRunTextPrompt({
-        cwd: workspaceRoot,
-        sessionId: 'sess-agy-1',
-        backendId: 'agy',
-        modelId: 'gemini-4-carbon-high',
-        connectedServicesEnv: {
-          PIGGERCODE_AGY_LOGIN_HOME: separateHome,
-        },
-        permissionMode: 'read-only',
-        intent: 'audit',
-        prompt: 'Inspect workspace',
-      });
-
-      const parsed = JSON.parse(out) as {
-        args: string[];
-        cwd: string;
-        home: string;
-        currentMode: string;
-        currentModel: string;
-      };
-      expect(parsed.args).toEqual([
-        'acp',
-        '--stdio',
-        '--sandbox',
-        '--process-per-session',
-        `--add-dir=${workspaceRoot}`,
-      ]);
-      expect(parsed.cwd).not.toBe(workspaceRoot);
-      expect(parsed.home).toBe(separateHome);
-      expect(parsed.currentMode).toBe('plan');
-      expect(parsed.currentModel).toBe('gemini-4-carbon-high');
-      observedIsolatedCwd = parsed.cwd;
-
-      // Ephemeral isolation directory must be cleaned up on dispose()
-      expect(existsSync(observedIsolatedCwd)).toBe(false);
-
-      // Catalog sentinel modelId="default" must NOT call session/set_model (leaves agy default in charge)
-      const defaultModelOut = await runEphemeralExecutionRunTextPrompt({
-        cwd: workspaceRoot,
-        sessionId: 'sess-agy-default',
-        backendId: 'agy',
-        modelId: 'default',
-        permissionMode: 'read-only',
-        intent: 'audit',
-        prompt: 'Inspect default model',
-      });
-      expect(JSON.parse(defaultModelOut).currentModel).toBe('default');
-
-      // Quota exhaustion maps cleanly to usage_limit
-      await expect(
-        runEphemeralExecutionRunTextPrompt({
-          cwd: workspaceRoot,
-          sessionId: 'sess-agy-2',
-          backendId: 'agy',
-          modelId: 'gemini-4-carbon-high',
-          permissionMode: 'read-only',
-          intent: 'audit',
-          prompt: 'TRIGGER_QUOTA',
-        }),
-      ).rejects.toThrow(/usage_limit/i);
-
-      // Over ACP agy 1.6.3 gives the refusal as the turn's answer, with no error.
-      const ask = (prompt: string) => runEphemeralExecutionRunTextPrompt({
-        cwd: workspaceRoot,
-        sessionId: 'sess-agy-3',
-        backendId: 'agy',
-        permissionMode: 'read-only',
-        intent: 'audit',
-        prompt,
-      });
-      await expect(ask('ANSWER_QUOTA')).rejects.toThrow(/usage_limit/i);
-      expect(await ask('QUOTE_QUOTA')).toContain(QUOTA_NOTICE);
-    } finally {
-      if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
-      else process.env.PIGGERCODE_AGY_PATH = prevOverride;
-    }
-  });
-
-  it('materializes a fail-closed PreToolUse hook in isolatedCwd when sharedFolderReadOnly is enabled and removes it when disabled', async () => {
-    const descriptor = getExecutionRunBackendDescriptor('agy');
-    expect(descriptor).not.toBeNull();
-
-    const fakeAgyBin = join(tempDir, 'fake-agy-sf');
-    writeFileSync(fakeAgyBin, '#!/bin/sh\nexit 0\n', { encoding: 'utf8', mode: 0o755 });
-    const isolatedSettingsPath = join(tempDir, 'isolated-agy-sf-cwd');
-    const { mkdirSync } = require('node:fs') as typeof import('node:fs');
-    mkdirSync(isolatedSettingsPath, { recursive: true });
-
-    const prevOverride = process.env.PIGGERCODE_AGY_PATH;
-    process.env.PIGGERCODE_AGY_PATH = fakeAgyBin;
-    try {
-      const sfBackend = descriptor!.factory({
-        cwd: workspaceRoot,
-        backendId: 'agy',
-        permissionMode: 'read-only',
-        sharedFolderReadOnly: true,
-        permissionHandler: {
-          handleToolCall: async () => ({ decision: 'denied' }),
-        },
-        isolation: {
-          settingsPath: isolatedSettingsPath,
-        },
-      });
-
-      const hooksJsonPath = join(isolatedSettingsPath, '.agents', 'hooks.json');
-      expect(existsSync(hooksJsonPath)).toBe(true);
-      // Antigravity hooks.json contract: PreToolUse handlers sit in a `matcher` group.
-      const parsedHooks = JSON.parse(readFileSync(hooksJsonPath, 'utf8')) as Record<
-        string,
-        { PreToolUse?: Array<{ matcher?: string; hooks?: Array<{ type?: string; command?: string }> }> }
-      >;
-      const guardGroup = parsedHooks['piggercode-shared-folder-guard']?.PreToolUse?.[0];
-      expect(guardGroup?.matcher).toBe('*');
-      expect(guardGroup?.hooks?.[0]?.type).toBe('command');
-      const preToolCommand = guardGroup?.hooks?.[0]?.command;
-      expect(preToolCommand).toBeTruthy();
-
-      // Input carries `toolCall.name`; output is a top-level `decision`.
-      const runGuard = (input: string) =>
-        JSON.parse(
-          execFileSync('/bin/sh', ['-c', preToolCommand!], {
-            cwd: isolatedSettingsPath,
-            input,
-            encoding: 'utf8',
-          }),
-        ) as { decision?: string; reason?: string };
-      const toolCall = (name: string) =>
-        JSON.stringify({ toolCall: { id: 'toolu_1', name, args: {} }, hookEventName: 'PreToolUse' });
-
-      expect(runGuard(toolCall('run_command')).decision).toBe('deny');
-      expect(runGuard(toolCall('grep_search')).decision).toBe('deny');
-      expect(runGuard(toolCall('find_by_name')).decision).toBe('deny');
-      expect(runGuard(toolCall('mcp__piggercode__audit_start')).decision).toBe('deny');
-      expect(runGuard('not json').decision).toBe('deny');
-      expect(runGuard(toolCall('read_file')).decision).toBe('allow');
-      expect(runGuard(toolCall('list_dir')).decision).toBe('allow');
-
-      await sfBackend.dispose();
-
-      // Rebuilding against the same settingsPath without sharedFolderReadOnly removes the guard hook cleanly
-      const localBackend = descriptor!.factory({
-        cwd: workspaceRoot,
-        backendId: 'agy',
-        permissionMode: 'read-only',
-        sharedFolderReadOnly: false,
-        permissionHandler: {
-          handleToolCall: async () => ({ decision: 'denied' }),
-        },
-        isolation: {
-          settingsPath: isolatedSettingsPath,
-        },
-      });
-      expect(existsSync(hooksJsonPath)).toBe(false);
-      await localBackend.dispose();
-    } finally {
-      if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
-      else process.env.PIGGERCODE_AGY_PATH = prevOverride;
-    }
-  });
-
-  // Fake agy over ACP for the shared-folder guard tests. It records each process start ("main" when started with
-  // --add-dir, so the shared folder is in its workspace, otherwise "probe"), each model and mode switch, and each
-  // prompt, which makes one read_file call. When `loadsHooks` is set, the call first runs the PreToolUse commands from
-  // <cwd>/.agents/hooks.json with agy's hook input, as agy does when it loads the file. With `answer` a prompt gets
-  // only that text back.
-  const writeFakeAgy = (name: string, loadsHooks: boolean, answer: string | null = null): { bin: string; record: string } => {
-    const script = join(tempDir, `${name}.mjs`);
-    const record = join(tempDir, `${name}.record`);
-    writeFileSync(
-      script,
-      [
-        "import readline from 'node:readline';",
-        "import { execFileSync } from 'node:child_process';",
-        "import { appendFileSync, readFileSync } from 'node:fs';",
-        `const record = ${JSON.stringify(record)};`,
-        'const role = process.argv.some((arg) => arg.startsWith("--add-dir=")) ? "main" : "probe";',
-        'appendFileSync(record, "start " + role + "\\n");',
-        'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });',
-        'const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");',
-        'rl.on("line", (line) => {',
-        '  if (!line.trim()) return;',
-        '  const msg = JSON.parse(line);',
-        '  if (msg.method === "initialize") {',
-        '    send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });',
-        '  } else if (msg.method === "session/new") {',
-        '    send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "agy-sf-" + role } });',
-        '  } else if (msg.method === "session/set_model" || msg.method === "session/set_mode") {',
-        '    appendFileSync(record, (msg.method === "session/set_model" ? "model " + role + " " + msg.params.modelId : "mode " + role + " " + msg.params.modeId) + "\\n");',
-        '    send({ jsonrpc: "2.0", id: msg.id, result: {} });',
-        '  } else if (msg.method === "session/prompt") {',
-        `    const answer = ${JSON.stringify(answer)};`,
-        '    if (answer !== null) {',
-        '      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answer } } } });',
-        '      send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
-        '      return;',
-        '    }',
-        `    if (${loadsHooks ? 'true' : 'false'}) {`,
-        '      const hooks = JSON.parse(readFileSync(".agents/hooks.json", "utf8"));',
-        '      for (const entry of Object.values(hooks)) for (const group of entry.PreToolUse ?? []) for (const hook of group.hooks ?? []) {',
-        '        execFileSync("/bin/sh", ["-c", hook.command], { input: JSON.stringify({ toolCall: { id: "toolu_" + role, name: "read_file", args: {} } }) });',
-        '      }',
-        '    }',
-        '    appendFileSync(record, "tool " + role + "\\n");',
-        '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "tool_call", toolCallId: "toolu_" + role, status: "in_progress", kind: "read", title: "read_file", rawInput: { Path: "note.txt" } } } });',
-        '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "toolu_" + role, status: "completed" } } });',
-        '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
-        '  } else if (msg.id !== undefined && msg.method) {',
-        '    send({ jsonrpc: "2.0", id: msg.id, result: {} });',
-        '  }',
-        '});',
-      ].join('\n'),
-      'utf8',
-    );
-    const bin = join(tempDir, name);
-    writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { encoding: 'utf8', mode: 0o755 });
-    return { bin, record };
-  };
-
-  const withFakeAgy = async (fakeAgyBin: string, run: () => Promise<void>): Promise<void> => {
-    const prevOverride = process.env.PIGGERCODE_AGY_PATH;
-    process.env.PIGGERCODE_AGY_PATH = fakeAgyBin;
-    try {
-      await run();
-    } finally {
-      if (prevOverride === undefined) delete process.env.PIGGERCODE_AGY_PATH;
-      else process.env.PIGGERCODE_AGY_PATH = prevOverride;
-    }
-  };
-
-  const createSharedFolderRun = (modelId?: string): AgentBackend =>
-    getExecutionRunBackendDescriptor('agy')!.factory({
-      cwd: workspaceRoot,
-      backendId: 'agy',
-      ...(modelId ? { modelId } : {}),
-      permissionMode: 'read-only',
-      sharedFolderReadOnly: true,
-      permissionHandler: {
-        handleToolCall: async () => ({ decision: 'denied' }),
-      },
-      isolation: {
-        settingsPath: mkdtempSync(join(tempDir, 'agy-sf-run-')),
-      },
-    });
-
-  const runSharedFolderTurn = async (open: (backend: AgentBackend) => Promise<string>, modelId?: string): Promise<void> => {
-    const backend = createSharedFolderRun(modelId);
-    try {
-      const sessionId = await open(backend);
-      await backend.sendPrompt(sessionId, 'Inspect note.txt');
-      await backend.waitForResponseComplete!();
-    } finally {
-      await backend.dispose();
-    }
-  };
-
-  it('confirms the guard in an agy process that cannot reach the shared folder, using the run model, before the run starts, and refuses the run when agy ignores hooks.json', async () => {
-    const startNew = async (backend: AgentBackend) => (await backend.startSession()).sessionId;
-
-    const guarded = writeFakeAgy('fake-agy-loads-hooks', true);
-    await withFakeAgy(guarded.bin, () => runSharedFolderTurn(startNew, 'gemini-4-neon-high'));
-    expect(readFileSync(guarded.record, 'utf8')).toBe(
-      'start probe\nmodel probe gemini-4-neon-high\nmode probe plan\ntool probe\n'
-        + 'start main\nmode main plan\nmodel main gemini-4-neon-high\ntool main\n',
-    );
-
-    const unguarded = writeFakeAgy('fake-agy-ignores-hooks', false);
-    await expect(withFakeAgy(unguarded.bin, () => runSharedFolderTurn(startNew))).rejects.toThrow(/shared-folder guard hook/);
-    expect(readFileSync(unguarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\n');
-  });
-
-  it('tells a used-up quota during the guard check from a guard that did not load', async () => {
-    const refused = writeFakeAgy('fake-agy-quota', true, `\n${QUOTA_NOTICE}\n`);
-    const startNew = async (backend: AgentBackend) => (await backend.startSession()).sessionId;
-    await expect(withFakeAgy(refused.bin, () => runSharedFolderTurn(startNew))).rejects.toThrow(/^usage_limit/);
-    expect(readFileSync(refused.record, 'utf8')).toBe('start probe\nmode probe plan\n');
-  });
-
-  it('confirms the guard the same way before a shared-folder run resumes its agy session', async () => {
-    const resume = async (backend: AgentBackend) =>
-      (await backend.loadSessionWithReplayCapture!('agy-sf-earlier')).sessionId;
-
-    const guarded = writeFakeAgy('fake-agy-loads-hooks-resume', true);
-    await withFakeAgy(guarded.bin, () => runSharedFolderTurn(resume));
-    expect(readFileSync(guarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\nstart main\nmode main plan\ntool main\n');
-
-    const unguarded = writeFakeAgy('fake-agy-ignores-hooks-resume', false);
-    await expect(withFakeAgy(unguarded.bin, () => runSharedFolderTurn(resume))).rejects.toThrow(/shared-folder guard hook/);
-    expect(readFileSync(unguarded.record, 'utf8')).toBe('start probe\nmode probe plan\ntool probe\n');
-  });
-
-  it('starts no agy process for a shared-folder run that was disposed before its guard check', async () => {
-    const fake = writeFakeAgy('fake-agy-disposed', true);
-    await withFakeAgy(fake.bin, async () => {
-      const backend = createSharedFolderRun();
-      await backend.dispose();
-      await expect(backend.startSession()).rejects.toThrow();
-    });
-    expect(existsSync(fake.record)).toBe(false);
+    await expect(run('REFUSE_QUOTA')).rejects.toThrow(/usage_limit/i);
+    // Over ACP agy 1.6.3 gives the refusal as the turn's answer, with no error.
+    await expect(run('ANSWER_QUOTA')).rejects.toThrow(/usage_limit/i);
+    expect(await run('QUOTE_QUOTA')).toContain(QUOTA_NOTICE);
   });
 });

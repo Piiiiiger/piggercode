@@ -12,16 +12,6 @@ vi.mock('@/log', () => ({
     log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/track', () => ({
-    initializeTracking: vi.fn(),
-    tracking: null,
-    trackPaywallPresented: vi.fn(),
-    trackPaywallPurchased: vi.fn(),
-    trackPaywallCancelled: vi.fn(),
-    trackPaywallRestored: vi.fn(),
-    trackPaywallError: vi.fn(),
-}));
-
 const requestMock = vi.hoisted(() => vi.fn());
 vi.mock('@/sync/api/session/apiSocket', () => ({
     apiSocket: {
@@ -89,44 +79,6 @@ function catchUpRequestPaths(): string[] {
         .filter((path) => path.includes('/messages?') && !path.includes('beforeSeq='));
 }
 
-/** Requests issued by the user-triggered older-page load. */
-function olderPageRequestPaths(): string[] {
-    return requestMock.mock.calls
-        .map((call) => String(call[0]))
-        .filter((path) => path.includes('beforeSeq='));
-}
-
-async function waitFor(condition: () => boolean): Promise<void> {
-    const deadline = Date.now() + 2_000;
-    while (!condition()) {
-        if (Date.now() > deadline) {
-            throw new Error('waitFor: condition not met within 2000ms');
-        }
-        await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-}
-
-function deferOlderPageRequests(): { resolveOlderPage: () => void } {
-    let resolvePending: ((response: Response) => void) | null = null;
-    requestMock.mockImplementation((path: string) => {
-        if (String(path).includes('beforeSeq=')) {
-            return new Promise<Response>((resolve) => {
-                resolvePending = resolve;
-            });
-        }
-        return Promise.resolve(emptyMessagesResponse());
-    });
-    return {
-        resolveOlderPage: () => {
-            if (!resolvePending) {
-                throw new Error('expected an older-page request to be pending');
-            }
-            resolvePending(emptyMessagesResponse());
-            resolvePending = null;
-        },
-    };
-}
-
 async function seedPagedSession(): Promise<SyncGapFillDeferralTestAccess> {
     const { sync } = await import('./sync');
     const syncForTest = sync as unknown as SyncGapFillDeferralTestAccess;
@@ -154,35 +106,6 @@ describe('sync gap-fill deferral during user older pagination', () => {
         vi.unstubAllGlobals();
     });
 
-    it('defers background catch-up while an older load is in flight and replays exactly once after it settles', async () => {
-        const syncForTest = await seedPagedSession();
-        const { sync } = await import('./sync');
-        const { resolveOlderPage } = deferOlderPageRequests();
-
-        const olderLoad = sync.loadOlderMessages(SESSION_ID);
-        await waitFor(() => olderPageRequestPaths().length === 1);
-
-        // Background gap-fill catch-up arriving while the user older load is in flight must defer.
-        await sync.refreshSessionMessages(SESSION_ID);
-        expect(catchUpRequestPaths()).toHaveLength(0);
-
-        resolveOlderPage();
-        await olderLoad;
-
-        // The deferred catch-up replays exactly once after the older load settles.
-        await syncForTest.getOrCreateMessagesSync(SESSION_ID).awaitQueue({ timeoutMs: 2_000 });
-        await waitFor(() => catchUpRequestPaths().length >= 1);
-        expect(catchUpRequestPaths()).toHaveLength(1);
-
-        // A later older load with no pending deferral must not replay again.
-        syncForTest.sessionMessagesBeforeSeqByKey.set(`${SESSION_ID}:main`, 9);
-        syncForTest.sessionMessagesHasMoreOlderByKey.set(`${SESSION_ID}:main`, true);
-        requestMock.mockImplementation(() => Promise.resolve(emptyMessagesResponse()));
-        await sync.loadOlderMessages(SESSION_ID);
-        await syncForTest.getOrCreateMessagesSync(SESSION_ID).awaitQueue({ timeoutMs: 2_000 });
-        expect(catchUpRequestPaths()).toHaveLength(1);
-    });
-
     it('fetches immediately when no older load is in flight', async () => {
         await seedPagedSession();
         const { sync } = await import('./sync');
@@ -193,25 +116,4 @@ describe('sync gap-fill deferral during user older pagination', () => {
         expect(catchUpRequestPaths()).toHaveLength(1);
     });
 
-    it('clears deferrals on server-scope reset so a settling load cannot ghost-replay across scopes', async () => {
-        const syncForTest = await seedPagedSession();
-        const { sync } = await import('./sync');
-        const { resolveOlderPage } = deferOlderPageRequests();
-
-        const olderLoad = sync.loadOlderMessages(SESSION_ID);
-        await waitFor(() => olderPageRequestPaths().length === 1);
-
-        await sync.refreshSessionMessages(SESSION_ID);
-        expect(catchUpRequestPaths()).toHaveLength(0);
-
-        // Server scope resets while the older load is still in flight.
-        sync.disconnectServer();
-
-        resolveOlderPage();
-        await olderLoad;
-
-        // The stale deferral must not replay into the new scope.
-        await syncForTest.getOrCreateMessagesSync(SESSION_ID).awaitQueue({ timeoutMs: 2_000 });
-        expect(catchUpRequestPaths()).toHaveLength(0);
-    });
 });

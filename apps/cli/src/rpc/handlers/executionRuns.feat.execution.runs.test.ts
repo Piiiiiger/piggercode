@@ -1,7 +1,3 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentBackend, AgentMessage, AgentMessageHandler, SessionId } from '@/agent/core/AgentBackend';
@@ -17,7 +13,6 @@ import type {
 import { createEncryptedRpcTestClient } from './encryptedRpc.testkit';
 import { registerExecutionRunHandlers as registerExecutionRunHandlersBase } from './executionRuns';
 import { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
-import { runGit } from '@/scm/rpc/__tests__/testRpcHarness';
 import { reloadConfiguration } from '@/configuration';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
 import type { Socket } from 'socket.io-client';
@@ -300,7 +295,6 @@ function createCancelRaceBackend(params: Readonly<{
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done: Promise<void> | null = null;
-  let resolveDone: (() => void) | null = null;
   let rejectDone: ((e: Error) => void) | null = null;
   let rejectNextSendPrompts = 0;
 
@@ -316,7 +310,6 @@ function createCancelRaceBackend(params: Readonly<{
       }
 
       done = new Promise((resolve, reject) => {
-        resolveDone = resolve;
         rejectDone = reject;
         timer = setTimeout(() => {
           handler?.({ type: 'model-output', fullText: `reply:${prompt}` } as AgentMessage);
@@ -467,7 +460,6 @@ describe('executionRuns session RPC handlers', () => {
     const reports: SessionRuntimeActivityContribution[] = [];
     const runtimeActivityContributionHandle = {
       report: vi.fn(async (snapshot: SessionRuntimeActivityContribution) => { reports.push(snapshot); }),
-      markUnknown: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
     } satisfies SessionRuntimeActivityContributionHandle;
     const client = createEncryptedRpcTestClient({

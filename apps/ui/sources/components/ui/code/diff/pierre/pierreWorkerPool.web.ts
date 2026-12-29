@@ -15,8 +15,6 @@ const PRELOAD_LANGS: SupportedLanguages[] = [
     'markdown',
 ];
 
-let pool: WorkerPoolManager | null | undefined;
-
 const poolByStyle: Record<PierreDiffPresentationStyle, WorkerPoolManager | null | undefined> = {
     unified: undefined,
     split: undefined,
@@ -92,12 +90,10 @@ export function getPierreDiffWorkerPool(params?: Readonly<{ style?: PierreDiffPr
 
         poolByStyle[style] = created;
         poolThemeKeyByStyle[style] = themeKey;
-        pool = created;
         return created;
     } catch {
         poolByStyle[style] = null;
         poolThemeKeyByStyle[style] = undefined;
-        pool = null;
         return poolByStyle[style];
     }
 }

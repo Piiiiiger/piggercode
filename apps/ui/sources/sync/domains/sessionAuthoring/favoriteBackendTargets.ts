@@ -18,8 +18,6 @@ export const FavoriteBackendTargetKeysV1Schema = z.preprocess((value) => {
     return uniqueKeys;
 }, z.array(BackendTargetKeySchema).default([]));
 
-export type FavoriteBackendTargetKeysV1 = z.infer<typeof FavoriteBackendTargetKeysV1Schema>;
-
 export function toggleFavoriteBackendTargetKey(
     favoriteTargetKeys: ReadonlyArray<string>,
     targetKey: string,

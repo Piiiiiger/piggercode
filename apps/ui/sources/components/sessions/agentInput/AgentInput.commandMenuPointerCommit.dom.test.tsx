@@ -132,7 +132,6 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
         useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
         useSessionMessagesById: () => ({}),
         useSessionMessagesVersion: () => 0,
-        useSessionMessagesReducerState: () => null,
         useSessionProjectScmSnapshot: () => null,
     });
 });
@@ -226,7 +225,6 @@ async function renderSessionComposer(): Promise<MountedComposer> {
                 sessionId={SESSION_ID}
                 metadata={null}
                 disabled={false}
-                showAbortButton={false}
             />
         );
     }

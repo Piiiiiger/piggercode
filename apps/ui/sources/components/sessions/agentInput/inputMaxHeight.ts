@@ -66,51 +66,6 @@ export function computeMeasuredPanelInputMaxHeight(params: {
 
 const NEW_SESSION_WIZARD_COMPOSER_PANEL_MAX_HEIGHT = 360;
 const NEW_SESSION_WIZARD_COMPOSER_PANEL_VIEWPORT_RATIO = 0.4;
-const EXISTING_SESSION_COMPOSER_INPUT_COLLAPSED_VIEWPORT_RATIO = 0.25;
-const EXISTING_SESSION_COMPOSER_INPUT_COLLAPSED_KEYBOARD_VIEWPORT_RATIO = 0.15;
-const EXISTING_SESSION_COMPOSER_INPUT_EXPANDED_VIEWPORT_RATIO = 0.65;
-
-export function computeExistingSessionComposerPanelMaxHeight(params: {
-    availablePanelHeight?: number | null;
-    viewportHeight?: number | null;
-}): number | undefined {
-    if (typeof params.availablePanelHeight !== 'number' || !Number.isFinite(params.availablePanelHeight) || params.availablePanelHeight <= 0) {
-        return undefined;
-    }
-
-    const available = Math.max(0, Math.round(params.availablePanelHeight));
-    if (available <= 0) return undefined;
-    return available;
-}
-
-export function computeExistingSessionComposerInputMaxHeight(params: {
-    availablePanelHeight?: number | null;
-    expanded?: boolean;
-    keyboardHeight?: number | null;
-    viewportHeight?: number | null;
-}): number | undefined {
-    const keyboardVisible = typeof params.keyboardHeight === 'number'
-        && Number.isFinite(params.keyboardHeight)
-        && params.keyboardHeight > 0;
-    const viewportRatio = params.expanded === true
-        ? EXISTING_SESSION_COMPOSER_INPUT_EXPANDED_VIEWPORT_RATIO
-        : keyboardVisible
-            ? EXISTING_SESSION_COMPOSER_INPUT_COLLAPSED_KEYBOARD_VIEWPORT_RATIO
-        : EXISTING_SESSION_COMPOSER_INPUT_COLLAPSED_VIEWPORT_RATIO;
-    const viewportCap = typeof params.viewportHeight === 'number'
-        && Number.isFinite(params.viewportHeight)
-        && params.viewportHeight > 0
-        ? Math.max(0, Math.round(params.viewportHeight * viewportRatio))
-        : undefined;
-
-    if (typeof params.availablePanelHeight !== 'number' || !Number.isFinite(params.availablePanelHeight) || params.availablePanelHeight <= 0) {
-        return viewportCap && viewportCap > 0 ? viewportCap : undefined;
-    }
-
-    const available = Math.max(0, Math.round(params.availablePanelHeight));
-    if (available <= 0) return viewportCap && viewportCap > 0 ? viewportCap : undefined;
-    return Math.min(available, viewportCap ?? available);
-}
 
 export function computeNewSessionComposerPanelMaxHeight(params: {
     mode: 'simple' | 'wizard';
@@ -148,41 +103,6 @@ export function computeAgentInputDefaultMaxHeight(params: {
         return clampNumber(Math.round(available * 0.75), 200, 900);
     }
     return clampNumber(Math.round(available * 0.4), 120, 360);
-}
-
-export function computeNewSessionInputMaxHeight(params: {
-    useEnhancedSessionWizard: boolean;
-    screenHeight: number;
-    keyboardHeight: number;
-    reservedHeight?: number;
-}): number {
-    const available = computeAvailableHeight(
-        params.screenHeight,
-        params.keyboardHeight,
-        params.reservedHeight ?? 0,
-    );
-    const keyboardVisible = params.keyboardHeight > 0;
-    const ratio = params.useEnhancedSessionWizard
-        ? 0.25
-        : keyboardVisible
-            ? 0.75
-            : 0.75;
-    const cap = params.useEnhancedSessionWizard
-        ? 240
-        : keyboardVisible
-            ? 360
-            : 900;
-    return clampNumber(Math.round(available * ratio), 120, cap);
-}
-
-export function computeAgentInputKeyboardOpenPanelMaxHeight(params: {
-    screenHeight: number;
-    keyboardHeight: number;
-}): number | undefined {
-    const available = computeAvailableHeight(params.screenHeight, params.keyboardHeight);
-    if (available <= 0 || params.keyboardHeight <= 0) return undefined;
-    const availablePanelHeight = Math.max(0, Math.round(available - 16));
-    return clampNumber(availablePanelHeight, 220, Math.min(680, availablePanelHeight));
 }
 
 export function computeAgentInputKeyboardOpenVariableSectionMaxHeight(params: {

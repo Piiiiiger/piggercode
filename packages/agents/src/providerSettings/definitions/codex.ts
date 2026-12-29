@@ -20,17 +20,12 @@ export const CODEX_PROVIDER_FIELDS = {
     default: 'appServer' satisfies CodexBackendMode,
     description: 'Preferred Codex backend mode',
     storageScope: 'account',
-    analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'person' },
   },
 } as const satisfies SettingDefinitionMap;
 
 const CODEX_PROVIDER_ARTIFACTS = buildSettingArtifacts(CODEX_PROVIDER_FIELDS);
 
 export const CODEX_PROVIDER_SETTINGS_DEFAULTS = Object.freeze(CODEX_PROVIDER_ARTIFACTS.defaults);
-
-export function buildCodexProviderSettingsShape(_zod: typeof z) {
-  return CODEX_PROVIDER_ARTIFACTS.shape;
-}
 
 export function resolveCodexRuntimeBackendMode(params: Readonly<{
   codexBackendMode?: unknown;
@@ -66,6 +61,5 @@ export function isCodexVendorResumeBackendEnabled(settings: Readonly<Record<stri
 export const CODEX_PROVIDER_SETTINGS_DEFINITION: ProviderSettingsDefinition = Object.freeze({
   providerId: 'codex',
   fields: CODEX_PROVIDER_ARTIFACTS.definitions,
-  buildOutgoingMessageMetaExtras: () => ({}),
   resolveSpawnExtras: ({ settings }) => resolveCodexSpawnExtrasFromSettings(settings),
 });

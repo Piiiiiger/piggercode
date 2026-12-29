@@ -14,7 +14,6 @@ type BuildScopedSessionRouteHrefParams = Readonly<{
 export type SessionRouteServerScope = Readonly<{
     serverId: string | null;
     hydrationOptions?: Readonly<{ serverId: string }>;
-    withParams: <T extends Record<string, unknown>>(params: T) => T & { serverId?: string };
     buildHref: (sessionId: string, options?: Readonly<{
         suffix?: string;
         query?: Readonly<Record<string, SessionRouteHrefQueryValue>>;
@@ -35,20 +34,6 @@ function normalizeRouteParam(value: unknown): string | null {
 export function readSessionRouteServerId(params: SessionRouteServerScopeParams | null | undefined): string | null {
     if (!params) return null;
     return normalizeRouteParam(params.serverId);
-}
-
-export function mergeSessionRouteServerScopeParams<T extends Record<string, unknown>>(
-    params: T,
-    serverId?: string | null,
-): T & { serverId?: string } {
-    const normalizedServerId = normalizeRouteParam(serverId);
-    if (!normalizedServerId) {
-        return params as T & { serverId?: string };
-    }
-    return {
-        ...params,
-        serverId: normalizedServerId,
-    };
 }
 
 export function buildScopedSessionRouteHref(params: BuildScopedSessionRouteHrefParams): string {
@@ -81,8 +66,6 @@ export function createSessionRouteServerScope(
     return {
         serverId,
         hydrationOptions: serverId ? { serverId } : undefined,
-        withParams: <T extends Record<string, unknown>>(nextParams: T) =>
-            mergeSessionRouteServerScopeParams(nextParams, serverId),
         buildHref: (sessionId: string, options?: Readonly<{
             suffix?: string;
             query?: Readonly<Record<string, SessionRouteHrefQueryValue>>;

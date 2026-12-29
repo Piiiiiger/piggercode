@@ -21,7 +21,7 @@ test.describe('ui e2e: setup control panel flow', () => {
         EXPO_PUBLIC_DEBUG: '1',
         EXPO_PUBLIC_HAPPY_SERVER_URL: '',
         EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: `e2e-${run.runId}`,
-        PIGGERCODE_E2E_UI_WEB_MODE: 'metro',
+        PIGGERCODE_E2E_UI_WEB_MODE: 'export',
     };
 
     test.beforeAll(async () => {

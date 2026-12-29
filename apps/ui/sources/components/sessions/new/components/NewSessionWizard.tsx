@@ -32,13 +32,10 @@ import { isProfileCompatibleWithAgent, type AIBackendProfile } from '@/sync/doma
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { getPermissionModeOptionsForAgentType } from '@/sync/domains/permissions/permissionModeOptions';
-import type { SecretSatisfactionResult } from '@/utils/secrets/secretSatisfaction';
 import type { CLIAvailability } from '@/hooks/auth/useCLIDetection';
 import type { AgentId } from '@/agents/catalog/catalog';
-import { getAgentCore } from '@/agents/catalog/catalog';
 import { getAgentPickerOptions } from '@/agents/catalog/agentPickerOptions';
 import type { ResolvedBackendCatalogEntry } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
-import { InstallableDepInstaller, type InstallableDepInstallerProps } from '@/components/machines/InstallableDepInstaller';
 import { Text } from '@/components/ui/text/Text';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
@@ -74,7 +71,6 @@ export interface NewSessionWizardLayoutProps {
     safeAreaTop?: number;
     safeAreaBottom: number;
     headerHeight: number;
-    newSessionTopPadding?: number;
     newSessionSidePadding: number;
     newSessionBottomPadding: number;
     shouldBottomAnchor?: boolean;
@@ -95,7 +91,6 @@ export interface NewSessionWizardProfilesProps {
     openProfileEdit: (params: { profileId: string }) => void;
     handleDuplicateProfile: (profile: AIBackendProfile) => void;
     handleDeleteProfile: (profile: AIBackendProfile) => void;
-    suppressNextSecretAutoPromptKeyRef: React.MutableRefObject<string | null>;
     openSecretRequirementModal: (profile: AIBackendProfile, opts: { revertOnCancel: boolean }) => void;
     profilesGroupTitles: { favorites: string; custom: string; builtIn: string };
     getSecretOverrideReady: (profile: AIBackendProfile) => boolean;
@@ -107,13 +102,11 @@ export interface NewSessionWizardProfilesProps {
 
 export interface NewSessionWizardAgentProps {
     cliAvailability: CLIAvailability;
-    tmuxRequested: boolean;
     enabledAgentIds: AgentId[];
     isAgentSelectable: (agentId: AgentId) => boolean;
     agentType: AgentId;
     agentLabel?: string;
     setAgentType: (agent: AgentId) => void;
-    agentPickerTitle?: React.ComponentProps<typeof AgentInput>['agentPickerTitle'];
     agentPickerOptions?: React.ComponentProps<typeof AgentInput>['agentPickerOptions'];
     agentPickerSelectedOptionId?: React.ComponentProps<typeof AgentInput>['agentPickerSelectedOptionId'];
     onAgentPickerSelect?: React.ComponentProps<typeof AgentInput>['onAgentPickerSelect'];
@@ -136,7 +129,6 @@ export interface NewSessionWizardAgentProps {
     profileMap: Map<string, AIBackendProfile>;
     permissionMode: PermissionMode;
     handlePermissionModeChange: (mode: PermissionMode) => void;
-    installableDepInstallers?: InstallableDepInstallerProps[];
 }
 
 export interface NewSessionWizardMachineProps {
@@ -155,7 +147,6 @@ export interface NewSessionWizardMachineProps {
     setFavoriteMachines: (ids: string[]) => void;
     selectedPath: string;
     recentPaths: ReadonlyArray<string>;
-    usePathPickerSearch: boolean;
     favoriteDirectories: ReadonlyArray<string>;
     setFavoriteDirectories: (dirs: string[]) => void;
 }
@@ -174,7 +165,6 @@ export interface NewSessionWizardFooterProps {
     pathPopover?: React.ComponentProps<typeof AgentInput>['pathPopover'];
     resumeSessionId?: string | null;
     resumePopover?: React.ComponentProps<typeof AgentInput>['resumePopover'];
-    resumeIsChecking?: boolean;
     inputMaxHeight?: number;
     agentInputExtraActionChips?: React.ComponentProps<typeof AgentInput>['extraActionChips'];
     resumePersistedLaunchKey?: string | null;
@@ -217,16 +207,6 @@ function countVisibleWizardMachineRows(params: Readonly<{
     return visibleFavoriteMachines.length + recentMachinesWithoutFavorites.length + allMachinesWithoutPinned.length;
 }
 
-function countVisibleWizardSavedPathRows(params: Readonly<{
-    recentPaths: ReadonlyArray<string>;
-    favoriteDirectories: ReadonlyArray<string>;
-}>): number {
-    return new Set([
-        ...params.favoriteDirectories.filter((path) => path.trim().length > 0),
-        ...params.recentPaths.filter((path) => path.trim().length > 0),
-    ]).size;
-}
-
 export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewSessionWizardProps) {
     const {
         theme,
@@ -234,7 +214,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         safeAreaTop = 0,
         safeAreaBottom,
         headerHeight,
-        newSessionTopPadding = 0,
         newSessionSidePadding,
         newSessionBottomPadding,
         shouldBottomAnchor: shouldBottomAnchorOverride,
@@ -318,34 +297,16 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
     const {
         useProfiles,
         profiles,
-        favoriteProfileIds,
-        setFavoriteProfileIds,
         selectedProfileId,
-        onPressDefaultEnvironment,
-        onPressProfile,
         selectedMachineId,
-        getProfileDisabled,
-        getProfileSubtitleExtra,
-        handleAddProfile,
-        openProfileEdit,
-        handleDuplicateProfile,
-        handleDeleteProfile,
-        suppressNextSecretAutoPromptKeyRef,
-        openSecretRequirementModal,
-        profilesGroupTitles,
-        getSecretOverrideReady,
-        getSecretSatisfactionForProfile,
-        getSecretMachineEnvOverride,
     } = props.profiles;
     const {
         cliAvailability,
-        tmuxRequested,
         enabledAgentIds,
         isAgentSelectable,
         agentType,
         agentLabel,
         agentPickerOptions,
-        agentPickerSelectedOptionId,
         onAgentPickerSelect,
         selectedBackendEntry,
         setAgentType,
@@ -359,7 +320,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         profileMap,
         permissionMode,
         handlePermissionModeChange,
-        installableDepInstallers,
     } = props.agent;
     const resolvedProfileMap = React.useMemo(() => {
         return profileMap ?? new Map(profiles.map((profile) => [profile.id, profile]));
@@ -380,7 +340,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         setFavoriteMachines,
         selectedPath,
         recentPaths,
-        usePathPickerSearch,
         favoriteDirectories,
         setFavoriteDirectories,
     } = props.machine;
@@ -398,7 +357,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         emptyAutocompleteSuggestions,
         connectionStatus,
         resumeSessionId,
-        resumeIsChecking,
         inputMaxHeight,
     } = props.footer;
     // The wizard variant still re-renders on each keystroke (its composer is rendered deep
@@ -435,17 +393,9 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         recentMachines,
         favoriteMachines: favoriteMachineItems,
     }), [favoriteMachineItems, machines, recentMachines]);
-    const pathVisibleRowCount = React.useMemo(() => countVisibleWizardSavedPathRows({
-        favoriteDirectories,
-        recentPaths,
-    }), [favoriteDirectories, recentPaths]);
     const machinePresentation = resolveWizardAdaptivePresentation(
         sectionPresentation.machines,
         machineVisibleRowCount >= WIZARD_AUTO_DROPDOWN_MIN_VISIBLE_ROWS ? 'compact' : 'expanded',
-    );
-    const pathPresentation = resolveWizardAdaptivePresentation(
-        sectionPresentation.paths,
-        pathVisibleRowCount >= WIZARD_AUTO_DROPDOWN_MIN_VISIBLE_ROWS ? 'compact' : 'expanded',
     );
     const permissionOptions = React.useMemo(() => getPermissionModeOptionsForAgentType(agentType), [agentType]);
     const permissionPresentation = resolveWizardAdaptivePresentation(
@@ -609,7 +559,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         resumeSessionId={resumeSessionId}
                                         onResumeClick={undefined}
                                         resumePopover={props.footer.resumePopover}
-                                        resumeIsChecking={resumeIsChecking}
                                         contentPaddingHorizontal={0}
                                         {...(useProfiles ? {
                                             profileId: selectedProfileId,
@@ -705,7 +654,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         </Text>
 
                                         {/* Missing CLI Installation Banners */}
-                                        {selectedMachineId && tmuxRequested && cliAvailability.tmux === false && (
+                                        {selectedMachineId && cliAvailability.tmux === false && (
                                             <View style={{
                                                 backgroundColor: warningBackgroundColor,
                                                 borderRadius: 10,
@@ -725,14 +674,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                 </Text>
                                             </View>
                                         )}
-
-                                        {installableDepInstallers && installableDepInstallers.length > 0 ? (
-                                            <>
-                                                {installableDepInstallers.map((installer) => (
-                                                    <InstallableDepInstaller key={installer.depId} {...installer} />
-                                                ))}
-                                            </>
-                                        ) : null}
 
                                         {(() => {
                                     const selectedProfile = useProfiles && selectedProfileId

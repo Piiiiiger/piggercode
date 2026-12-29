@@ -11,7 +11,6 @@ import type { ActionSettingsTargetId } from './actionSettingsTargetDefinitions';
 
 export type ActionSettingsApprovalControlValue = 'off' | 'ask_first' | 'allowed';
 export type ActionSettingsBooleanControlValue = 'off' | 'on';
-export type ActionSettingsTargetControlKind = 'approval' | 'switch' | 'unavailable';
 
 export type ActionSettingsTargetControlState =
     | Readonly<{

@@ -10,7 +10,6 @@ import {
     markSessionVisible,
     setActiveViewingSessionId,
 } from '@/sync/domains/session/activeViewingSession';
-import * as executionRunActivityBus from '@/sync/runtime/executionRuns/executionRunActivityBus';
 import { resetTranscriptStreamSegmentAssemblyForTests } from '@/sync/engine/sessions/transcriptStreamSegmentAssembly';
 import { flushMachineActivityUpdates, handleEphemeralSocketUpdate, handleSocketUpdate, handleUpdateContainer } from './socket';
 import { Encryption } from '@/sync/encryption/encryption';
@@ -40,7 +39,6 @@ function buildBaseParams(overrides: Partial<Omit<Parameters<typeof handleUpdateC
         markSessionMaterializedMaxSeq: vi.fn(),
         onMessageGapDetected: vi.fn(),
         assumeUsers: vi.fn(async () => {}),
-        applyTodoSocketUpdates: vi.fn(async () => {}),
         invalidateMachines: vi.fn(),
         invalidateSessions: vi.fn(),
         invalidateArtifacts: vi.fn(),
@@ -48,7 +46,6 @@ function buildBaseParams(overrides: Partial<Omit<Parameters<typeof handleUpdateC
         invalidateFriendRequests: vi.fn(),
         invalidateFeed: vi.fn(),
         invalidateAutomations: vi.fn(),
-        invalidateTodos: vi.fn(),
         log: { log: vi.fn() },
         ...overrides,
     };
@@ -442,41 +439,6 @@ describe('socket update handling: machine-activity for unknown machine', () => {
         });
 
         expect(addMachineActivityUpdate).not.toHaveBeenCalled();
-    });
-});
-
-describe('socket update handling: execution-run-updated ephemerals', () => {
-    it('notifies execution run activity so polling can recheck quickly', () => {
-        const listener = vi.fn();
-        const unsubscribe = executionRunActivityBus.subscribeExecutionRunActivity('s1', listener);
-
-        handleEphemeralSocketUpdate({
-            update: {
-                type: 'execution-run-updated',
-                sessionId: 's1',
-                run: {
-                    runId: 'run_1',
-                    callId: 'call_1',
-                    sidechainId: 'call_1',
-                    intent: 'review',
-                    backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-                    permissionMode: 'read_only',
-                    retentionPolicy: 'ephemeral',
-                    runClass: 'bounded',
-                    ioMode: 'request_response',
-                    status: 'running',
-                    startedAtMs: 123,
-                },
-            },
-            addActivityUpdate: () => {},
-            addMachineActivityUpdate: () => {},
-            getSessionEncryption: () => null,
-            getSession: (id: string) => storage.getState().sessions[id],
-            applyMessages: vi.fn(),
-        });
-
-        expect(listener).toHaveBeenCalledTimes(1);
-        unsubscribe();
     });
 });
 

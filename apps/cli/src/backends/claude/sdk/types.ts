@@ -3,8 +3,6 @@
  * Provides type-safe interfaces for all SDK communication
  */
 
-import type { Readable } from 'node:stream'
-
 /**
  * SDK message types
  */
@@ -73,14 +71,6 @@ export interface SDKControlResponse extends SDKMessage {
         request_id: string
         subtype: 'success' | 'error'
         error?: string
-    }
-}
-
-export interface SDKLog extends SDKMessage {
-    type: 'log'
-    log: {
-        level: 'debug' | 'info' | 'warn' | 'error'
-        message: string
     }
 }
 
@@ -163,7 +153,7 @@ export interface CanCallToolCallback {
  */
 export interface QueryOptions {
     abort?: AbortSignal
-    /** Environment variables to merge into the spawned Claude Code process. */
+    /** The whole environment of the Claude Code process; without one it is this process's own. */
     env?: NodeJS.ProcessEnv
     /**
      * Raw CLI args to forward to the Claude Code subprocess.
@@ -181,8 +171,6 @@ export interface QueryOptions {
     resume?: string
     model?: string
     canCallTool?: CanCallToolCallback
-    /** Path to a settings JSON file to pass to Claude via --settings */
-    settingsPath?: string
     /**
      * Callback for stderr output from the Claude Code process.
      * Useful for debugging and structured logging (stderr is always drained).

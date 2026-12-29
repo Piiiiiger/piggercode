@@ -21,7 +21,7 @@ function createSystem(overrides: Partial<FolderShareAcceptSystem> = {}): FolderS
   homes.push(home);
   return {
     homeDir: home,
-    userName: 'pigger',
+    userName: 'alex',
     sshfsInstalled: () => true,
     readSshAddress: async () => 'server.example.test:2200',
     readHostKeys: () => [HOST_KEY],
@@ -40,7 +40,7 @@ describe('a server asked to accept a computer’s shared folders', () => {
 
     expect(answer).toEqual({
       ok: true,
-      ssh: { user: 'pigger', host: 'server.example.test', port: 2200, hostKeys: [HOST_KEY] },
+      ssh: { user: 'alex', host: 'server.example.test', port: 2200, hostKeys: [HOST_KEY] },
       root: '~/local/laptop',
       places: [],
     });

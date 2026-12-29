@@ -102,43 +102,6 @@ describe('SessionTurnLifecycle', () => {
         expect(handle.turnId).toBe('session-turn:turn-1');
     });
 
-    it('records rollback eligibility and rolled-back state as session turn mutations', async () => {
-        const mutations: SessionTurnMutationV1[] = [];
-        const lifecycle = createSessionTurnLifecycle({
-            sessionId: 's1',
-            now: () => 456,
-            enqueueSessionTurn: async (mutation) => {
-                mutations.push(mutation);
-            },
-        });
-
-        await lifecycle.markRollbackEligible({
-            turnId: 'session-turn-1',
-            provider: 'codex',
-            transcriptAnchors: { startUserMessageSeq: 10, endSeqInclusive: 20 },
-        });
-        await lifecycle.markRolledBack({
-            turnId: 'session-turn-1',
-            provider: 'codex',
-        });
-
-        expect(mutations).toEqual([
-            expect.objectContaining({
-                action: 'mark_rollback_eligible',
-                turnId: 'session-turn-1',
-                provider: 'codex',
-                transcriptAnchors: { startUserMessageSeq: 10, endSeqInclusive: 20 },
-            }),
-            expect.objectContaining({
-                action: 'mark_rolled_back',
-                turnId: 'session-turn-1',
-                provider: 'codex',
-            }),
-        ]);
-        expect('rollback' in mutations[0]!).toBe(false);
-        expect('rollback' in mutations[1]!).toBe(false);
-    });
-
     it('does not create an active turn when appending anchors without a trusted turn reference', async () => {
         const mutations: SessionTurnMutationV1[] = [];
         const lifecycle = createSessionTurnLifecycle({

@@ -66,12 +66,3 @@ export function validateSessionHandoffWorkspaceTransferStrategy(params: Readonly
 
   return { ok: true };
 }
-
-export function assertSupportedSessionHandoffWorkspaceTransferStrategy(params: Readonly<{
-  workspaceTransfer?: SessionHandoffWorkspaceTransferInput;
-}>): void {
-  const validation = validateSessionHandoffWorkspaceTransferStrategy(params);
-  if (!validation.ok) {
-    throw new Error(validation.error);
-  }
-}

@@ -6,8 +6,7 @@ import * as privacyKit from "privacy-kit";
 
 import { db } from "@/storage/db";
 import { connectRoutes } from "./connectRoutes";
-import { auth } from "@/app/auth/auth";
-import { decryptString, initEncrypt } from "@/modules/encrypt";
+import { decryptString } from "@/modules/encrypt";
 import { createAppCloseTracker } from "../../testkit/appLifecycle";
 import { startOidcStubServer, type OidcStubServer } from "../../testkit/oidcStub";
 

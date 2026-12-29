@@ -29,14 +29,6 @@ function normalizeServerId(value: string | null | undefined): string | null {
     return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizePathname(pathname: string | null | undefined): string {
-    return String(pathname ?? '').trim();
-}
-
-function readHrefPathname(href: string | null | undefined): string {
-    return normalizePathname(String(href ?? '').split('?')[0] ?? '');
-}
-
 export function resolveSessionRouteAuthRecoveryState(params: Readonly<{
     routeParams: SessionRouteParams;
     activeServerId: string | null | undefined;
@@ -60,28 +52,4 @@ export function resolveSessionRouteAuthRecoveryState(params: Readonly<{
             syncError: scopedSyncError,
         }),
     };
-}
-
-export function isSessionRouteInAuthRecoverySubtree(params: Readonly<{
-    pathname: string | null | undefined;
-    authRecovery: SessionRouteAuthRecoveryState;
-}>): boolean {
-    const pathname = normalizePathname(params.pathname);
-    const basePathname = readHrefPathname(params.authRecovery.baseHref);
-    if (!basePathname || !params.authRecovery.authSurfaceState) {
-        return false;
-    }
-    return pathname === basePathname || pathname.startsWith(`${basePathname}/`);
-}
-
-export function shouldNormalizeSessionRouteToAuthRecoveryBase(params: Readonly<{
-    pathname: string | null | undefined;
-    authRecovery: SessionRouteAuthRecoveryState;
-}>): boolean {
-    const pathname = normalizePathname(params.pathname);
-    const basePathname = readHrefPathname(params.authRecovery.baseHref);
-    if (!basePathname || !params.authRecovery.authSurfaceState) {
-        return false;
-    }
-    return pathname.startsWith(`${basePathname}/`);
 }

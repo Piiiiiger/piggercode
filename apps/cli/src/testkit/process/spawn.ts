@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 
+import { readProcessRunState } from '@/daemon/processRunState'
+
 export function spawnTestProcess(
   command: string,
   args: readonly string[] = [],
@@ -38,22 +40,8 @@ export function spawnDetachedInlineNodeTestProcess(source: string, options: Spaw
   return spawnDetachedTestProcess(process.execPath, ['-e', source], options)
 }
 
-export async function spawnInlineNodeParentWithChild(
-  childSource = 'setInterval(() => {}, 1000)',
-  opts: { timeoutMs?: number } = {},
-): Promise<{ parent: ChildProcess; childPid: number }> {
-  const timeoutMs = opts.timeoutMs ?? 2_000
-  const parent = spawnInlineNodeTestProcess(
-    [
-      'const { spawn } = require("node:child_process");',
-      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(childSource)}], { stdio: "ignore" });`,
-      'console.log(String(child.pid));',
-      'setInterval(() => {}, 1000);',
-    ].join('\n'),
-    { stdio: ['ignore', 'pipe', 'ignore'] },
-  )
-
-  const childPid = await new Promise<number>((resolve, reject) => {
+async function readPrintedPid(parent: ChildProcess, timeoutMs: number): Promise<number> {
+  return await new Promise<number>((resolve, reject) => {
     let buffer = ''
     const timer = setTimeout(() => {
       cleanup()
@@ -98,8 +86,42 @@ export async function spawnInlineNodeParentWithChild(
     }
     throw error
   })
+}
 
-  return { parent, childPid }
+export async function spawnInlineNodeParentWithChild(
+  childSource = 'setInterval(() => {}, 1000)',
+  opts: { timeoutMs?: number } = {},
+): Promise<{ parent: ChildProcess; childPid: number }> {
+  const parent = spawnInlineNodeTestProcess(
+    [
+      'const { spawn } = require("node:child_process");',
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(childSource)}], { stdio: "ignore" });`,
+      'console.log(String(child.pid));',
+      'setInterval(() => {}, 1000);',
+    ].join('\n'),
+    { stdio: ['ignore', 'pipe', 'ignore'] },
+  )
+
+  return { parent, childPid: await readPrintedPid(parent, opts.timeoutMs ?? 2_000) }
+}
+
+/**
+ * A program that has ended while its parent does not collect it, so that its pid still answers `kill(pid, 0)`; tmux 3.3
+ * leaves the program of a pane like this now and then. It goes when the parent is killed. POSIX only.
+ */
+export async function spawnUncollectedProgram(): Promise<{ parent: ChildProcess; pid: number }> {
+  // The shell becomes a `sleep`, which never waits for the child it got from it.
+  const parent = spawnTestProcess('sh', ['-c', 'sleep 0.05 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const pid = await readPrintedPid(parent, 2_000)
+  const startedAt = Date.now()
+  while ((await readProcessRunState(pid)) !== 'zombie') {
+    if (Date.now() - startedAt > 5_000) {
+      parent.kill('SIGKILL')
+      throw new Error(`The program ${pid} did not end uncollected`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  return { parent, pid }
 }
 
 export function isPidAlive(pid: number): boolean {

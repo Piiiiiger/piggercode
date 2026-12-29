@@ -23,7 +23,6 @@ export type ActivityAttentionSessionOptions = Readonly<{
     showUnread?: boolean;
     showPendingPermissionRequests?: boolean;
     showPendingUserActionRequests?: boolean;
-    showQueuedUserInput?: boolean;
     sessionMessagesById?: StorageState['sessionMessages'];
     nowMs?: number;
 }>;
@@ -33,7 +32,6 @@ export type ActivityAttentionFlags = Readonly<{
     hasPendingPermissionRequests: boolean;
     hasPendingUserActionRequests: boolean;
     hasBlockedPendingDelivery: boolean;
-    hasQueuedUserInput: boolean;
 }>;
 
 function isHydratedSession(session: ActivityAttentionSession): session is Session {
@@ -190,9 +188,6 @@ export function deriveActivityAttentionFlags(
     const hasPendingPermissionRequests = runtimeStatus.freshPermissionRequired;
     const hasPendingUserActionRequests = runtimeStatus.freshActionRequired;
 
-    const hasQueuedUserInput = options?.showQueuedUserInput === false
-        ? false
-        : (session.pendingCount ?? 0) > 0;
     const hasBlockedPendingDelivery = (session.pendingBlockedCount ?? 0) > 0;
 
     return {
@@ -200,7 +195,6 @@ export function deriveActivityAttentionFlags(
         hasPendingPermissionRequests,
         hasPendingUserActionRequests,
         hasBlockedPendingDelivery,
-        hasQueuedUserInput,
     };
 }
 
@@ -214,6 +208,5 @@ export function hasActivityAttention(
         || flags.hasPendingPermissionRequests
         || flags.hasPendingUserActionRequests
         || flags.hasBlockedPendingDelivery
-        || flags.hasQueuedUserInput
     );
 }

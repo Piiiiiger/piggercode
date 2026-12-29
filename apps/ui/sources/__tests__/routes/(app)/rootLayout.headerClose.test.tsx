@@ -128,10 +128,6 @@ vi.mock('@/hooks/ui/useWebInitialRouteReconcile', () => ({
     useWebInitialRouteReconcile: vi.fn(),
 }));
 
-vi.mock('@/hooks/server/useHappierVoiceSupport', () => ({
-    useHappierVoiceSupport: () => true,
-}));
-
 vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
     const { createStorageModuleMock, createUseSettingMock } = await import('@/dev/testkit/mocks/storage');
     return createStorageModuleMock({
@@ -161,10 +157,6 @@ vi.mock('@/activity/notifications/runtime/ActivityLocalNotificationRuntime', () 
 
 vi.mock('@/desktop/tray/DesktopTrayRuntime', () => ({
     DesktopTrayRuntime: () => React.createElement('DesktopTrayRuntime'),
-}));
-
-vi.mock('@/changelog/releaseNotes', () => ({
-    ReleaseNotesAutoShowMount: () => React.createElement('ReleaseNotesAutoShowMount'),
 }));
 
 vi.mock('@/activity/notifications/runtime/useNotificationResponseRouting', () => ({

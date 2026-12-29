@@ -1,5 +1,4 @@
 import { db } from '@/storage/db';
-import { activityCache } from '@/app/presence/sessionCache';
 import { deleteOwnedSession } from '@/app/session/delete/deleteOwnedSession';
 
 import { inactiveSessionWhere } from './inactiveSessionWhere';
@@ -39,9 +38,6 @@ export async function pruneInactiveSessionsOnce(params: {
 
     let deleted = 0;
     for (const candidate of candidates) {
-        if (activityCache.isSessionObservedActive(candidate.id)) {
-            continue;
-        }
         const ok = await deleteOwnedSession({
             sessionId: candidate.id,
             reason: 'retention_policy',

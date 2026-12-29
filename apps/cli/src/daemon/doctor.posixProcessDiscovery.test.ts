@@ -38,7 +38,7 @@ describe('doctor POSIX process discovery', () => {
       '/Users/alice/.local/share/fnm/node-versions/v22.22.1/installation/bin/node',
       '--no-warnings',
       '--no-deprecation',
-      '/repo/apps/cli/.runner-snapshots/bee5314ededb46bd/index.mjs',
+      '/Users/alice/.piggercode/cli/versions/0.3.85/package-dist/index.mjs',
       'codex',
       '--happy-starting-mode',
       'remote',
@@ -68,7 +68,7 @@ describe('doctor POSIX process discovery', () => {
 
   it('forces a UTF-8 locale on every ps invocation so launchd-inherited C locales cannot M-escape command lines', async () => {
     const pid = 28_800;
-    const command = '/Users/alice/项目/.runner-snapshots/bee5314ededb46bd/index.mjs codex --started-by daemon';
+    const command = '/Users/alice/项目/.piggercode/cli/versions/0.3.85/package-dist/index.mjs codex --started-by daemon';
 
     execFileSyncMock.mockImplementation((_file, args: readonly string[]) => {
       if (args.at(1) === 'stat=,ucomm=,command=') {

@@ -88,7 +88,6 @@ export type SessionActionExecutionOperations = Readonly<{
     archiveSession?: (sessionId: string, opts?: Readonly<{ serverId?: string | null }> & SessionArchiveRequestOptions) => Promise<SessionActionOperationResult>;
     unarchiveSession?: (sessionId: string, opts?: Readonly<{ serverId?: string | null }>) => Promise<SessionActionOperationResult>;
     renameSession?: (sessionId: string, title: string, opts?: Readonly<{ serverId?: string | null }>) => Promise<SessionActionOperationResult>;
-    resumeSession?: (sessionId: string) => void | Promise<void>;
     deleteSession?: (sessionId: string, opts?: Readonly<{ serverId?: string | null }>) => Promise<SessionActionOperationResult>;
     /** Loads the session before it is deleted; rejects (with the reason) to leave it. Defaults to `loadSessionForDelete`. */
     loadSessionForDelete?: (target: SessionDeleteLoadTarget) => Promise<void>;

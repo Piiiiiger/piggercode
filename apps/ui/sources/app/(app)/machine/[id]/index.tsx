@@ -8,8 +8,8 @@ import { MachineSharedFoldersGroup } from '@/components/machines/MachineSharedFo
 import { ItemGroupTitleWithAction } from '@/components/ui/lists/ItemGroupTitleWithAction';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { Typography } from '@/constants/Typography';
-import { useSessions, useAllMachines, useMachine, storage, useSetting, useSettingMutable, useSettings } from '@/sync/domains/state/storage';
-import type { Machine, MachineMetadata, Session } from '@/sync/domains/state/storageTypes';
+import { useSessions, useAllMachines, useMachine, storage, useSettings } from '@/sync/domains/state/storage';
+import type { Machine, Session } from '@/sync/domains/state/storageTypes';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { machineStopDaemon, machineUpdateMetadata, machineClearReplacementFromAccount, machineReplaceInAccount, machineRevokeFromAccount } from '@/sync/ops';
 import { Modal } from '@/modal';
@@ -28,12 +28,8 @@ import { MultiTextInput, type MultiTextInputHandle } from '@/components/ui/forms
 import { DetectedClisList } from '@/components/machines/DetectedClisList';
 import { useMachineCapabilitiesCache } from '@/hooks/server/useMachineCapabilitiesCache';
 import { areServerProfileIdentifiersEquivalent, getActiveServerId } from '@/sync/domains/server/serverProfiles';
-import { buildMachineTerminalSettingsPatch, resolveTerminalHost, resolveTerminalSpawnOptions } from '@/sync/domains/settings/terminalSettings';
+import { buildMachineTerminalSettingsPatch, resolveTerminalSpawnOptions, usesCustomTmux } from '@/sync/domains/settings/terminalSettings';
 import { useApplySettings } from '@/sync/store/settingsWriters';
-import {
-    readMachineWindowsRemoteSessionLaunchMode,
-    resolveEffectiveWindowsRemoteSessionLaunchMode,
-} from '@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode';
 import { Switch } from '@/components/ui/forms/Switch';
 import { CAPABILITIES_REQUEST_MACHINE_DETAILS } from '@/capabilities/requests';
 import { setActiveServerAndSwitch } from '@/sync/domains/server/activeServerSwitch';
@@ -41,12 +37,10 @@ import { Text, TextInput } from '@/components/ui/text/Text';
 import { useMountedShouldContinue } from '@/hooks/ui/useMountedShouldContinue';
 import { PathInputBrowseButton } from '@/components/ui/pathBrowser/PathInputBrowseButton';
 import { openMachinePathBrowserModal } from '@/components/ui/pathBrowser/openMachinePathBrowserModal';
-import { runRefreshDiagnosticAction } from '@/utils/system/userInteractionDiagnostics';
 import { DEFAULT_AGENT_ID, isAgentId } from '@/agents/catalog/catalog';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
-import { WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS } from '@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions';
 import { readDisplayMachineTargetForSession, readMachineControlTargetForSession } from '@/sync/ops/sessionMachineTarget';
-import { resolveMachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
+import { canAttemptMachineSpawn, resolveMachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
 import { Icon } from '@/components/ui/icons/Icon';
 import { isMachineAgentHost } from '@/sync/domains/machines/identity/machineAgentHost';
 import {
@@ -171,9 +165,7 @@ export default function MachineDetailScreen() {
     const [isServerSwitching, setIsServerSwitching] = useState(false);
     const [isStoppingDaemon, setIsStoppingDaemon] = useState(false);
     const [isRenamingMachine, setIsRenamingMachine] = useState(false);
-    const [isUpdatingWindowsConsoleMode, setIsUpdatingWindowsConsoleMode] = useState(false);
-    const [openWindowsRemoteSessionLaunchModeMenu, setOpenWindowsRemoteSessionLaunchModeMenu] = useState(false);
-    const [openTerminalHostOverrideMenu, setOpenTerminalHostOverrideMenu] = useState(false);
+    const [openTmuxMenu, setOpenTmuxMenu] = useState(false);
     const [isRevokingMachine, setIsRevokingMachine] = useState(false);
     const [replacingMachineId, setReplacingMachineId] = useState<string | null>(null);
     const [isClearingReplacement, setIsClearingReplacement] = useState(false);
@@ -187,13 +179,7 @@ export default function MachineDetailScreen() {
     const [showAllPaths, setShowAllPaths] = useState(false);
     const isOnline = !!machine && isMachineOnline(machine);
     const metadata = machine?.metadata;
-    const isWindowsMachine = metadata?.platform === 'win32';
-    const machineWindowsRemoteSessionLaunchMode = readMachineWindowsRemoteSessionLaunchMode(metadata);
-    const windowsRemoteSessionLaunchModeOverrideEnabled =
-        isWindowsMachine && machineWindowsRemoteSessionLaunchMode !== undefined;
 
-    const windowsRemoteSessionLaunchModeDefault = useSetting('sessionWindowsRemoteSessionLaunchMode');
-    const [terminalTmuxByMachineId, setTerminalTmuxByMachineId] = useSettingMutable('sessionTmuxByMachineId');
     const settings = useSettings();
     const applySettings = useApplySettings();
     const activeServerId = getActiveServerId();
@@ -231,15 +217,6 @@ export default function MachineDetailScreen() {
         enabled: Boolean(machineId && isOnline && !isServerSwitching && agentsHosted),
         request: CAPABILITIES_REQUEST_MACHINE_DETAILS,
     });
-    const detectedCapabilitiesSnapshot = React.useMemo(() => {
-        return detectedCapabilities.status === 'loaded'
-            ? detectedCapabilities.snapshot
-            : detectedCapabilities.status === 'loading'
-                ? detectedCapabilities.snapshot
-                : detectedCapabilities.status === 'error'
-                    ? detectedCapabilities.snapshot
-                    : undefined;
-    }, [detectedCapabilities]);
     const machineSpawnReadiness = useMemo(() => resolveMachineSpawnReadiness({
         selectedMachineId: machineId ?? null,
         machine,
@@ -259,64 +236,39 @@ export default function MachineDetailScreen() {
                     : undefined,
         requireExactSpawnReadiness: true,
     }), [detectedCapabilities.status, isOnline, machine, machineId]);
-    const machineCanLaunchSession = machineSpawnReadiness.status === 'ready';
-    const windowsTerminalAvailable =
-        isWindowsMachine
-        && ((detectedCapabilitiesSnapshot?.response.results as Record<string, any> | undefined)?.['tool.windowsTerminal']?.data?.available === true);
-    const effectiveWindowsRemoteSessionLaunchMode = resolveEffectiveWindowsRemoteSessionLaunchMode({
-        machineMetadata: metadata,
-        settings,
-    }).mode;
+    const machineCanLaunchSession = canAttemptMachineSpawn({
+        selectedMachineId: machineId ?? null,
+        machine,
+        spawnReadiness: machineSpawnReadiness,
+    });
 
-    const tmuxOverride = machineId ? terminalTmuxByMachineId?.[machineId] : undefined;
-    const tmuxOverrideEnabled = Boolean(tmuxOverride || (machineId && settings.sessionTerminalHostByMachineId?.[machineId]));
-    const selectedGlobalTerminalHost = resolveTerminalHost({ settings, machineId: null });
-    const selectedMachineTerminalHost = resolveTerminalHost({ settings, machineId: machineId ?? null });
-
-    const tmuxAvailable = React.useMemo(() => {
-        const snapshot =
-            detectedCapabilities.status === 'loaded'
-                ? detectedCapabilities.snapshot
-                : detectedCapabilities.status === 'loading'
-                    ? detectedCapabilities.snapshot
-                    : detectedCapabilities.status === 'error'
-                        ? detectedCapabilities.snapshot
-                        : undefined;
-        const result = snapshot?.response.results['tool.tmux'];
-        if (!result || !result.ok) return null;
-        const data = result.data as any;
-        return typeof data?.available === 'boolean' ? data.available : null;
-    }, [detectedCapabilities]);
+    const tmuxOverride = machineId ? settings.sessionTmuxByMachineId?.[machineId] : undefined;
+    const tmuxOverrideEnabled = tmuxOverride !== undefined;
+    const customTmux = usesCustomTmux({ settings, machineId: machineId ?? null });
 
     const setTmuxOverrideEnabled = useCallback((enabled: boolean) => {
         if (!machineId) return;
-        applySettings(buildMachineTerminalSettingsPatch({ settings, machineId, host: enabled ? selectedGlobalTerminalHost : null }));
-    }, [
-        machineId,
-        applySettings,
-        settings,
-        selectedGlobalTerminalHost,
-    ]);
+        applySettings(buildMachineTerminalSettingsPatch({
+            settings,
+            machineId,
+            customTmux: enabled ? usesCustomTmux({ settings, machineId: null }) : null,
+        }));
+    }, [machineId, applySettings, settings]);
+
+    const setCustomTmux = useCallback((next: boolean) => {
+        if (!machineId) return;
+        applySettings(buildMachineTerminalSettingsPatch({ settings, machineId, customTmux: next }));
+    }, [machineId, applySettings, settings]);
 
     const updateTmuxOverride = useCallback((patch: Partial<NonNullable<typeof tmuxOverride>>) => {
         if (!machineId || !tmuxOverride) return;
-        setTerminalTmuxByMachineId({
-            ...terminalTmuxByMachineId,
-            [machineId]: {
-                ...tmuxOverride,
-                ...patch,
+        applySettings({
+            sessionTmuxByMachineId: {
+                ...settings.sessionTmuxByMachineId,
+                [machineId]: { ...tmuxOverride, ...patch },
             },
         });
-    }, [machineId, setTerminalTmuxByMachineId, terminalTmuxByMachineId, tmuxOverride]);
-
-    const setTerminalHostOverride = useCallback((next: 'none' | 'tmux' | 'zellij' | 'herdr') => {
-        if (next === 'tmux' && tmuxAvailable === false) {
-            Modal.alert(t('common.error'), t('machine.tmux.notDetectedMessage'));
-            return;
-        }
-        if (!machineId) return;
-        applySettings(buildMachineTerminalSettingsPatch({ settings, machineId, host: next }));
-    }, [tmuxAvailable, machineId, applySettings, settings]);
+    }, [machineId, applySettings, settings.sessionTmuxByMachineId, tmuxOverride]);
 
     const handleRevokeMachine = useCallback(() => {
         if (!machineId || isRevokingMachine) return;
@@ -543,13 +495,8 @@ export default function MachineDetailScreen() {
     const handleRefresh = async () => {
         setIsRefreshing(true);
         try {
-            await runRefreshDiagnosticAction({
-                action: 'pull_to_refresh',
-                screen: 'machine_detail',
-            }, async () => {
-                await sync.refreshMachines();
-                refreshDetectedCapabilities({ bypassCache: true });
-            });
+            await sync.refreshMachines();
+            refreshDetectedCapabilities({ bypassCache: true });
         } finally {
             setIsRefreshing(false);
         }
@@ -563,18 +510,6 @@ export default function MachineDetailScreen() {
         await sync.refreshMachines();
         refreshDetectedCapabilities({ bypassCache: true });
     }, [machineId, refreshDetectedCapabilities]);
-
-    const capabilitiesSnapshot = useMemo(() => {
-        const snapshot =
-            detectedCapabilities.status === 'loaded'
-                ? detectedCapabilities.snapshot
-                : detectedCapabilities.status === 'loading'
-                    ? detectedCapabilities.snapshot
-                    : detectedCapabilities.status === 'error'
-                        ? detectedCapabilities.snapshot
-                        : undefined;
-        return snapshot ?? null;
-    }, [detectedCapabilities]);
 
     const detectedClisTitle = useMemo(() => {
         const headerTextStyle = [
@@ -655,46 +590,6 @@ export default function MachineDetailScreen() {
         }
     };
 
-    const updateMachineWindowsRemoteSessionLaunchMode = useCallback(async (mode: 'hidden' | 'windows_terminal' | 'console' | null) => {
-        if (!machine || !machineId || !machine.metadata) return;
-        if (machine.metadata.platform !== 'win32') return;
-
-        setIsUpdatingWindowsConsoleMode(true);
-        try {
-            const {
-                windowsRemoteSessionLaunchMode: _next,
-                windowsRemoteSessionConsole: _legacy,
-                ...rest
-            } = machine.metadata;
-            const updatedMetadata: MachineMetadata = {
-                ...rest,
-                ...(mode ? { windowsRemoteSessionLaunchMode: mode } : {}),
-            };
-
-            await machineUpdateMetadata(
-                machineId,
-                updatedMetadata,
-                machine.metadataVersion,
-            );
-        } catch (error) {
-            Modal.alert(
-                t('common.error'),
-                describeFailure(t('machine.windows.remoteSessionConsoleUpdateFailed'), error),
-            );
-            await sync.refreshMachines();
-        } finally {
-            setIsUpdatingWindowsConsoleMode(false);
-        }
-    }, [machine, machineId]);
-
-    const setWindowsRemoteSessionLaunchModeOverrideEnabled = useCallback(async (enabled: boolean) => {
-        if (!enabled) {
-            await updateMachineWindowsRemoteSessionLaunchMode(null);
-            return;
-        }
-        await updateMachineWindowsRemoteSessionLaunchMode(effectiveWindowsRemoteSessionLaunchMode ?? windowsRemoteSessionLaunchModeDefault);
-    }, [effectiveWindowsRemoteSessionLaunchMode, updateMachineWindowsRemoteSessionLaunchMode, windowsRemoteSessionLaunchModeDefault]);
-
     const handleStartSession = async (approvedNewDirectoryCreation: boolean = false): Promise<void> => {
         if (!machine || !machineId) return;
         try {
@@ -713,14 +608,12 @@ export default function MachineDetailScreen() {
                 approvedNewDirectoryCreation,
                 backendTarget: { kind: 'builtInAgent', agentId: preferredAgentId },
                 terminal,
-                ...(effectiveWindowsRemoteSessionLaunchMode ? { windowsRemoteSessionLaunchMode: effectiveWindowsRemoteSessionLaunchMode } : {}),
             } as const;
             const signature = JSON.stringify({
                 machineId: spawnOptions.machineId,
                 directory: spawnOptions.directory,
                 backendTarget: spawnOptions.backendTarget,
                 terminal: spawnOptions.terminal,
-                windowsRemoteSessionLaunchMode: spawnOptions.windowsRemoteSessionLaunchMode ?? null,
             });
             const activeAttempt = machineDetailSpawnAttemptRef.current?.signature === signature
                 ? machineDetailSpawnAttemptRef.current.attempt
@@ -782,11 +675,6 @@ export default function MachineDetailScreen() {
         setCustomPath(formatPathRelativeToHome(selected, machine?.metadata?.homeDir));
         setTimeout(() => inputRef.current?.focus(), 50);
     }, [activeServerId, customPath, machine?.metadata?.homeDir, machineId]);
-
-    const pastUsedRelativePath = useCallback((session: Session) => {
-        if (!session.metadata) return t('machine.unknownPath');
-        return formatPathRelativeToHome(session.metadata.path, session.metadata.homeDir);
-    }, []);
 
     const headerBackTitle = t('machine.back');
 
@@ -901,7 +789,7 @@ export default function MachineDetailScreen() {
                 {/* Launch section */}
                 {machine && agentsHosted && (
                     <>
-                        {!machineCanLaunchSession && (
+                        {machineSpawnReadiness.status === 'offline' && (
                             <ItemGroup>
                                 <Item
                                     title={t('machine.offlineUnableToSpawn')}
@@ -985,9 +873,9 @@ export default function MachineDetailScreen() {
                     </>
                 )}
 
-                {/* Machine-specific terminal-host override; tmux details remain available below. */}
+                {/* The tmux this machine's new sessions open in */}
                 {!!machineId && (
-                    <ItemGroup title={t('settingsSession.terminalHostTitle')}>
+                    <ItemGroup title={t('settingsSession.tmux.title')}>
                         <Item
                             title={t('machine.tmux.overrideTitle')}
                             subtitle={tmuxOverrideEnabled ? t('machine.tmux.overrideEnabledSubtitle') : t('machine.tmux.overrideDisabledSubtitle')}
@@ -999,10 +887,8 @@ export default function MachineDetailScreen() {
                         {!tmuxOverrideEnabled && (
                             <Item
                                 testID="machine-terminal-effective-host"
-                                title={t('settingsSession.terminalHostTitle')}
-                                subtitle={selectedMachineTerminalHost === 'none'
-                                    ? t('settingsSession.terminalHostNone')
-                                    : selectedMachineTerminalHost === 'tmux' ? 'tmux' : selectedMachineTerminalHost === 'zellij' ? 'Zellij' : 'Herdr'}
+                                title={t('settingsSession.tmux.itemTitle')}
+                                subtitle={customTmux ? t('settingsSession.tmux.custom') : t('settingsSession.tmux.managed')}
                                 mode="info"
                                 showChevron={false}
                             />
@@ -1011,26 +897,20 @@ export default function MachineDetailScreen() {
                         {tmuxOverrideEnabled && (
                             <>
                                 <DropdownMenu
-                                    open={openTerminalHostOverrideMenu}
-                                    onOpenChange={setOpenTerminalHostOverrideMenu}
+                                    open={openTmuxMenu}
+                                    onOpenChange={setOpenTmuxMenu}
                                     items={[
-                                        { id: 'none', title: t('settingsSession.terminalHostNone') },
-                                        { id: 'tmux', title: 'tmux' },
-                                        { id: 'zellij', title: 'Zellij' },
-                                        { id: 'herdr', title: 'Herdr' },
+                                        { id: 'none', title: t('settingsSession.tmux.managed') },
+                                        { id: 'tmux', title: t('settingsSession.tmux.custom') },
                                     ]}
-                                    selectedId={selectedMachineTerminalHost}
+                                    selectedId={customTmux ? 'tmux' : 'none'}
                                     onSelect={(id) => {
-                                        if (id === 'none' || id === 'tmux' || id === 'zellij' || id === 'herdr') {
-                                            setTerminalHostOverride(id);
-                                            setOpenTerminalHostOverrideMenu(false);
-                                        }
+                                        setCustomTmux(id === 'tmux');
+                                        setOpenTmuxMenu(false);
                                     }}
                                     itemTrigger={{
-                                        title: t('settingsSession.terminalHostTitle'),
-                                        subtitle: selectedMachineTerminalHost === 'none'
-                                            ? t('settingsSession.terminalHostNone')
-                                            : selectedMachineTerminalHost === 'tmux' ? 'tmux' : selectedMachineTerminalHost === 'zellij' ? 'Zellij' : 'Herdr',
+                                        title: t('settingsSession.tmux.itemTitle'),
+                                        subtitle: customTmux ? t('settingsSession.tmux.custom') : t('settingsSession.tmux.managed'),
                                         icon: <Icon name="terminal" size={29} color={theme.colors.accent.indigo} />,
                                     }}
                                     rowKind="item"
@@ -1038,7 +918,7 @@ export default function MachineDetailScreen() {
                                     variant="default"
                                 />
 
-                                {selectedMachineTerminalHost === 'tmux' && tmuxOverride && (
+                                {customTmux && (
                                     <>
                                         <View style={[styles.tmuxInputContainer, { paddingTop: 0 }]}>
                                             <Text style={styles.tmuxFieldLabel}>
@@ -1081,62 +961,6 @@ export default function MachineDetailScreen() {
                                 )}
                             </>
                         )}
-                    </ItemGroup>
-                )}
-
-                {/* Windows-specific settings */}
-                {!!machineId && isWindowsMachine && (
-                    <ItemGroup title={t('machine.windows.title')}>
-                        <Item
-                            title={t('machine.windows.remoteSessionModeOverrideTitle')}
-                            subtitle={
-                                windowsRemoteSessionLaunchModeOverrideEnabled
-                                    ? t('machine.windows.remoteSessionModeOverrideEnabledSubtitle')
-                                    : t('machine.windows.remoteSessionModeOverrideDisabledSubtitle')
-                            }
-                            rightElement={
-                                <Switch
-                                    value={windowsRemoteSessionLaunchModeOverrideEnabled}
-                                    onValueChange={setWindowsRemoteSessionLaunchModeOverrideEnabled}
-                                    disabled={isUpdatingWindowsConsoleMode}
-                                />
-                            }
-                            showChevron={false}
-                            disabled={isUpdatingWindowsConsoleMode}
-                            onPress={() => setWindowsRemoteSessionLaunchModeOverrideEnabled(!windowsRemoteSessionLaunchModeOverrideEnabled)}
-                        />
-                        {windowsRemoteSessionLaunchModeOverrideEnabled ? (
-                            <DropdownMenu
-                                open={openWindowsRemoteSessionLaunchModeMenu}
-                                onOpenChange={setOpenWindowsRemoteSessionLaunchModeMenu}
-                                items={WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS.map((option) => ({
-                                    id: option.value,
-                                    title: t(option.labelKey),
-                                    subtitle: option.value === 'windows_terminal' && !windowsTerminalAvailable
-                                        ? `${t(option.subtitleKey)} ${t('machine.windows.windowsTerminalUnavailableSuffix')}`
-                                        : t(option.subtitleKey),
-                                    disabled: option.value === 'windows_terminal' && !windowsTerminalAvailable,
-                                }))}
-                                selectedId={machineWindowsRemoteSessionLaunchMode ?? effectiveWindowsRemoteSessionLaunchMode ?? windowsRemoteSessionLaunchModeDefault}
-                                onSelect={(id) => {
-                                    if (id === 'hidden' || id === 'windows_terminal' || id === 'console') {
-                                        void updateMachineWindowsRemoteSessionLaunchMode(id);
-                                    }
-                                }}
-                                itemTrigger={{
-                                    title: t('machine.windows.remoteSessionModeTitle'),
-                                    subtitle: t(
-                                        WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS.find((option) =>
-                                            option.value === (machineWindowsRemoteSessionLaunchMode ?? effectiveWindowsRemoteSessionLaunchMode ?? windowsRemoteSessionLaunchModeDefault)
-                                        )?.subtitleKey ?? 'windowsRemoteSessionLaunchMode.hiddenSubtitle',
-                                    ),
-                                    icon: <Icon name="windows-logo" size={29} color={theme.colors.accent.blue} />,
-                                }}
-                                rowKind="item"
-                                connectToTrigger
-                                variant="default"
-                            />
-                        ) : null}
                     </ItemGroup>
                 )}
 

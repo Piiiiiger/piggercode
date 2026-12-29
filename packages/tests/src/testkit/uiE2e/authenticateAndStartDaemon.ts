@@ -1,6 +1,8 @@
 import { type Page } from '@playwright/test';
 
+import { readSignedInAccount, storeApiKeyAccount } from '../connectedAccounts';
 import { startTestDaemon, type StartedDaemon } from '../daemon/daemon';
+import { moveToSessionHome } from '../daemon/sessionHome';
 import { approveTerminalConnect } from './approveTerminalConnect';
 import { startCliAuthLoginForTerminalConnect } from './cliTerminalConnect';
 import { acknowledgeTerminalConnectSuccessIfPresent } from './acknowledgeTerminalConnectSuccessIfPresent';
@@ -8,62 +10,83 @@ import { gotoCommittedWithRetries, gotoDomContentLoadedWithPathFallback } from '
 import { ensureAccountReadyForConnect } from './ensureAccountReadyForConnect';
 import { waitForInitialAppUi } from './waitForInitialAppUi';
 
-export async function authenticateAndStartDaemon(params: Readonly<{
-  page: Page;
+type SignedInDaemonParams = Readonly<{
   testDir: string;
   cliHomeDir: string;
   serverUrl: string;
   cliServerUrl?: string;
   uiBaseUrl: string;
+  daemonStartupTimeoutMs?: number;
+  extraEnv?: NodeJS.ProcessEnv;
+}>;
+
+/**
+ * Starts the daemon of a computer whose command line is signed in. The account gets an API key for Claude and one for
+ * Codex, which `spawnSessionFromDaemon` uses: no session starts without an account.
+ */
+export async function startSignedInDaemon(params: SignedInDaemonParams): Promise<StartedDaemon> {
+  const account = await readSignedInAccount({ serverBaseUrl: params.serverUrl, cliHomeDir: params.cliHomeDir });
+  await storeApiKeyAccount({ ...account, serviceId: 'anthropic' });
+  await storeApiKeyAccount({ ...account, serviceId: 'openai' });
+
+  const home = await moveToSessionHome(params.cliHomeDir, params.testDir);
+  const withHome = (daemon: StartedDaemon): StartedDaemon => ({
+    ...daemon,
+    stop: async () => {
+      await daemon.stop();
+      await home.remove();
+    },
+    restart: async () => withHome(await daemon.restart()),
+  });
+  try {
+    return withHome(await startTestDaemon({
+      testDir: params.testDir,
+      happyHomeDir: home.dir,
+      startupTimeoutMs: params.daemonStartupTimeoutMs,
+      env: {
+        ...process.env,
+        ...(params.extraEnv ?? {}),
+        CI: '1',
+        PIGGERCODE_SERVER_URL: params.cliServerUrl ?? params.serverUrl,
+        PIGGERCODE_WEBAPP_URL: params.uiBaseUrl,
+        PIGGERCODE_VARIANT: 'dev',
+        PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
+      },
+    }));
+  } catch (error) {
+    await home.remove();
+    throw error;
+  }
+}
+
+/** Signs the page in, connects a command line to its account and starts that computer's daemon. */
+export async function authenticateAndStartDaemon(params: SignedInDaemonParams & Readonly<{
+  page: Page;
   createAccount?: boolean;
   accountReadyTimeoutMs?: number;
-  allowStoredCredentialsWithoutReady?: boolean;
   beforeTerminalConnect?: (page: Page) => Promise<void>;
   initialUiGotoTimeoutMs?: number;
   initialUiReadyTimeoutMs?: number;
   terminalConnectUrlTimeoutMs?: number;
-  daemonStartupTimeoutMs?: number;
-  extraEnv?: NodeJS.ProcessEnv;
 }>): Promise<StartedDaemon> {
-  const cliServerUrl = params.cliServerUrl ?? params.serverUrl;
   await gotoCommittedWithRetries(params.page, params.uiBaseUrl, params.initialUiGotoTimeoutMs);
   await waitForInitialAppUi({
     page: params.page,
     timeoutMs: params.initialUiReadyTimeoutMs,
     reloadOnFailure: false,
   });
-  try {
-    await ensureAccountReadyForConnect({
-      page: params.page,
-      timeoutMs: params.accountReadyTimeoutMs ?? 120_000,
-      clickCreateAccount: params.createAccount !== false,
-    });
-  } catch (error) {
-    const hasStoredCredentials = params.allowStoredCredentialsWithoutReady === true
-      && await params.page.evaluate(() => {
-        for (let index = 0; index < localStorage.length; index += 1) {
-          const key = localStorage.key(index);
-          if (!key?.startsWith('auth_credentials')) continue;
-          const raw = localStorage.getItem(key);
-          if (!raw) continue;
-          try {
-            const parsed = JSON.parse(raw) as { token?: unknown };
-            if (typeof parsed.token === 'string' && parsed.token.trim()) return true;
-          } catch {
-            // Keep scanning; a malformed unrelated server scope is not enough.
-          }
-        }
-        return false;
-      });
-    if (!hasStoredCredentials) throw error;
-  }
+  await ensureAccountReadyForConnect({
+    page: params.page,
+    timeoutMs: params.accountReadyTimeoutMs ?? 120_000,
+    clickCreateAccount: params.createAccount !== false,
+  });
 
   await params.beforeTerminalConnect?.(params.page);
 
   const cliLogin = await startCliAuthLoginForTerminalConnect({
     testDir: params.testDir,
     cliHomeDir: params.cliHomeDir,
-    serverUrl: cliServerUrl,
+    serverUrl: params.cliServerUrl ?? params.serverUrl,
     webappUrl: params.uiBaseUrl,
     connectUrlTimeoutMs: params.terminalConnectUrlTimeoutMs,
     env: {
@@ -85,20 +108,5 @@ export async function authenticateAndStartDaemon(params: Readonly<{
     await cliLogin.stop().catch(() => {});
   }
 
-  return await startTestDaemon({
-    testDir: params.testDir,
-    happyHomeDir: params.cliHomeDir,
-    startupTimeoutMs: params.daemonStartupTimeoutMs,
-    env: {
-      ...process.env,
-      ...(params.extraEnv ?? {}),
-      CI: '1',
-      PIGGERCODE_HOME_DIR: params.cliHomeDir,
-      PIGGERCODE_SERVER_URL: cliServerUrl,
-      PIGGERCODE_WEBAPP_URL: params.uiBaseUrl,
-      PIGGERCODE_DISABLE_CAFFEINATE: '1',
-      PIGGERCODE_VARIANT: 'dev',
-      PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-    },
-  });
+  return await startSignedInDaemon(params);
 }

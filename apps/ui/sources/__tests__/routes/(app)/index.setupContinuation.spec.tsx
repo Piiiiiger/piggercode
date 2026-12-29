@@ -32,10 +32,6 @@ vi.mock('@/components/navigation/shell/MainView', () => ({
     MainView: () => React.createElement('MainView'),
 }));
 
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({
-    HomeHeaderNotAuth: () => null,
-}));
-
 const pendingTerminalConnectState = vi.hoisted(() => ({
     value: null as null | { publicKeyB64Url: string; serverUrl: string },
 }));

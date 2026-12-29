@@ -376,7 +376,6 @@ export default function OAuthProviderReturn() {
         const pendingFromParams = resolvedPending;
         const loginFromParams = resolvedLogin;
         const reasonFromParams = resolvedReason;
-        const loginFn = auth.login;
         const credentialsFromAuth = auth.credentials;
 
         let disposed = false;

@@ -54,7 +54,6 @@ vi.mock('@/sync/domains/server/serverProfiles', async (importOriginal) => {
     return createServerProfilesModuleMock({
         importOriginal,
         overrides: {
-            PIGGERCODE_CLOUD_SERVER_URL: 'https://api.happier.dev',
             listServerProfiles: () => ([
                 {
                     id: 'relay-1',
@@ -74,10 +73,6 @@ vi.mock('@/sync/domains/server/serverProfiles', async (importOriginal) => {
 vi.mock('@/sync/domains/server/serverRuntime', () => ({
     getActiveServerSnapshot: () => activeServerSnapshot,
     subscribeActiveServer: () => () => {},
-}));
-
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({
-    HomeHeaderNotAuth: () => null,
 }));
 
 vi.mock('@/agents/registry/AgentIcon', () => ({

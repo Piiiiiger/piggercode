@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { findTestInstanceByTypeContainingText, pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
 import { installAgentInputCommonModuleMocks } from './agentInputTestHelpers';
-import { createReducer } from '@/sync/reducer/reducer';
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
 
 
@@ -22,7 +21,6 @@ const storageSettings: Settings = {
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'wrap',
     agentInputChipDensity: 'labels',
-    sessionPermissionModeApplyTiming: 'immediate',
 };
 
 installAgentInputCommonModuleMocks({
@@ -87,7 +85,6 @@ installAgentInputCommonModuleMocks({
                 useSessionTranscriptIds: () => ({ ids: [], isLoaded: true, hasRetainedContent: false }),
                 useSessionMessagesById: () => ({}),
                 useSessionMessagesVersion: () => 0,
-                useSessionMessagesReducerState: () => createReducer(),
             },
         });
     },
@@ -130,11 +127,6 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => ({
             : null
     ),
     getAgentIconTintColor: () => undefined,
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
 }));
 
 vi.mock('@/sync/domains/models/modelOptions', async (importOriginal) => ({
@@ -202,11 +194,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -421,7 +408,7 @@ describe('AgentInput (modelOptionsOverride)', () => {
         expect(refresh?.props?.onPress).toBeUndefined();
     });
 
-    it('submits inline custom models through ModelPickerOverlay without opening a modal prompt', async () => {
+    it('submits inline custom models through the model picker without opening a modal prompt', async () => {
         const onModelModeChange = vi.fn();
         supportsFreeformModelSelectionState.value = true;
         lastModelPickerOverlayProps = null;
@@ -1001,7 +988,6 @@ describe('AgentInput (modelOptionsOverride)', () => {
                     onPermissionModeChange: () => {},
                     modelMode: 'default',
                     onModelModeChange: () => {},
-                    agentPickerTitle: 'Select engine',
                     agentPickerOptions: [
                         { id: 'agent:claude', label: 'Claude' },
                         { id: 'agent:codex', label: 'Codex' },
@@ -1129,7 +1115,6 @@ describe('AgentInput (modelOptionsOverride)', () => {
                     onPermissionModeChange: () => {},
                     modelMode: 'default',
                     onModelModeChange: () => {},
-                    agentPickerTitle: 'Select engine',
                     agentPickerOptions: [
                         { id: 'agent:claude', label: 'Claude' },
                         { id: 'agent:codex', label: 'Codex' },

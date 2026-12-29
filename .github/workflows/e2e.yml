@@ -1,0 +1,55 @@
+name: Long end-to-end tests
+
+# The slow end-to-end tests and the browser tests, by hand and before a release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    name: Slow
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          programs: tmux
+      - run: yarn cli:build
+      - run: yarn test:e2e:core:slow
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slow-logs
+          path: .project/logs/e2e
+          include-hidden-files: true
+          retention-days: 5
+
+  browser:
+    name: Browser, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          programs: tmux
+      - run: yarn cli:build
+      - run: yarn workspace @piggercode/tests playwright install --with-deps chromium
+      - run: yarn test:e2e:ui --shard=${{ matrix.part }}/4
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-logs-${{ matrix.part }}
+          path: |
+            .project/logs/e2e
+            packages/tests/.project/logs/e2e
+          include-hidden-files: true
+          retention-days: 5

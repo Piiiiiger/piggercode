@@ -1,7 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { AGENT_IDS, DEFAULT_AGENT_ID } from '@piggercode/agents';
 import { AGENTS_CORE } from '@piggercode/agents';
@@ -23,7 +20,6 @@ import {
   getSessionUsageLimitRecoveryControlAdapter,
   getSessionGoalControlAdapter,
   getProviderNativeForkHandler,
-  getVendorResumeSupport,
   resolveConnectedServiceGenerationApplicationScope,
   requireCatalogEntry,
 } from './catalog';
@@ -188,12 +184,12 @@ describe('AGENTS', () => {
 
   it('loads connected-service runtime auth adapters through backend catalog hooks for supported providers', async () => {
     await expect(getConnectedServiceRuntimeAuthAdapter('codex')).resolves.toMatchObject({
-      classifyRuntimeAuthFailure: expect.any(Function),
-      canHotApply: expect.any(Function),
+      hotApply: expect.any(Function),
+      recoverAfterRuntimeAuthSwitch: expect.any(Function),
     });
     await expect(getConnectedServiceRuntimeAuthAdapter('claude')).resolves.toMatchObject({
-      classifyRuntimeAuthFailure: expect.any(Function),
-      canHotApply: expect.any(Function),
+      hotApply: expect.any(Function),
+      recoverAfterRuntimeAuthSwitch: expect.any(Function),
     });
   });
 
@@ -302,21 +298,14 @@ describe('AGENTS', () => {
   it('resolves connected-service state sharing descriptors through optional backend catalog hooks', async () => {
     await expect(getConnectedServiceStateSharingDescriptor('codex')).resolves.toMatchObject({
       providerId: 'codex',
-      providerSupportStatus: 'supported',
       config: {
-        supported: true,
-        modes: ['linked', 'copied', 'isolated'],
         entries: expect.arrayContaining([
           expect.objectContaining({ path: 'config.toml', mode: 'force_copied' }),
         ]),
       },
       state: {
         supported: true,
-        modes: ['isolated', 'shared'],
-        entries: expect.arrayContaining([
-          expect.objectContaining({ path: 'sessions', mode: 'linked' }),
-        ]),
-        sharedStatePrivacyRiskAcknowledgementRequired: true,
+        entries: expect.arrayContaining(['sessions']),
         symlinkUnavailableDegradePolicy: 'degrade_to_isolated',
       },
       transforms: expect.arrayContaining([
@@ -325,31 +314,17 @@ describe('AGENTS', () => {
           entry: 'config.toml',
         }),
       ]),
-      authIsolation: {
-        mode: 'materialized_home',
-        secretEntries: ['auth.json', 'accounts'],
-      },
     });
     await expect(getConnectedServiceStateSharingDescriptor('claude')).resolves.toMatchObject({
       providerId: 'claude',
-      providerSupportStatus: 'supported',
       config: {
-        supported: true,
-        modes: ['linked', 'copied', 'isolated'],
         entries: expect.arrayContaining([
-          expect.objectContaining({ path: 'settings.json', mode: 'linked_or_copied' }),
+          expect.objectContaining({ path: 'settings.json', mode: 'force_copied' }),
         ]),
       },
       state: {
         supported: true,
-        modes: ['isolated', 'shared'],
-        entries: expect.arrayContaining([
-          expect.objectContaining({ path: 'projects', mode: 'linked' }),
-        ]),
-      },
-      authIsolation: {
-        mode: 'materialized_home',
-        secretEntries: expect.arrayContaining(['CLAUDE_API_KEY']),
+        entries: expect.arrayContaining(['projects']),
       },
     });
   });

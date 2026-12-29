@@ -10,7 +10,6 @@ import {
   type ProviderAccountUsageSnapshotV1,
 } from '@piggercode/protocol';
 import { ProviderAccountUsageSnapshotV1Schema } from '@piggercode/protocol';
-import { getConnectedAccountDescriptor } from '../descriptors/connectedAccountDescriptors';
 
 function mapQuotaSourceToUsageSource(source: ConnectedServiceQuotaSnapshotV1['source']): ProviderAccountUsageSourceV1 {
   const normalized = source ? ConnectedServiceQuotaSourceV1Schema.parse(source) : 'unknown';

@@ -67,6 +67,22 @@ export async function daemonControlPostJson<T = any>(params: {
   }
 }
 
+type RunningDaemon = Readonly<{ httpPort: number; controlToken?: string }>;
+
+/** Asks a daemon, as the command line on its computer does. An answer other than 200 ends in an error that holds it. */
+export async function askDaemon<T>(daemon: RunningDaemon, path: string, body: object = {}): Promise<T> {
+  const answer = await daemonControlPostJson<T>({ port: daemon.httpPort, controlToken: daemon.controlToken, path, body });
+  if (answer.status !== 200) throw new Error(`The daemon refused ${path} (${answer.status}): ${JSON.stringify(answer.data)}`);
+  return answer.data;
+}
+
+export type ListedSession = Readonly<{ happySessionId: string; pid: number; startedBy: string }>;
+
+/** The sessions whose program runs, as the daemon knows them. */
+export async function listDaemonSessions(daemon: RunningDaemon): Promise<ListedSession[]> {
+  return (await askDaemon<{ children: ListedSession[] }>(daemon, '/list')).children;
+}
+
 export async function resolveDaemonSpawnSessionId(params: Readonly<{
   port: number;
   controlToken?: string | null;

@@ -174,32 +174,4 @@ describe('buildSpawnHappySessionRpcParams', () => {
         }));
     });
 
-    it('forwards the typed source recipe to the daemon spawn payload', () => {
-        const sourceContext = {
-            v: 1,
-            kind: 'session_replay',
-            sourceSessionId: 'sess_source',
-            forkPoint: { type: 'seq', upToSeqInclusive: 42 },
-        } as const;
-
-        const params = buildSpawnHappySessionRpcParams({
-            machineId: 'machine-1',
-            directory: '/tmp/workspace',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            sourceContext,
-        } as any);
-
-        expect(params.sourceContext).toEqual(sourceContext);
-    });
-
-    it('omits the source recipe only when the caller authored none', () => {
-        const params = buildSpawnHappySessionRpcParams({
-            machineId: 'machine-1',
-            directory: '/tmp/workspace',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        } as any);
-
-        expect(params).not.toHaveProperty('sourceContext');
-    });
-
 });

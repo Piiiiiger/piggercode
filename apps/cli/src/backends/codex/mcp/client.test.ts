@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 
 const mockTransportCtor = vi.fn();
 const mockGetCodexVersionInfo = vi.fn();
@@ -23,6 +25,9 @@ describe('createCodexTransport', () => {
     mockGetCodexVersionInfo.mockReset();
     mockGetCodexMcpCommand.mockReset();
   });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it('computes codex version once in codex-cli mode', async () => {
     const versionInfo = { raw: '0.1.2', parsed: true, major: 0, minor: 1, patch: 2 };
@@ -46,6 +51,27 @@ describe('createCodexTransport', () => {
         args: ['mcp'],
       }),
     );
+  });
+
+  it('gives a Codex on an account nothing of the computer\'s own login', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-computer');
+    vi.stubEnv('CODEX_ACCESS_TOKEN', 'computer-token');
+    const { createCodexTransport } = await import('./client');
+    const envOfRun = (env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+      createCodexTransport({ codexCommand: 'codex-mcp', mode: 'mcp-server', mcpServerArgs: [], env });
+      return mockTransportCtor.mock.lastCall![0].env;
+    };
+
+    const onAccount = envOfRun({
+      ...process.env,
+      CODEX_HOME: '/accounts/work/codex-home',
+      [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId: 'openai', profileId: 'work' }]),
+    });
+    expect(onAccount.CODEX_HOME).toBe('/accounts/work/codex-home');
+    expect(onAccount).not.toHaveProperty('OPENAI_API_KEY');
+    expect(onAccount).not.toHaveProperty('CODEX_ACCESS_TOKEN');
+    expect(envOfRun()).toMatchObject({ OPENAI_API_KEY: 'sk-computer', CODEX_ACCESS_TOKEN: 'computer-token' });
+    expect(envOfRun({ PATH: '/usr/bin' })).toEqual({ PATH: '/usr/bin' });
   });
 
   it('uses the current piggercode cli fallback command when codex is unavailable', async () => {

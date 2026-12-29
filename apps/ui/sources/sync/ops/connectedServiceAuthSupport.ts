@@ -34,7 +34,7 @@ export async function machineRpcWithConnectedServiceAuthAdmission<A>(
     return await machineRpcWithServerScope<unknown, A>(params);
 }
 
-export async function getMachineConnectedServiceAuthSupportedServiceIds(params: Readonly<{
+async function getMachineConnectedServiceAuthSupportedServiceIds(params: Readonly<{
     machineId: string;
     serverId?: string | null;
     accountId?: string | null;

@@ -24,7 +24,6 @@ import type {
     PopoverPortalOptions,
     PopoverRenderProps,
     PopoverWindowRect,
-    ResolvedPopoverPlacement,
 } from './_types';
 import { getFallbackBoundaryRect, measureInWindow, measureLayoutRelativeTo } from './measure';
 import { resolvePortalRelativeAnchorRect } from './resolvePortalRelativeAnchor';

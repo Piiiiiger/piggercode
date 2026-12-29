@@ -1,10 +1,4 @@
-/**
- * Agent capability configuration.
- *
- * Resume behavior is agent-specific and may be:
- * - always available (vendor-native),
- * - experimental (requires explicit opt-in).
- */
+/** Whether a session's own conversation with its agent can be opened again. The rule is `evaluateVendorResumeEligibility`. */
 
 import {
     AGENTS_CORE,
@@ -48,11 +42,6 @@ export interface SessionMetadata {
     [key: string]: unknown;
 }
 
-export function canResumeSession(metadata: SessionMetadata | null | undefined): boolean {
-    if (!metadata) return false;
-    return canResumeSessionWithOptions(metadata, undefined);
-}
-
 export function canResumeSessionWithOptions(metadata: SessionMetadata | null | undefined, options?: ResumeCapabilityOptions): boolean {
     if (!metadata) return false;
     const flavor = metadata.flavor;
@@ -93,11 +82,6 @@ export function canContinueSessionWithFreshSpawn(
 
     const vendorResumeId = metadata[field];
     return !(typeof vendorResumeId === 'string' && vendorResumeId.trim().length > 0);
-}
-
-export function getAgentSessionId(metadata: SessionMetadata | null | undefined): string | null {
-    if (!metadata) return null;
-    return getAgentVendorResumeId(metadata, metadata.flavor, undefined);
 }
 
 export function getAgentVendorResumeId(

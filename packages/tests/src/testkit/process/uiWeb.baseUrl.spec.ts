@@ -109,7 +109,6 @@ async function buildUiWebExportCacheKeyLike(env: NodeJS.ProcessEnv): Promise<str
     EXPO_NO_TELEMETRY: '1',
     EXPO_UNSTABLE_WEB_MODAL: '1',
     EXPO_PUBLIC_DEBUG: debug,
-    EXPO_PUBLIC_POSTHOG_KEY: String(env.EXPO_PUBLIC_POSTHOG_KEY ?? 'phc-clear-export').trim() || 'phc-clear-export',
     EXPO_PUBLIC_PIGGERCODE_SERVER_URL: '',
     EXPO_PUBLIC_HAPPY_SERVER_URL: '',
     EXPO_PUBLIC_SERVER_URL: '',
@@ -188,7 +187,7 @@ describe('startUiWeb baseUrl resolution', () => {
     expect(resolveUiWebExportRootDir()).toBe(resolve(repoRootDir(), '.project', 'tmp', 'ui-web-export'));
   });
 
-  it('uses a stable PostHog key when export env omits one', async () => {
+  it('exports with the web modal switched on', async () => {
     vi.resetModules();
     const { startUiWeb } = await import('./uiWeb');
 
@@ -196,13 +195,12 @@ describe('startUiWeb baseUrl resolution', () => {
     const started = await startUiWeb({
       testDir,
       env: {
-        PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: `uiweb-posthog-${Date.now()}`,
+        PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: `uiweb-modal-${Date.now()}`,
       },
     });
 
     try {
       expect(runLoggedCalls).toHaveLength(1);
-      expect(runLoggedCalls[0]?.env?.EXPO_PUBLIC_POSTHOG_KEY).toBe('phc-clear-export');
       expect(runLoggedCalls[0]?.env?.EXPO_UNSTABLE_WEB_MODAL).toBe('1');
     } finally {
       await started.stop();
@@ -344,21 +342,23 @@ describe('startUiWeb baseUrl resolution', () => {
       testDir: testDirA,
       env: {
         PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: exportNamespace,
-        EXPO_PUBLIC_POSTHOG_KEY: 'phc_first',
+        EXPO_PUBLIC_BUILD_MARKER: 'first',
       },
     });
     const startedB = await startUiWeb({
       testDir: testDirB,
       env: {
         PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: exportNamespace,
-        EXPO_PUBLIC_POSTHOG_KEY: 'phc_second',
+        EXPO_PUBLIC_BUILD_MARKER: 'second',
       },
     });
 
     try {
       expect(runLoggedCalls).toHaveLength(2);
-      expect(runLoggedCalls[0]?.env?.EXPO_PUBLIC_POSTHOG_KEY).toBe('phc_first');
-      expect(runLoggedCalls[1]?.env?.EXPO_PUBLIC_POSTHOG_KEY).toBe('phc_second');
+      expect(runLoggedCalls[0]?.env?.EXPO_PUBLIC_BUILD_MARKER).toBe('first');
+      expect(runLoggedCalls[1]?.env?.EXPO_PUBLIC_BUILD_MARKER).toBe('second');
+      // Metro caches files with the values already in them, below the temporary folder.
+      expect(runLoggedCalls[1]?.env?.TMPDIR).not.toBe(runLoggedCalls[0]?.env?.TMPDIR);
     } finally {
       await startedA.stop();
       await startedB.stop();
@@ -379,7 +379,7 @@ describe('startUiWeb baseUrl resolution', () => {
       testDir: testDirA,
       env: {
         PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: exportNamespace,
-        EXPO_PUBLIC_POSTHOG_KEY: 'phc-source-change',
+        EXPO_PUBLIC_BUILD_MARKER: 'source-change',
       },
     });
 
@@ -390,7 +390,7 @@ describe('startUiWeb baseUrl resolution', () => {
       testDir: testDirB,
       env: {
         PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: exportNamespace,
-        EXPO_PUBLIC_POSTHOG_KEY: 'phc-source-change',
+        EXPO_PUBLIC_BUILD_MARKER: 'source-change',
       },
     });
 
@@ -476,7 +476,7 @@ describe('startUiWeb baseUrl resolution', () => {
       testDir,
       env: {
         PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: exportNamespace,
-        EXPO_PUBLIC_POSTHOG_KEY: `phc-lock-${Date.now()}`,
+        EXPO_PUBLIC_BUILD_MARKER: `lock-${Date.now()}`,
       },
     });
 
@@ -698,7 +698,7 @@ describe('startUiWeb baseUrl resolution', () => {
           PIGGERCODE_E2E_UI_WEB_MODE: 'export',
           PIGGERCODE_E2E_EXPO_CLEAR: '1',
           PIGGERCODE_E2E_UI_WEB_EXPORT_NAMESPACE: `uiweb-clear-${Date.now()}`,
-          EXPO_PUBLIC_POSTHOG_KEY: 'phc-clear-export',
+          EXPO_PUBLIC_BUILD_MARKER: 'clear-export',
         },
       }),
       new Promise<never>((_, reject) => {

@@ -7,9 +7,7 @@ import { Editor } from '@tiptap/core';
 import { createMarkdownEditorExtensions } from '../createMarkdownEditorExtensions';
 import {
     collapseEmptyListContinuationParagraph,
-    commitEmptyOrderedListMarkerAsText,
     convertEmptyNestedOrderedItemToContinuation,
-    isSingleEmptyTopLevelOrderedList,
 } from '../listContinuation';
 
 /**
@@ -29,45 +27,7 @@ function createEditor(content: object): Editor {
     });
 }
 
-function emptyTopLevelOrderedListDoc(): object {
-    return {
-        type: 'doc',
-        content: [
-            {
-                type: 'orderedList',
-                attrs: { start: 1, type: null },
-                content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }],
-            },
-        ],
-    };
-}
-
 describe('listContinuation', () => {
-    it('preserves a typed empty ordered-list marker when commit fires', () => {
-        const editor = createEditor(emptyTopLevelOrderedListDoc());
-
-        try {
-            editor.commands.setTextSelection(3);
-
-            expect(isSingleEmptyTopLevelOrderedList(editor)).toBe(true);
-            expect(commitEmptyOrderedListMarkerAsText(editor)).toBe(true);
-            expect(editor.state.doc.toJSON()).toEqual({
-                type: 'doc',
-                content: [
-                    { type: 'paragraph', content: [{ type: 'text', text: '1.' }] },
-                    { type: 'paragraph' },
-                    // Trailing block our schema appends to keep a cursor-target
-                    // after replacing the only top-level node (orderedList ->
-                    // two paragraphs). Not present in Orca because their schema
-                    // doesn't require it; behaviorally inert.
-                    { type: 'paragraph' },
-                ],
-            });
-        } finally {
-            editor.destroy();
-        }
-    });
-
     it('converts an empty nested ordered item into a parent-list continuation paragraph', () => {
         const editor = createEditor({
             type: 'doc',
@@ -141,35 +101,6 @@ describe('listContinuation', () => {
                     { type: 'paragraph' },
                 ],
             });
-        } finally {
-            editor.destroy();
-        }
-    });
-
-    it('leaves non-empty ordered list items to the default Enter behavior', () => {
-        const editor = createEditor({
-            type: 'doc',
-            content: [
-                {
-                    type: 'orderedList',
-                    attrs: { start: 1, type: null },
-                    content: [
-                        {
-                            type: 'listItem',
-                            content: [
-                                { type: 'paragraph', content: [{ type: 'text', text: 'Parent' }] },
-                            ],
-                        },
-                    ],
-                },
-            ],
-        });
-
-        try {
-            editor.commands.setTextSelection(8);
-
-            expect(isSingleEmptyTopLevelOrderedList(editor)).toBe(false);
-            expect(commitEmptyOrderedListMarkerAsText(editor)).toBe(false);
         } finally {
             editor.destroy();
         }

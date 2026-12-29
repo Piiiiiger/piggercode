@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import { EnvironmentVariablesPreviewPanel } from '@/components/sessions/new/components/EnvironmentVariablesPreviewPanel';
 import { getProfileEnvironmentVariables, type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 

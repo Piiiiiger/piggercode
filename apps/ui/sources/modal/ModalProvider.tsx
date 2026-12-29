@@ -25,14 +25,6 @@ type ModalHostState = Readonly<{
     modals: ModalHostEntry[];
 }>;
 
-export function useModal() {
-    const context = useContext(ModalContext);
-    if (!context) {
-        throw new Error('useModal must be used within a ModalProvider');
-    }
-    return context;
-}
-
 export function useOptionalModal() {
     return useContext(ModalContext);
 }
@@ -146,23 +138,6 @@ export function ModalProvider({ active = true, children }: ModalProviderProps) {
         removalTimersRef.current.set(id, timer);
     }, [clearRemovalTimer, removeModalNow]);
 
-    const hideAllModals = useCallback(() => {
-        for (const timer of removalTimersRef.current.values()) {
-            clearTimeout(timer);
-        }
-        removalTimersRef.current.clear();
-        // The first modal owns the only opener that predates the stack. It remains authoritative
-        // even while that modal is in its exit window; later openers live inside the stack and can
-        // disconnect when hideAll removes every modal in the same commit.
-        const rootModal = stateRef.current.modals[0];
-        if (rootModal) {
-            pendingFocusReturnTargetsRef.current.push(rootModal.focusReturnTarget);
-        }
-        const nextState = { modals: [] };
-        stateRef.current = nextState;
-        setState(nextState);
-    }, []);
-
     const updateCustomModalProps = useCallback((id: string, props: Record<string, unknown>) => {
         setState((prev) => {
             const nextState = {
@@ -212,10 +187,9 @@ export function ModalProvider({ active = true, children }: ModalProviderProps) {
         return Modal.registerProvider({
             showModal,
             hideModal,
-            hideAllModals,
             updateCustomModalProps,
         });
-    }, [active, showModal, hideModal, hideAllModals, updateCustomModalProps]);
+    }, [active, showModal, hideModal, updateCustomModalProps]);
 
     useEffect(() => {
         return () => {
@@ -260,7 +234,6 @@ export function ModalProvider({ active = true, children }: ModalProviderProps) {
         state,
         showModal,
         hideModal,
-        hideAllModals,
         updateCustomModalProps,
     };
 

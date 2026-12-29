@@ -93,13 +93,11 @@ vi.mock('@/components/terminal/xterm/XtermTerminalView.web', () => ({
             reset: vi.fn(),
             focus: vi.fn(),
             hasSelection: () => false,
-            getSelectionText: () => '',
         }), [terminalRendererVersion]);
 
         React.useImperativeHandle(ref, () => ({
             ...handle,
             hasSelection: () => false,
-            getSelectionText: () => '',
         }), [handle]);
 
         React.useEffect(() => {
@@ -291,7 +289,7 @@ describe('SessionRightPanelTerminalView.web', () => {
             cols: 80,
             rows: 24,
             terminalKey: 'session-attach:s1',
-            launch: { kind: 'session_attach', sessionId: 's1' },
+            launch: { kind: 'session_attach', sessionId: 's1', viewerId: expect.any(String) },
         });
     });
 

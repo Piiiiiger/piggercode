@@ -87,12 +87,6 @@ export type MarkRollbackEligibleInput = Readonly<{
     observedAt?: number;
 }>;
 
-export type MarkRolledBackInput = Readonly<{
-    turnId: string;
-    provider?: string | null;
-    observedAt?: number;
-}>;
-
 export type SessionTurnLifecycle = Readonly<{
     beginTurn(input: BeginTurnInput): Promise<SessionTurnHandle>;
     attachProviderTurnId(input: AttachProviderTurnIdInput): Promise<void>;
@@ -103,7 +97,6 @@ export type SessionTurnLifecycle = Readonly<{
     cancelTurn(input?: CancelTurnInput): Promise<void>;
     endSession(input?: EndSessionInput): Promise<void>;
     markRollbackEligible(input: MarkRollbackEligibleInput): Promise<void>;
-    markRolledBack(input: MarkRolledBackInput): Promise<void>;
     hasActiveTurn(): boolean;
 }>;
 

@@ -68,7 +68,6 @@ function buildDefaultOverlayLayerFixture(): AgentInputOverlayLayerProps {
         hasAgentPickerOptions: false,
         agentPickerAnchor: 'chip',
         agentChipAnchorRef: sharedRef,
-        agentPickerTitle: '',
         agentPickerOptions: [],
         effectiveAgentPickerSelectedOptionId: null,
         onAgentPickerSelect: () => {},

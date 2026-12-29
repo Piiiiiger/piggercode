@@ -35,7 +35,6 @@ function createProviderStub(overrides: Partial<OAuthFlowProvider> = {}): OAuthFl
         id: "github",
         resolveStatus: () => ({ enabled: true, configured: true }),
         isConfigured: () => true,
-        resolveRedirectUrl: () => "https://api.example.test/v1/oauth/github/callback",
         resolveScope: () => "scope",
         resolveAuthorizeUrl: vi.fn(async () => "https://provider.example/auth"),
         exchangeCodeForAccessToken: vi.fn(async () => ({ accessToken: "token" })),

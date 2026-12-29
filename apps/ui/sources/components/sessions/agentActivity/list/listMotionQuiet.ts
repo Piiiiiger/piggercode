@@ -36,8 +36,6 @@ export type ListMotionQuiet = Readonly<{
     isQuiet: () => boolean;
     /** Called by the host scroller on every scroll event. Cheap: no state, no render. */
     reportScrollActivity: () => void;
-    /** A pointer — mouse or finger — entered or left the list. */
-    setPointerInside: (inside: boolean) => void;
     /**
      * Notified when the list becomes quiet again — the one transition a held batch is waiting for.
      *
@@ -78,12 +76,6 @@ export function createListMotionQuiet(
                 );
             });
         },
-        setPointerInside: (inside: boolean) => {
-            // Only a transition is a change. A pointer moving between children re-fires enter on
-            // some platforms, and re-running the gate there would be work for no decision.
-            if (pointerInside === inside) return;
-            settle(() => { pointerInside = inside; });
-        },
         subscribe: (listener: () => void) => {
             listeners.add(listener);
             return () => {
@@ -116,11 +108,6 @@ export function ListMotionQuietProvider(props: Readonly<{
     children: React.ReactNode;
 }>): React.ReactElement {
     return React.createElement(ListMotionQuietContext.Provider, { value: props.quiet }, props.children);
-}
-
-/** The host scroller's quiet window, or `null` when nothing above this list scrolls. */
-export function useHostListMotionQuiet(): ListMotionQuiet | null {
-    return React.useContext(ListMotionQuietContext);
 }
 
 export type ListMotionQuietHandle = Readonly<{

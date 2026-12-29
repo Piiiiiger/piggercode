@@ -31,12 +31,10 @@ export const PERMISSION_INTENTS = [
 
 export type PermissionIntent = (typeof PERMISSION_INTENTS)[number];
 
-export type VendorResumeSupportLevel = 'supported' | 'unsupported' | 'experimental';
+export type VendorResumeSupportLevel = 'supported' | 'unsupported';
 export type VendorHandoffSupportLevel = 'supported' | 'unsupported' | 'experimental';
 export type AgentToolsDelivery = 'native_mcp' | 'shell_bridge' | 'unsupported';
 export type AgentToolsSupportLevel = 'supported' | 'experimental' | 'unsupported';
-export type AgentMediaCapabilitySupportLevel = 'supported' | 'unsupported' | 'experimental';
-export type AgentMediaCapabilityKey = 'acceptsImageInput' | 'emitsSessionMedia' | 'nativeImageGeneration';
 export type AgentLocalControlTopology = 'exclusive' | 'shared';
 export type AgentLocalControlAttachStrategy = 'tmux' | 'provider_attach' | 'unsupported';
 export type AgentSessionStorage = Readonly<{
@@ -93,7 +91,6 @@ export type ConnectedServicesProviderStateSharingCapability = Readonly<{
 export type AgentResumeConfig = Readonly<{
     vendorResume: VendorResumeSupportLevel;
     vendorResumeIdField?: VendorResumeIdField | null;
-    experimentalResumePolicy?: 'disabled_by_default' | 'runtime_checked';
 }>;
 
 export type AgentHandoffConfig = Readonly<{
@@ -108,11 +105,6 @@ export type AgentLocalControlConfig = Readonly<{
     attachStrategy?: AgentLocalControlAttachStrategy;
 }>;
 
-export type AgentRuntimeInputConfig = Readonly<{
-    inFlightSteerSupported: boolean;
-    terminalPromptInjectionSupported: boolean;
-}>;
-
 export type AgentToolsConfig = Readonly<{
     delivery: AgentToolsDelivery;
     support: AgentToolsSupportLevel;
@@ -125,17 +117,13 @@ export type AgentExecutionRunsConfig = Readonly<{
     readOnly?: true;
 }>;
 
-export type AgentMediaCapabilities = Readonly<Record<AgentMediaCapabilityKey, AgentMediaCapabilitySupportLevel>>;
-
 export type AgentCoreRuntimeControlSurface = Readonly<{
     resume: AgentResumeConfig;
     sessionStorage: AgentSessionStorage;
     sessionCapabilities: AgentSessionCapabilities;
     handoff: AgentHandoffConfig;
     localControl?: AgentLocalControlConfig | null;
-    runtimeInput?: AgentRuntimeInputConfig | null;
     tools: AgentToolsConfig;
-    media: AgentMediaCapabilities;
 }>;
 
 export type AgentCore = Readonly<{

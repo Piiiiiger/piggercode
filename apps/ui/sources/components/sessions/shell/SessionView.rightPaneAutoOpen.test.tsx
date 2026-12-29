@@ -56,11 +56,6 @@ let uiMultiPanePanelsEnabledSetting: any = true;
 let lastUrlSyncEnabled: boolean | null = null;
 let sessionScreenFocused = true;
 let mockPathname = '/session/s1';
-let pendingMessagesState: { messages: any[]; discarded: any[]; isLoaded: boolean } = {
-    messages: [],
-    discarded: [],
-    isLoaded: true,
-};
 const fetchPendingMessagesSpy = vi.fn(async (_sessionId?: string) => {});
 
 installSessionShellCommonModuleMocks({
@@ -121,16 +116,10 @@ installSessionShellCommonModuleMocks({
             storage,
             useSession: () => session,
             useIsDataReady: () => true,
-            useRealtimeStatus: () => 'connected',
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
-            useSessionPendingMessages: () => pendingMessagesState,
-            useSessionSubagentSourceMessages: () => [],
-            useSessionReviewCommentsDrafts: () => [],
-            useSessionUsage: () => null,
             useLocalSetting: <K extends keyof LocalSettings>(key: K) => {
                 const overrides: Partial<LocalSettings> = {
-                    acknowledgedCliVersions: {},
                     uiMultiPanePanelsEnabled: uiMultiPanePanelsEnabledSetting,
                     detailsPaneTabsBehavior: 'preview',
                     rightPaneWidthPx: 360,
@@ -143,7 +132,6 @@ installSessionShellCommonModuleMocks({
             },
             useLocalSettingMutable: <K extends keyof LocalSettings>(key: K) => [
                 (({
-                    acknowledgedCliVersions: {},
                     uiMultiPanePanelsEnabled: uiMultiPanePanelsEnabledSetting,
                     detailsPaneTabsBehavior: 'preview',
                     rightPaneWidthPx: 360,
@@ -156,9 +144,6 @@ installSessionShellCommonModuleMocks({
             ],
             useSetting: <K extends keyof Settings>(key: K) => settingsDefaults[key],
             useSettings: () => ({ ...settingsDefaults, experiments: true, featureToggles: {} }),
-            useAutomations: () => [],
-            useSessionAutomationsEnabledCount: () => 0,
-            useOpenApprovalArtifactsForSession: () => [],
             useMachine: () => null,
         });
     },
@@ -248,16 +233,10 @@ vi.mock('@/sync/sync', () => ({
         sync: {
             markSessionViewed: async () => {},
             fetchPendingMessages: (sessionId: string) => fetchPendingMessagesSpy(sessionId),
-            publishSessionPermissionModeToMetadata: async () => {},
-            publishSessionAcpSessionModeOverrideToMetadata: async () => {},
-            publishSessionAcpConfigOptionOverrideToMetadata: async () => {},
-        publishSessionModelOverrideToMetadata: async () => {},
         refreshSessions: async () => {},
         onSessionVisible: () => () => {},
         markSessionLiveTailIntent: () => {},
-        sendMessage: async () => {},
         enqueuePendingMessage: async () => {},
-        submitMessage: async () => {},
         encryption: { getMachineEncryption: () => null },
     },
 }));
@@ -266,16 +245,11 @@ vi.mock('@/sync/ops', async (importOriginal) => {
     return createSyncOpsModuleMock({
         importOriginal,
         overrides: {
-            sessionAbort: vi.fn(),
             resumeSession: vi.fn(),
             sessionAttachmentsUploadFile: vi.fn(),
-            sessionSwitch: vi.fn(),
         },
     });
 });
-vi.mock('@/sync/ops/actions/defaultActionExecutor', () => ({
-    createDefaultActionExecutor: () => ({ execute: vi.fn() }),
-}));
 vi.mock('@/components/sessions/agentInput', () => ({
     AgentInput: () => null,
 }));
@@ -319,11 +293,6 @@ describe('SessionView (right pane auto-open)', () => {
         lastUrlSyncEnabled = null;
         sessionScreenFocused = true;
         mockPathname = '/session/s1';
-        pendingMessagesState = {
-            messages: [],
-            discarded: [],
-            isLoaded: true,
-        };
         openRightSpy.mockReset();
         setRightTabSpy.mockReset();
         fetchPendingMessagesSpy.mockReset();

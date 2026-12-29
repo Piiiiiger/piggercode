@@ -26,10 +26,6 @@ export function resolveAppUrlScheme(): string {
     return 'piggercode';
 }
 
-export function resolveAppUrlProtocol(): string {
-    return `${resolveAppUrlScheme()}:`;
-}
-
 export function listAcceptedHappierUrlSchemes(): readonly string[] {
     const seen = new Set<string>();
     const result: string[] = [];

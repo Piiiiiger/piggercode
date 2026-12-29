@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Pressable, Linking } from 'react-native';
+import { Pressable, Linking } from 'react-native';
 import { useOAuthProviderConfigured } from '@/hooks/server/useOAuthProviderConfigured';
 import { type FriendsUsernameHint } from './resolveFriendsIdentityGate';
 import { t } from '@/text';

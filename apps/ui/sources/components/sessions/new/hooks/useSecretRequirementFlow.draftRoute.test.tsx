@@ -51,7 +51,6 @@ describe('useSecretRequirementFlow draft route identity', () => {
             secretRequirementResultId: undefined,
             prevProfileIdBeforeSecretPromptRef: React.createRef<string | null>() as React.MutableRefObject<string | null>,
             lastSecretPromptKeyRef: React.createRef<string | null>() as React.MutableRefObject<string | null>,
-            suppressNextSecretAutoPromptKeyRef: React.createRef<string | null>() as React.MutableRefObject<string | null>,
             isSecretRequirementModalOpenRef: React.createRef<boolean>() as React.MutableRefObject<boolean>,
         }));
 

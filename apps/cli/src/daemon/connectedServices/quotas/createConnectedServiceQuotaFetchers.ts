@@ -3,13 +3,6 @@ import type { ConnectedServiceQuotaFetcher, ConnectedServiceQuotaFetcherDescript
 import { getConnectedServiceQuotaFetcherDescriptors } from '@/backends/catalog';
 import { readConnectedServiceQuotaStaleAfterMs } from './configuration';
 
-export function createConnectedServiceQuotaFetchers(
-  env: NodeJS.ProcessEnv,
-  descriptors: ReadonlyArray<ConnectedServiceQuotaFetcherDescriptor> = getConnectedServiceQuotaFetcherDescriptors(),
-): Array<ConnectedServiceQuotaFetcher> {
-  return createConnectedServiceAccountFetchers(env, descriptors).quotaFetchers;
-}
-
 export function createConnectedServiceAccountFetchers(
   env: NodeJS.ProcessEnv,
   descriptors: ReadonlyArray<ConnectedServiceQuotaFetcherDescriptor> = getConnectedServiceQuotaFetcherDescriptors(),

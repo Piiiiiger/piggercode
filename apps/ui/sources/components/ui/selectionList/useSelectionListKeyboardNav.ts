@@ -13,7 +13,6 @@ export type SelectionListEscapeOutcome = 'pop-step' | 'clear-input' | 'close';
 
 export type SelectionListKeyboardNavApi = Readonly<{
     focusedIndex: number;
-    setFocusedIndex: (i: number) => void;
     /** Returns true if the key event was consumed (caller should preventDefault on web). */
     handleKey: (event: SelectionListKeyboardEvent) => boolean;
     /**
@@ -194,11 +193,6 @@ export function useSelectionListKeyboardNav(
         preferredFocusedOptionId,
         setHasExplicitRowFocus,
     ]);
-
-    const setFocusedIndex = React.useCallback((next: number) => {
-        setFocusedIndexRaw(next);
-        setHasExplicitRowFocus(true);
-    }, []);
 
     const handleEscape = React.useCallback<SelectionListKeyboardNavApi['handleEscape']>(() => {
         if (canPopStep) {
@@ -382,7 +376,7 @@ export function useSelectionListKeyboardNav(
     ]);
 
     return React.useMemo(
-        () => ({ focusedIndex, setFocusedIndex, handleKey, handleEscape }),
-        [focusedIndex, setFocusedIndex, handleKey, handleEscape],
+        () => ({ focusedIndex, handleKey, handleEscape }),
+        [focusedIndex, handleKey, handleEscape],
     );
 }

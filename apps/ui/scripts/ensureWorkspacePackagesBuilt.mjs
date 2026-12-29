@@ -1,7 +1,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ensureWorkspacePackagesBuiltForComponent as ensureWorkspacePackagesBuiltForComponentDefault } from '../../stack/scripts/utils/proc/pm.mjs';
+import { ensureWorkspacePackagesBuiltForComponent as ensureWorkspacePackagesBuiltForComponentDefault } from '../../../scripts/workspaces/ensureWorkspacePackagesBuilt.mjs';
 
 const uiDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -12,7 +12,7 @@ export async function ensureUiWorkspacePackagesBuilt({
   const result = await ensureWorkspacePackagesBuiltForComponent(uiDir, { quiet: false, env });
   const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
   if (skipped.includes('not-monorepo')) {
-    throw new Error('[ui] ensure:workspace:built failed (not-monorepo): apps/ui must be run from inside the Happier monorepo checkout.');
+    throw new Error('[ui] ensure:workspace:built failed (not-monorepo): apps/ui must be run from inside a PiggerCode checkout.');
   }
   return result;
 }

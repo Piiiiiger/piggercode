@@ -180,7 +180,11 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
     expect(requestRestart).toHaveBeenCalledTimes(1);
   });
 
-  it('does not restart when the runner starting mode cannot be proven remote', async () => {
+  it.each([
+    ['local', ' --happy-starting-mode local'],
+    ['remote', ' --happy-starting-mode remote'],
+    ['none', ''],
+  ])('restarts an idle runner whatever starting mode its command names (%s)', async (_name, startingMode) => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
@@ -191,18 +195,14 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
       },
       tracked: trackedSession({
         processCommand:
-          'node /Users/alice/.piggercode/cli-dev/versions/0.2.10/package-dist/index.mjs claude --started-by daemon',
+          `node /Users/alice/.piggercode/cli-dev/versions/0.2.10/package-dist/index.mjs claude${startingMode} --started-by daemon`,
       }),
       currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
     });
 
-    expect(result).toEqual(expect.objectContaining({
-      ok: false,
-      status: 'ineligible',
-      reasonCode: 'not_remote_started',
-    }));
-    expect(requestRestart).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({ ok: true, status: 'restarted' }));
+    expect(requestRestart).toHaveBeenCalledTimes(1);
   });
 
   it('does not signal while the runner has in-flight activity', async () => {
@@ -228,19 +228,24 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
     expect(requestRestart).not.toHaveBeenCalled();
   });
 
-  it('does not signal an unconfirmed restart while the server projects background activity', async () => {
+  it.each([
+    ['runs background work', async () => ({ runtimeActivityState: 'active' as const, runtimeActivityActiveCount: 2 })],
+    ['is in a turn this daemon was never told of', async () => ({ latestTurnStatus: 'in_progress' as const })],
+    ['is unknown there', async () => null],
+    ['cannot be read there', async () => { throw new Error('server unavailable'); }],
+  ])('does not signal a runner whose session, at the relay, %s', async (_name, readSessionAtRelay) => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
       request: {
         sessionId: 'sess-1',
-        mode: 'if_stale',
+        mode: 'force_current_cli',
         reason: 'daemon_restart_session_runners_command',
       },
       tracked: trackedSession(),
       currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
-      readServerRuntimeActivity: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 2 }),
+      readSessionAtRelay,
     });
 
     expect(result).toEqual({
@@ -253,7 +258,7 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
     expect(requestRestart).not.toHaveBeenCalled();
   });
 
-  it('previews an unconfirmed dry run as busy while the server projects background activity', async () => {
+  it('previews a dry run as busy while the session runs background work', async () => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
@@ -266,14 +271,14 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
       tracked: trackedSession(),
       currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
-      readServerRuntimeActivity: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 1 }),
+      readSessionAtRelay: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 1 }),
     });
 
     expect(result).toEqual({ ok: false, status: 'busy', sessionId: 'sess-1', reasonCode: 'turn_in_progress' });
     expect(requestRestart).not.toHaveBeenCalled();
   });
 
-  it('restarts an unconfirmed request when the server projects no background activity', async () => {
+  it('restarts a runner whose session is idle at the relay', async () => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
@@ -285,19 +290,19 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
       tracked: trackedSession(),
       currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
-      readServerRuntimeActivity: async () => ({ runtimeActivityState: 'idle', runtimeActivityActiveCount: 0 }),
+      readSessionAtRelay: async () => ({
+        latestTurnStatus: 'completed',
+        runtimeActivityState: 'idle',
+        runtimeActivityActiveCount: 0,
+      }),
     });
 
     expect(result).toEqual(expect.objectContaining({ ok: true, status: 'restarted' }));
     expect(requestRestart).toHaveBeenCalledTimes(1);
   });
 
-  it('lets the UI-confirmed stale-runner banner restart through background activity', async () => {
+  it('asks the relay whatever the reason given for the restart', async () => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
-    const readServerRuntimeActivity = vi.fn(async () => ({
-      runtimeActivityState: 'active' as const,
-      runtimeActivityActiveCount: 1,
-    }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
       request: {
@@ -308,31 +313,10 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
       tracked: trackedSession(),
       currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
-      readServerRuntimeActivity,
+      readSessionAtRelay: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 1 }),
     });
 
-    expect(result).toEqual(expect.objectContaining({ ok: true, status: 'restarted' }));
-    expect(readServerRuntimeActivity).not.toHaveBeenCalled();
-  });
-
-  it('does not signal an unconfirmed restart when the server activity read fails', async () => {
-    const requestRestart = vi.fn(async () => ({ signaled: true }));
-
-    const result = await restartSessionRunnerOnCurrentRuntime({
-      request: {
-        sessionId: 'sess-1',
-        mode: 'force_current_cli',
-        reason: 'daemon_restart_session_runners',
-      },
-      tracked: trackedSession(),
-      currentIdentity: currentIdentity('0.2.11'),
-      requestRestart,
-      readServerRuntimeActivity: async () => {
-        throw new Error('server unavailable');
-      },
-    });
-
-    expect(result).toEqual(expect.objectContaining({ ok: false, status: 'busy', reasonCode: 'turn_in_progress' }));
+    expect(result).toEqual(expect.objectContaining({ ok: false, status: 'busy' }));
     expect(requestRestart).not.toHaveBeenCalled();
   });
 
@@ -354,31 +338,6 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
       ok: false,
       status: 'version_unknown',
       reasonCode: 'current_entrypoint_unknown',
-    }));
-    expect(requestRestart).not.toHaveBeenCalled();
-  });
-
-  it('does not restart daemon-started local mode runners', async () => {
-    const requestRestart = vi.fn(async () => ({ signaled: true }));
-
-    const result = await restartSessionRunnerOnCurrentRuntime({
-      request: {
-        sessionId: 'sess-1',
-        mode: 'force_current_cli',
-        reason: 'daemon_restart_session_runners_command',
-      },
-      tracked: trackedSession({
-        processCommand:
-          'node /Users/alice/.piggercode/cli-dev/versions/0.2.10/package-dist/index.mjs claude --happy-starting-mode local --started-by daemon',
-      }),
-      currentIdentity: currentIdentity('0.2.11'),
-      requestRestart,
-    });
-
-    expect(result).toEqual(expect.objectContaining({
-      ok: false,
-      status: 'ineligible',
-      reasonCode: 'not_remote_started',
     }));
     expect(requestRestart).not.toHaveBeenCalled();
   });
@@ -555,35 +514,7 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
     }));
   });
 
-  it('rolls a stale idle pinned-snapshot runner onto the current snapshot generation', async () => {
-    // 2026-07-10 zero-roll defect shape (live-observed): runner on snapshot 2ee2ef1b…,
-    // daemon pinned to snapshot 30bb29f6…. if_stale must restart, not skip version_unknown.
-    const requestRestart = vi.fn(async () => ({ signaled: true }));
-
-    const result = await restartSessionRunnerOnCurrentRuntime({
-      request: {
-        sessionId: 'sess-1',
-        mode: 'if_stale',
-        reason: 'daemon_dist_generation_rollout',
-      },
-      tracked: trackedSession({
-        processCommand:
-          'node --no-warnings --no-deprecation /Users/alice/dev/happier/apps/cli/.runner-snapshots/2ee2ef1b2f776a89/index.mjs claude --happy-starting-mode remote --started-by daemon',
-      }),
-      currentIdentity: {
-        status: 'known',
-        source: 'launch_spec',
-        comparableId: 'snapshot:30bb29f6afae521d',
-        entrypointVersion: null,
-      },
-      requestRestart,
-    });
-
-    expect(result).toEqual(expect.objectContaining({ ok: true, status: 'restarted', sessionId: 'sess-1' }));
-    expect(requestRestart).toHaveBeenCalledTimes(1);
-  });
-
-  it('classifies a frozen tsx source-mode runner as stale and rolls it onto the current snapshot', async () => {
+  it('classifies a frozen tsx source-mode runner as stale and rolls it onto the installed version', async () => {
     const requestRestart = vi.fn(async () => ({ signaled: true }));
 
     const result = await restartSessionRunnerOnCurrentRuntime({
@@ -596,12 +527,7 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
         processCommand:
           'node --import /Users/alice/dev/happier/node_modules/tsx/dist/esm/index.mjs /Users/alice/dev/happier/apps/cli/src/index.ts codex --happy-starting-mode remote --started-by daemon',
       }),
-      currentIdentity: {
-        status: 'known',
-        source: 'launch_spec',
-        comparableId: 'snapshot:30bb29f6afae521d',
-        entrypointVersion: null,
-      },
+      currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
     });
 
@@ -653,20 +579,13 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
         mode: 'if_stale',
         reason: 'daemon_dist_generation_rollout',
       },
-      tracked: trackedSession({
-        processCommand:
-          'node /Users/alice/dev/happier/apps/cli/.runner-snapshots/2ee2ef1b2f776a89/index.mjs claude --happy-starting-mode remote --started-by daemon',
-      }),
-      currentIdentity: {
-        status: 'known',
-        source: 'launch_spec',
-        comparableId: 'snapshot:30bb29f6afae521d',
-        entrypointVersion: null,
-      },
+      tracked: trackedSession(),
+      currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
       resolveActivityDisabledReason: (sessionId) =>
         resolveSessionRunnerActivityDisabledReason(sessionId, {
-          isTurnInProgress: (id) => queue.isTurnInFlight(id),
+          isTurnInFlight: (id) => queue.isTurnInFlight(id),
+          trackedSessions: () => [trackedSession()],
         }),
     });
 
@@ -685,20 +604,13 @@ describe('restartSessionRunnerOnCurrentRuntime', () => {
         mode: 'if_stale',
         reason: 'daemon_dist_generation_rollout',
       },
-      tracked: trackedSession({
-        processCommand:
-          'node /Users/alice/dev/happier/apps/cli/.runner-snapshots/2ee2ef1b2f776a89/index.mjs claude --happy-starting-mode remote --started-by daemon',
-      }),
-      currentIdentity: {
-        status: 'known',
-        source: 'launch_spec',
-        comparableId: 'snapshot:30bb29f6afae521d',
-        entrypointVersion: null,
-      },
+      tracked: trackedSession(),
+      currentIdentity: currentIdentity('0.2.11'),
       requestRestart,
       resolveActivityDisabledReason: (sessionId) =>
         resolveSessionRunnerActivityDisabledReason(sessionId, {
-          isTurnInProgress: (id) => queue.isTurnInFlight(id),
+          isTurnInFlight: (id) => queue.isTurnInFlight(id),
+          trackedSessions: () => [trackedSession()],
         }),
     });
 

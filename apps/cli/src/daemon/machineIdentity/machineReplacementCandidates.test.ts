@@ -40,37 +40,6 @@ describe('machine replacement candidates', () => {
     vi.resetModules();
   });
 
-  it('records and reads replacement candidates scoped by active server and account', async () => {
-    const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-machine-replacement-candidate-'));
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_ACTIVE_SERVER_ID = 'cloud';
-
-    try {
-      seedSettings(homeDir);
-      vi.resetModules();
-      const {
-        readMachineReplacementCandidateForActiveServer,
-        recordMachineReplacementCandidateForActiveServer,
-      } = await import('./machineReplacementCandidates');
-
-      await recordMachineReplacementCandidateForActiveServer({
-        accountId: 'account-1',
-        machineId: 'machine-old',
-        replacementReason: 'reauth',
-        now: 123,
-      });
-
-      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-1' })).resolves.toEqual({
-        machineId: 'machine-old',
-        replacementReason: 'reauth',
-        createdAt: 123,
-      });
-      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-2' })).resolves.toBeNull();
-    } finally {
-      rmSync(homeDir, { recursive: true, force: true });
-    }
-  });
-
   it('clearMachineId can preserve the old exact machine id as a replacement candidate', async () => {
     const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-clear-machine-replacement-candidate-'));
     process.env.PIGGERCODE_HOME_DIR = homeDir;
@@ -89,60 +58,6 @@ describe('machine replacement candidates', () => {
         replacementReason: 'reauth',
         createdAt: 456,
       });
-    } finally {
-      rmSync(homeDir, { recursive: true, force: true });
-    }
-  });
-
-  it('clears the scoped candidate only after the posted replacement intent succeeds', async () => {
-    const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-consume-machine-replacement-candidate-'));
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_ACTIVE_SERVER_ID = 'cloud';
-
-    try {
-      seedSettings(homeDir);
-      vi.resetModules();
-      const {
-        consumeMachineReplacementCandidateAfterRegistration,
-        readMachineReplacementCandidateForActiveServer,
-        recordMachineReplacementCandidateForActiveServer,
-      } = await import('./machineReplacementCandidates');
-
-      await recordMachineReplacementCandidateForActiveServer({
-        accountId: 'account-1',
-        machineId: 'machine-old',
-        replacementReason: 'reauth',
-        now: 789,
-      });
-
-      await consumeMachineReplacementCandidateAfterRegistration({
-        accountId: 'account-1',
-        didRegister: false,
-        replacesMachineId: 'machine-old',
-      });
-      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-1' })).resolves.toEqual({
-        machineId: 'machine-old',
-        replacementReason: 'reauth',
-        createdAt: 789,
-      });
-
-      await consumeMachineReplacementCandidateAfterRegistration({
-        accountId: 'account-1',
-        didRegister: true,
-        replacesMachineId: 'machine-other',
-      });
-      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-1' })).resolves.toEqual({
-        machineId: 'machine-old',
-        replacementReason: 'reauth',
-        createdAt: 789,
-      });
-
-      await consumeMachineReplacementCandidateAfterRegistration({
-        accountId: 'account-1',
-        didRegister: true,
-        replacesMachineId: 'machine-old',
-      });
-      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-1' })).resolves.toBeNull();
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }
@@ -178,6 +93,49 @@ describe('machine replacement candidates', () => {
 
       const updated = JSON.parse(readFileSync(join(homeDir, 'settings.json'), 'utf8'));
       expect(updated.machineReplacementCandidatesByServerIdByAccountId).toEqual({});
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears the candidate only after the machine that replaces it is registered', async () => {
+    const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-consume-machine-replacement-candidate-'));
+    process.env.PIGGERCODE_HOME_DIR = homeDir;
+    process.env.PIGGERCODE_ACTIVE_SERVER_ID = 'cloud';
+
+    try {
+      seedSettings(homeDir);
+      vi.resetModules();
+      const { clearMachineId } = await import('@/persistence');
+      await clearMachineId({ preserveReplacementCandidate: true, replacementReason: 'reauth', now: 789 });
+      const {
+        consumeMachineReplacementCandidateAfterRegistration,
+        readMachineReplacementCandidateForActiveServer,
+      } = await import('./machineReplacementCandidates');
+      const read = () => readMachineReplacementCandidateForActiveServer({ accountId: 'account-1' });
+      const candidate = { machineId: 'machine-current', replacementReason: 'reauth', createdAt: 789 };
+
+      await consumeMachineReplacementCandidateAfterRegistration({
+        accountId: 'account-1',
+        didRegister: false,
+        replacesMachineId: 'machine-current',
+      });
+      await expect(read()).resolves.toEqual(candidate);
+      await expect(readMachineReplacementCandidateForActiveServer({ accountId: 'account-2' })).resolves.toBeNull();
+
+      await consumeMachineReplacementCandidateAfterRegistration({
+        accountId: 'account-1',
+        didRegister: true,
+        replacesMachineId: 'machine-other',
+      });
+      await expect(read()).resolves.toEqual(candidate);
+
+      await consumeMachineReplacementCandidateAfterRegistration({
+        accountId: 'account-1',
+        didRegister: true,
+        replacesMachineId: 'machine-current',
+      });
+      await expect(read()).resolves.toBeNull();
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }

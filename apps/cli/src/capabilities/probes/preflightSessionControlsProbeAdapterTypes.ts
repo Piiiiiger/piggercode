@@ -45,6 +45,11 @@ export type PreflightSessionControlsProbeAdapter = Readonly<{
   /** Static methods need no auth; provider-owned methods resolve credentials; ACP methods need materialization. */
   connectedServiceAuth?: 'materialized-env' | Readonly<Partial<Record<PreflightSessionControlsProbeMethod, PreflightConnectedServiceAuthStrategy>>>;
   /**
+   * Every variable the provider takes a login from, or the address the login goes to and what belongs to it. A probe
+   * has them only from what its request names, as a launch does: never from this computer's own environment.
+   */
+  loginEnvKeys?: readonly string[];
+  /**
    * Whether this environment itself decides which credential or endpoint the provider uses (a backend profile's key,
    * token or gateway). The daemon then chooses no account for the probe, so a subscription login never reaches an
    * endpoint the environment names.

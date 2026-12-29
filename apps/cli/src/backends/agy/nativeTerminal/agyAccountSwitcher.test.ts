@@ -572,6 +572,23 @@ describe('the continuation after a limit', () => {
     expect(drafted.typed).toEqual([]);
   });
 
+  it('is over with the limit when the account wants nothing typed: the notice that stays says nothing new, the next one does', async () => {
+    const h = harness();
+    await cutOff(h);
+    h.daemon.signals = { ok: true, decision: { action: 'recovered' } };
+    h.clock.now += 6_000;
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: false }));
+    h.clock.now += 6_000;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(h.signals().at(-1)).toMatchObject({ limitHit: false });
+    expect(h.typed).toEqual([]);
+    expect(h.escape.presses).toBe(0);
+
+    h.daemon.signals = { ok: true, decision: { action: 'none' } };
+    h.screen.text = withNotice(EMPTY_BOX, 9);
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ limitHit: true }));
+  });
+
   /** The own login recovers while agy's menu is open; Escape does `act`. */
   async function recoveredUnderMenu(act: (h: ReturnType<typeof harness>) => void) {
     const h = harness();

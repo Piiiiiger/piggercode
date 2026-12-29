@@ -38,11 +38,6 @@ export type PetCompanionTrayItem = Readonly<{
     subtitle: string | null;
     activityAtMs: number | null;
     expiresAtMs: number | null;
-    actions: Readonly<{
-        open: true;
-        dismiss: true;
-        quickReply: true;
-    }>;
 }>;
 
 export type PetCompanionActivityModel = Readonly<{

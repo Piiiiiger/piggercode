@@ -1,7 +1,13 @@
 import type { TrackedSession } from '@/daemon/types';
-import { hasActiveSessionRuntimeActivity, type SessionRunnerRestartDisabledReason, type SessionRuntimeActivityState } from '@piggercode/protocol';
+import {
+  hasActiveSessionRuntimeActivity,
+  type PrimaryTurnStatusV1,
+  type SessionRunnerRestartDisabledReason,
+  type SessionRuntimeActivityState,
+} from '@piggercode/protocol';
 import { configuration } from '@/configuration';
 import { readTerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
+import { logger } from '@/ui/logger';
 
 import type { SessionRunnerEntrypointIdentity } from '../sessionRunnerRuntime/types';
 import { resolveSessionRunnerRuntimeState } from '../sessionRunnerRuntime/resolveRuntimeState';
@@ -32,11 +38,12 @@ type RequestRestart = (input: Readonly<{
 
 type RestartSessionRunnerEndpointSummary = NonNullable<RestartSessionRunnerResult['previous']>;
 type ResolveActivityDisabledReason = (sessionId: string) => SessionRunnerRestartDisabledReason | null;
-type ServerRuntimeActivity = Readonly<{
+type SessionAtRelay = Readonly<{
+  latestTurnStatus?: PrimaryTurnStatusV1 | null;
   runtimeActivityState?: SessionRuntimeActivityState | null;
   runtimeActivityActiveCount?: number | null;
 }>;
-type ReadServerRuntimeActivity = (sessionId: string) => Promise<ServerRuntimeActivity | null>;
+type ReadSessionAtRelay = (sessionId: string) => Promise<SessionAtRelay | null>;
 type RefreshTrackedSessionRuntimeSnapshot = (input: Readonly<{
   sessionId: string;
   tracked: TrackedSession;
@@ -82,28 +89,30 @@ function skipped(
   };
 }
 
-// The UI asks the user before sending this reason while background agents run, so only
-// unconfirmed restarts (daemon/CLI/doctor/self-update/startup passes) consult the server.
-const USER_CONFIRMED_RESTART_REASON: RestartSessionRunnerRequest['reason'] = 'ui_stale_runner_banner';
-
 /**
- * Background agents/shells are invisible to the daemon's turn tracking; the server Runtime
- * Activity projection is the only owner that sees them. An unreadable projection blocks the
- * restart: a skipped restart stays recoverable, killed background work does not.
+ * The relay knows what this daemon cannot see: background agents and shells, and a turn that began while no
+ * daemon was running. Only a clear "idle" allows the restart: a restart left out can be asked for again, work
+ * it ended is lost.
  */
-async function hasServerProjectedBackgroundActivity(
-  sessionId: string,
-  readServerRuntimeActivity: ReadServerRuntimeActivity,
-): Promise<boolean> {
+async function isSessionIdleAtRelay(sessionId: string, readSessionAtRelay: ReadSessionAtRelay): Promise<boolean> {
+  let session: SessionAtRelay | null;
   try {
-    const activity = await readServerRuntimeActivity(sessionId);
-    return hasActiveSessionRuntimeActivity({
-      state: activity?.runtimeActivityState,
-      activeCount: activity?.runtimeActivityActiveCount,
+    session = await readSessionAtRelay(sessionId);
+  } catch (error) {
+    logger.warn('[DAEMON RUN] Session runner not restarted: could not read the session at the relay', {
+      sessionId,
+      error: error instanceof Error ? error.message : String(error),
     });
-  } catch {
-    return true;
+    return false;
   }
+  if (!session) {
+    logger.warn('[DAEMON RUN] Session runner not restarted: the relay does not know the session', { sessionId });
+    return false;
+  }
+  return session.latestTurnStatus !== 'in_progress' && !hasActiveSessionRuntimeActivity({
+    state: session.runtimeActivityState,
+    activeCount: session.runtimeActivityActiveCount,
+  });
 }
 
 function validateRestartContext(input: Readonly<{
@@ -197,7 +206,7 @@ export async function restartSessionRunnerOnCurrentRuntime(input: Readonly<{
   resolveActivityDisabledReason?: ResolveActivityDisabledReason;
   refreshTrackedSessionRuntimeSnapshot?: RefreshTrackedSessionRuntimeSnapshot;
   readTerminalAttachmentInfo?: typeof readTerminalAttachmentInfo;
-  readServerRuntimeActivity?: ReadServerRuntimeActivity;
+  readSessionAtRelay?: ReadSessionAtRelay;
 }>): Promise<RestartSessionRunnerResult> {
   const sessionId = normalizeString(input.request.sessionId);
   const tracked = input.tracked ?? null;
@@ -239,11 +248,7 @@ export async function restartSessionRunnerOnCurrentRuntime(input: Readonly<{
   if (activityDisabledReason) {
     return skipped('busy', sessionId, activityDisabledReason);
   }
-  if (
-    input.readServerRuntimeActivity
-    && input.request.reason !== USER_CONFIRMED_RESTART_REASON
-    && await hasServerProjectedBackgroundActivity(sessionId, input.readServerRuntimeActivity)
-  ) {
+  if (input.readSessionAtRelay && !(await isSessionIdleAtRelay(sessionId, input.readSessionAtRelay))) {
     return skipped('busy', sessionId, 'turn_in_progress');
   }
 
@@ -300,7 +305,7 @@ export async function restartAllSessionRunnersOnCurrentRuntime(input: Readonly<{
   requestRestart: RequestRestart;
   resolveActivityDisabledReason?: ResolveActivityDisabledReason;
   refreshTrackedSessionRuntimeSnapshot?: RefreshTrackedSessionRuntimeSnapshot;
-  readServerRuntimeActivity?: ReadServerRuntimeActivity;
+  readSessionAtRelay?: ReadSessionAtRelay;
   /** Checked before each runner; returning false ends the pass with the results so far. */
   shouldContinue?: () => boolean;
 }>): Promise<RestartAllSessionRunnersResult> {
@@ -323,7 +328,7 @@ export async function restartAllSessionRunnersOnCurrentRuntime(input: Readonly<{
       ...(input.refreshTrackedSessionRuntimeSnapshot
         ? { refreshTrackedSessionRuntimeSnapshot: input.refreshTrackedSessionRuntimeSnapshot }
         : {}),
-      ...(input.readServerRuntimeActivity ? { readServerRuntimeActivity: input.readServerRuntimeActivity } : {}),
+      ...(input.readSessionAtRelay ? { readSessionAtRelay: input.readSessionAtRelay } : {}),
     }));
   }
 

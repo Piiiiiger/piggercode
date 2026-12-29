@@ -8,13 +8,9 @@ import { bold, code, glyph, muted, severity } from '@/ui/format/styles';
 import { buildHappyCliSubprocessLaunchSpec } from '@/utils/spawnHappyCLI';
 
 import {
-  copyAuthExpiredForActiveProfile,
-  copyAuthMissingForProfile,
   copyChannelSwitchRecommended,
-  copyDevOnHostedCloudInformational,
   copyForFinding,
   copyForeignHome,
-  copyLocalRelayOffChannelLeftovers,
   copyMachineNotRegisteredForProfile,
   copyMultiStackDetectedInformational,
   copyNoActiveStackYet,
@@ -239,10 +235,21 @@ export async function runGuidedRepair(params: Readonly<{
   return acceptedAutomaticStartup;
 }
 
+/** Whether the walk has something to say or ask about this finding. The report itself says all there is about the others. */
+export function hasGuidedStep(finding: RepairFinding, currentCli: Readonly<{ releaseChannel: string; version: string; invoker: string }>): boolean {
+  switch (finding.kind) {
+    case 'channel_switch_recommended':
+    case 'automatic_startup_foreign_home':
+      return true;
+    default:
+      return guidanceLinesFor(finding, currentCli.invoker) !== null || copyForFinding(finding, currentCli) !== null;
+  }
+}
+
 function guidanceLinesFor(finding: RepairFinding, invoker: string): readonly string[] | null {
   switch (finding.kind) {
     case 'no_active_stack_yet':
-      return copyNoActiveStackYet(finding, invoker);
+      return copyNoActiveStackYet(invoker);
     case 'no_servers_configured':
       return copyNoServersConfigured(invoker);
     case 'server_profile_missing':
@@ -256,8 +263,6 @@ function guidanceLinesFor(finding: RepairFinding, invoker: string): readonly str
       return null;
     case 'machine_not_registered_for_profile':
       return copyMachineNotRegisteredForProfile(finding, invoker);
-    case 'dev_on_hosted_cloud_informational':
-      return copyDevOnHostedCloudInformational(invoker);
     case 'multi_stack_detected_informational':
       return copyMultiStackDetectedInformational(finding);
     case 'orphan_daemon_on_other_channel':
@@ -370,9 +375,9 @@ function dispatchFindingAction(
       return runCliCommand(['relay', 'host', 'install', '--channel', finding.entry.releaseChannel, '--yes']);
     case 'background_service_not_running':
       // `--takeover` is always safe here — it's a no-op when no conflict
-      // exists, and it prevents `service start` from printing "A manually
-      // started daemon is running" and exiting 0 on the rare case where a
-      // manual daemon appeared between inventory snapshot and dispatch.
+      // exists, and it keeps `service start` from being refused in the rare
+      // case where a manual daemon appeared between inventory snapshot and
+      // dispatch.
       return runCliCommand(['service', 'start', '--takeover']);
     case 'background_service_crash_looping': {
       // If a conflicting manual daemon was identified, stop it first — that

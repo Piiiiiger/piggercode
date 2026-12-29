@@ -3,25 +3,28 @@ import axios from 'axios';
 
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 
-const PLAIN_SESSION_RESPONSE = {
-  status: 200,
-  data: {
-    session: {
-      id: 'sess-1',
-      seq: 1,
-      createdAt: 1,
-      updatedAt: 1,
-      active: true,
-      activeAt: 1,
-      encryptionMode: 'plain',
-      metadata: '{}',
-      metadataVersion: 1,
-      agentState: null,
-      agentStateVersion: 1,
-      dataEncryptionKey: null,
+/** The relay answers with the record of the session it is asked for; another id is refused by the reader. */
+async function answerPlainSession(url: string) {
+  return {
+    status: 200,
+    data: {
+      session: {
+        id: decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? ''),
+        seq: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        active: true,
+        activeAt: 1,
+        encryptionMode: 'plain',
+        metadata: '{}',
+        metadataVersion: 1,
+        agentState: null,
+        agentStateVersion: 1,
+        dataEncryptionKey: null,
+      },
     },
-  },
-} as const;
+  };
+}
 
 const COMMIT_RESPONSE = {
   status: 200,
@@ -51,7 +54,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
 
     await commitConnectedServiceQuotaLifecycleSessionEvents({
@@ -87,7 +90,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
     const transition = {
       phase: 'blocked' as const,
@@ -123,7 +126,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
     const transition = {
       phase: 'blocked' as const,
@@ -159,7 +162,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
     const transition = {
       phase: 'blocked' as const,
@@ -187,7 +190,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
 
     await commitConnectedServiceQuotaLifecycleSessionEvents({
@@ -213,7 +216,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
 
     await commitConnectedServiceQuotaLifecycleSessionEvents({
@@ -247,7 +250,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue(COMMIT_RESPONSE);
     const transition = {
       phase: 'recovered' as const,
@@ -282,7 +285,7 @@ describe('commitConnectedServiceQuotaLifecycleSessionEvents', () => {
     vi.resetModules();
     const { commitConnectedServiceQuotaLifecycleSessionEvents } = await import('./commitConnectedServiceQuotaLifecycleSessionEvents');
 
-    vi.spyOn(axios, 'get').mockResolvedValue(PLAIN_SESSION_RESPONSE);
+    vi.spyOn(axios, 'get').mockImplementation(answerPlainSession);
     const postSpy = vi.spyOn(axios, 'post')
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValue(COMMIT_RESPONSE);

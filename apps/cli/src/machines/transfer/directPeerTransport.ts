@@ -15,7 +15,6 @@ import {
 import { z } from 'zod';
 import {
   createEncryptedTransferChunkEnvelope,
-  createTransferManifestHash,
   createTransferRecipientKeyPair,
   parseTransferRecipientPublicKeyBase64,
   decryptEncryptedTransferChunkEnvelope,
@@ -42,32 +41,12 @@ import {
 } from './transferPayloadSource';
 import { createTransferPayloadFileSink, type TransferPayloadFileResult } from './transferPayloadFileSink';
 import { IN_MEMORY_TRANSFER_SIZE_LIMIT_ERROR, resolveInMemoryTransferMaxBytes } from './inMemoryTransferSizeLimit';
-import { clampTransferChunkBytes } from './transferChunkSizeLimit';
 
-// Direct-peer transfers are used for session handoff + workspace replication, which can take
-// significantly longer than 30s on large repos/slow disks/VMs (host <-> Lima). Keep the default
-// TTL long enough that long-running transfers don't fail mid-flight. Still configurable via env.
-const DEFAULT_DIRECT_PEER_TTL_MS = 10 * 60_000;
-const DEFAULT_DIRECT_PEER_REQUEST_TIMEOUT_MS = 5_000;
-const DEFAULT_DIRECT_PEER_CHUNK_BYTES = 256 * 1024;
 // Direct-peer chunk payloads are encoded inside JSON responses as base64 strings. Keep the hard
 // max lower than the generic transfer chunk ceiling to avoid multi-megabyte string allocations
 // (bytes + decoded string + JSON.parse) on each request.
 const DIRECT_PEER_CHUNK_HARD_MAX_BYTES = 512 * 1024;
-// Guardrail: even with bounded per-chunk bytes, an absurd chunk count would trigger an unbounded
-// request loop (DoS footgun). This is an additional hard stop on the requester side.
-const DEFAULT_DIRECT_PEER_MAX_TOTAL_CHUNKS = 1_000_000;
-const DIRECT_PEER_MAX_TOTAL_CHUNKS_HARD_MAX = 10_000_000;
-const DEFAULT_DIRECT_PEER_PUBLISHED_TRANSFER_REGISTRY_MAX_ENTRIES = 2048;
-const DIRECT_PEER_PUBLISHED_TRANSFER_REGISTRY_HARD_MAX_ENTRIES = 100_000;
 const DIRECT_PEER_PUBLISHED_TRANSFER_REGISTRY_FULL_ERROR = 'Direct peer published transfer registry is full';
-// Default is intentionally small; larger /open bodies should be an explicit opt-in because the
-// direct-peer server can be reachable on a LAN.
-const DEFAULT_DIRECT_PEER_OPEN_BODY_MAX_BYTES = 64 * 1024;
-const DEFAULT_DIRECT_PEER_BIND_HOST = '0.0.0.0';
-// Tolerate small clock skew by default so candidates published by a peer with a slightly "behind"
-// clock are still attempted (auth TTL is still enforced by the responder).
-const DEFAULT_DIRECT_PEER_EXPIRY_SKEW_MS = 2_000;
 // /open responses should be tiny (transferId + sha256 + totalChunks). Hard-cap to keep JSON buffering
 // bounded even if a hostile peer sends a huge body with a misleading content-length.
 const DIRECT_PEER_OPEN_RESPONSE_MAX_BYTES = 8 * 1024;
@@ -87,10 +66,6 @@ const ENCRYPTED_TRANSFER_CHUNK_OVERHEAD_BYTES = 1 + 12 + 16; // version + nonce 
 // Encrypted data-key envelopes are small and fixed-size today (~105 bytes for V1), but we still
 // cap them independently so hostile peers cannot force large base64 decode allocations.
 const ENCRYPTED_TRANSFER_DATA_KEY_ENVELOPE_HARD_MAX_BYTES = 1024;
-// Direct-peer /open bodies should stay small (transfer metadata and/or bounded on-demand selectors).
-// Keep a hard cap so hostile peers can't force unbounded work; allow raising above the default via
-// env when replication requests need more room.
-const DIRECT_PEER_OPEN_BODY_HARD_MAX_BYTES = 1024 * 1024;
 // Above this threshold, stream the JSON body instead of materializing one request buffer.
 const DIRECT_PEER_OPEN_BODY_STREAMING_THRESHOLD_BYTES = 8 * 1024;
 
@@ -127,22 +102,6 @@ function decodeDirectPeerTransferPathKey(transferKey: string): string | null {
 
 function hashTransferToken(value: string): Buffer {
   return createHash('sha256').update(value).digest();
-}
-
-function parsePositiveInt(rawValue: string | undefined, fallback: number): number {
-  const raw = String(rawValue ?? '').trim();
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
-  return parsed;
-}
-
-function parseNonNegativeInt(rawValue: string | undefined, fallback: number): number {
-  const raw = String(rawValue ?? '').trim();
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
-  return parsed;
 }
 
 function formatCandidateHost(host: string): string {
@@ -205,10 +164,6 @@ function readAdvertisedHosts(networkInterfacesFn: typeof networkInterfaces): str
 
 function readDirectPeerTtlMs(): number {
   return resolveDirectPeerTransferTtlMs();
-}
-
-function readDirectPeerRequestTimeoutMs(): number {
-  return resolveDirectPeerTransferRequestTimeoutOverrideMsConfig(undefined);
 }
 
 function resolveDirectPeerRequestTimeoutOverrideMs(timeoutMs: number | undefined): number {

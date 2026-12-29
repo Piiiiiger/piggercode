@@ -4,9 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hasCommand, skipWithout } from '@/testkit/machineNeeds';
+
 import { persistentMountDir } from './persistentMount';
 import { runSharedFoldersServe } from './serve';
-import { osServeSystem } from './serveSystem';
 import { listSharedFolderMounts, readMountinfo } from './sharedFolderMounts';
 import { agree } from './serveTestkit';
 
@@ -14,7 +15,7 @@ import { agree } from './serveTestkit';
  * A placed shared folder across a dropped connection, with the real sshfs (`-o reconnect`), FUSE and an
  * OpenSSH sftp-server standing in for the computer: a shell working in the folder keeps its folder, and its
  * relative paths work again once the computer connects again, on the same mount. `socat` stands in for
- * `piggercode … attach`, as in `shellRoundTrip.integration.test.ts`. Runs only where all of these exist.
+ * `piggercode … attach`, as in `shellRoundTrip.integration.test.ts`.
  */
 
 const SFTP_SERVER = ['/usr/lib/openssh/sftp-server', '/usr/libexec/openssh/sftp-server', '/usr/libexec/sftp-server']
@@ -26,7 +27,6 @@ const SFTP_SERVER = ['/usr/lib/openssh/sftp-server', '/usr/libexec/openssh/sftp-
       return false;
     }
   });
-const found = (command: string) => spawnSync('sh', ['-c', `command -v ${command}`]).status === 0;
 const hasFuse = (() => {
   try {
     accessSync('/dev/fuse', constants.R_OK | constants.W_OK);
@@ -35,8 +35,13 @@ const hasFuse = (() => {
     return false;
   }
 })();
-const hasTools = process.platform === 'linux' && hasFuse && SFTP_SERVER !== undefined
-  && found('sshfs') && found('socat') && (found('fusermount3') || found('fusermount'));
+const cannotRunHere = process.platform !== 'linux' || skipWithout({
+  '/dev/fuse': hasFuse,
+  'sftp-server': SFTP_SERVER !== undefined,
+  sshfs: hasCommand('sshfs'),
+  socat: hasCommand('socat'),
+  fusermount3: hasCommand('fusermount3') || hasCommand('fusermount'),
+});
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -92,7 +97,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15_000): Promise<T> {
   }
 }
 
-describe.skipIf(!hasTools)('a placed shared folder across a dropped connection (real sshfs)', () => {
+describe.skipIf(cannotRunHere)('a placed shared folder across a dropped connection (real sshfs)', () => {
   it('keeps the mount, and the folder of a shell working in it, and serves it again through the next connection', async () => {
     const cwd = process.cwd();
     // Short, so the socket path stays well within sun_path for socat.

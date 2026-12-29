@@ -3,10 +3,6 @@ import { getProviderCliRuntimeSpec } from './providers/providerCliRuntime.js';
 
 export const DEFAULT_AGENT_ID: AgentId = 'claude';
 
-const NO_NATIVE_IMAGE_GENERATION = 'unsupported' as const;
-const GENERIC_SESSION_MEDIA_OUTPUT = 'supported' as const;
-const EXPERIMENTAL_SESSION_MEDIA_OUTPUT = 'experimental' as const;
-
 function providerDetectKey(agentId: AgentId): string {
     return getProviderCliRuntimeSpec(agentId).binaryName;
 }
@@ -59,16 +55,7 @@ export const AGENTS_CORE = {
         },
         handoff: { vendorStateTransfer: 'supported', existingState: true },
         localControl: { supported: true, topology: 'exclusive', attachStrategy: 'tmux' },
-        runtimeInput: {
-            inFlightSteerSupported: true,
-            terminalPromptInjectionSupported: true,
-        },
         tools: { delivery: 'native_mcp', support: 'supported' },
-        media: {
-            acceptsImageInput: 'supported',
-            emitsSessionMedia: GENERIC_SESSION_MEDIA_OUTPUT,
-            nativeImageGeneration: NO_NATIVE_IMAGE_GENERATION,
-        },
     },
     codex: {
         id: 'codex',
@@ -104,7 +91,8 @@ export const AGENTS_CORE = {
                 openai: ['token'],
             },
         },
-        resume: { vendorResume: 'experimental', vendorResumeIdField: 'codexSessionId' },
+        // `codex resume <id>` reopens a conversation, however background runs connect.
+        resume: { vendorResume: 'supported', vendorResumeIdField: 'codexSessionId' },
         sessionStorage: { direct: true, persisted: true },
         sessionCapabilities: {
             sessionListing: 'supported',
@@ -118,7 +106,6 @@ export const AGENTS_CORE = {
                 mcp: {
                     kind: 'mcp',
                     overrides: {
-                        resume: { vendorResume: 'unsupported' },
                         sessionCapabilities: {
                             sessionFork: { conversation: 'unsupported' },
                             sessionRollback: { conversation: 'unsupported' },
@@ -126,7 +113,6 @@ export const AGENTS_CORE = {
                         },
                         handoff: { vendorStateTransfer: 'unsupported' },
                         localControl: null,
-                        media: { nativeImageGeneration: NO_NATIVE_IMAGE_GENERATION },
                     },
                 },
                 acp: {
@@ -138,7 +124,6 @@ export const AGENTS_CORE = {
                             usageLimitRecovery: { checkNow: 'unsupported' },
                         },
                         localControl: { supported: true, topology: 'exclusive', attachStrategy: 'tmux' },
-                        media: { nativeImageGeneration: NO_NATIVE_IMAGE_GENERATION },
                     },
                 },
                 appServer: {
@@ -152,11 +137,6 @@ export const AGENTS_CORE = {
         handoff: { vendorStateTransfer: 'experimental', requiresExplicitSessionId: true, existingState: true },
         localControl: { supported: true, topology: 'exclusive', attachStrategy: 'tmux' },
         tools: { delivery: 'native_mcp', support: 'supported' },
-        media: {
-            acceptsImageInput: 'supported',
-            emitsSessionMedia: GENERIC_SESSION_MEDIA_OUTPUT,
-            nativeImageGeneration: 'supported',
-        },
     },
     // Google's Antigravity CLI (`agy`), with its own sign-in and permissions, and spawn-time model selection from `agy models`.
     agy: {
@@ -180,12 +160,6 @@ export const AGENTS_CORE = {
         localControl: { supported: true, topology: 'exclusive', attachStrategy: 'tmux' },
         // PiggerCode gives a terminal session no tools of its own.
         tools: { delivery: 'unsupported', support: 'unsupported' },
-        media: {
-            // Images pasted into the new-session screen reach the first prompt as file paths.
-            acceptsImageInput: 'experimental',
-            emitsSessionMedia: 'unsupported',
-            nativeImageGeneration: NO_NATIVE_IMAGE_GENERATION,
-        },
     },
 } as const satisfies Record<AgentId, AgentCore>;
 

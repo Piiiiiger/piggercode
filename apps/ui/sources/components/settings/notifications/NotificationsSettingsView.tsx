@@ -9,6 +9,7 @@ import { Item } from '@/components/ui/lists/Item';
 import { ItemRowActions } from '@/components/ui/lists/ItemRowActions';
 import { Switch } from '@/components/ui/forms/Switch';
 import { Modal } from '@/modal';
+import { useInboxFriendRequestsVisible } from '@/hooks/inbox/useInboxFriendRequests';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 
 import { useLocalSettings, useSettings } from '@/sync/domains/state/storage';
@@ -52,6 +53,7 @@ export const NotificationsSettingsView = React.memo(function NotificationsSettin
     const applyLocalSettings = useApplyLocalSettings();
     const connectedServiceQuotaNotificationsEnabled = useFeatureEnabled('connectedServices.quotas');
     const connectedServiceFallbackNotificationsEnabled = useFeatureEnabled('connectedServices.accountFallback');
+    const friendRequestsVisible = useInboxFriendRequestsVisible();
     const showConnectedServiceAccountSwitchNotifications = connectedServiceFallbackNotificationsEnabled;
     const showConnectedServiceQuotaNotifications = connectedServiceQuotaNotificationsEnabled;
     const showConnectedServiceNotificationTopics = showConnectedServiceAccountSwitchNotifications || showConnectedServiceQuotaNotifications;
@@ -344,32 +346,21 @@ export const NotificationsSettingsView = React.memo(function NotificationsSettin
                     )}
                     showChevron={false}
                 />
-                <Item
-                    title={t('settingsNotifications.badges.queuedTitle')}
-                    subtitle={t('settingsNotifications.badges.queuedSubtitle')}
-                    icon={<Icon name="hourglass" size={29} color={theme.colors.text.secondary} />}
-                    rightElement={(
-                        <Switch
-                            value={localSettings.activityBadgeShowQueuedUserInput !== false}
-                            disabled={localSettings.activityBadgesEnabled === false}
-                            onValueChange={(value) => setLocalSetting({ activityBadgeShowQueuedUserInput: Boolean(value) })}
-                        />
-                    )}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('settingsNotifications.badges.friendRequestsTitle')}
-                    subtitle={t('settingsNotifications.badges.friendRequestsSubtitle')}
-                    icon={<Icon name="users" size={29} color={theme.colors.text.secondary} />}
-                    rightElement={(
-                        <Switch
-                            value={localSettings.activityBadgeShowFriendRequestsInboxCount !== false}
-                            disabled={localSettings.activityBadgesEnabled === false}
-                            onValueChange={(value) => setLocalSetting({ activityBadgeShowFriendRequestsInboxCount: Boolean(value) })}
-                        />
-                    )}
-                    showChevron={false}
-                />
+                {friendRequestsVisible ? (
+                    <Item
+                        title={t('settingsNotifications.badges.friendRequestsTitle')}
+                        subtitle={t('settingsNotifications.badges.friendRequestsSubtitle')}
+                        icon={<Icon name="users" size={29} color={theme.colors.text.secondary} />}
+                        rightElement={(
+                            <Switch
+                                value={localSettings.activityBadgeShowFriendRequestsInboxCount !== false}
+                                disabled={localSettings.activityBadgesEnabled === false}
+                                onValueChange={(value) => setLocalSetting({ activityBadgeShowFriendRequestsInboxCount: Boolean(value) })}
+                            />
+                        )}
+                        showChevron={false}
+                    />
+                ) : null}
                 <Item
                     title={t('settingsNotifications.badges.desktopDotTitle')}
                     subtitle={t('settingsNotifications.badges.desktopDotSubtitle')}

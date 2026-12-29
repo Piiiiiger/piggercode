@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +10,9 @@ import {
   type TerminalRuntimeAccountSelectionV1,
 } from '@piggercode/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createDeferred } from '@/testkit/async/deferred';
+import { spawnDetachedTestProcess } from '@/testkit/process/spawn';
 
 import { fakeServerSession } from './nativeTerminalSession.testkit';
 import type { OwnTerminalPane } from './ownTerminalPane';
@@ -524,6 +526,8 @@ describe('createTerminalConnectedAccountSwitcher', () => {
 describe('the conversation a switch goes on with', () => {
   const NOW = 1_800_000_000_000;
   const NO_SWITCH: TerminalAccountSessionResponseV1 = { ok: true, decision: { action: 'none' } };
+  /** The limit is over, and the account wants nothing typed. */
+  const RECOVERED: TerminalAccountSessionResponseV1 = { ok: true, decision: { action: 'recovered' } };
   const toAccountB = (
     reason: 'low' | 'exhausted',
     continuationPrompt?: string,
@@ -547,10 +551,17 @@ describe('the conversation a switch goes on with', () => {
     pid?: number;
     /** When something was last typed in the terminal. */
     lastInputAt?: () => number;
+    /** The session client's word that no change of the account's settings is still on its way. */
+    accountSettingsSynced?: () => Promise<void>;
+    /** What else the screen shows. */
+    screen?: () => Partial<TerminalScreenInspection>;
+    now?: () => number;
   }>) {
     const server = fakeServerSession();
+    if (options.accountSettingsSynced) Object.assign(server.session, { whenAccountSettingsSynced: options.accountSettingsSynced });
     const requests: TerminalAccountSessionRequestV1[] = [];
     const plans: TerminalChildPlan[] = [];
+    const typed: string[] = [];
     const childStarts = options.childStarts ?? true;
     const cliOf = (started: boolean) => ({
       exited: new Promise<number>(() => undefined),
@@ -567,11 +578,14 @@ describe('the conversation a switch goes on with', () => {
       pane: {
         readScreen: async () => '› ',
         readCapture: async () => ({ text: '› ', styledText: '› ', hostKind: 'tmux', capturedAtMs: 1000 }),
-        typeLine: async () => ({ success: true }),
+        typeLine: async (text) => {
+          typed.push(text);
+          return { success: true };
+        },
         pressEscape: async () => true,
         clear: async () => true,
       },
-      inspectScreen: () => ({ composer: options.asksToSignIn?.() ? 'unknown' : 'empty', limitNotices: [] }),
+      inspectScreen: () => ({ composer: options.asksToSignIn?.() ? 'unknown' : 'empty', limitNotices: [], ...options.screen?.() }),
       drawsInputBoxFirst: true,
       doesTranscriptExist: (_selection, conversationId) => conversationId !== null,
       requireConversationForAutoSwitch: true,
@@ -589,7 +603,7 @@ describe('the conversation a switch goes on with', () => {
           follow: () => async () => undefined,
         };
       },
-      now: () => NOW,
+      now: options.now ?? (() => NOW),
       tickMs: 5,
       startupMs: 30,
     });
@@ -612,7 +626,8 @@ describe('the conversation a switch goes on with', () => {
     firstChildHooks.onActivity({ kind: 'idle' });
     firstChildHooks.onStarted();
     const banner = () => server.metadata().terminalAccountSwitchV1;
-    return { requests, plans, firstChildHooks, banner };
+    const signals = () => requests.filter((request) => request.kind === 'signals');
+    return { requests, signals, plans, typed, firstChildHooks, banner };
   }
 
   it('prepares again when the terminal moved to another conversation meanwhile', async () => {
@@ -646,6 +661,40 @@ describe('the conversation a switch goes on with', () => {
     ]);
   });
 
+  it('plans the next child only with the account\'s newest settings, and looks at the terminal again after the wait', async () => {
+    const settings = createDeferred<void>();
+    const order: string[] = [];
+    let typedAt = 0;
+    const { plans, banner, requests } = codexOnAccountA({
+      conversationId: 'thread-1',
+      lastInputAt: () => typedAt,
+      accountSettingsSynced: async () => {
+        order.push('settings asked');
+        await settings.promise;
+        order.push('settings there');
+      },
+      daemon: (request) => {
+        order.push(request.kind);
+        if (request.kind === 'signals') return plans.length === 0 ? toAccountB('low') : NO_SWITCH;
+        return request.kind === 'prepare_switch' ? { ok: true, preparedEnv: {} } : { ok: true };
+      },
+    });
+
+    await vi.waitFor(() => expect(order).toContain('settings asked'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(plans).toEqual([]);
+    // The user types while the settings are still on their way: the switch waits for them again.
+    typedAt = NOW;
+    settings.resolve();
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'waiting', waitingFor: 'input' }));
+    expect(plans).toEqual([]);
+    expect(requests.map((request) => request.kind)).toContain('abort_switch');
+
+    typedAt = NOW - 60_000;
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'p-b' }));
+    expect(order.slice(0, order.indexOf('settings asked') + 1).filter((step) => step !== 'signals')).toEqual(['prepare_switch', 'settings asked']);
+  });
+
   // Without a terminal of its own, as here, only Linux tells a process that left the CLI's.
   it.runIf(process.platform === 'linux').each([
     { installed: 'as a program', start: (codex: string) => `exec ${codex}` },
@@ -655,10 +704,10 @@ describe('the conversation a switch goes on with', () => {
     stops.push(() => rm(bin, { recursive: true, force: true }));
     await symlink('/bin/sh', join(bin, 'codex'));
     // Claude Code and Codex start a command cut off from their terminal, their MCP servers in it.
-    const cli = spawn('sh', ['-c', start(join(bin, 'codex'))], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    const cli = spawnDetachedTestProcess('sh', ['-c', start(join(bin, 'codex'))], { stdio: ['pipe', 'ignore', 'ignore'] });
     stops.push(async () => void process.kill(-cli.pid!, 'SIGKILL'));
     const enter = (line: string) => new Promise((resolve) => {
-      cli.stdin.write(`${line}\n`);
+      cli.stdin!.write(`${line}\n`);
       setTimeout(resolve, 150);
     });
     // The first turn starts one before anybody has looked at the CLI.
@@ -746,6 +795,79 @@ describe('the conversation a switch goes on with', () => {
     await vi.waitFor(() => expect(plans).toHaveLength(1));
     expect(plans[0]).toMatchObject({ conversationId: 'thread-1', firstPrompt: null });
     expect(requests.filter((request) => request.kind === 'signals' && request.limitHit)).toHaveLength(1);
+  });
+
+  it('is done with a limit that is over when the account wants nothing typed, but not with a turn refused meanwhile', async () => {
+    let clock = NOW;
+    let isRefusedMeanwhile = true;
+    const { signals, typed, firstChildHooks } = codexOnAccountA({
+      conversationId: 'thread-1',
+      now: () => clock,
+      daemon: (request, hooks) => {
+        if (request.kind !== 'signals' || !request.limitHit) return NO_SWITCH;
+        if (isRefusedMeanwhile) hooks.onLimitHit?.(NOW + 1);
+        isRefusedMeanwhile = false;
+        return RECOVERED;
+      },
+    });
+    const limitSignals = () => signals().filter((request) => request.kind === 'signals' && request.limitHit);
+    await vi.waitFor(() => expect(signals()).not.toHaveLength(0));
+    firstChildHooks.onLimitHit?.(NOW);
+    await vi.waitFor(() => expect(limitSignals()).toHaveLength(1));
+    clock += 6_000;
+    await vi.waitFor(() => expect(limitSignals()).toHaveLength(2));
+    await vi.waitFor(() => expect(signals().at(-1)).toMatchObject({ limitHit: false }));
+    expect(typed).toEqual([]);
+  });
+
+  it('tells of a turn refused while the daemon answers about the last one, whatever the user typed since', async () => {
+    let clock = NOW;
+    let typedAt = 0;
+    let answers = 0;
+    const { signals, firstChildHooks } = codexOnAccountA({
+      conversationId: 'thread-1',
+      now: () => clock,
+      lastInputAt: () => typedAt,
+      daemon: (request, hooks) => {
+        if (request.kind === 'signals' && request.limitHit) {
+          answers += 1;
+          if (answers === 1) {
+            hooks.onLimitHit?.(NOW + 1);
+            typedAt = NOW + 2_000;
+          }
+        }
+        return NO_SWITCH;
+      },
+    });
+    await vi.waitFor(() => expect(signals()).not.toHaveLength(0));
+    firstChildHooks.onLimitHit?.(NOW);
+    await vi.waitFor(() => expect(answers).toBe(1));
+    clock += 6_000;
+    await vi.waitFor(() => expect(answers).toBe(2));
+    await vi.waitFor(() => expect(signals().at(-1)).toMatchObject({ limitHit: false }));
+  });
+
+  it('takes the limit dialog that stays open after the limit for nothing new, but one that opens again', async () => {
+    let clock = NOW;
+    let limitDialogOpen = true;
+    const { signals } = codexOnAccountA({
+      conversationId: 'thread-1',
+      now: () => clock,
+      screen: () => ({ limitDialogOpen }),
+      daemon: (request) => (request.kind === 'signals' && request.limitHit ? RECOVERED : NO_SWITCH),
+    });
+    const limitSignals = () => signals().filter((request) => request.kind === 'signals' && request.limitHit);
+    const someLooks = () => new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(limitSignals()).toHaveLength(1));
+    await vi.waitFor(() => expect(signals().at(-1)).toMatchObject({ limitHit: false }));
+    clock += 6_000;
+    await someLooks();
+    expect(limitSignals()).toHaveLength(1);
+
+    limitDialogOpen = false;
+    await someLooks();
+    limitDialogOpen = true;
+    await vi.waitFor(() => expect(limitSignals()).toHaveLength(2));
   });
 
   it('stays with an account whose Codex still reads a long conversation when the time to start is over', async () => {

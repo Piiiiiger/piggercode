@@ -25,19 +25,6 @@ describe('sessionMessages meta', () => {
     expect(protocol.HappierMetaEnvelopeSchema.parse({ ...marker, payload: null })).toEqual({ ...marker, payload: null });
   });
 
-  it('reads and writes the user-message delivery intent metadata', () => {
-    const meta = protocol.withSessionUserMessageDeliveryIntentMeta(
-      { source: 'ui', happierDeliveryIntentV1: 'caller-spoof' },
-      'explicit_pending',
-    );
-
-    expect(protocol.readSessionUserMessageDeliveryIntentMeta(meta)).toBe('explicit_pending');
-    expect((meta as any).happierDeliveryIntentV1).toBe('explicit_pending');
-    expect(protocol.readSessionUserMessageDeliveryIntentMeta({
-      happierDeliveryIntentV1: '__future__',
-    })).toBeNull();
-  });
-
   it('recognizes only the exact internal tool-answer delivery marker', () => {
     expect(protocol.isSessionToolAnswerDeliveryMeta({
       happier: { kind: protocol.SESSION_TOOL_ANSWER_DELIVERY_KIND, payload: { toolCallId: 'question-1' } },

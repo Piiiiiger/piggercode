@@ -7,11 +7,33 @@ import { invalidateAccountEncryptionModeCache } from './apiAccountEncryptionMode
 import {
   AccountEncryptionMigrateSuccessResponseSchema,
   AccountEncryptionMigrateAnyErrorResponseSchema,
+  type AccountEncryptionMigrateAnyErrorResponse,
   type AccountEncryptionMigrateRequest,
 } from '@piggercode/protocol';
 import { t } from '@/text';
 
 export { AccountEncryptionMigrateRequestSchema, type AccountEncryptionMigrateRequest } from '@piggercode/protocol';
+
+function createRefusalError(refusal: AccountEncryptionMigrateAnyErrorResponse, status: number): HappyError {
+  switch (refusal.error) {
+    case 'not_found':
+      return new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, { status, kind: 'config', code: refusal.error });
+    case 'invalid-params':
+      return refusal.reason
+        ? new HappyError(t('errors.errorCode', { code: refusal.reason }), false, { status, kind: 'server', code: refusal.reason })
+        // The app has checked the request against its own schema: a relay that refuses it knows an earlier one.
+        : new HappyError(t('settingsAccount.encryptionErrors.relayOutdated'), false, { status, kind: 'server', code: refusal.error });
+    case 'version-mismatch':
+    case 'connected_services_not_empty':
+    case 'automations_not_empty':
+    case 'machines_migration_incomplete':
+    case 'session_drafts_migration_incomplete':
+    case 'session_drafts_version_mismatch':
+      return new HappyError(t('settingsAccount.encryptionErrors.accountChanged'), false, { status, kind: 'server', code: refusal.error });
+    default:
+      return new HappyError(t('errors.errorCode', { code: refusal.error }), false, { status, kind: 'server', code: refusal.error });
+  }
+}
 
 export async function migrateAccountEncryptionMode(
   credentials: AuthCredentials,
@@ -38,29 +60,8 @@ export async function migrateAccountEncryptionMode(
       return success.data;
     }
 
-    const parsedError = AccountEncryptionMigrateAnyErrorResponseSchema.safeParse(data);
-    if (parsedError.success) {
-      const err = parsedError.data;
-      if (err.error === 'not_found') {
-        throw new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, {
-          status: response.status,
-          kind: 'config',
-          code: err.error,
-        });
-      }
-      if (err.error === 'invalid-params' && err.reason) {
-        throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, {
-          status: response.status,
-          kind: 'server',
-          code: err.reason,
-        });
-      }
-      throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, {
-        status: response.status,
-        kind: 'server',
-        code: err.error,
-      });
-    }
+    const refusal = AccountEncryptionMigrateAnyErrorResponseSchema.safeParse(data);
+    if (refusal.success) throw createRefusalError(refusal.data, response.status);
 
     if (response.status === 404) {
       throw new HappyError(t('settingsAccount.encryptionErrors.notAllowed'), false, {
@@ -69,7 +70,7 @@ export async function migrateAccountEncryptionMode(
       });
     }
 
-    throw new HappyError(t('settingsAccount.encryptionErrors.updateFailed'), false, { status: response.status, kind: 'server' });
+    throw new HappyError(t('errors.relayStatus', { status: String(response.status) }), false, { status: response.status, kind: 'server' });
   });
 }
 

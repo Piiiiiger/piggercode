@@ -192,15 +192,6 @@ describe('installVersionedPayload default release-channel persistence', () => {
                 channel: 'preview',
             });
             expect(await readJsonReleaseChannel(statePath)).toBe('stable');
-
-            await installVersionedPayload({
-                componentId: 'hstack',
-                versionId: '3.0.0-preview.1',
-                payloadRoot: await createPayload(homeDir, '3.0.0-preview.1', 'preview-stack', 'hstack'),
-                processEnv: env,
-                channel: 'preview',
-            });
-            expect(await readJsonReleaseChannel(statePath)).toBe('stable');
         } finally {
             await rm(homeDir, { recursive: true, force: true });
         }

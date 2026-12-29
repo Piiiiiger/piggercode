@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -137,7 +137,7 @@ function withPatchedPath<T>(binDir: string, run: () => Promise<T>): Promise<T> {
 }
 
 describe('installOrUpdateRelayRuntimeDefault', () => {
-    it('installs the local relay runtime without requiring `hstack self-host install`', async () => {
+    it('installs the local relay runtime from the release payload', async () => {
         const rootDir = mkdtempSync(join(tmpdir(), 'hsetup-local-relay-runtime-install-'));
         const happyHomeDir = join(rootDir, '.piggercode-home');
         const fakeOsHomeDir = join(rootDir, '.home');
@@ -157,16 +157,11 @@ describe('installOrUpdateRelayRuntimeDefault', () => {
             );
             chmodSync(join(payloadRoot, 'happier-server'), 0o755);
 
-            preparePayloadMock.mockImplementation(async ({ componentId }) => {
-                if (componentId === 'hstack') {
-                    throw new Error('unexpected hstack acquisition');
-                }
-                return {
-                    versionId: '1.2.3',
-                    payloadRoot,
-                    cleanup: async () => {},
-                };
-            });
+            preparePayloadMock.mockImplementation(async () => ({
+                versionId: '1.2.3',
+                payloadRoot,
+                cleanup: async () => {},
+            }));
 
             process.env.PIGGERCODE_HOME_DIR = happyHomeDir;
             process.env.HOME = fakeOsHomeDir;
@@ -255,7 +250,7 @@ describe('installOrUpdateRelayRuntimeDefault', () => {
         }
     });
 
-    it('does not delegate remote relay runtime installs to `hstack self-host install`', async () => {
+    it('installs the relay runtime on another computer over SSH', async () => {
         const fakeSsh = createFakeSsh();
 
         try {
@@ -296,9 +291,6 @@ describe('installOrUpdateRelayRuntimeDefault', () => {
                     mode: 'user',
                 });
             });
-
-            const remoteCommands = fakeSsh.readInvocations().map((args) => args.join(' ')).join('\n');
-            expect(remoteCommands).not.toContain('hstack');
         } finally {
             fakeSsh.cleanup();
         }
@@ -306,7 +298,7 @@ describe('installOrUpdateRelayRuntimeDefault', () => {
 });
 
 describe('readRelayRuntimeStatusDefault', () => {
-    it('does not delegate remote relay runtime status reads to `hstack self-host status`', async () => {
+    it('leaves $HOME unquoted in the remote status read', async () => {
         const fakeSsh = createFakeSsh();
 
         try {
@@ -325,7 +317,6 @@ describe('readRelayRuntimeStatusDefault', () => {
             });
 
             const remoteCommands = fakeSsh.readInvocations().map((args) => args.join(' ')).join('\n');
-            expect(remoteCommands).not.toContain('hstack self-host status');
             expect(remoteCommands).not.toContain("'$HOME/");
         } finally {
             fakeSsh.cleanup();

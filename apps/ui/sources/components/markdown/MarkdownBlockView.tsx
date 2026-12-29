@@ -7,7 +7,6 @@ import { Text } from '../ui/text/Text';
 import { HorizontalOverflowScrollView } from '../ui/scroll/HorizontalOverflowScrollView';
 import { Typography } from '@/constants/Typography';
 import { MermaidRenderer } from './MermaidRenderer';
-import { t } from '@/text';
 import { MarkdownSpansView } from './MarkdownSpansView';
 import { parseMarkdownSpans } from './parseMarkdownSpans';
 import { MarkdownCodeBlock } from './MarkdownCodeBlock';

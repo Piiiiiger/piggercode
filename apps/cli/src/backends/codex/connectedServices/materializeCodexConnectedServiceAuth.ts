@@ -9,7 +9,7 @@ import { writeCodexAuthStoreFile } from './writeCodexAuthStoreFile';
 
 export async function materializeCodexConnectedServiceAuth(params: Readonly<{
   rootDir: string;
-  activeServerDir?: string;
+  activeServerDir: string;
   vendorResumeId?: string | null;
   previousCodexHome?: string | null;
   record: ConnectedServiceCredentialRecordV1;
@@ -25,15 +25,14 @@ export async function materializeCodexConnectedServiceAuth(params: Readonly<{
   diagnostics?: readonly ConnectedServicesMaterializationDiagnostic[];
 }>> {
   const codexHome = join(params.rootDir, 'codex-home');
-  const syncResult = params.sessionStateMode === 'existing'
-    ? { targetSqliteHome: codexHome, diagnostics: [] }
-    : await syncCodexConnectedServiceHome({
+  const syncResult = await syncCodexConnectedServiceHome({
     destinationCodexHome: codexHome,
     activeServerDir: params.activeServerDir,
     vendorResumeId: params.vendorResumeId,
     previousCodexHome: params.previousCodexHome ?? null,
     accountSettings: params.accountSettings ?? null,
     processEnv: params.processEnv ?? process.env,
+    sessionStateMode: params.sessionStateMode,
   });
   const current = await writeCodexAuthStoreFile({
     codexHome,
@@ -46,7 +45,7 @@ export async function materializeCodexConnectedServiceAuth(params: Readonly<{
     ...(!current ? [{
       code: 'codex_connected_service_generation_superseded',
       providerId: 'codex' as const,
-      serviceId: 'openai-codex' as const,
+      serviceId: params.record.serviceId,
       severity: 'blocking' as const,
       reason: CONNECTED_SERVICE_MATERIALIZATION_REASONS.authoritativeGroupTargetSuperseded,
     }] : []),

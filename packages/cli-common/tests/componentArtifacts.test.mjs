@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-import cliDistBuildManifest from '../cliDistBuildManifest.cjs';
+import { writeCliDistFixture, writeLinuxX64SharpFixtures, writeNodePackageFixture } from './artifactFixtures.mjs';
 
 async function acceptWorkspacePackageFixtures(_repoRoot, packageNames) {
   return { ok: true, built: [], skipped: [...packageNames] };
@@ -36,40 +36,6 @@ function writeWorkspacePackageFixture({ repoRoot, packageName, relativeDir }) {
     'utf8',
   );
   writeFileSync(join(distDir, 'index.mjs'), `export const packageName = ${JSON.stringify(packageName)};\n`, 'utf8');
-}
-
-function writeNodePackageFixture({ repoRoot, packageName, packageJson = {}, files = { 'index.js': 'module.exports = {};\n' } }) {
-  const packageDir = join(repoRoot, 'node_modules', ...packageName.split('/'));
-  mkdirSync(packageDir, { recursive: true });
-  writeFileSync(
-    join(packageDir, 'package.json'),
-    JSON.stringify(
-      {
-        name: packageName,
-        version: '1.0.0',
-        ...packageJson,
-      },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-  for (const [relativePath, content] of Object.entries(files)) {
-    const filePath = join(packageDir, ...relativePath.split('/'));
-    mkdirSync(join(filePath, '..'), { recursive: true });
-    writeFileSync(filePath, content, 'utf8');
-  }
-}
-
-function writeLinuxX64SharpFixtures(repoRoot) {
-  const optionalDependencies = Object.fromEntries(['linux', 'linuxmusl'].flatMap((platform) => [
-    [`@img/sharp-${platform}-x64`, '0.35.5'],
-    [`@img/sharp-libvips-${platform}-x64`, '1.3.4'],
-  ]));
-  writeNodePackageFixture({ repoRoot, packageName: 'sharp', packageJson: { version: '0.35.5', optionalDependencies } });
-  for (const [packageName, version] of Object.entries(optionalDependencies)) {
-    writeNodePackageFixture({ repoRoot, packageName, packageJson: { version, os: ['linux'], cpu: ['x64'] } });
-  }
 }
 
 function writeDarwinArm64SharpFixtures(repoRoot) {
@@ -156,16 +122,6 @@ function writeCliRuntimePackageFixture(
   writeWorkspacePackageFixture({ repoRoot, packageName: '@piggercode/release-runtime', relativeDir: ['packages', 'release-runtime'] });
 }
 
-function writeCliDistFixture(cliDistDir, files = { 'index.mjs': 'console.log("cli");\n' }) {
-  mkdirSync(cliDistDir, { recursive: true });
-  for (const [relativePath, content] of Object.entries(files)) {
-    const path = join(cliDistDir, relativePath);
-    mkdirSync(join(path, '..'), { recursive: true });
-    writeFileSync(path, content, 'utf8');
-  }
-  cliDistBuildManifest.writeCliDistBuildManifest(join(cliDistDir, 'index.mjs'));
-}
-
 function prismaEngineFileNameForFixture({ platform = 'linux', arch = 'x64' } = {}) {
   const key = `${platform}-${arch}`;
   switch (key) {
@@ -201,6 +157,9 @@ function writeServerPrismaEngineFixtures({
   }
   if (postgresClientDir) {
     writeFileSync(join(postgresClientDir, engineFileName), 'postgres-engine\n', 'utf8');
+    const prismaRuntimeDir = join(postgresClientDir, '..', '..', '@prisma', 'client', 'runtime');
+    mkdirSync(prismaRuntimeDir, { recursive: true });
+    writeFileSync(join(prismaRuntimeDir, 'library.js'), 'module.exports = {};\n', 'utf8');
   }
 }
 
@@ -324,7 +283,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliShimsDir = join(cliScriptsDir, 'shims');
     const cliRuntimeDir = join(cliScriptsDir, 'runtime');
     const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
     const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
@@ -333,7 +291,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliShimsDir, { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(ortDir, { recursive: true });
@@ -349,8 +306,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliShimsDir, 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
-    writeFileSync(join(cliShimsDir, 'rg'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -403,12 +358,12 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
       },
       compileBinary: async ({ outfile, externals, autoloadDotenv }) => {
         compileCalls.push({ outfile, externals, autoloadDotenv });
-        writeFileSync(outfile, '#!/bin/sh\necho happier\n', 'utf8');
+        writeFileSync(outfile, '#!/bin/sh\necho piggercode\n', 'utf8');
       },
     });
 
-    assert.equal(result.executableName, 'happier');
-    assert.equal(result.entrypoint, 'happier');
+    assert.equal(result.executableName, 'piggercode');
+    assert.equal(result.entrypoint, 'piggercode');
     assert.deepEqual(runCalls, []);
     assert.equal(compileCalls.length, 1);
     assert.equal(compileCalls[0].autoloadDotenv, false);
@@ -417,7 +372,7 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
       '@huggingface/transformers',
       'node-pty',
     ]);
-    assert.equal(readFileSync(join(payloadDir, 'happier'), 'utf8'), '#!/bin/sh\necho happier\n');
+    assert.equal(readFileSync(join(payloadDir, 'piggercode'), 'utf8'), '#!/bin/sh\necho piggercode\n');
     assert.equal(readFileSync(join(payloadDir, 'package-dist', 'index.mjs'), 'utf8'), 'console.log("cli");\n');
     assert.equal(JSON.parse(readFileSync(join(payloadDir, 'node_modules', '@img', 'sharp-linux-x64', 'package.json'), 'utf8')).version, '0.35.5');
     assert.equal(JSON.parse(readFileSync(join(payloadDir, 'node_modules', '@img', 'sharp-libvips-linux-x64', 'package.json'), 'utf8')).version, '1.3.4');
@@ -446,7 +401,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
       readFileSync(join(payloadDir, 'scripts', 'runtime', 'loadTransformersFromRuntime.mjs'), 'utf8'),
       'export const env = {}; export async function pipeline() { return () => null; }\n',
     );
-    assert.equal(readFileSync(join(payloadDir, 'scripts', 'shims', 'git'), 'utf8'), '#!/bin/sh\nexit 0\n');
     assert.equal(readFileSync(join(payloadDir, 'tools', 'unpacked', 'zellij'), 'utf8'), 'zellij 0.44.3 for x64-linux\n');
     assert.deepEqual(
       JSON.parse(readFileSync(join(payloadDir, 'tools', 'unpacked', '.piggercode-tools-manifest.json'), 'utf8')),
@@ -484,7 +438,6 @@ test('buildCliBinaryArtifactPayload removes compile-generated node_modules befor
     const chownrDir = join(repoRoot, 'node_modules', 'chownr');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(join(cliScriptsDir, 'shims'), { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(ortDir, { recursive: true });
@@ -525,7 +478,6 @@ test('buildCliBinaryArtifactPayload removes compile-generated node_modules befor
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'shims', 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -614,7 +566,6 @@ test('buildCliBinaryArtifactPayload snapshots CLI dist before compile/copy so la
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
     const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const cliShimsDir = join(cliScriptsDir, 'shims');
     const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
     const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
     const ortCommonDir = join(repoRoot, 'node_modules', 'onnxruntime-common');
@@ -623,7 +574,6 @@ test('buildCliBinaryArtifactPayload snapshots CLI dist before compile/copy so la
 
     mkdirSync(cliScriptsDir, { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(cliShimsDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(ortDir, { recursive: true });
     mkdirSync(ortCommonDir, { recursive: true });
@@ -638,8 +588,6 @@ test('buildCliBinaryArtifactPayload snapshots CLI dist before compile/copy so la
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliShimsDir, 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
-    writeFileSync(join(cliShimsDir, 'rg'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -710,7 +658,6 @@ test('buildCliBinaryArtifactPayload derives bundled workspace packages from apps
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(join(cliScriptsDir, 'shims'), { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
@@ -729,7 +676,6 @@ test('buildCliBinaryArtifactPayload derives bundled workspace packages from apps
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'shims', 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: {} }, null, 2),
@@ -789,7 +735,6 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(join(cliScriptsDir, 'shims'), { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(ortDir, { recursive: true });
@@ -804,7 +749,6 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'shims', 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -853,7 +797,6 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
       readFileSync(join(payloadDir, 'scripts', 'runtime', 'loadTransformersFromRuntime.mjs'), 'utf8'),
       'export const env = {}; export async function pipeline() { return () => null; }\n',
     );
-    assert.equal(readFileSync(join(payloadDir, 'scripts', 'shims', 'git'), 'utf8'), '#!/bin/sh\nexit 0\n');
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -866,7 +809,6 @@ test('buildCliBinaryArtifactPayload externalizes the separately acquired embeddi
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliShimsDir = join(cliScriptsDir, 'shims');
     const cliRuntimeDir = join(cliScriptsDir, 'runtime');
     const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
     const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
@@ -875,7 +817,6 @@ test('buildCliBinaryArtifactPayload externalizes the separately acquired embeddi
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliShimsDir, { recursive: true });
     mkdirSync(cliRuntimeDir, { recursive: true });
     mkdirSync(transformersDir, { recursive: true });
     mkdirSync(ortDir, { recursive: true });
@@ -891,7 +832,6 @@ test('buildCliBinaryArtifactPayload externalizes the separately acquired embeddi
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
     writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(join(cliShimsDir, 'git'), '#!/bin/sh\nexit 0\n', 'utf8');
     writeFileSync(
       join(transformersDir, 'package.json'),
       JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
@@ -1204,6 +1144,61 @@ test('buildServerBinaryArtifactPayload packages the complete full-server migrate
       'schema wasm sentinel\n',
     );
     assert.equal(existsSync(join(payloadDir, 'prisma', 'sqlite')), false);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('a relay package for SQLite alone carries only what its own system and database need', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'component-artifacts-server-sqlite-'));
+  try {
+    const repoRoot = join(tempRoot, 'repo');
+    const payloadDir = join(tempRoot, 'payload');
+    const put = (path, content = `${path}\n`) => {
+      const destination = join(repoRoot, path);
+      mkdirSync(dirname(destination), { recursive: true });
+      writeFileSync(destination, content, 'utf8');
+    };
+    const engines = ['libquery_engine-debian-openssl-3.0.x.so.node', 'libquery_engine-darwin-arm64.dylib.node', 'query_engine-windows.dll.node'];
+    for (const client of ['node_modules/.prisma/client', 'apps/server/generated/sqlite-client']) {
+      put(`${client}/index.js`);
+      put(`${client}/query_engine_bg.wasm`);
+      for (const engine of engines) put(`${client}/${engine}`);
+    }
+    put('node_modules/@prisma/client/index.js');
+    for (const file of ['library.js', 'binary.js', 'query_engine_bg.postgresql.wasm-base64.js']) put(`node_modules/@prisma/client/runtime/${file}`);
+    put('apps/server/sources/main.light.ts');
+    put('apps/server/prisma/sqlite/migrations/1_start/migration.sql');
+    put('apps/ui/dist/index.html');
+    writeLinuxX64SharpFixtures(repoRoot);
+
+    const artifacts = await import('../dist/componentArtifacts/index.js');
+    const compiled = [];
+    const ran = [];
+    const result = await artifacts.buildServerBinaryArtifactPayload({
+      repoRoot,
+      payloadDir,
+      buildDbProviders: 'sqlite',
+      target: artifacts.resolveCurrentBinaryTarget({ availableTargets: artifacts.SERVER_BINARY_TARGETS, platform: 'linux', arch: 'x64' }),
+      commandProbe: () => true,
+      runCommand: (_cmd, args) => { ran.push(args.join(' ')); },
+      compileBinary: async ({ outfile }) => {
+        compiled.push(basename(outfile));
+        writeFileSync(outfile, '#!/bin/sh\n', 'utf8');
+      },
+      compilePrismaBinary: async () => { throw new Error('SQLite migrations need no Prisma migration program'); },
+    });
+
+    assert.deepEqual(compiled, ['happier-server']);
+    assert.equal(result.migrationEntrypoint, undefined);
+    assert.equal(ran.some((command) => command.includes('prepareFullRuntimeMigrationEngine')), false);
+    assert.deepEqual(readdirSync(payloadDir).sort(), ['generated', 'happier-server', 'node_modules', 'prisma', 'ui-web']);
+    assert.equal(existsSync(join(payloadDir, 'prisma', 'sqlite', 'migrations', '1_start', 'migration.sql')), true);
+    assert.deepEqual(readdirSync(join(payloadDir, 'prisma')), ['sqlite']);
+    for (const client of ['node_modules/.prisma/client', 'generated/sqlite-client']) {
+      assert.deepEqual(readdirSync(join(payloadDir, client)).sort(), ['index.js', engines[0], 'query_engine_bg.wasm'], client);
+    }
+    assert.deepEqual(readdirSync(join(payloadDir, 'node_modules', '@prisma', 'client', 'runtime')), ['library.js']);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -1644,21 +1639,12 @@ test('buildServerBinaryArtifactPayload builds ui-web dist when it is missing', a
     assert.deepEqual(runCalls, [
       { cmd: process.execPath, args: ['apps/server/scripts/buildSharedDeps.mjs', '--quiet'] },
       { cmd: 'yarn', args: ['--cwd', 'apps/server', '-s', 'generate:providers'] },
-      {
-        cmd: process.execPath,
-        args: [
-          'apps/server/scripts/runtime/prepareFullRuntimeMigrationEngine.mjs',
-          '--binary-target',
-          'debian-openssl-3.0.x',
-          '--out-dir',
-          join(repoRoot, 'apps', 'server', 'generated', 'runtime-migration-engines', 'linux-x64'),
-        ],
-      },
       { cmd: process.execPath, args: ['apps/ui/scripts/ensureWorkspacePackagesBuilt.mjs'] },
       { cmd: 'yarn', args: ['--cwd', 'apps/ui', '-s', 'expo', 'export', '--platform', 'web', '--output-dir', 'dist'] },
       { cmd: process.execPath, args: ['scripts/pipeline/release/precompress-ui-web-assets.mjs', '--dir', 'apps/ui/dist'] },
     ]);
     assert.equal(uiWebExportEnv?.EXPO_UNSTABLE_WEB_MODAL, '1');
+    assert.equal(uiWebExportEnv?.APP_ENV, 'production');
     assert.equal(readFileSync(join(payloadDir, 'ui-web', 'current', 'index.html'), 'utf8'), '<html>ui built</html>\n');
     assert.equal(readFileSync(join(payloadDir, 'ui-web', 'current', 'main.js.br'), 'utf8'), 'br-sidecar\n');
     assert.equal(readFileSync(join(payloadDir, 'ui-web', 'current', 'main.js.gz'), 'utf8'), 'gz-sidecar\n');
@@ -1709,13 +1695,15 @@ test('buildServerBinaryArtifactPayload rebuilds ui-web dist even when a stale di
         arch: 'x64',
       }),
       commandProbe: () => true,
-      runCommand: (cmd, args) => {
+      env: { ...process.env, APP_ENV: 'preview' },
+      runCommand: (cmd, args, options) => {
         runCalls.push({ cmd, args });
         const argsText = Array.isArray(args) ? args.join(' ') : '';
         if (cmd === process.execPath && argsText.includes('apps/ui/scripts/ensureWorkspacePackagesBuilt.mjs')) {
           return;
         }
         if (argsText.includes('--cwd apps/ui') && argsText.includes('expo export --platform web --output-dir dist')) {
+          assert.equal(options?.env?.APP_ENV, 'preview');
           writeFileSync(join(uiDistDir, 'index.html'), '<html>fresh ui</html>\n', 'utf8');
         }
       },
@@ -1727,16 +1715,6 @@ test('buildServerBinaryArtifactPayload rebuilds ui-web dist even when a stale di
     assert.deepEqual(runCalls, [
       { cmd: process.execPath, args: ['apps/server/scripts/buildSharedDeps.mjs', '--quiet'] },
       { cmd: 'yarn', args: ['--cwd', 'apps/server', '-s', 'generate:providers'] },
-      {
-        cmd: process.execPath,
-        args: [
-          'apps/server/scripts/runtime/prepareFullRuntimeMigrationEngine.mjs',
-          '--binary-target',
-          'debian-openssl-3.0.x',
-          '--out-dir',
-          join(repoRoot, 'apps', 'server', 'generated', 'runtime-migration-engines', 'linux-x64'),
-        ],
-      },
       { cmd: process.execPath, args: ['apps/ui/scripts/ensureWorkspacePackagesBuilt.mjs'] },
       { cmd: 'yarn', args: ['--cwd', 'apps/ui', '-s', 'expo', 'export', '--platform', 'web', '--output-dir', 'dist'] },
       { cmd: process.execPath, args: ['scripts/pipeline/release/precompress-ui-web-assets.mjs', '--dir', 'apps/ui/dist'] },

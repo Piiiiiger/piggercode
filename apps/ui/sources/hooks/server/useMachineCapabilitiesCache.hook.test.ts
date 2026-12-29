@@ -24,23 +24,6 @@ vi.mock('@/sync/domains/server/serverRuntime', () => ({
 describe('useMachineCapabilitiesCache (hook)', () => {
     const newSessionRequest = (): CapabilitiesDetectRequest => ({ checklistId: CHECKLIST_IDS.NEW_SESSION });
 
-    it('extends the detect timeout when cli login status overrides are requested', async () => {
-        vi.resetModules();
-
-        const { resolveMachineCapabilitiesTimeoutMs } = await import('./useMachineCapabilitiesCache');
-
-        expect(resolveMachineCapabilitiesTimeoutMs({
-            checklistId: CHECKLIST_IDS.NEW_SESSION,
-            overrides: {
-                'cli.codex': {
-                    params: {
-                        includeLoginStatus: true,
-                    },
-                },
-            },
-        }, 2_500)).toBe(20_000);
-    });
-
     it('uses a slower default timeout for the new-session checklist (CLI detection can be slow)', async () => {
         vi.resetModules();
 
@@ -543,41 +526,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
         expect(opts.timeoutMs).toBeGreaterThanOrEqual(12_000);
     });
 
-    it('uses a longer default timeout for cli login-status detection', async () => {
-        vi.resetModules();
-
-        const machineCapabilitiesDetect = vi.fn(async (_machineId: string, _request: CapabilitiesDetectRequest, _opts: { timeoutMs?: number }) => {
-            return { supported: true, response: { protocolVersion: 1, results: {} } };
-        });
-
-        vi.doMock('@/sync/ops', () => {
-            return {
-                machineCapabilitiesDetect,
-            };
-        });
-
-        const { prefetchMachineCapabilities } = await import('./useMachineCapabilitiesCache');
-
-        await prefetchMachineCapabilities({
-            machineId: 'm1',
-            request: {
-                checklistId: CHECKLIST_IDS.NEW_SESSION,
-                overrides: {
-                    'cli.codex': {
-                        params: {
-                            includeLoginStatus: true,
-                        },
-                    },
-                },
-            },
-        });
-
-        expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(1);
-        const opts = machineCapabilitiesDetect.mock.calls[0][2];
-        expect(typeof opts?.timeoutMs).toBe('number');
-        expect(opts.timeoutMs).toBeGreaterThanOrEqual(20_000);
-    });
-
     it('exposes the latest snapshot after a prefetch', async () => {
         vi.resetModules();
 
@@ -709,95 +657,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
             timeoutMs: 1,
         });
         expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(2);
-    });
-
-    it('refetches a fresh cache entry when login-status data was not included in the cached snapshot', async () => {
-        vi.resetModules();
-
-        const machineCapabilitiesDetect = vi.fn(async (_machineId: string, request: CapabilitiesDetectRequest) => {
-            const wantsLoginStatus = Boolean(request.overrides?.['cli.codex']?.params?.includeLoginStatus);
-            return {
-                supported: true,
-                response: {
-                    protocolVersion: 1,
-                    results: {
-                        'cli.codex': wantsLoginStatus
-                            ? {
-                                ok: true,
-                                checkedAt: 2,
-                                data: {
-                                    available: true,
-                                    isLoggedIn: false,
-                                    authStatus: {
-                                        state: 'logged_out',
-                                        reason: 'missing_credentials',
-                                        checkedAt: 2,
-                                    },
-                                },
-                            }
-                            : {
-                                ok: true,
-                                checkedAt: 1,
-                                data: {
-                                    available: true,
-                                },
-                            },
-                    },
-                },
-            };
-        });
-
-        vi.doMock('@/sync/ops', () => {
-            return {
-                machineCapabilitiesDetect,
-            };
-        });
-
-        const { prefetchMachineCapabilitiesIfStale, getMachineCapabilitiesSnapshot } = await import('./useMachineCapabilitiesCache');
-
-        await prefetchMachineCapabilitiesIfStale({
-            machineId: 'm1',
-            staleMs: 60_000,
-            request: newSessionRequest(),
-            timeoutMs: 1,
-        });
-        expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(1);
-        expect(getMachineCapabilitiesSnapshot('m1')?.response.results['cli.codex']).toEqual({
-            ok: true,
-            checkedAt: 1,
-            data: { available: true },
-        });
-
-        await prefetchMachineCapabilitiesIfStale({
-            machineId: 'm1',
-            staleMs: 60_000,
-            request: {
-                checklistId: CHECKLIST_IDS.NEW_SESSION,
-                overrides: {
-                    'cli.codex': {
-                        params: {
-                            includeLoginStatus: true,
-                        },
-                    },
-                },
-            },
-            timeoutMs: 1,
-        });
-
-        expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(2);
-        expect(getMachineCapabilitiesSnapshot('m1')?.response.results['cli.codex']).toEqual({
-            ok: true,
-            checkedAt: 2,
-            data: {
-                available: true,
-                isLoggedIn: false,
-                authStatus: {
-                    state: 'logged_out',
-                    reason: 'missing_credentials',
-                    checkedAt: 2,
-                },
-            },
-        });
     });
 
     it('an errored agent probe counts as checked: an Updates request does not refetch it until the failure retry is due', async () => {
@@ -961,69 +820,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
                 },
             },
         });
-    });
-
-    it('does not refetch a fresh cache entry when login-status data is already present', async () => {
-        vi.resetModules();
-
-        const machineCapabilitiesDetect = vi.fn(async () => {
-            return {
-                supported: true,
-                response: {
-                    protocolVersion: 1,
-                    results: {
-                        'cli.codex': {
-                            ok: true,
-                            checkedAt: 2,
-                            data: {
-                                available: true,
-                                isLoggedIn: false,
-                                authStatus: {
-                                    state: 'logged_out',
-                                    reason: 'missing_credentials',
-                                    checkedAt: 2,
-                                },
-                            },
-                        },
-                    },
-                },
-            };
-        });
-
-        vi.doMock('@/sync/ops', () => {
-            return {
-                machineCapabilitiesDetect,
-            };
-        });
-
-        const { prefetchMachineCapabilitiesIfStale } = await import('./useMachineCapabilitiesCache');
-
-        const requestWithLoginStatus: CapabilitiesDetectRequest = {
-            checklistId: CHECKLIST_IDS.NEW_SESSION,
-            overrides: {
-                'cli.codex': {
-                    params: {
-                        includeLoginStatus: true,
-                    },
-                },
-            },
-        };
-
-        await prefetchMachineCapabilitiesIfStale({
-            machineId: 'm1',
-            staleMs: 60_000,
-            request: requestWithLoginStatus,
-            timeoutMs: 1,
-        });
-        expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(1);
-
-        await prefetchMachineCapabilitiesIfStale({
-            machineId: 'm1',
-            staleMs: 60_000,
-            request: requestWithLoginStatus,
-            timeoutMs: 1,
-        });
-        expect(machineCapabilitiesDetect).toHaveBeenCalledTimes(1);
     });
 
     it('does not refetch when cache age is exactly the stale threshold', async () => {

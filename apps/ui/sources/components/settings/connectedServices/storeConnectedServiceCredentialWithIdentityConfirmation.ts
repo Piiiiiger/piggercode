@@ -4,7 +4,13 @@ import { storeConnectedServiceCredentialForAccount } from '@/sync/domains/connec
 import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
-import type { ConnectedServiceCredentialRecordV1, ConnectedServiceId } from '@piggercode/protocol';
+import {
+  isConnectedServiceSubscriptionLogin,
+  type ConnectedServiceCredentialRecordV1,
+  type ConnectedServiceId,
+} from '@piggercode/protocol';
+
+import { chooseOnlyManagingMachine } from './management/connectedServicesManagementCommands';
 
 const PROVIDER_IDENTITY_MISMATCH_ERROR = 'connect_reconnect_provider_identity_mismatch';
 
@@ -28,10 +34,12 @@ function readExpectedCredentialRevision(error: unknown): string | null | undefin
   return typeof revision === 'string' || revision === null ? revision : undefined;
 }
 
-function runStoredEffects(
+async function runStoredEffects(
   onStored: StoreConnectedServiceCredentialWithIdentityConfirmationOptions['onStored'],
   params: StoredConnectedServiceCredentialParams,
-): void {
+): Promise<void> {
+  // The login is stored either way; where no machine could be named, the accounts page shows that none is set.
+  if (isConnectedServiceSubscriptionLogin(params.serviceId)) await chooseOnlyManagingMachine();
   if (!onStored) return;
 
   try {
@@ -53,7 +61,7 @@ export async function storeConnectedServiceCredentialWithIdentityConfirmation(
   let expectedCredentialRevision: string | null | undefined;
   try {
     await storeConnectedServiceCredentialForAccount(credentials, params);
-    runStoredEffects(options.onStored, params);
+    await runStoredEffects(options.onStored, params);
     return true;
   } catch (error) {
     if (!isProviderIdentityMismatchError(error)) throw error;
@@ -74,6 +82,6 @@ export async function storeConnectedServiceCredentialWithIdentityConfirmation(
     allowProviderIdentityChange: true,
     ...(expectedCredentialRevision !== undefined ? { expectedCredentialRevision } : {}),
   });
-  runStoredEffects(options.onStored, params);
+  await runStoredEffects(options.onStored, params);
   return true;
 }

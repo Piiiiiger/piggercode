@@ -89,7 +89,6 @@ function buildSessionSignalsBySessionId(
         const attentionFlags = deriveActivityAttentionFlags(session, {
             showPendingPermissionRequests: false,
             showPendingUserActionRequests: false,
-            showQueuedUserInput: false,
         });
         const latestCommittedMessageId =
             transcript?.messageIdsOldestFirst?.length
@@ -113,12 +112,10 @@ function buildSessionSignalsBySessionId(
                 hasPendingPermissionRequests: deriveActivityAttentionFlags(session, {
                     showUnread: false,
                     showPendingUserActionRequests: false,
-                    showQueuedUserInput: false,
                 }).hasPendingPermissionRequests,
                 hasPendingUserActionRequests: deriveActivityAttentionFlags(session, {
                     showUnread: false,
                     showPendingPermissionRequests: false,
-                    showQueuedUserInput: false,
                 }).hasPendingUserActionRequests,
             };
         const reviewInput = buildSessionTurnReviewInput(session, { messages: transcript, pending });

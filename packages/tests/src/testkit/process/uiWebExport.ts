@@ -168,7 +168,6 @@ function buildExportEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     EXPO_NO_TELEMETRY: '1',
     EXPO_UNSTABLE_WEB_MODAL: '1',
     EXPO_PUBLIC_DEBUG: debug,
-    EXPO_PUBLIC_POSTHOG_KEY: String(env.EXPO_PUBLIC_POSTHOG_KEY ?? 'phc-clear-export').trim() || 'phc-clear-export',
     EXPO_PUBLIC_PIGGERCODE_SERVER_URL: '',
     EXPO_PUBLIC_HAPPY_SERVER_URL: '',
     EXPO_PUBLIC_SERVER_URL: '',
@@ -224,9 +223,9 @@ export function resolveUiWebExportSourceFingerprint(): string {
   return `${UI_WEB_EXPORT_SOURCE_FINGERPRINT_VERSION}:${hash.digest('hex')}`;
 }
 
-function buildUiWebExportCacheKey(env: NodeJS.ProcessEnv): string {
-  const exportEnv = buildExportEnv(env);
-  const relevantEntries = Object.entries(exportEnv)
+/** The values that end up in the built app. */
+function readUiWebExportValues(env: NodeJS.ProcessEnv): Array<[string, string | undefined]> {
+  return Object.entries(buildExportEnv(env))
     .filter(([key]) =>
       key.startsWith('EXPO_PUBLIC_')
       || key === 'APP_ENV'
@@ -238,11 +237,22 @@ function buildUiWebExportCacheKey(env: NodeJS.ProcessEnv): string {
       || key === 'NODE_ENV'
     )
     .sort(([left], [right]) => left.localeCompare(right));
+}
 
+function buildUiWebExportCacheKey(env: NodeJS.ProcessEnv): string {
   return JSON.stringify({
-    env: relevantEntries,
+    env: readUiWebExportValues(env),
     sourceFingerprint: resolveUiWebExportSourceFingerprint(),
   });
+}
+
+/**
+ * The temporary folder of a build. Metro keeps its cache there, of files that already have the values in them, and does
+ * not notice other values: every set of values gets its own folder.
+ */
+function resolveUiWebExportTmpDir(env: NodeJS.ProcessEnv): string {
+  const values = createHash('sha1').update(JSON.stringify(readUiWebExportValues(env))).digest('hex').slice(0, 12);
+  return resolvePath(resolveUiWebExportRootDir(env), `tmp-${values}`);
 }
 
 function readPersistedUiWebExportCacheKey(cacheKeyPath: string): string | null {
@@ -317,7 +327,9 @@ async function ensureUiWebExportBuilt(params: { testDir: string; env: NodeJS.Pro
 	    const stdoutPath = resolvePath(params.testDir, 'ui.web.export.stdout.log');
 	    const stderrPath = resolvePath(params.testDir, 'ui.web.export.stderr.log');
 
-	    await mkdir(exportedDistParent, { recursive: true });
+	    const tmpDir = resolveUiWebExportTmpDir(params.env);
+
+	    await mkdir(tmpDir, { recursive: true });
 	    await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
 
 	    try {
@@ -345,7 +357,7 @@ async function ensureUiWebExportBuilt(params: { testDir: string; env: NodeJS.Pro
 	          ...(clearCache ? ['--clear'] : []),
 	        ],
 	        cwd: resolvePath(repoRootDir(), 'apps', 'ui'),
-	        env: pinnedExportEnv,
+	        env: { ...pinnedExportEnv, TMPDIR: tmpDir, TMP: tmpDir, TEMP: tmpDir },
 	        stdoutPath,
 	        stderrPath,
 	        timeoutMs: resolveUiWebExportBuildTimeoutMs(params.env),

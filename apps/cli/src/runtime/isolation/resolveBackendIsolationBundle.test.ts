@@ -23,6 +23,7 @@ describe('resolveBackendIsolationBundle', () => {
       PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON: process.env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON,
       PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON: process.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON,
       PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT: process.env.PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT,
+      PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON: process.env.PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON,
     };
     try {
       process.env.PIGGERCODE_HOME_DIR = homeDir;
@@ -41,6 +42,7 @@ describe('resolveBackendIsolationBundle', () => {
       process.env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON = JSON.stringify([{ serviceId: 'openai-codex', source: 'connected' }]);
       process.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON = JSON.stringify(['OPENAI_API_KEY', 'CODEX_HOME']);
       process.env.PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT = join(homeDir, 'parent-connected-root');
+      process.env.PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON = JSON.stringify(['ANTHROPIC_BASE_URL']);
 
       const { reloadConfiguration } = await import('@/configuration');
       reloadConfiguration();
@@ -72,6 +74,8 @@ describe('resolveBackendIsolationBundle', () => {
       expect(bundle.env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_JSON).toBeUndefined();
       expect(bundle.env.PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_JSON).toBeUndefined();
       expect(bundle.env.PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT).toBeUndefined();
+      // What the parent's start named, this run did not name.
+      expect(bundle.env.PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON).toBeUndefined();
     } finally {
       vi.resetModules();
       await rm(homeDir, { recursive: true, force: true });

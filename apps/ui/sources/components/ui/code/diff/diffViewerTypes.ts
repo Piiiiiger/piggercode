@@ -1,8 +1,6 @@
 import type { CodeLinesViewProps } from '@/components/ui/code/view/CodeLinesView';
 import type { CodeLine } from '@/components/ui/code/model/codeLineTypes';
 
-export type DiffViewerMode = 'unified' | 'text';
-
 export type DiffViewerBaseProps = Readonly<{
     filePath?: string | null;
     wrapLines?: boolean;

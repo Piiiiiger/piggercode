@@ -635,9 +635,6 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
             unsubscribe?.();
         };
     }, [hasTrayItems]);
-    const invalidateNativeLayoutState = React.useCallback(() => {
-        setNativeLayoutState(null);
-    }, []);
     const trayVisible = hasTrayItems && trayOpen;
     const resolvedNativeLayoutState = nativeLayoutState && (!trayVisible || nativeLayoutState.tray)
         ? nativeLayoutState
@@ -755,8 +752,6 @@ function DesktopPetOverlayRouteContent(props: DesktopPetOverlayRouteContentProps
                     open={trayOpen}
                     onOpenItem={actions.openTrayItem}
                     onDismissItem={props.onDismissTrayItem}
-                    onQuickReply={actions.quickReply}
-                    onInteractionLayoutChange={invalidateNativeLayoutState}
                     externalActiveSessionId={nativeHoveredSessionId}
                     style={trayStyle}
                 />

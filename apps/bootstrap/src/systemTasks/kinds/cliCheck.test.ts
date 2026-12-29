@@ -54,7 +54,7 @@ describe('cli.check.v1: is there a newer command line for this computer?', () =>
     vi.stubEnv('PIGGERCODE_HOME_DIR', home);
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_CLI_PATH', '');
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', '');
-    vi.stubEnv('PIGGERCODE_STACK_REPO_DIR', join(home, 'elsewhere'));
+    vi.stubEnv('PIGGERCODE_BOOTSTRAP_REPO_DIR', join(home, 'elsewhere'));
     vi.stubEnv('PATH', '');
     onTestFinished(() => {
       vi.unstubAllEnvs();

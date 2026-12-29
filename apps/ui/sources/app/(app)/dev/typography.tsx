@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { ScrollView, View, Text } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
@@ -25,9 +24,9 @@ export default function TypographyScreen() {
     return (
         <ScrollView style={styles.container}>
             <View style={styles.content}>
-                {/* IBM Plex Sans (Default) */}
+                {/* Inter (Default) */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>IBM Plex Sans (Default)</Text>
+                    <Text style={styles.sectionTitle}>Inter (Default)</Text>
                     
                     <TextSample 
                         title="Regular (400)" 
@@ -121,7 +120,7 @@ export default function TypographyScreen() {
                     
                     <View style={styles.codeBlock}>
                         <Text style={{ ...Typography.mono(), fontSize: 12 }}>
-{`// Default typography (IBM Plex Sans)
+{`// Default typography (Inter)
 <Text style={{ fontSize: 16, ...Typography.default() }}>Regular</Text>
 <Text style={{ fontSize: 16, ...Typography.default('semiBold') }}>Bold</Text>
 

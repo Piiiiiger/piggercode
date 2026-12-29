@@ -1,9 +1,6 @@
 import type { FeaturesResponse } from "@/app/features/types";
 import type { OAuthFlowProvider, OAuthProviderStatus } from "./types";
-import type { AuthProviderId } from "@piggercode/protocol";
 import { resolveProviderModules } from "@/app/auth/providers/providerModules";
-
-export type OAuthProviderId = AuthProviderId;
 
 export type OAuthProviderStatusSchema = FeaturesResponse["capabilities"]["oauth"]["providers"][string];
 

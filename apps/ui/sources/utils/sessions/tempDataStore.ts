@@ -5,7 +5,6 @@ import type {
     AcpConfigOptionOverridesV1,
     BackendTargetRefV1,
     SessionMcpSelectionV1,
-    SessionSpawnSourceContextV1,
 } from '@piggercode/protocol';
 import type { CodexBackendMode } from '@piggercode/agents';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
@@ -25,7 +24,6 @@ export interface NewSessionData {
     agentType?: AgentId;
     backendTarget?: BackendTargetRefV1;
     selectedProfileId?: string | null;
-    transcriptStorage?: 'persisted' | 'direct';
     permissionMode?: PermissionMode;
     modelMode?: ModelMode;
     acpSessionModeId?: string | null;
@@ -36,17 +34,6 @@ export interface NewSessionData {
     agentNewSessionOptionStateByAgentId?: Record<string, Record<string, unknown>>;
     resumeSessionId?: string;
     replacePersistedDraftSelections?: boolean;
-    taskId?: string;
-    taskTitle?: string;
-    /**
-     * One-shot "create this Session as a continuation of that one" intent. It
-     * rides this existing rich-handoff channel rather than a second navigation
-     * state, and it is deliberately not a persisted authoring-draft field: it
-     * belongs to one authoring attempt, not to the user's saved configuration.
-     */
-    sourceContext?: SessionSpawnSourceContextV1;
-    /** The source Session's server; V1 requires the target to match it. */
-    sourceContextServerId?: string | null;
 }
 
 // In-memory store for temporary data
@@ -97,11 +84,4 @@ export function getTempData<T = any>(key: string): T | null {
 export function peekTempData<T = any>(key: string): T | null {
     const entry = tempDataMap.get(key);
     return entry ? entry.data as T : null;
-}
-
-/**
- * Clear all temporary data (useful for testing)
- */
-export function clearTempData(): void {
-    tempDataMap.clear();
 }

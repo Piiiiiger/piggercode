@@ -62,10 +62,6 @@ function permissionIntentToPrivilegeOrdinal(mode: PermissionIntent): PermissionP
     }
 }
 
-export function resolvePermissionPrivilegeOrdinal(rawMode: unknown): PermissionPrivilegeOrdinal | null {
-    return resolvePermissionPrivilege(rawMode)?.ordinal ?? null;
-}
-
 export function resolvePermissionPrivilegeFromSessionMetadata(metadata: unknown): ResolvedPermissionPrivilege {
     const resolved = resolvePermissionIntentFromSessionMetadata(metadata);
     return resolveCallerPermissionPrivilege(resolved?.intent);

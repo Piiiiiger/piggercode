@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   checkRelayRuntimeHealth,
-  normalizeRelayRuntimeStatus,
   resolveRelayRuntimeDefaults,
 } from './relayRuntime';
 
@@ -46,119 +45,22 @@ describe('resolveRelayRuntimeDefaults', () => {
       logDir: '/var/log/happier-dev',
       serviceName: 'happier-server-dev',
     });
-  });
-});
 
-describe('resolveConfiguredRelayRuntimePaths', () => {
-  it('expands ~/ self-host path overrides against the provided HOME', async () => {
-    const mod = await import('./relayRuntime');
-    expect(typeof mod.resolveConfiguredRelayRuntimePaths).toBe('function');
-
-    const defaults = resolveRelayRuntimeDefaults({
+    expect(resolveRelayRuntimeDefaults({
       platform: 'linux',
-      mode: 'user',
+      mode: 'system',
       channel: 'stable',
-      homeDir: '/home/default',
-    });
-
-    expect(mod.resolveConfiguredRelayRuntimePaths({
-      defaults,
-      env: {
-        HOME: '/scoped/home',
-        USERPROFILE: '/scoped/home',
-        PIGGERCODE_SELF_HOST_INSTALL_ROOT: '~/relay/install',
-        PIGGERCODE_SELF_HOST_BIN_DIR: '~/relay/bin',
-        PIGGERCODE_SELF_HOST_CONFIG_DIR: '~/relay/config',
-        PIGGERCODE_SELF_HOST_DATA_DIR: '~/relay/data',
-        PIGGERCODE_SELF_HOST_LOG_DIR: '~/relay/logs',
-      },
-    })).toEqual({
-      installRoot: '/scoped/home/relay/install',
-      binDir: '/scoped/home/relay/bin',
-      configDir: '/scoped/home/relay/config',
-      dataDir: '/scoped/home/relay/data',
-      logDir: '/scoped/home/relay/logs',
-    });
-  });
-
-  it('expands ~/ self-host binary overrides against the provided HOME', async () => {
-    const mod = await import('./relayRuntime');
-    expect(typeof mod.resolveConfiguredRelayRuntimeBinaryOverride).toBe('function');
-
-    expect(mod.resolveConfiguredRelayRuntimeBinaryOverride({
-      HOME: '/scoped/home',
-      USERPROFILE: '/scoped/home',
-      PIGGERCODE_SELF_HOST_SERVER_BINARY: '~/bin/happier-server',
-    })).toBe('/scoped/home/bin/happier-server');
-  });
-});
-
-describe('normalizeRelayRuntimeStatus', () => {
-  it('normalizes platform-specific service reports into a stable status model', () => {
-    expect(normalizeRelayRuntimeStatus({
-      platform: 'linux',
-      installVersion: '1.2.3',
-      service: {
-        backend: 'systemd-user',
-        raw: {
-          unitFileState: 'enabled',
-          activeState: 'active',
-          subState: 'running',
-        },
-      },
-      health: {
-        portOpen: true,
-        pingOk: true,
-        url: 'http://127.0.0.1:3005/v1/version',
-      },
-    })).toEqual({
-      installed: true,
-      version: '1.2.3',
-      service: {
-        backend: 'systemd-user',
-        installed: true,
-        enabled: true,
-        active: true,
-        stateLabel: 'running',
-      },
-      health: {
-        reachable: true,
-        portOpen: true,
-        pingOk: true,
-        url: 'http://127.0.0.1:3005/v1/version',
-      },
-    });
-
-    expect(normalizeRelayRuntimeStatus({
-      platform: 'win32',
-      installVersion: null,
-      service: {
-        backend: 'schtasks-user',
-        raw: {
-          exists: false,
-        },
-      },
-      health: {
-        portOpen: false,
-        pingOk: false,
-        url: 'http://127.0.0.1:3005/v1/version',
-      },
-    })).toEqual({
-      installed: false,
-      version: null,
-      service: {
-        backend: 'schtasks-user',
-        installed: false,
-        enabled: false,
-        active: false,
-        stateLabel: 'not_installed',
-      },
-      health: {
-        reachable: false,
-        portOpen: false,
-        pingOk: false,
-        url: 'http://127.0.0.1:3005/v1/version',
-      },
+      homeDir: '/ignored',
+    })).toMatchObject({
+      installRoot: '/opt/happier',
+      binDir: '/usr/local/bin',
+      configDir: '/etc/happier',
+      dataDir: '/var/lib/happier',
+      logDir: '/var/log/happier',
+      serviceName: 'happier-server',
+      serverHost: '127.0.0.1',
+      serverPort: 3005,
+      healthPath: '/v1/version',
     });
   });
 });

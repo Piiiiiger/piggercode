@@ -349,7 +349,30 @@ describe('createNodePtyRelayProvider', () => {
     expect(onExit).toHaveBeenCalledWith({ exitCode: 0 });
   });
 
-  it('makes unsupported resize explicit', () => {
+  it('finds a Node that was installed after the first look, and says so while there is none', () => {
+    const fakeChild = createFakeChildProcess();
+    let node: string | null = null;
+    const spawnProcess = vi.fn(() => fakeChild as unknown as ChildProcessWithoutNullStreams);
+    const provider = createNodePtyRelayProvider({
+      platform: 'linux',
+      resolveNodeExecutable: () => node,
+      relayScriptPath: '/opt/piggercode/scripts/node_pty_relay.cjs',
+      spawnProcess,
+    })!;
+    const shell = { file: '/bin/sh', args: [], options: { name: 'xterm-256color', cwd: '/work', env: { PATH: '/usr/bin' } } } satisfies PtySpawnParams;
+
+    expect(() => provider.spawn(shell)).toThrow('terminal_pty_provider_missing');
+
+    node = '/home/tester/.piggercode/tools/js-runtime/current/bin/happier-js-runtime';
+    provider.spawn(shell);
+    expect(spawnProcess).toHaveBeenCalledWith(
+      node,
+      ['/opt/piggercode/scripts/node_pty_relay.cjs', '--args-kind', 'array', '--', '/bin/sh'],
+      expect.objectContaining({ cwd: '/work', env: expect.objectContaining({ PATH: '/usr/bin', TERM: 'xterm-256color' }) }),
+    );
+  });
+
+  it('resizes a Windows terminal, which has no process group to be drawn again through', () => {
     const fakeChild = createFakeChildProcess();
     const provider = createNodePtyRelayProvider({
       platform: 'win32',
@@ -365,6 +388,9 @@ describe('createNodePtyRelayProvider', () => {
       options: { cwd: 'C:\\workspace', env: { PATH: 'C:\\Windows\\System32' } },
     } satisfies PtySpawnParams);
 
-    expect(() => pty.resize(120, 40)).toThrow('terminal_resize_unavailable');
+    pty.resize(120, 40);
+
+    expect(fakeChild.stdin.write).toHaveBeenCalledWith('\u001ePIGGERCODE_PTY_RESIZE 120 40\n');
+    expect(pty.redraw).toBeUndefined();
   });
 });

@@ -6,7 +6,6 @@ export {
   markToolCallRunningAfterPermission,
   markToolCallWaitingForPermission,
 } from './permissionTransitions';
-export { formatDuration, formatDurationMinutes } from './toolCallTiming';
 export { mergeToolCallSnapshot } from './mergeToolCallSnapshot';
 export { isGenericToolCallIdentity, resolveBestToolCallIdentity } from './resolveToolCallIdentity';
 export type {

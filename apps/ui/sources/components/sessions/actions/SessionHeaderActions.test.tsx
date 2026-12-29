@@ -58,7 +58,7 @@ vi.mock('@/components/inbox/actionOperations/ActionOperationActivityButton', () 
 }));
 
 const SCOPE = 'session:s1';
-const terminalActions = { refresh: vi.fn(), clear: vi.fn() };
+const terminalActions = { refresh: vi.fn(), clear: vi.fn(), focus: vi.fn() };
 const onOpenSessionInfo = vi.fn();
 
 type Scene = Readonly<{

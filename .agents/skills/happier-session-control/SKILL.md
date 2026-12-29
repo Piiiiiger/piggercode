@@ -1,16 +1,16 @@
 ---
 name: happier-session-control
 description: Manage Happier sessions and execution runs through the CLI JSON contract, and create independent Happier diagnosis sessions with explicit ownership, safe options, and fire-and-forget presentation semantics.
-metadata: {"openclaw":{"requires":{"bins":["happier"]},"homepage":"https://github.com/happier-dev/happier"}}
+metadata: {"openclaw":{"requires":{"bins":["piggercode"]},"homepage":"https://github.com/Piiiiiger/piggercode"}}
 ---
 
 # Happier Session Control (CLI JSON)
 
-This skill enables an agent framework (for example OpenClaw) to control Happier sessions using the **existing** `happier` CLI in `--json` mode.
+This skill enables an agent framework (for example OpenClaw) to control Happier sessions using the `piggercode` CLI in `--json` mode.
 
 ## Prerequisites
 
-- The `happier` CLI is installed and authenticated.
+- The `piggercode` CLI is installed and authenticated.
 - If using multiple servers/profiles, pass server selection flags **before** `session` (prefix-only):
   - `piggercode --server <profile-id-or-name> session list --json`
   - `piggercode --server-url <url> --webapp-url <url> session list --json`
@@ -35,6 +35,8 @@ Common error codes to handle:
 - `session_id_ambiguous`: pick deterministically from `error.candidates` (prefer exact id; otherwise ask the user).
 - `session_not_found`: call `piggercode session list --json` and retry.
 - `unsupported`: feature disabled by server policy or backend doesn’t support the requested intent.
+
+When `data.kind` is `approval_request_created`, the user has set this action to ask first and nothing ran. Tell the user that the request is in the inbox of the app; do not approve it yourself.
 
 ## Independent session delegation
 

@@ -1,5 +1,4 @@
 export const SESSION_LIST_FOLDER_SORT_MODES_V1 = ['foldersFirst', 'mixed'] as const;
-export const SESSION_LIST_FOLDER_SORT_MODE_VALUES = SESSION_LIST_FOLDER_SORT_MODES_V1;
 
 export type SessionListFolderSortModeV1 = typeof SESSION_LIST_FOLDER_SORT_MODES_V1[number];
 

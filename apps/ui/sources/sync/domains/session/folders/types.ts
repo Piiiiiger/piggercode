@@ -26,10 +26,3 @@ export const SessionListFocusedFolderV1Schema = z.object({
     renderWorkspaceKey: z.string().min(1).optional(),
     folderId: z.string().min(1),
 }).nullable().catch(null);
-
-export type SessionListFocusedFolderV1 = z.infer<typeof SessionListFocusedFolderV1Schema>;
-
-export const DEFAULT_SESSION_FOLDERS_V1: SessionFoldersV1 = Object.freeze({
-    v: 1,
-    folders: [],
-});

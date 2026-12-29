@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     fetchAndApplyMessages,
     fetchAndApplyNewerMessages,
-    fetchAndApplyOlderMessages,
 } from './syncSessions';
 
 describe('syncSessions missing-session guard', () => {
@@ -61,37 +60,6 @@ describe('syncSessions missing-session guard', () => {
         expect(applyMessages).not.toHaveBeenCalled();
     });
 
-    it('treats older-page fetch as no-op when session is not known on active server', async () => {
-        const request = vi.fn(async () => {
-            throw new Error('request should not run');
-        });
-        const applyMessages = vi.fn();
-
-        await expect(
-            fetchAndApplyOlderMessages({
-                sessionId: 'missing-session',
-                beforeSeq: 5,
-                limit: 150,
-                getSessionEncryption: () => null,
-                isSessionKnown: () => false,
-                request,
-                sessionReceivedMessages: new Map<string, Map<string, number>>(),
-                applyMessages,
-                log: { log: () => {} },
-            } as any),
-        ).resolves.toEqual({
-            applied: 0,
-            page: {
-                messages: [],
-                nextBeforeSeq: null,
-                hasMore: false,
-            },
-        });
-
-        expect(request).not.toHaveBeenCalled();
-        expect(applyMessages).not.toHaveBeenCalled();
-    });
-
     it('checks missing-session state before plaintext initial, newer, and older page fetches', async () => {
         const request = vi.fn(async () => {
             throw new Error('request should not run for missing plain sessions');
@@ -126,21 +94,10 @@ describe('syncSessions missing-session guard', () => {
                 nextAfterSeq: null,
             },
         });
-        await expect(fetchAndApplyOlderMessages({
-            ...base,
-            beforeSeq: 5,
-            limit: 150,
-        } as any)).resolves.toMatchObject({
-            applied: 0,
-            page: {
-                messages: [],
-                nextBeforeSeq: null,
-                hasMore: false,
-            },
-        });
 
         expect(request).not.toHaveBeenCalled();
         expect(applyMessages).not.toHaveBeenCalled();
         expect(markMessagesLoaded).not.toHaveBeenCalled();
     });
+
 });

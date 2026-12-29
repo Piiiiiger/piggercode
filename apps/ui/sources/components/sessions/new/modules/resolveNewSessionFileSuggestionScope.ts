@@ -14,9 +14,7 @@ import { resolveAbsolutePath } from '@/utils/path/pathUtils';
  * 1. **Expand `~`.** `selectedPath` is display state and is routinely home-relative — it comes
  *    from route params, a persisted draft, or a recent-path entry, and only
  *    `PathSelectionList`'s own commit path absolutizes it. A machine RPC cwd is passed to
- *    ripgrep verbatim, so `~/code/app` would address a literally-named directory. The
- *    sibling scope resolver `resolveNewSessionReviewCommentsScope` normalizes for exactly
- *    this reason, against the same `metadata.homeDir`.
+ *    ripgrep verbatim, so `~/code/app` would address a literally-named directory.
  * 2. **Fail closed.** With no machine, no folder, or a folder that cannot be made absolute
  *    there is nothing to search. Returning `null` means the file kind contributes no rows;
  *    returning a partial scope would make the daemon search its OWN working directory (HOME)

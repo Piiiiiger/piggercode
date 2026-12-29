@@ -29,6 +29,5 @@ export const mtlsAuthMethodModule: AuthMethodModule = Object.freeze({
             ui: { displayName: "Certificate", iconHint: null },
         };
     },
-    isViable: (env) => isMtlsGateEnabled(env),
     registerRoutes: (app) => registerMtlsAuthRoutes(app),
 });

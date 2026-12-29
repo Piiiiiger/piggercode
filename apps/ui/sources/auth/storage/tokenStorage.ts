@@ -100,10 +100,6 @@ async function getServerHashScopeForNormalizedUrl(normalizedUrl: string): Promis
     return encodeBase64(hash, 'base64url');
 }
 
-async function getServerHashScopeForServerUrl(serverUrl: string): Promise<string> {
-    return await getServerHashScopeForNormalizedUrl(normalizeUrl(serverUrl));
-}
-
 function makeScopedKey(baseKey: string, scopeToken: string): string {
     const scope = Platform.OS === 'web' ? null : readStorageScopeFromEnv();
     return scopedStorageId(`${baseKey}__srv_${scopeToken}`, scope);

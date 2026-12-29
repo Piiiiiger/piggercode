@@ -3,10 +3,7 @@ import {
     compareVersions,
     getVersionSupportState,
     isVersionSupported,
-    parseVersion,
     MINIMUM_CLI_VERSION,
-    MINIMUM_CLI_BACKEND_TARGET_SPAWN_VERSION,
-    MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION,
 } from './versionUtils';
 
 describe('versionUtils', () => {
@@ -68,28 +65,6 @@ describe('versionUtils', () => {
             expect(isVersionSupported('invalid', MINIMUM_CLI_VERSION)).toBe(false);
         });
 
-        it('accepts compatible 0.1.0 dev builds for modern spawn and runtime rpc gates', () => {
-            const devVersion = '0.1.0-dev.1775063171.91734';
-            expect(isVersionSupported(devVersion, MINIMUM_CLI_BACKEND_TARGET_SPAWN_VERSION)).toBe(true);
-            expect(isVersionSupported(devVersion, MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION)).toBe(true);
-            expect(isVersionSupported('0.1.0', MINIMUM_CLI_BACKEND_TARGET_SPAWN_VERSION)).toBe(true);
-            expect(isVersionSupported('0.1.0', MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION)).toBe(true);
-        });
     });
 
-    describe('parseVersion', () => {
-        it('should parse valid version strings', () => {
-            expect(parseVersion('1.2.3')).toEqual({ major: 1, minor: 2, patch: 3 });
-            expect(parseVersion('0.10.0')).toEqual({ major: 0, minor: 10, patch: 0 });
-            expect(parseVersion('0.10.0-1')).toEqual({ major: 0, minor: 10, patch: 0 });
-        });
-
-        it('should return null for invalid versions', () => {
-            expect(parseVersion('invalid')).toBe(null);
-            expect(parseVersion('')).toBe(null);
-            expect(parseVersion('1.a.3')).toBe(null);
-            expect(parseVersion('1.2')).toBe(null);
-            expect(parseVersion('1.2.NaN')).toBe(null);
-        });
-    });
 });

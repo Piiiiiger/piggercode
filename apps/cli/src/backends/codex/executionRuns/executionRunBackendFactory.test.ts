@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { delimiter, resolve } from 'node:path';
 
 const { probeCodexAppServerExecutionRunAvailabilityMock } = vi.hoisted(() => ({
   probeCodexAppServerExecutionRunAvailabilityMock: vi.fn(() => true),
@@ -42,7 +41,7 @@ describe('executionRunBackendFactory (codex)', () => {
 
     expect(appServerCalls).toHaveLength(1);
     expect(appServerCalls[0]?.env).toMatchObject({
-      PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}C:\\Users\\alice\\AppData\\Roaming\\npm;C:\\Windows\\System32`,
+      PATH: 'C:\\Users\\alice\\AppData\\Roaming\\npm;C:\\Windows\\System32',
       PATHEXT: '.COM;.EXE;.CMD',
       PIGGERCODE_CODEX_PARENT_SENTINEL: 'inherited',
     });
@@ -69,7 +68,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       isolation: {
         env: {
           PATH: '/tmp/isolated-bin:/usr/bin',
@@ -85,7 +84,7 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.env).toMatchObject({
       XDG_STATE_HOME: '/tmp/state',
-      PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+      PATH: '/tmp/isolated-bin:/usr/bin',
     });
     expect(captured[0]?.env).not.toHaveProperty('CODEX_THREAD_ID');
     expect(captured[0]?.env).not.toHaveProperty('CODEX_INTERNAL_ORIGINATOR_OVERRIDE');
@@ -120,7 +119,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       start: {
         intent: 'delegate',
         retentionPolicy: 'ephemeral',
@@ -136,7 +135,7 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(acpCalls).toHaveLength(0);
     expect(mcpCalls).toHaveLength(1);
     expect(mcpCalls[0]?.env).toMatchObject({
-      PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+      PATH: '/tmp/isolated-bin:/usr/bin',
     });
   });
 
@@ -175,7 +174,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       start: {
         intent: 'delegate',
         retentionPolicy: 'ephemeral',
@@ -192,9 +191,9 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(mcpCalls).toHaveLength(0);
     expect(spawnResolutionCalls).toEqual([
       expect.objectContaining({
-        permissionMode: 'read-only',
+        permissionMode: 'safe-yolo',
         env: expect.objectContaining({
-          PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+          PATH: '/tmp/isolated-bin:/usr/bin',
           PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'acp',
         }),
       }),
@@ -247,50 +246,8 @@ describe('executionRunBackendFactory (codex)', () => {
       },
       env: expect.objectContaining({
         PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'appServer',
-        PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+        PATH: '/tmp/isolated-bin:/usr/bin',
       }),
-    });
-  });
-
-  it('preserves Codex app-server process overrides when execution-run isolation is enabled', async () => {
-    const appServerCalls: Array<Record<string, unknown>> = [];
-
-    vi.stubEnv('PIGGERCODE_CODEX_APP_SERVER_BIN', '/tmp/fake-codex-app-server');
-    vi.stubEnv('PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT', 'appServer');
-    vi.stubEnv('PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS', '1234');
-
-    vi.doMock('./createCodexAppServerExecutionRunBackend', () => ({
-      createCodexAppServerExecutionRunBackend: (options: Record<string, unknown>) => {
-        appServerCalls.push(options);
-        return { dispose: async () => undefined };
-      },
-    }));
-
-    const { executionRunBackendFactory } = await import('./executionRunBackendFactory');
-
-    executionRunBackendFactory({
-      cwd: '/tmp/happier-worktree',
-      backendId: 'codex',
-      permissionMode: 'read_only',
-      start: {
-        intent: 'review',
-        retentionPolicy: 'ephemeral',
-      },
-      isolation: {
-        env: {
-          PATH: '/tmp/isolated-bin:/usr/bin',
-          XDG_STATE_HOME: '/tmp/state',
-        },
-      },
-    } as any);
-
-    expect(appServerCalls).toHaveLength(1);
-    expect(appServerCalls[0]?.env).toMatchObject({
-      PIGGERCODE_CODEX_APP_SERVER_BIN: '/tmp/fake-codex-app-server',
-      PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'appServer',
-      PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS: '1234',
-      XDG_STATE_HOME: '/tmp/state',
-      PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
     });
   });
 
@@ -322,7 +279,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       accountSettings: {},
       start: {
         intent: 'delegate',
@@ -362,7 +319,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       start: {
         intent: 'delegate',
         retentionPolicy: 'ephemeral',
@@ -378,9 +335,9 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(appServerCalls).toHaveLength(1);
     expect(appServerCalls[0]).toMatchObject({
       cwd: '/tmp/happier-worktree',
-      permissionMode: 'read-only',
+      permissionMode: 'safe-yolo',
       env: expect.objectContaining({
-        PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+        PATH: '/tmp/isolated-bin:/usr/bin',
       }),
     });
   });
@@ -420,7 +377,7 @@ describe('executionRunBackendFactory (codex)', () => {
     executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       accountSettings: { codexBackendMode: 'mcp' },
       start: {
         intent: 'delegate',
@@ -478,7 +435,7 @@ describe('executionRunBackendFactory (codex)', () => {
       cwd: '/tmp/happier-worktree',
       permissionMode: 'read-only',
       env: expect.objectContaining({
-        PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+        PATH: '/tmp/isolated-bin:/usr/bin',
       }),
     });
   });
@@ -513,7 +470,7 @@ describe('executionRunBackendFactory (codex)', () => {
     await executionRunBackendFactory({
       cwd: '/tmp/happier-worktree',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       start: {
         intent: 'delegate',
         retentionPolicy: 'ephemeral',
@@ -530,11 +487,51 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(acpCalls).toHaveLength(1);
     expect(acpCalls[0]).toMatchObject({
       cwd: '/tmp/happier-worktree',
-      permissionMode: 'read-only',
+      permissionMode: 'safe-yolo',
       env: expect.objectContaining({
         PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'appServer',
-        PATH: `${resolve('/tmp/happier-worktree', 'scripts', 'shims')}${delimiter}/tmp/isolated-bin:/usr/bin`,
+        PATH: '/tmp/isolated-bin:/usr/bin',
       }),
     });
+  });
+
+  it.each([
+    ['the environment chooses ACP', { env: { PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'acp' } }],
+    ['the environment chooses MCP', { env: { PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT: 'mcp' } }],
+    ['the account chooses MCP', { accountSettings: { codexBackendMode: 'mcp' } }],
+    ['the app-server is not found', { available: false }],
+  ])('keeps a run that only looks on the app-server when %s', async (_name, { env, accountSettings, available }: {
+    env?: Record<string, string>;
+    accountSettings?: Record<string, unknown>;
+    available?: boolean;
+  }) => {
+    const started: Array<Readonly<{ transport: string; options: Record<string, unknown> }>> = [];
+    const record = (transport: string) => (options: Record<string, unknown>) => {
+      started.push({ transport, options });
+      return { dispose: async () => undefined };
+    };
+    vi.doMock('./createCodexAppServerExecutionRunBackend', () => ({ createCodexAppServerExecutionRunBackend: record('appServer') }));
+    vi.doMock('./createCodexMcpExecutionRunBackend', () => ({ createCodexMcpExecutionRunBackend: record('mcp') }));
+    vi.doMock('@/backends/codex/acp/backend', () => ({
+      createCodexAcpBackend: (options: Record<string, unknown>) => ({ backend: record('acp')(options) }),
+    }));
+    probeCodexAppServerExecutionRunAvailabilityMock.mockReturnValue(available ?? true);
+    const { executionRunBackendFactory } = await import('./executionRunBackendFactory');
+
+    for (const permissionMode of ['read_only', 'no_tools']) {
+      executionRunBackendFactory({
+        cwd: '/tmp/happier-worktree',
+        backendId: 'codex',
+        permissionMode,
+        ...(accountSettings ? { accountSettings } : {}),
+        start: { intent: 'delegate', retentionPolicy: 'ephemeral' },
+        isolation: { env: { PATH: '/usr/bin', ...env } },
+      } as any);
+    }
+
+    expect(started.map(({ transport, options }) => [transport, options.permissionMode, options.withoutTools])).toEqual([
+      ['appServer', 'read-only', false],
+      ['appServer', 'read-only', true],
+    ]);
   });
 });

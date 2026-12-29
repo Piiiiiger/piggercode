@@ -92,14 +92,8 @@ vi.mock('@/components/ui/pathBrowser/openMachinePathBrowserModal', () => ({
 vi.mock('@/sync/ops', () => ({
     machineSpawnNewSession: vi.fn(async () => ({ type: 'error', errorCode: 'unexpected', errorMessage: 'noop' })),
     machineStopDaemon: vi.fn(async () => ({ message: 'noop' })),
-    machineStopSession: vi.fn(async () => ({ ok: true })),
     machineUpdateMetadata: vi.fn(async () => ({})),
-    machineExecutionRunsList: vi.fn(async () => ({ ok: true, runs: [] })),
     machineRevokeFromAccount: vi.fn(async () => ({ ok: true })),
-}));
-
-vi.mock('@/sync/ops/sessionExecutionRuns', () => ({
-    sessionExecutionRunStop: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock('@/hooks/session/useNavigateToSession', () => ({ useNavigateToSession: () => () => {} }));
@@ -119,7 +113,6 @@ vi.mock('@/utils/system/fireAndForget', () => ({
 }));
 vi.mock('@/utils/errors/daemonUnavailableAlert', () => ({
     tryShowDaemonUnavailableAlertForRpcError: () => false,
-    tryShowDaemonUnavailableAlertForRpcFailure: () => false,
 }));
 vi.mock('@/utils/sessions/machineUtils', () => ({ isMachineOnline: () => true }));
 vi.mock('@/utils/sessions/sessionUtils', async () => {
@@ -139,20 +132,12 @@ vi.mock('@/utils/path/pathUtils', () => ({
         return `${homeDir}/${trimmed}`;
     },
 }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionConsole', () => ({ resolveWindowsRemoteSessionConsoleFromMachineMetadata: () => 'visible' }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode', () => ({
-    readMachineWindowsRemoteSessionLaunchMode: () => undefined,
-    resolveEffectiveWindowsRemoteSessionLaunchMode: () => ({ mode: 'visible' }),
-}));
 vi.mock('@/capabilities/installablesRegistry', () => ({ getInstallablesRegistryEntries: () => [] }));
 vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex'],
     DEFAULT_AGENT_ID: 'codex',
     getAgentCore: () => ({ cli: { detectKey: 'codex' } }),
     isAgentId: () => true,
-}));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions', () => ({
-    WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS: [],
 }));
 vi.mock('@/sync/ops/sessionMachineTarget', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sync/ops/sessionMachineTarget')>();
@@ -191,27 +176,27 @@ describe('MachineDetailScreen path browser', () => {
         mockState.settingsState = {};
     });
 
-    it('shows the preserved additive host choice when an older UI removed the legacy tmux override', async () => {
+    it('offers this machine PiggerCode’s own tmux and a custom one', async () => {
         const { settingsDefaults } = await import('@/sync/domains/settings/settings');
         mockState.settingsState = {
             ...settingsDefaults,
-            sessionTerminalHostByMachineId: { 'machine-1': 'herdr' },
-            sessionTmuxByMachineId: {},
+            // Stored by an earlier version for Herdr.
+            sessionTmuxByMachineId: { 'machine-1': { useTmux: false, sessionName: 'happy', isolated: true, tmpDir: null } },
         };
-        const { default: MachineDetailScreen } = await import('@/app/(app)/machine/[id]');
         const { DropdownMenu } = await import('@/components/ui/forms/dropdown/DropdownMenu');
-        const screen = await renderScreen(React.createElement(MachineDetailScreen));
-        expect(screen.findAllByType(DropdownMenu).some((menu) => menu.props.selectedId === 'herdr')).toBe(true);
+        const screen = await renderScreen(React.createElement(PreparedMachineDetailScreen));
+        const menu = screen.findAllByType(DropdownMenu).find((candidate) => candidate.props.items.some((item: { id: string }) => item.id === 'tmux'));
+        expect(menu?.props.selectedId).toBe('none');
+        expect(menu?.props.items.map((item: { id: string }) => item.id)).toEqual(['none', 'tmux']);
     });
 
-    it('shows the effective account terminal host when no machine override exists', async () => {
+    it('shows the account’s choice when the machine has none of its own', async () => {
         const { settingsDefaults } = await import('@/sync/domains/settings/settings');
-        mockState.settingsState = { ...settingsDefaults, sessionTerminalHost: 'herdr' };
+        mockState.settingsState = { ...settingsDefaults, sessionTerminalHost: 'tmux', sessionUseTmux: true };
         const screen = await renderScreen(React.createElement(PreparedMachineDetailScreen));
         const row = screen.findByTestId('machine-terminal-effective-host');
-        expect(row).not.toBeNull();
-        if (!row) throw new Error('Expected the inherited terminal-host summary');
-        expect(row.props.subtitle).toBe('Herdr');
+        if (!row) throw new Error('Expected the account’s tmux choice');
+        expect(row.props.subtitle).toBe('settingsSession.tmux.custom');
         expect(row.props.mode).toBe('info');
     });
 

@@ -6,7 +6,6 @@ import tweetnacl from "tweetnacl";
 
 import { db } from "@/storage/db";
 import { connectRoutes } from "./connectRoutes";
-import { auth } from "@/app/auth/auth";
 import { encryptString } from "@/modules/encrypt";
 import { createAppCloseTracker } from "../../testkit/appLifecycle";
 

@@ -21,7 +21,6 @@ import {
 } from './claudeConnectedServiceHomeProvenance';
 import { CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE } from './nativeAuth/claudeCodeCredentialScopes';
 import { resolveClaudeCodeMacOsKeychainServiceName } from './nativeAuth/claudeCodeMacOsKeychain';
-import { syncClaudeConnectedServiceHome } from './syncClaudeConnectedServiceHome';
 
 const { spawnSpy } = vi.hoisted(() => ({
   spawnSpy: vi.fn(),
@@ -1121,37 +1120,5 @@ describe('createClaudeConnectedServicesMaterializer', () => {
     await expect(readFile(join(existingTargetDir, 'settings.json'), 'utf8')).resolves.toBe('{"theme":"home-source"}\n');
     const targetConfig = JSON.parse(await readFile(join(existingTargetDir, '.claude.json'), 'utf8'));
     expect(targetConfig).not.toHaveProperty('oauthAccount');
-  });
-
-  it('preserves credentials when the source and target Claude config dirs are the same', async () => {
-    const claudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-same-config-'));
-    await writeFile(
-      join(claudeConfigDir, '.credentials.json'),
-      JSON.stringify({
-        claudeAiOauth: {
-          accessToken: 'same-dir-access-placeholder',
-          refreshToken: 'same-dir-refresh-placeholder',
-          expiresAt: 1000,
-          scopes: ['user:inference'],
-        },
-      }),
-    );
-
-    await expect(syncClaudeConnectedServiceHome({
-      sourceEnv: {
-        CLAUDE_CONFIG_DIR: claudeConfigDir,
-        HOME: tmpdir(),
-      },
-      targetDir: claudeConfigDir,
-    })).resolves.toEqual({
-      providerId: 'claude',
-      requestedStateMode: 'shared',
-      effectiveStateMode: 'shared',
-      diagnostics: [],
-    });
-
-    const credential = JSON.parse(await readFile(join(claudeConfigDir, '.credentials.json'), 'utf8'));
-    expect(credential.claudeAiOauth.accessToken).toBe('same-dir-access-placeholder');
-    expect(credential.claudeAiOauth.refreshToken).toBe('same-dir-refresh-placeholder');
   });
 });

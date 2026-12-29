@@ -171,13 +171,3 @@ export async function decryptAesGcmJsonBase64BatchWithWebWorker(
         }
     });
 }
-
-export function resetWebJsonDecryptWorkerForTests(): void {
-    for (const pending of pendingRequests.values()) {
-        clearTimeout(pending.timeout);
-    }
-    pendingRequests.clear();
-    cachedWorker?.terminate();
-    cachedWorker = null;
-    nextRequestId = 1;
-}

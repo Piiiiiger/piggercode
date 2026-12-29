@@ -147,4 +147,15 @@ describe('sessionControl.sessionsHttp.fetchSessionByIdCompat', () => {
     expect(res).toMatchObject({ id: 's-final', dataEncryptionKey: 'dek' });
     expect(getSpy).toHaveBeenCalledTimes(22);
   });
+
+  it.each([
+    ['names a page that was read already', 'cursor-1'],
+    ['names no next page although there is one', null],
+  ])('does not take a list that %s for proof that the session is gone', async (_list, nextCursor) => {
+    const getSpy = vi.spyOn(axios, 'get');
+    getSpy.mockResolvedValueOnce({ status: 404, data: { error: 'Not found', path: '/v2/sessions/s1', method: 'GET' } } as any);
+    getSpy.mockResolvedValue({ status: 200, data: createSessionListResponseFixture([], { nextCursor, hasNext: true }) } as any);
+
+    await expect(fetchSessionByIdCompat({ token: 't', sessionId: 's1' })).rejects.toThrow('/v2/sessions');
+  });
 });

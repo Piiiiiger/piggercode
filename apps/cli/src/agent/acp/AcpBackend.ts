@@ -17,7 +17,6 @@ import {
   type InitializeResponse,
   type NewSessionRequest,
   type ForkSessionRequest,
-  type ListSessionsRequest,
   type LoadSessionRequest,
   type PromptRequest,
   type PromptResponse,
@@ -36,7 +35,6 @@ import type {
   SessionId,
   StartSessionResult,
   McpServerConfig,
-  AgentPromptPayload,
 } from '../core';
 import { logger } from '@/ui/logger';
 import { delay } from '@/utils/time';
@@ -63,14 +61,12 @@ import { classifyProviderOutputFailure } from '@/agent/runtime/classifyProviderO
 import {
   type SessionUpdate,
   type HandlerContext,
-  DEFAULT_IDLE_TIMEOUT_MS,
   handleAgentMessageChunk,
   handleUserMessageChunk,
   handleAgentThoughtChunk,
   handleToolCallUpdate,
   handleToolCall,
   handleLegacyMessageChunk,
-  handlePlanUpdate,
   handleThinkingUpdate,
   handleAvailableCommandsUpdate,
   handleCurrentModeUpdate,
@@ -114,18 +110,13 @@ import {
   createAcpClientConnection,
   type AcpClientConnection,
 } from './connection/createAcpClientConnection';
-import type {
-  AcpClientConnectionHandlers,
-  AcpExtensionHandlerContext,
-  AcpExtensionRegistration,
-} from './connection/types';
+import type { AcpClientConnectionHandlers } from './connection/types';
 import {
   buildUnknownAcpSessionUpdateDiagnostic,
   classifyAcpSessionUpdateDisposition,
 } from './connection/sdkContractDisposition';
 import type { PermissionResult } from '@/agent/permissions/permissionResult';
 import type { PermissionMode } from '@/api/types';
-import { AcpPlanProjection, type NormalizedAcpPlanSnapshot } from './plans';
 
 function makeAbortError(message: string): Error {
   const err = new Error(message);
@@ -189,12 +180,6 @@ function toAcpPromptSubmissionPhaseError(
 ): AcpPromptSubmissionPhaseError {
   if (error instanceof AcpPromptSubmissionPhaseError) return error;
   return new AcpPromptSubmissionPhaseError(phase, error);
-}
-
-function resolveAcpPlanTurnId(turnGeneration: unknown): string {
-  return `turn:${typeof turnGeneration === 'number' && Number.isInteger(turnGeneration) && turnGeneration >= 0
-    ? turnGeneration
-    : 0}`;
 }
 
 const DEFAULT_POST_PROMPT_NO_UPDATES_TIMEOUT_MS: number | null = null;
@@ -371,9 +356,6 @@ export type SessionMode = {
   description?: string;
 };
 
-export type AcpExtensionHandlers = ReadonlyArray<AcpExtensionRegistration>;
-export type { AcpExtensionHandlerContext } from './connection/types';
-
 export type SessionModeState = {
   currentModeId: string;
   availableModes: SessionMode[];
@@ -535,7 +517,6 @@ export function isAcpFsEnabled(): boolean {
 export function buildInitializeRequest(params: {
   clientName: string;
   clientVersion: string;
-  planUpdates?: boolean;
   initializeMeta?: Record<string, unknown>;
   initializeClientCapabilitiesMeta?: Record<string, unknown>;
 }): InitializeRequest {
@@ -553,7 +534,6 @@ export function buildInitializeRequest(params: {
     ...(initializeMeta ? { _meta: initializeMeta } : {}),
     clientCapabilities: {
       ...(initializeClientCapabilitiesMeta ? { _meta: initializeClientCapabilitiesMeta } : {}),
-      ...(params.planUpdates ? { plan: {} } : {}),
       fs: {
         readTextFile: fsEnabled,
         writeTextFile: fsEnabled,
@@ -706,7 +686,7 @@ export interface AcpBackendOptions {
   /** Arguments for the agent command */
   args?: string[];
 
-  /** Environment variables to pass to the agent */
+  /** The agent's whole environment; without one it is this process's own. */
   env?: NodeJS.ProcessEnv;
 
   /** Provider-owned, process-scoped launch materialization performed immediately before spawn. */
@@ -717,11 +697,11 @@ export interface AcpBackendOptions {
     cleanup?: () => void | Promise<void>;
   }>>;
 
+  /** Provider-owned step on a session that was just opened or loaded, before anything is sent to it. The start fails with it. */
+  onSessionOpened?: (sessionId: SessionId) => Promise<void>;
+
   /** Provider-owned exclusion for native spawn and initialization, never session activity. */
   withProcessStartup?: <TResult>(initialize: () => Promise<TResult>, signal: AbortSignal) => Promise<TResult>;
-
-  /** Inherited process environment variables to remove before provider env overrides are applied */
-  unsetEnv?: readonly string[];
 
   /** MCP servers to make available to the agent */
   mcpServers?: Record<string, McpServerConfig>;
@@ -746,14 +726,6 @@ export interface AcpBackendOptions {
 
   /** Optional ACP clientCapabilities._meta payload for provider-specific extension negotiation. */
   initializeClientCapabilitiesMeta?: Record<string, unknown>;
-
-  /** Provider-owned handlers for non-standard ACP extension requests/notifications. */
-  extensionHandlers?: AcpExtensionHandlers;
-
-  /** Provider-owned request metadata for an exactly correlated secondary prompt-completion signal. */
-  promptCompletion?: Readonly<{
-    buildRequestMeta: (params: Readonly<{ correlationId: string }>) => Readonly<Record<string, unknown>>;
-  }>;
 
   /** Provider-owned projection/application for model metadata not standardized by ACP. */
   sessionModelAdapter?: AcpSessionModelAdapter;
@@ -823,30 +795,6 @@ const NO_NEGOTIATED_ACP_SESSION_CAPABILITIES: NegotiatedAcpSessionCapabilities =
   delete: false,
 });
 
-/** A session method the agent's own handshake did not advertise; never retried against the agent. */
-export class AcpSessionCapabilityNotNegotiatedError extends Error {
-  constructor(readonly agentName: string, readonly acpMethod: string) {
-    super(
-      `ACP agent '${agentName}' is declared to support ${acpMethod} but did not negotiate it during ACP initialize.`,
-    );
-    this.name = 'AcpSessionCapabilityNotNegotiatedError';
-  }
-}
-
-export type AcpListedSession = Readonly<{
-  /** Provider-owned opaque identifier, preserved byte-for-byte after nonblank validation. */
-  sessionId: string;
-  cwd: string | null;
-  title: string | null;
-  updatedAtMs: number | null;
-}>;
-
-export type AcpSessionListPage = Readonly<{
-  sessions: readonly AcpListedSession[];
-  nextCursor: string | null;
-  canDelete: boolean;
-}>;
-
 function readAcpNegotiatedSessionCapabilities(agentCapabilities: unknown): NegotiatedAcpSessionCapabilities {
   const sessionCapabilities = asRecord(asRecord(agentCapabilities)?.sessionCapabilities);
   if (!sessionCapabilities) return NO_NEGOTIATED_ACP_SESSION_CAPABILITIES;
@@ -857,12 +805,6 @@ function readAcpNegotiatedSessionCapabilities(agentCapabilities: unknown): Negot
     close: advertises('close'),
     delete: advertises('delete'),
   });
-}
-
-function readAcpListedSessionUpdatedAtMs(value: unknown): number | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /**
@@ -880,15 +822,11 @@ export class AcpBackend implements AgentBackend {
   private connection: AcpClientConnection | null = null;
   private acpSessionId: string | null = null;
   private negotiatedSessionCapabilities: NegotiatedAcpSessionCapabilities = NO_NEGOTIATED_ACP_SESSION_CAPABILITIES;
-  private negotiatedSessionLoadSupport: boolean | null = null;
   private disposed = false;
   private disposePromise: Promise<void> | null = null;
   private replayCapture: AcpReplayCapture | null = null;
   /** Sole tool lifecycle/merge/timeout/finalization owner. */
   private readonly toolCalls: AcpToolCallTracker;
-  /** Sole standard/proprietary plan replace/merge/fingerprint owner. */
-  private readonly plans: AcpPlanProjection;
-  private planStatePublisher: ((snapshot: NormalizedAcpPlanSnapshot) => Promise<void>) | null = null;
   /** Pending permission requests that need response */
   private pendingPermissions = new Map<string, (response: RequestPermissionResponse) => void>();
 
@@ -917,28 +855,6 @@ export class AcpBackend implements AgentBackend {
     return this.sessionConfigOptionsState;
   }
 
-  getNegotiatedSessionLoadSupport(): boolean | null {
-    return this.negotiatedSessionLoadSupport;
-  }
-
-  getLastTurnOutcome(): AcpTurnOutcome | null {
-    return this.lastTurnOutcome;
-  }
-
-  async requestExtension<Response = unknown, Params = unknown>(
-    method: string,
-    params?: Params,
-    options?: Readonly<{ signal?: AbortSignal; timeoutMs?: number }>,
-  ): Promise<Response> {
-    if (this.disposed) {
-      throw new Error('Backend has been disposed');
-    }
-    if (!this.connection) {
-      throw new Error('ACP connection is not initialized');
-    }
-    return await this.connection.peer.requestExtension<Response, Params>(method, params, options);
-  }
-
   /** Track tool calls count since last prompt (to identify first tool call) */
   private toolCallCountSincePrompt = 0;
   /** Timeout for emitting 'idle' status after last message chunk */
@@ -946,20 +862,13 @@ export class AcpBackend implements AgentBackend {
   private turnGeneration = 0;
   private closedTurnGeneration: number | null = null;
   private pendingTurnOutcome: AcpTurnOutcome | null = null;
-  private lastTurnOutcome: AcpTurnOutcome | null = null;
   private permissionFlushTurnGeneration: number | null = null;
-  private extensionAbortController = new AbortController();
+  private startupAbortController = new AbortController();
   /**
    * The generation whose session/prompt request has been handed to the ACP peer.
    * Prompt-turn notifications are attributable to a generation only after this boundary.
    */
   private dispatchedPromptTurnGeneration: number | null = null;
-  private promptCompletionSettlement: Readonly<{
-    generation: number;
-    correlationId: string;
-    resolve: (response: PromptResponse) => void;
-    reject: (error: Error) => void;
-  }> | null = null;
   /** The raw session/prompt RPC remains the ownership boundary until it settles. */
   private activePromptRpc: Readonly<{
     generation: number;
@@ -971,14 +880,6 @@ export class AcpBackend implements AgentBackend {
 
   constructor(private options: AcpBackendOptions) {
     this.transport = options.transportHandler ?? new DefaultTransport(options.agentName);
-    this.plans = new AcpPlanProjection({
-      publish: async (snapshot) => {
-        if (!this.planStatePublisher) {
-          throw new Error('ACP plan state publisher is unavailable');
-        }
-        await this.planStatePublisher(snapshot);
-      },
-    });
     this.toolCalls = createAcpToolCallLifecycle({
       transport: this.transport,
       emit: (message) => this.emit(message),
@@ -997,12 +898,6 @@ export class AcpBackend implements AgentBackend {
         }
       },
     });
-  }
-
-  setPlanStatePublisher(
-    publisher: (snapshot: NormalizedAcpPlanSnapshot) => Promise<void>,
-  ): void {
-    this.planStatePublisher = publisher;
   }
 
   onMessage(handler: AgentMessageHandler): void {
@@ -1077,8 +972,6 @@ export class AcpBackend implements AgentBackend {
     this.connection = null;
     this.acpSessionId = null;
     this.negotiatedSessionCapabilities = NO_NEGOTIATED_ACP_SESSION_CAPABILITIES;
-    this.negotiatedSessionLoadSupport = null;
-
     connection?.close();
 
     try {
@@ -1112,60 +1005,16 @@ export class AcpBackend implements AgentBackend {
     }
   }
 
-  private buildSpawnEnv(): NodeJS.ProcessEnv {
-    const inheritedEnv: NodeJS.ProcessEnv = { ...process.env };
-    const unsetEnvKeys = new Set(
-      (this.options.unsetEnv ?? [])
-        .filter((key) => key.trim().length > 0)
-        .map((key) => key.toLowerCase()),
-    );
-    if (unsetEnvKeys.size > 0) {
-      for (const key of Object.keys(inheritedEnv)) {
-        if (unsetEnvKeys.has(key.toLowerCase())) {
-          delete inheritedEnv[key];
-        }
-      }
-    }
-    return { ...inheritedEnv, ...this.options.env };
-  }
-
-  private resetExtensionAbortControllerForTurn(): void {
-    if (this.extensionAbortController.signal.aborted) {
-      this.extensionAbortController = new AbortController();
+  private resetStartupAbortController(): void {
+    if (this.startupAbortController.signal.aborted) {
+      this.startupAbortController = new AbortController();
     }
   }
 
-  private abortPendingExtensionHandlers(reason: string): void {
-    if (!this.extensionAbortController.signal.aborted) {
-      this.extensionAbortController.abort(makeAbortError(reason));
+  private abortStartup(reason: string): void {
+    if (!this.startupAbortController.signal.aborted) {
+      this.startupAbortController.abort(makeAbortError(reason));
     }
-  }
-
-  private createExtensionHandlerContext(
-    method: string,
-    sdkSignal: AbortSignal,
-  ): AcpExtensionHandlerContext {
-    return {
-      method,
-      sessionId: this.acpSessionId,
-      signal: AbortSignal.any([sdkSignal, this.extensionAbortController.signal]),
-      agentName: this.options.agentName,
-      turnId: resolveAcpPlanTurnId(this.turnGeneration),
-      plans: this.plans,
-      toolCalls: this.toolCalls,
-      ...(this.options.promptCompletion
-        ? {
-            promptCompletion: {
-              settle: (params: Readonly<{
-                correlationId: string;
-                outcome:
-                  | Readonly<{ kind: 'completed'; response: PromptResponse }>
-                  | Readonly<{ kind: 'failed'; error: Error }>;
-              }>) => this.settlePromptFromExtension(params),
-            },
-          }
-        : {}),
-    };
   }
 
   private async createConnectionAndInitialize(params: { operationId: string }): Promise<{
@@ -1173,10 +1022,10 @@ export class AcpBackend implements AgentBackend {
     negotiatedSessionLoadSupport: boolean;
     negotiatedSessionCapabilities: NegotiatedAcpSessionCapabilities;
   }> {
-    this.resetExtensionAbortControllerForTurn();
+    this.resetStartupAbortController();
     const initialize = async () => await this.createUnlockedConnectionAndInitialize(params);
     return this.options.withProcessStartup
-      ? await this.options.withProcessStartup(initialize, this.extensionAbortController.signal)
+      ? await this.options.withProcessStartup(initialize, this.startupAbortController.signal)
       : await initialize();
   }
 
@@ -1191,14 +1040,14 @@ export class AcpBackend implements AgentBackend {
       throw new Error('ACP backend is already initialized');
     }
 
-    this.negotiatedSessionLoadSupport = null;
-
     this.recentStderrSummaries.length = 0;
     this.lastProcessExitDetail = null;
 
     try {
       const preparedLaunch = await this.options.prepareProcessLaunch?.();
       this.processLaunchCleanup = preparedLaunch?.cleanup ?? null;
+      // Stopped meanwhile: nobody would end a process started now.
+      if (this.disposed || this.startupAbortController.signal.aborted) throw makeAbortError('Backend start was stopped');
 
       // Spawn the ACP agent process.
       // Use cross-spawn so Windows quoting/.cmd resolution is handled safely without joining args.
@@ -1206,7 +1055,7 @@ export class AcpBackend implements AgentBackend {
         command: preparedLaunch?.command ?? this.options.command,
         args: preparedLaunch?.args ? [...preparedLaunch.args] : (this.options.args || []),
         cwd: this.options.cwd,
-        env: { ...this.buildSpawnEnv(), ...preparedLaunch?.env },
+        env: { ...(this.options.env ?? process.env), ...preparedLaunch?.env },
       });
 
 	    this.process = spawn(spec.command, spec.args, spec.options);
@@ -1278,13 +1127,13 @@ export class AcpBackend implements AgentBackend {
     this.process.on('error', (err) => {
       // Log to file only, not console
       logger.debug(`[AcpBackend] Process error:`, err);
-      this.abortPendingExtensionHandlers('ACP process error');
+      this.abortStartup('ACP process error');
       this.failPendingResponseWait(err instanceof Error ? err : new Error(String(err)));
       this.emit({ type: 'status', status: 'error', detail: err.message });
     });
 
 	    this.process.on('exit', (code, signal) => {
-	      this.abortPendingExtensionHandlers('ACP process exited');
+	      this.abortStartup('ACP process exited');
 	      const hasSignal = typeof signal === 'string' && signal.trim().length > 0;
 	      const hasNonZeroCode = typeof code === 'number' && Number.isFinite(code) && code !== 0;
 	      const hasUnknownExit = code === null && !hasSignal;
@@ -1313,7 +1162,7 @@ export class AcpBackend implements AgentBackend {
 
     const droppedStdoutCapture = (() => {
       if (!isTruthyEnv(process.env.PIGGERCODE_ACP_CAPTURE_IO)) return null;
-      const traceFile = (process.env.PIGGERCODE_STACK_TOOL_TRACE_FILE ?? '').toString().trim();
+      const traceFile = (process.env.PIGGERCODE_TOOL_TRACE_FILE ?? '').toString().trim();
       const baseDir = traceFile ? dirname(traceFile) : null;
       if (!baseDir) return null;
 
@@ -1690,17 +1539,12 @@ export class AcpBackend implements AgentBackend {
       transport: stream,
       isAuthenticationSetupFailure: this.options.isAuthenticationSetupFailure,
       handlers: clientHandlers,
-      extensions: this.options.extensionHandlers,
-      createExtensionContext: (method, sdkSignal) => (
-        this.createExtensionHandlerContext(method, sdkSignal)
-      ),
     });
 
     // Initialize the connection with timeout and retry
     const initRequest = buildInitializeRequest({
       clientName: 'happier-cli',
       clientVersion: packageJson.version,
-      planUpdates: this.planStatePublisher !== null,
       initializeMeta: this.options.initializeMeta,
       initializeClientCapabilitiesMeta: this.options.initializeClientCapabilitiesMeta,
     });
@@ -1758,8 +1602,6 @@ export class AcpBackend implements AgentBackend {
     const negotiatedSessionLoadSupport = agentCapabilities?.loadSession === true;
     const negotiatedSessionCapabilities = readAcpNegotiatedSessionCapabilities(agentCapabilities);
     this.negotiatedSessionCapabilities = negotiatedSessionCapabilities;
-    this.negotiatedSessionLoadSupport = negotiatedSessionLoadSupport;
-
     if (this.options.authentication) {
       const advertisedMethodIds = new Set<string>();
       const methods = (initResponse as InitializeResponse | null)?.authMethods ?? [];
@@ -1836,7 +1678,6 @@ export class AcpBackend implements AgentBackend {
     this.emit({ type: 'status', status: 'starting' });
     // Reset per-session caches
     this.lastSelectedPermissionOptionIdByToolCallId.clear();
-    await this.plans.reset();
     this.toolCalls.reset();
 
     try {
@@ -1892,6 +1733,7 @@ export class AcpBackend implements AgentBackend {
       this.seedSessionModesFromSessionResponse(sessionResponse);
       this.seedSessionModelsFromSessionResponse(sessionResponse);
       this.seedSessionConfigOptionsFromSessionResponse(sessionResponse);
+      await this.options.onSessionOpened?.(sessionId);
 
       this.emitIdleStatus();
 
@@ -1905,7 +1747,6 @@ export class AcpBackend implements AgentBackend {
       }
 
       return { sessionId };
-
     } catch (error) {
       // Log to file only, not console
       logger.debug(
@@ -1938,7 +1779,6 @@ export class AcpBackend implements AgentBackend {
     this.emit({ type: 'status', status: 'starting' });
     // Reset per-session caches
     this.lastSelectedPermissionOptionIdByToolCallId.clear();
-    await this.plans.reset();
     this.toolCalls.reset();
 
     try {
@@ -1996,6 +1836,7 @@ export class AcpBackend implements AgentBackend {
       this.seedSessionModesFromSessionResponse(sessionResponse);
       this.seedSessionModelsFromSessionResponse(sessionResponse);
       this.seedSessionConfigOptionsFromSessionResponse(sessionResponse);
+      await this.options.onSessionOpened?.(normalized);
 
       this.emitIdleStatus();
       return { sessionId: normalized };
@@ -2091,86 +1932,12 @@ export class AcpBackend implements AgentBackend {
   }
 
   /**
-   * List the agent's own sessions through ACP `session/list`.
-   *
-   * The returned identifiers are opaque provider bytes and are only valid as resume input for a new
-   * Happier-owned ACP session. Listing implies nothing about takeover, following, writer safety,
-   * terminal attachment, or transcript availability.
-   */
-  async listSessions(params: Readonly<{ cwd?: string | null; cursor?: string | null }> = {}): Promise<AcpSessionListPage> {
-    if (this.disposed) {
-      throw new Error('Backend has been disposed');
-    }
-
-    const negotiated = this.connection
-      ? this.negotiatedSessionCapabilities
-      : (await this.createConnectionAndInitialize({ operationId: randomUUID() })).negotiatedSessionCapabilities;
-    if (!negotiated.list) {
-      throw new AcpSessionCapabilityNotNegotiatedError(this.transport.agentName, 'session/list');
-    }
-
-    const cwd = typeof params.cwd === 'string' && params.cwd.trim().length > 0 ? params.cwd : null;
-    const cursor = readNonBlankOpaqueIdentifier(params.cursor);
-    const request: ListSessionsRequest = {
-      ...(cwd ? { cwd } : {}),
-      ...(cursor ? { cursor } : {}),
-    };
-
-    const response = await this.connection!.peer.listSessions(request);
-    const listed = Array.isArray(response?.sessions) ? response.sessions : [];
-    const sessions: AcpListedSession[] = [];
-    for (const entry of listed) {
-      const record = asRecord(entry);
-      // A blank identifier cannot be resumed; surfacing it would offer a broken candidate.
-      const sessionId = readNonBlankOpaqueIdentifier(record?.sessionId);
-      if (!sessionId) continue;
-      const title = typeof record?.title === 'string' && record.title.trim().length > 0 ? record.title : null;
-      const listedCwd = typeof record?.cwd === 'string' && record.cwd.trim().length > 0 ? record.cwd : null;
-      sessions.push({
-        sessionId,
-        cwd: listedCwd,
-        title,
-        updatedAtMs: readAcpListedSessionUpdatedAtMs(record?.updatedAt),
-      });
-    }
-
-    return {
-      sessions,
-      nextCursor: readNonBlankOpaqueIdentifier(response?.nextCursor),
-      canDelete: negotiated.delete,
-    };
-  }
-
-  /** Delete one provider-owned session through ACP `session/delete`. */
-  async deleteSession(params: Readonly<{ sessionId: SessionId }>): Promise<void> {
-    if (this.disposed) {
-      throw new Error('Backend has been disposed');
-    }
-
-    const sessionId = readNonBlankOpaqueIdentifier(params.sessionId);
-    if (!sessionId) {
-      throw new Error('Session ID is required');
-    }
-
-    const negotiated = this.connection
-      ? this.negotiatedSessionCapabilities
-      : (await this.createConnectionAndInitialize({ operationId: randomUUID() })).negotiatedSessionCapabilities;
-    if (!negotiated.delete) {
-      throw new AcpSessionCapabilityNotNegotiatedError(this.transport.agentName, 'session/delete');
-    }
-
-    await this.connection!.peer.deleteSession({ sessionId });
-  }
-
-  /**
    * Create handler context for session update processing
    */
   private createHandlerContext(): HandlerContext {
     return {
       transport: this.transport,
       toolCalls: this.toolCalls,
-      turnId: resolveAcpPlanTurnId(this.turnGeneration),
-      plans: this.plans,
       idleTimeout: this.idleTimeout,
       recentPromptHadChangeTitle: this.recentPromptHadChangeTitle,
       toolCallCountSincePrompt: this.toolCallCountSincePrompt,
@@ -2445,15 +2212,6 @@ export class AcpBackend implements AgentBackend {
         return;
       }
 
-      if (
-        sessionUpdateType === 'plan'
-        || sessionUpdateType === 'plan_update'
-        || sessionUpdateType === 'plan_removed'
-      ) {
-        await handlePlanUpdate(update, ctx);
-        return;
-      }
-
       if (sessionUpdateType === 'usage_update') {
         const usedRaw = (update as any).used;
         const sizeRaw = (update as any).size;
@@ -2567,7 +2325,6 @@ export class AcpBackend implements AgentBackend {
 
       // Handle legacy and auxiliary update types
       handleLegacyMessageChunk(update, ctx);
-      await handlePlanUpdate(update, ctx);
       handleThinkingUpdate(update, ctx);
 
       // Log unhandled session update types for debugging
@@ -2584,6 +2341,7 @@ export class AcpBackend implements AgentBackend {
         'session_info_update',
         'current_model_update',
         'config_option_update',
+        // An agent's plan is shown nowhere: a run is read by its result.
         'plan',
         'usage_update',
       ];
@@ -2923,17 +2681,12 @@ export class AcpBackend implements AgentBackend {
       this.idleTimeout = null;
     }
 
-    this.lastTurnOutcome = outcome;
     this.pendingTurnOutcome = outcome;
-    if (this.promptCompletionSettlement?.generation === this.turnGeneration) {
-      this.promptCompletionSettlement = null;
-    }
     this.dispatchedPromptTurnGeneration = null;
     this.pendingPromptResponseTurnGeneration = null;
     this.idleStatusDeferredUntilPromptResponse = false;
     this.abortPendingPermissionsForCurrentTurn(this.resolvePermissionFlushReasonForOutcome(outcome));
     this.clearActiveToolCallStateForTerminalTurn(this.resolvePermissionFlushReasonForOutcome(outcome));
-    this.plans.finalizeTurn(resolveAcpPlanTurnId(this.turnGeneration));
     this.closeCurrentTurnGeneration();
     this.waitingForResponse = false;
 
@@ -3074,18 +2827,12 @@ export class AcpBackend implements AgentBackend {
     }
     this.responseCompletionError = error;
     this.waitingForResponse = false;
-    if (this.promptCompletionSettlement?.generation === this.turnGeneration) {
-      this.promptCompletionSettlement = null;
-    }
     this.dispatchedPromptTurnGeneration = null;
     this.pendingPromptResponseTurnGeneration = null;
     this.idleStatusDeferredUntilPromptResponse = false;
-    this.lastTurnOutcome = { kind: 'failed', error };
-    this.plans.finalizeTurn(resolveAcpPlanTurnId(this.turnGeneration));
     this.closeCurrentTurnGeneration();
     const reason = this.isUserCancellationCompletionError(error) ? 'Cancelled by user' : 'ACP turn failed';
     this.abortPendingPermissionsForCurrentTurn(reason);
-    this.abortPendingExtensionHandlers(reason);
     this.clearActiveToolCallStateForTerminalTurn(reason);
     this.clearResponseCompletionTimeout();
     if (this.postPromptCompletionIdleTimeout) {
@@ -3105,17 +2852,6 @@ export class AcpBackend implements AgentBackend {
 
   async sendPrompt(sessionId: SessionId, prompt: string): Promise<void> {
     await this.sendPromptWithEvidence(sessionId, prompt);
-  }
-
-  async sendPromptPayload(sessionId: SessionId, payload: AgentPromptPayload): Promise<void> {
-    await this.sendPromptPayloadWithEvidence(sessionId, payload);
-  }
-
-  async sendPromptPayloadWithEvidence(
-    sessionId: SessionId,
-    payload: AgentPromptPayload,
-  ): Promise<AcpPromptSubmissionEvidence> {
-    return this.sendPromptWithEvidence(sessionId, payload.text, payload.meta);
   }
 
   async sendPromptWithEvidence(
@@ -3158,10 +2894,8 @@ export class AcpBackend implements AgentBackend {
     const turnGeneration = this.turnGeneration + 1;
     this.turnGeneration = turnGeneration;
     this.closedTurnGeneration = null;
-    this.promptCompletionSettlement = null;
     this.dispatchedPromptTurnGeneration = null;
     this.pendingTurnOutcome = null;
-    this.lastTurnOutcome = null;
     this.pendingPromptResponseTurnGeneration = null;
     this.idleStatusDeferredUntilPromptResponse = false;
     this.permissionFlushTurnGeneration = null;
@@ -3171,7 +2905,6 @@ export class AcpBackend implements AgentBackend {
     this.sawAssistantMessageSincePrompt = false;
     this.firstSessionUpdateSincePromptResolver = null;
     this.clearResponseCompletionTimeout();
-    this.resetExtensionAbortControllerForTurn();
     if (this.postPromptCompletionIdleTimeout) {
       clearTimeout(this.postPromptCompletionIdleTimeout);
       this.postPromptCompletionIdleTimeout = null;
@@ -3226,10 +2959,6 @@ export class AcpBackend implements AgentBackend {
       // Never log prompt contents (can include secrets).
       logger.debug(`[AcpBackend] Sending prompt (length: ${prompt.length})`);
 
-      const promptCompletionCorrelationId = this.options.promptCompletion ? randomUUID() : null;
-      const promptCompletionMeta = promptCompletionCorrelationId
-        ? this.options.promptCompletion?.buildRequestMeta({ correlationId: promptCompletionCorrelationId })
-        : undefined;
       const promptRequest: PromptRequest = {
         sessionId: this.acpSessionId,
         prompt: await buildAcpPromptContentBlocks({
@@ -3237,9 +2966,6 @@ export class AcpBackend implements AgentBackend {
           text: prompt,
           metadata,
         }),
-        ...(promptCompletionMeta && Object.keys(promptCompletionMeta).length > 0
-          ? { _meta: { ...promptCompletionMeta } }
-          : {}),
       };
 
       const emitPromptUsage = (promptResponse: PromptResponse | unknown): void => {
@@ -3339,19 +3065,8 @@ export class AcpBackend implements AgentBackend {
         }));
       }
 
-      const privateCompletionResponse = promptCompletionCorrelationId
-        ? new Promise<PromptResponse>((resolve, reject) => {
-            this.promptCompletionSettlement = {
-              generation: turnGeneration,
-              correlationId: promptCompletionCorrelationId,
-              resolve,
-              reject,
-            };
-          })
-        : null;
-
-      // Establish both dispatch and secondary-completion ownership before invoking the peer: a
-      // conforming ACP agent may emit updates and notifications before its prompt RPC resolves.
+      // Establish dispatch ownership before invoking the peer: a conforming ACP agent may emit
+      // updates and notifications before its prompt RPC resolves.
       this.dispatchedPromptTurnGeneration = turnGeneration;
       const promptPromise = this.connection.peer.prompt(promptRequest);
       const activePromptRpc = {
@@ -3364,10 +3079,7 @@ export class AcpBackend implements AgentBackend {
           this.activePromptRpc = null;
         }
       });
-      const finalResponseEvidence: Promise<AcpPromptExactFinalResponseEvidence> = Promise.race([
-        promptPromise,
-        ...(privateCompletionResponse ? [privateCompletionResponse] : []),
-      ]).then((response): AcpPromptExactFinalResponseEvidence => ({
+      const finalResponseEvidence = promptPromise.then((response): AcpPromptExactFinalResponseEvidence => ({
         kind: 'exact_final_response',
         response,
       })).catch((error: unknown) => {
@@ -3380,11 +3092,6 @@ export class AcpBackend implements AgentBackend {
       // promise from surfacing as an unhandled rejection.
       void finalResponseEvidence.catch(() => {});
       promptLivenessRaceItems.unshift(finalResponseEvidence);
-      void promptPromise.then(() => {
-        if (this.promptCompletionSettlement?.generation === turnGeneration) {
-          this.promptCompletionSettlement = null;
-        }
-      }, () => {});
 
       let promptResponseOrFirstUpdate: any;
       try {
@@ -3507,7 +3214,6 @@ export class AcpBackend implements AgentBackend {
         kind: 'exact_final_response',
         response: promptResponse as PromptResponse,
       };
-
     } catch (error) {
       if (!promptErrorHandled) handlePromptError(error);
       throw toAcpPromptSubmissionPhaseError('effect_may_have_occurred', error);
@@ -3743,16 +3449,11 @@ export class AcpBackend implements AgentBackend {
         this.idleResolver = null;
         this.idleRejecter = null;
         this.waitingForResponse = false;
-        if (this.promptCompletionSettlement?.generation === this.turnGeneration) {
-          this.promptCompletionSettlement = null;
-        }
         this.dispatchedPromptTurnGeneration = null;
         this.pendingPromptResponseTurnGeneration = null;
         this.idleStatusDeferredUntilPromptResponse = false;
         this.closeCurrentTurnGeneration();
-        this.lastTurnOutcome = { kind: 'failed', error };
         this.abortPendingPermissionsForCurrentTurn('ACP response wait timeout');
-        this.abortPendingExtensionHandlers('ACP response wait timeout');
         this.clearActiveToolCallStateForTerminalTurn('response wait timeout');
         this.clearResponseCompletionTimeout();
         reject(error);
@@ -3882,57 +3583,13 @@ export class AcpBackend implements AgentBackend {
     this.idleTimeout.unref?.();
   }
 
-  private settlePromptFromExtension(params: Readonly<{
-    correlationId: string;
-    outcome:
-      | Readonly<{ kind: 'completed'; response: PromptResponse }>
-      | Readonly<{ kind: 'failed'; error: Error }>;
-  }>): boolean {
-    const correlationId = readNonBlankOpaqueIdentifier(params.correlationId);
-    const settlement = this.promptCompletionSettlement;
-    if (
-      !correlationId
-      || !settlement
-      || settlement.correlationId !== correlationId
-      || settlement.generation !== this.turnGeneration
-      || !this.waitingForResponse
-      || this.dispatchedPromptTurnGeneration !== settlement.generation
-      || this.isTurnGenerationClosed(settlement.generation)
-    ) {
-      return false;
-    }
-
-    if (params.outcome.kind === 'failed') {
-      this.promptCompletionSettlement = null;
-      this.failPendingResponseWait(params.outcome.error);
-      settlement.reject(params.outcome.error);
-      return true;
-    }
-    if (
-      !this.sawSessionUpdateSincePrompt
-      || this.toolCalls.activeSize > 0
-      || !readPromptStopReason(params.outcome.response)
-    ) {
-      return false;
-    }
-
-    this.promptCompletionSettlement = null;
-    if (!this.handlePromptResponseForTurn(params.outcome.response, settlement.generation, () => {})) {
-      return false;
-    }
-    settlement.resolve(params.outcome.response);
-    return true;
-  }
-
   async cancel(sessionId: SessionId): Promise<void> {
-    this.promptCompletionSettlement = null;
     if (this.waitingForResponse) {
       this.failPendingResponseWait(makeAbortError('Cancelled by user'));
     } else {
       this.abortPendingPermissionsForCurrentTurn('Cancelled by user');
-      this.abortPendingExtensionHandlers('Cancelled by user');
+      this.abortStartup('Cancelled by user');
     }
-    this.plans.finalizeTurn(resolveAcpPlanTurnId(this.turnGeneration));
 
     if (this.postPromptCompletionIdleTimeout) {
       clearTimeout(this.postPromptCompletionIdleTimeout);
@@ -4013,7 +3670,7 @@ export class AcpBackend implements AgentBackend {
       this.failPendingResponseWait(makeAbortError('Backend disposed'));
       this.clearResponseCompletionTimeout();
     } else {
-      this.abortPendingExtensionHandlers('Backend disposed');
+      this.abortStartup('Backend disposed');
     }
 
     try {
@@ -4085,15 +3742,11 @@ export class AcpBackend implements AgentBackend {
     this.acpSessionId = null;
     this.negotiatedSessionCapabilities = NO_NEGOTIATED_ACP_SESSION_CAPABILITIES;
     this.toolCalls.dispose();
-    await this.plans.reset();
-    this.planStatePublisher = null;
     this.pendingPermissions.clear();
     this.permissionToToolCallMap.clear();
     this.lastSelectedPermissionOptionIdByToolCallId.clear();
     this.pendingTurnOutcome = null;
-    this.lastTurnOutcome = null;
     this.closedTurnGeneration = null;
-    this.promptCompletionSettlement = null;
     this.activePromptRpc = null;
     this.dispatchedPromptTurnGeneration = null;
     this.pendingPromptResponseTurnGeneration = null;

@@ -18,7 +18,6 @@ import { Typography } from '@/constants/Typography';
 import { SessionWarningActionBanner } from '@/components/sessions/shell/SessionWarningActionBanner';
 import { Icon } from '@/components/ui/icons/Icon';
 import type { AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
-import { useComposerBannerCollapse } from '@/components/sessions/composerBanners/ComposerBannerCollapseProvider';
 
 const stylesheet = StyleSheet.create((theme) => ({
     container: {
@@ -54,45 +53,29 @@ function presentConflictValue(value: StrictJsonValue | null): string {
     }
 }
 
-function resolveFieldLabel(field: SessionDraftConflictField): string {
-    switch (field.fieldId) {
-        case 'composer.text': return t('sessionDrafts.conflict.field.text');
-        case 'composer.mentions': return t('sessionDrafts.conflict.field.mentions');
-        case 'composer.attachments': return t('sessionDrafts.conflict.field.attachments');
-        case 'target.routing.recipient': return t('sessionDrafts.conflict.field.recipient');
-        case 'target.routing.agentContinuation': return t('sessionDrafts.conflict.field.agentContinuation');
-        case 'target.routing.executionRunDelivery': return t('sessionDrafts.conflict.field.executionRunDelivery');
-        default: return field.fieldId;
-    }
-}
-
 export function useSessionDraftConflictComposerBanner(conflict: SessionDraftConflict | null): Readonly<{
     collapsed: boolean;
     statusBadge: AgentInputStatusBadge | null;
 }> {
-    const collapse = useComposerBannerCollapse('draftConflict', { persistence: 'ephemeral' });
+    const [collapsed, setCollapsed] = React.useState(false);
+    const toggleCollapsed = React.useCallback(() => setCollapsed((current) => !current), []);
     const signature = React.useMemo(() => conflict ? JSON.stringify(conflict.fields) : null, [conflict]);
-    const previousSignatureRef = React.useRef(signature);
 
-    React.useEffect(() => {
-        if (previousSignatureRef.current === signature) return;
-        previousSignatureRef.current = signature;
-        if (collapse.collapsed) collapse.toggle();
-    }, [collapse, signature]);
+    React.useEffect(() => { setCollapsed(false); }, [signature]);
 
     const statusBadge = React.useMemo<AgentInputStatusBadge | null>(() => conflict ? ({
         key: 'draft-conflict',
         label: t('sessionDrafts.conflict.title'),
         testID: 'session-draft-conflict-status-badge',
         accessibilityLabel: t('sessionDrafts.conflict.title'),
-        accessibilityState: { expanded: !collapse.collapsed },
+        accessibilityState: { expanded: !collapsed },
         tone: 'warning',
         emphasis: 'prominent',
         icon: (tint: string) => <Icon name="warning" size={14} color={tint} />,
-        onPress: collapse.toggle,
-    }) : null, [collapse.collapsed, collapse.toggle, conflict]);
+        onPress: toggleCollapsed,
+    }) : null, [collapsed, conflict, toggleCollapsed]);
 
-    return { collapsed: collapse.collapsed, statusBadge };
+    return { collapsed, statusBadge };
 }
 
 const SessionDraftConflictFieldView = React.memo(function SessionDraftConflictFieldView(props: Readonly<{

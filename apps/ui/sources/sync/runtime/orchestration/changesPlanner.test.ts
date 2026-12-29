@@ -44,27 +44,20 @@ describe('planSyncActionsFromChanges', () => {
             automations: false,
             pets: false,
         });
-        expect(planned.kv).toEqual({ type: 'none' });
     });
 
-    it('plans KV bulk keys when hint.keys present', () => {
-        const changes: ApiChangeEntry[] = [
-            buildChange({ cursor: 1, kind: 'kv', hint: { keys: ['todo.index', 'todo.a'] } }),
-        ];
-        const planned = planSyncActionsFromChanges(changes);
-        expect(planned.kv).toEqual({ type: 'bulk-keys', feature: 'todos', keys: ['todo.a', 'todo.index'] });
-    });
+    it('knows a key-value change but loads nothing for it', () => {
+        const change = buildChange({ cursor: 1, kind: 'kv', hint: { keys: ['ui.anything'] } });
 
-    it('plans KV refresh when hint.full is true or invalid', () => {
-        const plannedFull = planSyncActionsFromChanges([
-            buildChange({ cursor: 1, kind: 'kv', hint: { full: true } }),
-        ]);
-        expect(plannedFull.kv).toEqual({ type: 'refresh-feature', feature: 'todos' });
+        const planned = planSyncActionsFromChanges([change]);
 
-        const plannedInvalid = planSyncActionsFromChanges([
-            buildChange({ cursor: 1, kind: 'kv', hint: { nope: true } as ApiChangeEntry['hint'] }),
-        ]);
-        expect(plannedInvalid.kv).toEqual({ type: 'refresh-feature', feature: 'todos' });
+        expect(planned.unsupportedChanges).toEqual([]);
+        expect(planned.sessionIdsToCatchUp).toEqual([]);
+        expect(Object.values(planned.invalidate).some(Boolean)).toBe(false);
+        expect(classifyChangeForCheckpoint(change, { isSessionMessagesLoaded: () => false })).toMatchObject({
+            decision: 'critical',
+            snapshotDomain: null,
+        });
     });
 
     it('deduplicates session catch-up ids', () => {
@@ -77,7 +70,6 @@ describe('planSyncActionsFromChanges', () => {
         expect(planned.sessionIdsToCatchUp).toEqual(['s1']);
         expect(planned.invalidate.sessions).toBe(true);
         expect(planned.invalidate.automations).toBe(false);
-        expect(planned.kv).toEqual({ type: 'none' });
     });
 
     it('plans exact transcript revision repair from durable message-update hints', () => {
@@ -361,23 +353,6 @@ describe('planSyncActionsFromChanges', () => {
             snapshotDomain: 'account-pets',
             materializationProof: 'account-pets',
         });
-    });
-
-    it('plans deduplicated KV keys and upgrades to full refresh when any KV change requires it', () => {
-        const planned = planSyncActionsFromChanges([
-            buildChange({
-                cursor: 1,
-                kind: 'kv',
-                hint: { keys: ['todo.b', '', 'todo.a', 'todo.b'] },
-            }),
-            buildChange({
-                cursor: 2,
-                kind: 'kv',
-                hint: ['not-a-record'] as unknown as ApiChangeEntry['hint'],
-            }),
-        ]);
-
-        expect(planned.kv).toEqual({ type: 'refresh-feature', feature: 'todos' });
     });
 
     it('classifies a typed Account draft hint before generic Account invalidation', () => {

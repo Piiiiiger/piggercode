@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-    isCodexAppServerExperimentalApiUnavailableError,
     isCodexAppServerInvalidRequestForMethodError,
     isCodexAppServerInvalidRequestMapExpectedStringError,
     isCodexAppServerInvalidParamsError,
@@ -27,12 +26,6 @@ describe('appServerCompatibility', () => {
         expect(isCodexAppServerInvalidParamsError(makeError('nope', -32602))).toBe(true);
         expect(isCodexAppServerInvalidParamsError(makeError('Invalid params: unknown field permissions'))).toBe(true);
         expect(isCodexAppServerInvalidParamsError(makeError('Method not found', -32601))).toBe(false);
-    });
-
-    it('detects experimental API gating errors without treating all invalid params as gated', () => {
-        expect(isCodexAppServerExperimentalApiUnavailableError(makeError('experimental API is not enabled', -32602))).toBe(true);
-        expect(isCodexAppServerExperimentalApiUnavailableError(makeError('unknown experimental method', -32601))).toBe(true);
-        expect(isCodexAppServerExperimentalApiUnavailableError(makeError('Invalid params: missing field'))).toBe(false);
     });
 
     it('detects invalid-request errors for a specific app-server method only', () => {

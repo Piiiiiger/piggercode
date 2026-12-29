@@ -1,10 +1,4 @@
-/**
- * Opt-in daemon reattach integration tests.
- *
- * These tests spawn real processes and rely on `ps-list` classification.
- *
- * Enable with: `PIGGERCODE_CLI_DAEMON_REATTACH_INTEGRATION=1`
- */
+/** Real processes, found the way the daemon finds them (`ps-list`). */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Metadata } from '@/api/types';
@@ -14,13 +8,10 @@ import { waitForPidInspection } from '@/testkit/process/pidInspection';
 import type { TrackedSession } from './types';
 import { spawnTestProcess } from '@/testkit/process/spawn';
 import { projectPath } from '@/projectPath';
-import {
-  shouldRunDaemonReattachIntegration,
-  spawnHappyLookingProcess,
-} from './testkit/realIntegration.testkit';
+import { spawnHappyLookingProcess } from './testkit/happyLookingProcess.testkit';
 
-describe.skipIf(!shouldRunDaemonReattachIntegration())(
-  'reattach (real) integration tests (opt-in)',
+describe.skipIf(process.platform === 'win32')(
+  'reattach with real processes',
   { timeout: 20_000 },
   () => {
     let envScope: ReturnType<typeof createEnvKeyScope>;

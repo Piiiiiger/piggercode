@@ -157,6 +157,11 @@ describe('buildCliDist', () => {
       mkdirSync(join(packageRoot, 'src', 'runtime', 'assets'), { recursive: true });
       mkdirSync(join(packageRoot, 'scripts'), { recursive: true });
       cpSync(join(cliDir, 'src', 'projectPath.ts'), join(packageRoot, 'src', 'projectPath.ts'));
+      mkdirSync(join(packageRoot, 'src', 'utils', 'path'), { recursive: true });
+      cpSync(
+        join(cliDir, 'src', 'utils', 'path', 'pathBeforeNearestFolder.ts'),
+        join(packageRoot, 'src', 'utils', 'path', 'pathBeforeNearestFolder.ts'),
+      );
       cpSync(
         join(cliDir, 'src', 'runtime', 'assets', 'resolveCliRuntimeAssetPath.ts'),
         join(packageRoot, 'src', 'runtime', 'assets', 'resolveCliRuntimeAssetPath.ts'),

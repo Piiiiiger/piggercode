@@ -70,7 +70,6 @@ describe('ensureAgentInstallablesBackground', () => {
                 machineId: 'm1',
                 serverId: 's1',
                 settings,
-                resumeSessionId: '',
             },
             {
                 prefetchMachineCapabilities,
@@ -117,7 +116,6 @@ describe('ensureAgentInstallablesBackground', () => {
                 machineId: 'm1',
                 serverId: 's1',
                 settings,
-                resumeSessionId: '',
             },
             {
                 prefetchMachineCapabilities,
@@ -147,7 +145,7 @@ describe('ensureAgentInstallablesBackground', () => {
         }));
 
         await ensureAgentInstallablesBackground(
-            { agentId: 'codex', machineId: 'm_install', serverId: 's_install', settings, resumeSessionId: '' },
+            { agentId: 'codex', machineId: 'm_install', serverId: 's_install', settings },
             { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
         );
 
@@ -173,12 +171,12 @@ describe('ensureAgentInstallablesBackground', () => {
             }));
 
             await ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_cooldown', serverId: 's_cooldown', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_cooldown', serverId: 's_cooldown', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
             await ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_cooldown', serverId: 's_cooldown', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_cooldown', serverId: 's_cooldown', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
@@ -225,11 +223,11 @@ describe('ensureAgentInstallablesBackground', () => {
         }));
 
         await ensureAgentInstallablesBackground(
-            { agentId: 'codex', machineId: 'm_retry', serverId: 's_retry', settings, resumeSessionId: '' },
+            { agentId: 'codex', machineId: 'm_retry', serverId: 's_retry', settings },
             { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
         );
         await ensureAgentInstallablesBackground(
-            { agentId: 'codex', machineId: 'm_retry', serverId: 's_retry', settings, resumeSessionId: '' },
+            { agentId: 'codex', machineId: 'm_retry', serverId: 's_retry', settings },
             { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
         );
 
@@ -253,11 +251,11 @@ describe('ensureAgentInstallablesBackground', () => {
         }));
 
         await ensureAgentInstallablesBackground(
-            { agentId: 'codex', machineId: 'm_nonok', serverId: 's_nonok', settings, resumeSessionId: '' },
+            { agentId: 'codex', machineId: 'm_nonok', serverId: 's_nonok', settings },
             { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
         );
         await ensureAgentInstallablesBackground(
-            { agentId: 'codex', machineId: 'm_nonok', serverId: 's_nonok', settings, resumeSessionId: '' },
+            { agentId: 'codex', machineId: 'm_nonok', serverId: 's_nonok', settings },
             { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
         );
 
@@ -281,14 +279,14 @@ describe('ensureAgentInstallablesBackground', () => {
             }));
 
             await ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_ok_retry', serverId: 's_ok_retry', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_ok_retry', serverId: 's_ok_retry', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
             setNowMs(Date.parse('2026-01-01T01:00:00.000Z'));
 
             await ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_ok_retry', serverId: 's_ok_retry', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_ok_retry', serverId: 's_ok_retry', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
@@ -318,7 +316,7 @@ describe('ensureAgentInstallablesBackground', () => {
             }));
 
             const firstCall = ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_stale', serverId: 's_stale', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_stale', serverId: 's_stale', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
@@ -328,7 +326,7 @@ describe('ensureAgentInstallablesBackground', () => {
             setNowMs(Date.parse('2026-01-01T00:06:00.000Z'));
 
             await ensureAgentInstallablesBackground(
-                { agentId: 'codex', machineId: 'm_stale', serverId: 's_stale', settings, resumeSessionId: '' },
+                { agentId: 'codex', machineId: 'm_stale', serverId: 's_stale', settings },
                 { prefetchMachineCapabilities, getMachineCapabilitiesSnapshot, machineCapabilitiesInvoke },
             );
 
@@ -351,7 +349,7 @@ describe('ensureAgentInstallablesBackground', () => {
         const run = async (results: MachineCapabilitiesSnapshot['response']['results']) => {
             const prefetchMachineCapabilities = vi.fn(async (_params: { request: CapabilitiesDetectRequest }) => {});
             await ensureAgentInstallablesBackground(
-                { agentId: 'claude', machineId: 'm1', serverId: 's1', settings, resumeSessionId: '' },
+                { agentId: 'claude', machineId: 'm1', serverId: 's1', settings },
                 {
                     prefetchMachineCapabilities,
                     getMachineCapabilitiesSnapshot: () => ({ response: { protocolVersion: 1 as const, results } }),

@@ -8,7 +8,6 @@ import {
     SessionWorkStateV1Schema,
 } from './sessionWorkStateV1.js';
 import {
-    buildDeterministicSessionWorkStateItemId,
     buildVendorSessionWorkStateItemId,
 } from './sessionWorkStateItemIds.js';
 
@@ -155,22 +154,8 @@ describe('SessionWorkStateV1', () => {
         expect(() => SessionWorkStateGoalCapabilitiesV1Schema.parse({ canEdit: 'yes' })).toThrow();
     });
 
-    it('builds stable vendor and deterministic fallback item ids', () => {
+    it('builds stable vendor item ids', () => {
         expect(buildVendorSessionWorkStateItemId('goal', 'thread-1')).toBe('goal:thread-1');
-
-        const first = buildDeterministicSessionWorkStateItemId({
-            kind: 'todo',
-            sourceFamily: 'codex.todo',
-            stableParts: ['Write tests', '0'],
-        });
-        const second = buildDeterministicSessionWorkStateItemId({
-            kind: 'todo',
-            sourceFamily: 'codex.todo',
-            stableParts: ['Write tests', '0'],
-        });
-
-        expect(first).toBe(second);
-        expect(first).toMatch(/^todo:derived:/);
     });
 
     it('reads displayable known items while ignoring preserved future items', () => {

@@ -274,14 +274,14 @@ describe('SetupSurface ways out of a blocked state (U4/R17)', () => {
         const screen = await renderScreen(
             <SetupSurface
                 run={outdated}
-                facts={facts({ cliUpdateFailure: 'machine.thisComputer.cliUpdateRestartNotConverged' })}
+                facts={facts({ cliUpdateFailure: 'The service did not start again.' })}
 
                 onRetry={() => {}}
                 onUpdateCli={() => {}}
             />,
         );
 
-        expect(textOf(screen.findByTestId('setup-surface:status'))).toBe('machine.thisComputer.cliUpdateRestartNotConverged');
+        expect(textOf(screen.findByTestId('setup-surface:status'))).toBe('The service did not start again.');
         expect(screen.findByTestId('setup-surface:update-cli')).not.toBeNull();
         expect(screen.findByTestId('setup-surface:retry')).toBeNull();
     });

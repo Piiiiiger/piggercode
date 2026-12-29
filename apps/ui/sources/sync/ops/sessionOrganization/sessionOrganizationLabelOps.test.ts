@@ -26,7 +26,7 @@ describe('session organization label ops', () => {
         apiMocks.fetchAccountEncryptionMode.mockResolvedValue({ mode: 'plain', updatedAt: 0 });
         apiMocks.upsertSessionOrganizationLabel.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('upserts and deletes workspace labels through the ops barrel', async () => {

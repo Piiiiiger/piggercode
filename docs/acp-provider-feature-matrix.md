@@ -12,8 +12,7 @@ The owners below hold the ACP facts, so this page does not repeat them per agent
 | --- | --- |
 | Agent IDs, resume declarations, tool delivery and support | `packages/agents/src/manifest.ts` |
 | Built-in ACP commands, static capability policy, MCP descriptor handling, and transport profiles (no agent has an entry now) | `packages/agents/src/acp.ts` |
-| Auth status commands and background-check policy | `packages/agents/src/auth.ts` |
-| Login launch actions | `packages/agents/src/localCli.ts` |
+| Sign-in of a computer's own CLI, answered for released apps | `apps/cli/src/backends/<agent>/cli/auth/` |
 | Binary resolution and install policy | `packages/agents/src/providers/providerCliRuntime.ts` |
 | Negotiated ACP runtime capabilities | `apps/cli/src/agent/acp/AcpBackend.ts` |
 | Execution-run availability | `apps/cli/src/agent/executionRuns/registry/executionRunBackendRegistry.ts` |

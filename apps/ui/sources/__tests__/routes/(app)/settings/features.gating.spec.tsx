@@ -94,7 +94,6 @@ describe('FeaturesSettingsScreen gating', () => {
             if (key === 'showEnvironmentBadge') return createNoopMutable(false);
             if (key === 'useEnhancedSessionWizard') return createNoopMutable(false);
             if (key === 'useMachinePickerSearch') return createNoopMutable(false);
-            if (key === 'usePathPickerSearch') return createNoopMutable(false);
             return createNoopMutable(null);
         });
 
@@ -106,10 +105,10 @@ describe('FeaturesSettingsScreen gating', () => {
     });
 
     it('hides build-policy denied feature toggles from the list', async () => {
-        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'execution.runs,social.friends,scm.writeOperations';
+        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'memory.search,social.friends,scm.writeOperations';
         vi.resetModules();
         const { getFeatureBuildPolicyDecision } = await import('@/sync/domains/features/featureBuildPolicy');
-        expect(getFeatureBuildPolicyDecision('execution.runs')).toBe('deny');
+        expect(getFeatureBuildPolicyDecision('memory.search')).toBe('deny');
 
         const { default: FeaturesSettingsScreen } = await import('@/app/(app)/settings/features');
 
@@ -121,7 +120,7 @@ describe('FeaturesSettingsScreen gating', () => {
         expect(allTitles).not.toContain('settingsFeatures.hideInactiveSessions');
         expect(allTitles).not.toContain('settingsFeatures.sessionListActiveGrouping');
         expect(allTitles).not.toContain('settingsFeatures.sessionListInactiveGrouping');
-        expect(titles).not.toContain('settingsFeatures.expExecutionRuns');
+        expect(titles).not.toContain('settingsFeatures.expMemorySearch');
         expect(titles).not.toContain('settingsFeatures.expFriends');
         expect(titles).not.toContain('settingsFeatures.expScmOperations');
     });
@@ -178,8 +177,16 @@ describe('FeaturesSettingsScreen gating', () => {
         const { default: FeaturesSettingsScreen } = await import('@/app/(app)/settings/features');
 
         const screen = await renderSettingsView(React.createElement(FeaturesSettingsScreen));
-        const voiceAgentItem = screen.findRowByTitle('settingsFeatures.expVoiceAgent');
-        expect(voiceAgentItem).toBeTruthy();
+        expect(screen.findRowByTitle('settingsFeatures.expMemorySearch')).toBeTruthy();
+    });
+
+    it('offers no switch for features the app no longer has', async () => {
+        const { default: FeaturesSettingsScreen } = await import('@/app/(app)/settings/features');
+
+        const titles = listTitles(await renderSettingsView(React.createElement(FeaturesSettingsScreen)));
+
+        expect(titles).toContain('settingsFeatures.expMemorySearch');
+        expect(titles.filter((title) => /voice|automations|executionRuns|zen|channelBridges|attachments|pathPicker/i.test(title))).toEqual([]);
     });
 
     it('turning off connectedServices also disables connectedServices.quotas', async () => {
@@ -197,7 +204,6 @@ describe('FeaturesSettingsScreen gating', () => {
             if (key === 'showEnvironmentBadge') return createNoopMutable(false);
             if (key === 'useEnhancedSessionWizard') return createNoopMutable(false);
             if (key === 'useMachinePickerSearch') return createNoopMutable(false);
-            if (key === 'usePathPickerSearch') return createNoopMutable(false);
             return createNoopMutable(null);
         });
 
@@ -232,7 +238,6 @@ describe('FeaturesSettingsScreen gating', () => {
             if (key === 'showEnvironmentBadge') return createNoopMutable(false);
             if (key === 'useEnhancedSessionWizard') return createNoopMutable(false);
             if (key === 'useMachinePickerSearch') return createNoopMutable(false);
-            if (key === 'usePathPickerSearch') return createNoopMutable(false);
             return createNoopMutable(null);
         });
 
@@ -259,7 +264,6 @@ describe('FeaturesSettingsScreen gating', () => {
             if (key === 'showEnvironmentBadge') return createNoopMutable(false);
             if (key === 'useEnhancedSessionWizard') return createNoopMutable(false);
             if (key === 'useMachinePickerSearch') return createNoopMutable(false);
-            if (key === 'usePathPickerSearch') return createNoopMutable(false);
             return createNoopMutable(null);
         });
 

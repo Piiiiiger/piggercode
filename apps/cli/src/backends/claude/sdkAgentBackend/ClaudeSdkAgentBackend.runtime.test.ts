@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 
 function noToolsPermissionHandler() {
-  return createExecutionRunPermissionHandler({ backendId: 'claude', permissionMode: 'no_tools' });
+  return createExecutionRunPermissionHandler({ permissionMode: 'no_tools' });
 }
 
 function createDeferred<T>() {

@@ -14,10 +14,9 @@ import {
 } from '@/components/settings/appearance/themePreferenceTransition';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
 import { fireAndForget } from '@/utils/system/fireAndForget';
-import { addBreadcrumbIfEnabled } from '@/utils/system/sentry';
 import { findActiveThemeProfileForMode } from './themeProfilePersistence';
 import { resolveThemeProfile } from './resolveThemeProfile';
-import type { ThemeProfileSelectionByMode, ThemeProfilesLocalStateV1 } from './themeProfileTypes';
+import type { ThemeProfilesLocalStateV1 } from './themeProfileTypes';
 
 type AppThemeName = 'light' | 'dark';
 
@@ -38,17 +37,6 @@ type ApplyThemeRuntimeSelectionInput = Readonly<{
     unistylesRuntime?: ThemeRuntimeUnistylesAdapter;
     setSystemBackgroundColor?: (color: string) => Promise<unknown> | void;
     resolveThemes?: (themeProfiles: ThemeProfilesLocalStateV1) => ThemeRuntimeThemes;
-    recordBreadcrumb?: (breadcrumb: ThemeRuntimeBreadcrumb) => void;
-}>;
-
-type ThemeRuntimeBreadcrumb = Readonly<{
-    phase: 'resolved' | 'update-all-themes' | 'update-visual-theme' | 'set-adaptive-themes' | 'set-theme' | 'root-background';
-    themePreference: ThemePreference;
-    platform: string;
-    activeProfileIds: ThemeProfileSelectionByMode;
-    systemTheme: AppThemeName | null;
-    visualTheme?: AppThemeName;
-    themeName?: AppThemeName;
 }>;
 
 type ResolveThemeRuntimeStartupThemesInput = Readonly<{
@@ -177,29 +165,6 @@ const resolveRuntimePlatform = (input: ApplyThemeRuntimeSelectionInput): string 
 
 const isNativeRuntimePlatform = (platform: string): boolean => platform !== 'web';
 
-const recordThemeRuntimeBreadcrumb = (
-    input: ApplyThemeRuntimeSelectionInput,
-    breadcrumb: Omit<ThemeRuntimeBreadcrumb, 'themePreference' | 'platform' | 'activeProfileIds' | 'systemTheme'> & Readonly<{
-        platform: string;
-        systemTheme: AppThemeName | null;
-    }>,
-): void => {
-    const data: ThemeRuntimeBreadcrumb = {
-        ...breadcrumb,
-        themePreference: input.themePreference,
-        activeProfileIds: input.themeProfiles.activeProfileIds,
-    };
-    const record = input.recordBreadcrumb ?? ((nextBreadcrumb: ThemeRuntimeBreadcrumb) => {
-        addBreadcrumbIfEnabled({
-            category: 'theme.runtime',
-            level: 'info',
-            data: nextBreadcrumb,
-        });
-    });
-
-    record(data);
-};
-
 const applyThemesToUnistyles = (
     themes: ThemeRuntimeThemes,
     input: ApplyThemeRuntimeSelectionInput,
@@ -209,35 +174,17 @@ const applyThemesToUnistyles = (
     const systemTheme = input.systemTheme ?? getSystemTheme();
     const visualTheme = resolveThemeRuntimeVisualTheme(input.themePreference, systemTheme);
 
-    recordThemeRuntimeBreadcrumb(input, { phase: 'resolved', platform, systemTheme, visualTheme });
-
     if (isNativeRuntimePlatform(platform) && input.themePreference !== 'adaptive') {
-        recordThemeRuntimeBreadcrumb(input, {
-            phase: 'update-visual-theme',
-            platform,
-            systemTheme,
-            visualTheme,
-            themeName: visualTheme,
-        });
         runtime.updateTheme(visualTheme, () => themes[visualTheme]);
     } else {
-        recordThemeRuntimeBreadcrumb(input, { phase: 'update-all-themes', platform, systemTheme, visualTheme });
         runtime.updateTheme('light', () => themes.light);
         runtime.updateTheme('dark', () => themes.dark);
     }
 
     if (input.themePreference === 'adaptive') {
-        recordThemeRuntimeBreadcrumb(input, { phase: 'set-adaptive-themes', platform, systemTheme, visualTheme });
         runtime.setAdaptiveThemes(true);
     } else {
         runtime.setAdaptiveThemes(false);
-        recordThemeRuntimeBreadcrumb(input, {
-            phase: 'set-theme',
-            platform,
-            systemTheme,
-            visualTheme,
-            themeName: input.themePreference,
-        });
         runtime.setTheme(input.themePreference);
     }
 
@@ -246,7 +193,6 @@ const applyThemesToUnistyles = (
         themePreference: input.themePreference,
         systemTheme,
     });
-    recordThemeRuntimeBreadcrumb(input, { phase: 'root-background', platform, systemTheme, visualTheme });
     runtime.setRootViewBackgroundColor(background);
     const setSystemBackgroundColor = input.setSystemBackgroundColor ?? SystemUI.setBackgroundColorAsync;
     fireAndForget(Promise.resolve(setSystemBackgroundColor(background)), { tag: 'themeProfileRuntime.setSystemBackgroundColor' });

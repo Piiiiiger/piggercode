@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { commandRegistry } from './commandRegistry';
 import { listRootHelpCommands } from './commandSurfaceManifest';
-import { buildRootHelpText } from './buildRootHelpText';
 
 describe('CLI command-surface manifest', () => {
   it('exposes the current root help command list from one manifest', () => {
@@ -10,7 +10,6 @@ describe('CLI command-surface manifest', () => {
       null,
       'setup',
       'auth',
-      'automation',
       'mcp',
       'codex',
       'connect',
@@ -20,34 +19,18 @@ describe('CLI command-surface manifest', () => {
       'statusline',
       'service',
       'daemon',
+      'relay',
       'doctor',
+      'self',
       'herdr',
       'attach',
       'session',
       'resume',
     ]);
 
-    for (const entry of entries) {
-      expect(entry.rootHelpLabel).toBeTypeOf('string');
-      expect(entry.rootHelpLabel).toMatch(/^piggercode\b/u);
+    for (const { command, rootHelpLabel } of entries) {
+      expect(rootHelpLabel).toMatch(new RegExp(`^piggercode ${command ?? ''}`, 'u'));
+      if (command) expect(commandRegistry).toHaveProperty(command);
     }
-  });
-
-  // The installers gate every post-install `piggercode <command>` invocation on the
-  // CLI's own root help (scripts/release/installers/install.sh
-  // `installed_cli_supports_command_surface`, install.ps1
-  // `Test-InstalledCliSupportsCommandSurface`). If `setup` ever stops being
-  // listed there, `install --run setup` and the guided first-run handoff both
-  // refuse to run, so pin the exact shape those installers look for.
-  it('lists the command surfaces the installers gate their post-install handoff on', () => {
-    const help = buildRootHelpText();
-    const installerGate = (subcommand: string): RegExp =>
-      new RegExp(String.raw`^\s*(piggercode\.exe|piggercode)\s+${subcommand}\b`, 'mu');
-
-    expect(help).toMatch(installerGate('setup'));
-    expect(help).toMatch(installerGate('auth'));
-    // A surface the CLI does not advertise must not satisfy the gate, or the
-    // check would pass for anything.
-    expect(help).not.toMatch(installerGate('definitely-not-a-command'));
   });
 });

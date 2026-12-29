@@ -10,10 +10,7 @@ import {
     normalizeExitCode,
     parseTmuxSessionIdentifier,
     formatTmuxSessionIdentifier,
-    validateTmuxSessionIdentifier,
-    buildTmuxSessionIdentifier,
     TmuxSessionIdentifierError,
-    extractSessionAndWindow,
     type TmuxSessionIdentifier,
 } from './index';
 
@@ -171,140 +168,6 @@ describe('formatTmuxSessionIdentifier', () => {
     });
 });
 
-describe('validateTmuxSessionIdentifier', () => {
-    it('should return valid:true for valid session-only identifier', () => {
-        const result = validateTmuxSessionIdentifier('my-session');
-        expect(result).toEqual({ valid: true });
-    });
-
-    it('should return valid:true for valid session:window identifier', () => {
-        const result = validateTmuxSessionIdentifier('my-session:window-1');
-        expect(result).toEqual({ valid: true });
-    });
-
-    it('should return valid:true for valid session:window.pane identifier', () => {
-        const result = validateTmuxSessionIdentifier('my-session:window-1.2');
-        expect(result).toEqual({ valid: true });
-    });
-
-    it('should return valid:false for empty string', () => {
-        const result = validateTmuxSessionIdentifier('');
-        expect(result.valid).toBe(false);
-        expect(result.error).toBeDefined();
-    });
-
-    it('should return valid:false for invalid session characters', () => {
-        const result = validateTmuxSessionIdentifier('invalid@session');
-        expect(result.valid).toBe(false);
-        expect(result.error).toContain('Only alphanumeric characters');
-    });
-
-    it('should return valid:false for invalid window characters', () => {
-        const result = validateTmuxSessionIdentifier('session:invalid@window');
-        expect(result.valid).toBe(false);
-        expect(result.error).toContain('Only alphanumeric characters');
-    });
-
-    it('should return valid:false for invalid pane identifier', () => {
-        const result = validateTmuxSessionIdentifier('session:window.abc');
-        expect(result.valid).toBe(false);
-        expect(result.error).toContain('Only numeric values are allowed');
-    });
-
-    it('should handle complex valid identifiers', () => {
-        const result = validateTmuxSessionIdentifier('my.test_session-1:my_test-window-2.3');
-        expect(result).toEqual({ valid: true });
-    });
-
-    it('should not throw exceptions', () => {
-        expect(() => validateTmuxSessionIdentifier('')).not.toThrow();
-        expect(() => validateTmuxSessionIdentifier('invalid@session')).not.toThrow();
-        expect(() => validateTmuxSessionIdentifier(null as unknown as string)).not.toThrow();
-    });
-});
-
-describe('buildTmuxSessionIdentifier', () => {
-    it('should build session-only identifier', () => {
-        const result = buildTmuxSessionIdentifier({ session: 'my-session' });
-        expect(result).toEqual({
-            success: true,
-            identifier: 'my-session'
-        });
-    });
-
-    it('should build session:window identifier', () => {
-        const result = buildTmuxSessionIdentifier({
-            session: 'my-session',
-            window: 'window-1'
-        });
-        expect(result).toEqual({
-            success: true,
-            identifier: 'my-session:window-1'
-        });
-    });
-
-    it('should build session:window.pane identifier', () => {
-        const result = buildTmuxSessionIdentifier({
-            session: 'my-session',
-            window: 'window-1',
-            pane: '2'
-        });
-        expect(result).toEqual({
-            success: true,
-            identifier: 'my-session:window-1.2'
-        });
-    });
-
-    it('should return error for empty session name', () => {
-        const result = buildTmuxSessionIdentifier({ session: '' });
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('Invalid session name');
-    });
-
-    it('should return error for invalid session characters', () => {
-        const result = buildTmuxSessionIdentifier({ session: 'invalid@session' });
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('Invalid session name');
-    });
-
-    it('should return error for invalid window characters', () => {
-        const result = buildTmuxSessionIdentifier({
-            session: 'session',
-            window: 'invalid@window'
-        });
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('Invalid window name');
-    });
-
-    it('should return error for invalid pane identifier', () => {
-        const result = buildTmuxSessionIdentifier({
-            session: 'session',
-            window: 'window',
-            pane: 'abc'
-        });
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('Invalid pane identifier');
-    });
-
-    it('should handle complex valid inputs', () => {
-        const result = buildTmuxSessionIdentifier({
-            session: 'my.test_session-1',
-            window: 'my_test-window-2',
-            pane: '3'
-        });
-        expect(result).toEqual({
-            success: true,
-            identifier: 'my.test_session-1:my_test-window-2.3'
-        });
-    });
-
-    it('should not throw exceptions for invalid inputs', () => {
-        expect(() => buildTmuxSessionIdentifier({ session: '' })).not.toThrow();
-        expect(() => buildTmuxSessionIdentifier({ session: 'invalid@session' })).not.toThrow();
-        expect(() => buildTmuxSessionIdentifier({ session: null as unknown as string })).not.toThrow();
-    });
-});
-
 describe('Round-trip consistency', () => {
     it('should parse and format consistently for session-only', () => {
         const original = 'my-session';
@@ -327,22 +190,4 @@ describe('Round-trip consistency', () => {
         expect(formatted).toBe(original);
     });
 
-    it('should build and parse consistently', () => {
-        const params = {
-            session: 'my-session',
-            window: 'window-1',
-            pane: '2'
-        };
-        const built = buildTmuxSessionIdentifier(params);
-        expect(built.success).toBe(true);
-        const parsed = parseTmuxSessionIdentifier(built.identifier!);
-        expect(parsed).toEqual(params);
-    });
-});
-
-describe('extractSessionAndWindow', () => {
-    it('extracts session and window names containing spaces', () => {
-        const parsed = extractSessionAndWindow('my session:my window.2');
-        expect(parsed).toEqual({ session: 'my session', window: 'my window' });
-    });
 });

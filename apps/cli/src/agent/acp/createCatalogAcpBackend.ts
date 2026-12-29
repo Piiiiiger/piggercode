@@ -1,4 +1,3 @@
-import type { AgentBackend } from '@/agent/core';
 import { requireCatalogEntry, type CatalogAgentId } from '@/backends/catalog';
 import type { CatalogAcpBackendCreateResult, CatalogAcpBackendFactory } from '@/backends/types';
 

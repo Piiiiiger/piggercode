@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { toTestIdSafeValue } from './testIdSafeValue';
 import { gotoDomContentLoadedWithPathFallback } from './pageNavigation';
+import { sessionTerminal } from './sessionTerminal';
 
 export { collectBrowserDiagnostics } from './browserDiagnostics';
 
@@ -30,6 +31,8 @@ export async function saveOpenFileDetails(page: Page): Promise<void> {
   await expect(saveButton).toBeVisible({ timeout: 60_000 });
   await expect(saveButton).not.toHaveAttribute('aria-disabled', 'true', { timeout: 60_000 });
   await saveButton.click();
+  // Saving closes the editor, a moment after the file has the new content.
+  await expect(firstVisibleDetailsByTestId(page, 'file-details-edit')).toBeVisible({ timeout: 60_000 });
 }
 
 export async function visibleBoundingBox(locator: Locator, label: string): Promise<Readonly<{
@@ -191,7 +194,7 @@ export async function openFileInDetailsPane(params: Readonly<{
       return false;
     }
   })();
-  const appReady = onCurrentSession && await params.page.getByTestId('session-composer-input').count().catch(() => 0) > 0;
+  const appReady = onCurrentSession && await sessionTerminal(params.page).count().catch(() => 0) > 0;
   if (!appReady) {
     await gotoDomContentLoadedWithPathFallback(
       params.page,
@@ -200,7 +203,7 @@ export async function openFileInDetailsPane(params: Readonly<{
       180_000,
     );
   }
-  await expect(params.page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+  await expect(sessionTerminal(params.page)).toHaveCount(1, { timeout: 120_000 });
   await expect(rightPaneLocator(params.page)).toHaveCount(1, { timeout: 120_000 });
 
   const filesSurface = rightPaneLocator(params.page).getByTestId('session-rightpanel-surface-files');

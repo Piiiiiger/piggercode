@@ -1,10 +1,8 @@
-import type { AgentBackend, McpServerConfig } from '@/agent/core/AgentBackend';
+import type { AgentBackend } from '@/agent/core/AgentBackend';
 import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
-import type { AgentPromptPayload } from '@/agent/core/AgentPromptPayload';
 import type { AgentId } from '@piggercode/agents';
 import type { AcpConfigOptionOverridesV1, BackendTargetRefV1 } from '@piggercode/protocol';
 
-import { sendAgentPromptPayload, sendAgentSteerPromptPayload } from '@/agent/core/AgentPromptPayload';
 import {
   createExecutionRunPermissionHandler,
   isSharedFolderReadOnlyExecutionRun,
@@ -12,11 +10,8 @@ import {
 import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
 import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { resolveReadOnlyExecutionRunSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
-import { resolveCustomHappierToolsContext } from '@/agent/tools/happierTools/customMcp/resolveCustomHappierToolsContext';
 import { resolveBackendIsolationBundle } from '@/runtime/isolation/resolveBackendIsolationBundle';
-import { readCredentials, readSettings } from '@/persistence';
 import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
-import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import { assertBackendEnabledByAccountSettings } from '@/settings/backendEnabled';
 import { createRunScopedExecutionPermissionHandler } from './runScopedExecutionPermissionHandler';
 
@@ -53,47 +48,6 @@ function resolveExecutionRunAccountSettings(params: Readonly<{
   return normalizeAccountSettings(getActiveAccountSettingsSnapshot()?.settings ?? null);
 }
 
-type ExecutionRunMcpResolutionContext = Readonly<{
-  credentials?: Awaited<ReturnType<typeof readCredentials>> | null;
-  accountSettings?: Readonly<Record<string, unknown>> | null;
-}>;
-
-function createExecutionRunMcpServersResolver(opts: Readonly<{
-  cwd: string;
-  backendTarget?: BackendTargetRefV1;
-  accountSettings?: Readonly<Record<string, unknown>> | null;
-  onMaterialized: (cleanup: () => void) => void;
-}>): (context?: ExecutionRunMcpResolutionContext) => Promise<Record<string, McpServerConfig>> {
-  let resolution: Promise<Record<string, McpServerConfig>> | null = null;
-  return (context = {}) => {
-    if (!resolution) {
-      resolution = (async () => {
-        const credentials = context.credentials ?? await readCredentials();
-        if (!credentials) return {};
-        const accountSettings = context.accountSettings
-          ?? opts.accountSettings
-          ?? normalizeAccountSettings((await bootstrapAccountSettingsContext({
-            credentials,
-            ...(opts.backendTarget ? { backendTarget: opts.backendTarget } : {}),
-            mode: 'fast',
-          })).settings);
-        if (!accountSettings) return {};
-        const machineId = normalizeNonEmptyString((await readSettings()).machineId);
-        if (!machineId) return {};
-        const materialized = await resolveCustomHappierToolsContext({
-          credentials,
-          accountSettings,
-          machineId,
-          directory: opts.cwd,
-        });
-        opts.onMaterialized(materialized.cleanup);
-        return materialized.mcpServers;
-      })();
-    }
-    return resolution;
-  };
-}
-
 export function createExecutionRunBackend(opts: Readonly<{
   cwd: string;
   runId?: string;
@@ -125,27 +79,12 @@ export function createExecutionRunBackend(opts: Readonly<{
   interactivePermissionHandler?: AcpPermissionHandler;
 }>): AgentBackend {
   const connectedServicesCleanup = opts.connectedServicesCleanup ?? null;
-  const mcpMaterialCleanups: Array<() => void> = [];
-  let mcpMaterialDisposed = false;
-  const cleanupMcpMaterial = () => {
-    mcpMaterialDisposed = true;
-    for (const cleanup of mcpMaterialCleanups.splice(0)) cleanup();
-  };
   let acquiredIsolationCleanup: (() => void | Promise<void>) | null = null;
   try {
     const backendId = String(opts.backendId ?? '').trim();
     const accountSettings = resolveExecutionRunAccountSettings({
       backendTarget: opts.backendTarget,
       accountSettings: opts.accountSettings,
-    });
-    const resolveMcpServers = createExecutionRunMcpServersResolver({
-      cwd: opts.cwd,
-      ...(opts.backendTarget ? { backendTarget: opts.backendTarget } : {}),
-      accountSettings,
-      onMaterialized: (cleanup) => {
-        if (mcpMaterialDisposed) cleanup();
-        else mcpMaterialCleanups.push(cleanup);
-      },
     });
     if (accountSettings && opts.backendTarget?.kind === 'builtInAgent') {
       assertBackendEnabledByAccountSettings({
@@ -163,7 +102,6 @@ export function createExecutionRunBackend(opts: Readonly<{
       ? createRunScopedExecutionPermissionHandler({ runId, handler: opts.interactivePermissionHandler })
       : null;
     const permissionHandler = createExecutionRunPermissionHandler({
-      backendId,
       permissionMode: opts.permissionMode,
       interactiveHandler: runPermissionScope?.handler,
       ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
@@ -234,10 +172,9 @@ export function createExecutionRunBackend(opts: Readonly<{
       permissionMode: opts.permissionMode,
       ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
       accountSettings,
-      resolveMcpServers,
       permissionHandler,
       start: opts.start ?? null,
-      ...(bundle ? { isolation: { env: bundle.env, settingsPath: bundle.settingsPath } } : {}),
+      ...(bundle ? { isolation: { env: bundle.env, workingDirectory: bundle.workingDirectory } } : {}),
     });
 
     if (sharedFolderReadOnly) {
@@ -246,7 +183,7 @@ export function createExecutionRunBackend(opts: Readonly<{
       backend.sendPrompt = async (sessionId, prompt) => {
         if (!firstPromptInjected) {
           firstPromptInjected = true;
-          const prefix = await resolveReadOnlyExecutionRunSharedFoldersPrompt({ backendId }).catch(() => '');
+          const prefix = await resolveReadOnlyExecutionRunSharedFoldersPrompt().catch(() => '');
           const combinedPrompt = prefix ? `${prefix}\n\n${prompt}` : prompt;
           await originalSendPrompt(sessionId, combinedPrompt);
           return;
@@ -265,16 +202,12 @@ export function createExecutionRunBackend(opts: Readonly<{
             await originalDispose();
           } finally {
             try {
-              cleanupMcpMaterial();
-            } finally {
-              try {
-                if (shouldCleanupBundleOnDispose) {
-                  await bundle?.cleanup?.();
-                }
-              } finally {
-                // Run-end ER-CS release (idempotent, best-effort inside the callback itself).
-                await connectedServicesCleanup?.();
+              if (shouldCleanupBundleOnDispose) {
+                await bundle?.cleanup?.();
               }
+            } finally {
+              // Run-end ER-CS release (idempotent, best-effort inside the callback itself).
+              await connectedServicesCleanup?.();
             }
           }
         })();

@@ -7,10 +7,8 @@ import {
     CreateOrUpdateSessionOrganizationTagResponseSchema,
     DeleteSessionOrganizationLabelResponseSchema,
     DeleteSessionOrganizationFolderResponseSchema,
-    DeleteSessionOrganizationTagResponseSchema,
     ImportLegacySessionOrganizationRequestSchema,
     ImportLegacySessionOrganizationResponseSchema,
-    MoveSessionFolderAssignmentsResponseSchema,
     ReorderSessionOrganizationResponseSchema,
     SESSION_ORGANIZATION_MAX_SCOPED_SNAPSHOT_IDS,
     SESSION_ORGANIZATION_SNAPSHOT_VERSION,
@@ -30,12 +28,8 @@ import {
     type DeleteSessionOrganizationFolderResponse,
     type DeleteSessionOrganizationLabelRequest,
     type DeleteSessionOrganizationLabelResponse,
-    type DeleteSessionOrganizationTagRequest,
-    type DeleteSessionOrganizationTagResponse,
     type ImportLegacySessionOrganizationRequest,
     type ImportLegacySessionOrganizationResponse,
-    type MoveSessionFolderAssignmentsRequest,
-    type MoveSessionFolderAssignmentsResponse,
     type ReorderSessionOrganizationRequest,
     type ReorderSessionOrganizationResponse,
     type SessionFolderAssignmentListResponse,
@@ -337,24 +331,6 @@ export async function setSessionFolderAssignment(params: Readonly<{
     return parseJsonResponse(response, SetSessionFolderAssignmentResponseSchema, 'Failed to set session folder assignment');
 }
 
-export async function moveSessionFolderAssignments(params: Readonly<{
-    credentials: AuthCredentials;
-    serverUrl?: string;
-    request: MoveSessionFolderAssignmentsRequest;
-}>): Promise<MoveSessionFolderAssignmentsResponse> {
-    const response = await fetchSessionOrganizationRoute({
-        credentials: params.credentials,
-        serverUrl: params.serverUrl,
-        path: `${SESSION_ORGANIZATION_ROUTE}/folder-assignments/move`,
-        init: {
-            method: 'POST',
-            headers: authHeaders(params.credentials),
-            body: JSON.stringify(params.request),
-        },
-    });
-    return parseJsonResponse(response, MoveSessionFolderAssignmentsResponseSchema, 'Failed to move session folder assignments');
-}
-
 export async function fetchSessionFolderAssignmentsForSessions(params: Readonly<{
     credentials: AuthCredentials;
     serverUrl?: string;
@@ -404,24 +380,6 @@ export async function upsertSessionOrganizationTag(params: Readonly<{
         },
     });
     return parseJsonResponse(response, CreateOrUpdateSessionOrganizationTagResponseSchema, 'Failed to save session tag');
-}
-
-export async function deleteSessionOrganizationTag(params: Readonly<{
-    credentials: AuthCredentials;
-    serverUrl?: string;
-    request: DeleteSessionOrganizationTagRequest;
-}>): Promise<DeleteSessionOrganizationTagResponse> {
-    const response = await fetchSessionOrganizationRoute({
-        credentials: params.credentials,
-        serverUrl: params.serverUrl,
-        path: `${SESSION_ORGANIZATION_ROUTE}/tags/${encodeURIComponent(params.request.tagId)}`,
-        init: {
-            method: 'DELETE',
-            headers: authHeaders(params.credentials),
-            body: JSON.stringify(params.request),
-        },
-    });
-    return parseJsonResponse(response, DeleteSessionOrganizationTagResponseSchema, 'Failed to delete session tag');
 }
 
 export async function setSessionTagAssignments(params: Readonly<{

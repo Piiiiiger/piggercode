@@ -1,22 +1,13 @@
 import * as React from 'react';
 
+import { Modal } from '@/modal';
+import { t } from '@/text';
+import { failureReasonText } from '@/utils/errors/describeFailure';
 import type { AttachmentFilePickerHandle, AttachmentFilePickerProps, PickedAttachment } from './AttachmentFilePicker.types';
 import { nativePickFiles } from '@/utils/files/nativePickFiles';
-import { nativePickImages } from '@/utils/files/nativePickImages';
-import { captureExceptionIfEnabled } from '@/utils/system/sentry';
 
-type NativePickerKind = 'files' | 'images';
-
-function reportNativePickerError(error: unknown, kind: NativePickerKind, multiple: boolean): void {
-    captureExceptionIfEnabled(error, {
-        tags: {
-            area: 'attachments',
-            picker: kind,
-        },
-        extra: {
-            multiple,
-        },
-    });
+function tellPickerFailure(error: unknown): void {
+    Modal.alert(t('common.error'), failureReasonText(error));
 }
 
 export const AttachmentFilePicker = React.forwardRef<AttachmentFilePickerHandle, AttachmentFilePickerProps>(
@@ -26,31 +17,16 @@ export const AttachmentFilePicker = React.forwardRef<AttachmentFilePickerHandle,
 
         const openFiles = React.useCallback(() => {
             void (async () => {
-                const multiple = props.multiple !== false;
                 try {
                     const picked = await nativePickFiles({ multiple: props.multiple });
                     if (picked.length > 0) onPickedRef.current(picked as PickedAttachment[]);
                 } catch (error) {
-                    reportNativePickerError(error, 'files', multiple);
+                    tellPickerFailure(error);
                 }
             })();
         }, [props.multiple]);
 
-        const openImages = React.useCallback(() => {
-            void (async () => {
-                const multiple = props.multiple !== false;
-                try {
-                    const picked = await nativePickImages({ multiple: props.multiple });
-                    if (picked.length > 0) onPickedRef.current(picked as PickedAttachment[]);
-                } catch (error) {
-                    reportNativePickerError(error, 'images', multiple);
-                }
-            })();
-        }, [props.multiple]);
-
-        const open = openFiles;
-
-        React.useImperativeHandle(ref, () => ({ open, openFiles, openImages }), [open, openFiles, openImages]);
+        React.useImperativeHandle(ref, () => ({ openFiles }), [openFiles]);
 
         return null;
     }

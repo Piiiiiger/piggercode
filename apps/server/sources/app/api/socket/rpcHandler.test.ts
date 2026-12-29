@@ -1,4 +1,4 @@
-import { RPC_ERROR_CODES, RPC_METHODS, SESSION_RPC_METHODS } from "@piggercode/protocol/rpc";
+import { RPC_ERROR_CODES, RPC_METHODS } from "@piggercode/protocol/rpc";
 import { SOCKET_RPC_EVENTS } from "@piggercode/protocol/socketRpc";
 import type { Server, Socket } from "socket.io";
 import { beforeEach, describe, expect, it, vi } from "vitest";

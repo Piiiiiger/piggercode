@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     buildConnectedServiceCredentialRecord,
@@ -14,12 +15,6 @@ import {
     getQuotaSnapshotEntry,
     refreshQuotaSnapshot,
 } from '@/sync/domains/connectedServices/connectedServiceQuotaSnapshotStore';
-
-// These requests go to the active relay. Since 36aff9c6 no relay address is built in, so name one the way a
-// configured native build does (EXPO_PUBLIC_PIGGERCODE_SERVER_URL), before any module reads it.
-vi.hoisted(() => {
-    process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL ??= 'https://relay.example.test';
-});
 
 const credentials = { token: 't', secret: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' };
 const material = { type: 'legacy', secret: new Uint8Array(32) } as const;

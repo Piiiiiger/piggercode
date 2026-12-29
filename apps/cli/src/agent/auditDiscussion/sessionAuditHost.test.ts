@@ -432,7 +432,6 @@ describe('U3: Terminal Host Integration, /mcp/<childEpoch>/<token> Fence, MCP/CL
         modelId: 'gpt-6.2-sol',
         configOptionOverrides: null,
       },
-      accountLogin: false,
       audit: {
         mcpBridgeCommand: process.execPath,
         mcpBridgeArgs: ['/tmp/remoteMcpStdioBridge.mjs'],

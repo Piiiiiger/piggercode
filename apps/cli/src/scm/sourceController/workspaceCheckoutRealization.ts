@@ -104,15 +104,3 @@ export function createScmSourceControllerWorkspaceCheckoutRealizationResult(
         targetPath: input.targetPath,
     };
 }
-
-export function resolveScmSourceControllerWorkspaceCheckoutRealizationResultKind(
-    input: ScmSourceControllerWorkspaceCheckoutRealizationResult,
-): ScmSourceControllerWorkspaceCheckoutKind {
-    return input.kind;
-}
-
-export function resolveScmSourceControllerWorkspaceCheckoutRealizationResultTargetPath(
-    input: ScmSourceControllerWorkspaceCheckoutRealizationResult,
-): string {
-    return input.targetPath;
-}

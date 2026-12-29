@@ -43,21 +43,6 @@ export type SessionDraftCurrentness = Readonly<{
     mutationIds: Readonly<Record<string, string>>;
 }>;
 
-export function areSessionDraftCurrentnessCapturesEqual(
-    left: SessionDraftCurrentness | null,
-    right: SessionDraftCurrentness | null,
-): boolean {
-    if (!left || !right || left.address.kind !== right.address.kind) return left === right;
-    if (left.address.kind === 'session') {
-        if (right.address.kind !== 'session' || left.address.sessionId !== right.address.sessionId) return false;
-    } else if (right.address.kind !== 'newSession' || left.address.draftId !== right.address.draftId) {
-        return false;
-    }
-    const leftEntries = Object.entries(left.mutationIds);
-    return leftEntries.length === Object.keys(right.mutationIds).length
-        && leftEntries.every(([fieldId, mutationId]) => right.mutationIds[fieldId] === mutationId);
-}
-
 export type SessionDraftLaunchCurrentnessCapture = Readonly<{
     userAttemptId: string;
     currentness: SessionDraftCurrentness;
@@ -717,17 +702,6 @@ export class SessionDraftRepository {
         return () => {
             listeners.delete(listener);
             if (listeners.size === 0) this.listeners.delete(key);
-        };
-    }
-
-    subscribeSessionDraftList(scope: SessionDraftRepositoryScope, listener: Listener): () => void {
-        const key = this.scopeKey(scope);
-        const listeners = this.listListeners.get(key) ?? new Set();
-        listeners.add(listener);
-        this.listListeners.set(key, listeners);
-        return () => {
-            listeners.delete(listener);
-            if (listeners.size === 0) this.listListeners.delete(key);
         };
     }
 
@@ -1578,7 +1552,6 @@ export class SessionDraftRepository {
         });
         if (this.storage.flush) await this.flushStorage(scope);
     }
-
 }
 
 export function createSessionDraftRepository(options: RepositoryOptions): SessionDraftRepository {
@@ -1608,13 +1581,10 @@ export function configureSessionDraftRepository(options: Readonly<{
 export const getSessionDraftSnapshot = singleton.getSessionDraftSnapshot.bind(singleton);
 export const readOrdinaryEntryDraftId = singleton.readOrdinaryEntryDraftId.bind(singleton);
 export const setOrdinaryEntryDraftId = singleton.setOrdinaryEntryDraftId.bind(singleton);
-export const clearOrdinaryEntryDraftIdExact = singleton.clearOrdinaryEntryDraftIdExact.bind(singleton);
 export const subscribeSessionDraft = singleton.subscribeSessionDraft.bind(singleton);
-export const subscribeSessionDraftList = singleton.subscribeSessionDraftList.bind(singleton);
 export const writeExistingSessionDraft = singleton.writeExistingSessionDraft.bind(singleton);
 export const writeNewSessionDraft = singleton.writeNewSessionDraft.bind(singleton);
 export const writeSessionDraftLocalSupplement = singleton.writeSessionDraftLocalSupplement.bind(singleton);
-export const captureSessionDraftCurrentness = singleton.captureSessionDraftCurrentness.bind(singleton);
 export const captureSessionDraftLaunchCurrentness = singleton.captureSessionDraftLaunchCurrentness.bind(singleton);
 export const readSessionDraftLaunchCurrentness = singleton.readSessionDraftLaunchCurrentness.bind(singleton);
 export const clearSessionDraftLaunchCurrentness = singleton.clearSessionDraftLaunchCurrentness.bind(singleton);

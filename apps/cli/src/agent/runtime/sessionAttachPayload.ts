@@ -34,5 +34,3 @@ export const SessionAttachPayloadSchema = z.union([
   // v1 (legacy): treat as e2ee.
   LegacyAttachPayloadSchema,
 ]);
-
-export type SessionAttachPayload = z.infer<typeof SessionAttachPayloadSchema>;

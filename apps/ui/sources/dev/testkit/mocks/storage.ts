@@ -7,16 +7,6 @@ import type { Profile } from '@/sync/domains/profiles/profile';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 
 import { mergeModuleMock, type MergeModuleMockOptions } from './_shared';
-import { createSessionMessagesHooksMock } from './sessionMessagesHooks';
-
-// Published from the storage mock because it overrides storage-module hooks; implemented next door
-// so this file stays a flat catalogue of mock factories.
-export {
-    createSessionMessagesHooksMock,
-    type CreateSessionMessagesHooksMockOptions,
-    type SessionMessagesHooksMock,
-    type TestkitSessionMessagesState,
-} from './sessionMessagesHooks';
 
 type StorageModule = typeof import('@/sync/domains/state/storage');
 type StorageStoreModule = typeof import('@/sync/domains/state/storageStore');
@@ -83,8 +73,6 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
     const machineDisplayById = {} as ReturnType<StorageModule['useMachineDisplayById']>;
     const allSessions = [] as ReturnType<StorageModule['useAllSessions']>;
     const allSessionListRenderables = [] as ReturnType<StorageModule['useAllSessionListRenderables']>;
-    const allAttentionSessions = [] as ReturnType<StorageModule['useAllSessionsForAttention']>;
-    const allAttentionSessionListRenderables = [] as ReturnType<StorageModule['useAllSessionListRenderablesForAttention']>;
     const sessionListViewDataByServerId = {} as ReturnType<StorageModule['useSessionListViewDataByServerId']>;
     const sessionOrganizationProjection = {
         schemaVersion: null,
@@ -99,17 +87,9 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         orderEntriesByScopeKey: {},
         labelsByLabelKey: {},
     } satisfies NonNullable<ReturnType<StorageModule['useSessionOrganizationProjection']>>;
-    const sessionReferenceTarget = {
-        deleted: false,
-        metadata: null,
-    } satisfies ReturnType<StorageModule['useSessionReferenceTarget']>;
     const sessionTranscriptIds = [] as string[];
+    const sessionMessages = [] as ReturnType<StorageModule['useSessionMessages']>['messages'];
     const sessionMessagesById = {} as ReturnType<StorageModule['useSessionMessagesById']>;
-    const messagesByRefs = [] as ReturnType<StorageModule['useMessagesByRefs']>;
-    const connectedServiceAccountSwitchEvents = [] as ReturnType<StorageModule['useSessionConnectedServiceAccountSwitchEvents']>;
-    // Session-message hooks come from the shared factory so a caller can express live agent state by
-    // spreading `createSessionMessagesHooksMock({ bySessionId })` into `overrides`.
-    const sessionMessagesHooks = createSessionMessagesHooksMock();
     const socketStatus = {
         status: 'disconnected',
         lastConnectedAt: null,
@@ -141,7 +121,6 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         mergeSessionListRenderables: () => undefined,
         applySessionListRenderablePatches: () => undefined,
         upsertWorkspaceReviewCommentDraft: () => undefined,
-        setWorkspaceReviewCommentDraftIncluded: () => undefined,
         deleteWorkspaceReviewCommentDraft: () => undefined,
         clearWorkspaceReviewCommentDrafts: () => undefined,
     } satisfies Partial<StorageState>);
@@ -156,18 +135,9 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         useSettingMutable,
         useLocalSetting,
         useLocalSettingMutable,
-        useSessionMessages: sessionMessagesHooks.useSessionMessages,
+        useSessionMessages: () => ({ messages: sessionMessages, isLoaded: true }),
         useSessionMessagesById: () => sessionMessagesById,
-        useMessagesByRefs: () => messagesByRefs,
-        useSessionMessagesReducerState: sessionMessagesHooks.useSessionMessagesReducerState,
-        useSessionConnectedServiceAccountSwitchEvents: () => connectedServiceAccountSwitchEvents,
         useSessionTranscriptIds: () => ({ ids: sessionTranscriptIds, isLoaded: true, hasRetainedContent: false } as const),
-        useSessionReadyActivity: () => ({
-            latestReadyEventSeq: null,
-            latestReadyEventAt: null,
-        }),
-        useSessionVisibleReadSeq: () => null,
-        useSessionSubagentSourceMessages: sessionMessagesHooks.useSessionSubagentSourceMessages,
         useSessionMessagesVersion: () => 0,
         useSessionTurnOutputTokens: () => null,
         useSessionsReady: () => true,
@@ -188,8 +158,6 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         useAllSessions: () => allSessions,
         useFriendRequestCount: () => 0,
         useAllSessionListRenderables: () => allSessionListRenderables,
-        useAllSessionsForAttention: () => allAttentionSessions,
-        useAllSessionListRenderablesForAttention: () => allAttentionSessionListRenderables,
         useSessionListViewDataByServerId: () => sessionListViewDataByServerId,
         useSessionOrganizationProjection: () => sessionOrganizationProjection,
         useMachine: () => null,
@@ -204,10 +172,6 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         useOpenApprovalSessionIds: () => [],
         useWorkspaceReviewCommentsDrafts: () => [],
         useProjectForSession: () => null,
-        useSessionForkSupportSource: () => null,
-        useSessionInteractionSource: () => null,
-        useSessionReferenceTarget: () => sessionReferenceTarget,
-        useSessionChatFooterState: () => null,
         useSessionWorkspacePath: () => null,
         useSessionLastMobileSurface: () => null,
         usePersistSessionLastMobileSurface: () => vi.fn(),

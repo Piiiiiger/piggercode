@@ -5,7 +5,6 @@ import { inTx, type Tx } from "@/storage/inTx";
 import { isPrismaErrorCode } from "@/storage/prisma";
 import { log } from "@/utils/logging/log";
 import { readEncryptionFeatureEnv } from "@/app/features/catalog/readFeatureEnv";
-import type { Prisma } from "@prisma/client";
 import {
     isStoredContentKindAllowedForSessionByStoragePolicy,
     isRecoveredHistoryTranscriptObservationProvenance,
@@ -579,103 +578,6 @@ export type ReassertSessionLatestTurnStatusResult =
     }
     | { ok: false; error: "invalid-params" | "forbidden" | "session-not-found" | "internal" };
 
-export async function reassertSessionLatestTurnStatus(params: {
-    actorUserId: string;
-    sessionId: string;
-    latestTurnStatus: unknown;
-    latestTurnStatusObservedAt: unknown;
-}): Promise<ReassertSessionLatestTurnStatusResult> {
-    const actorUserId = typeof params.actorUserId === "string" ? params.actorUserId : "";
-    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
-    const latestTurnStatus = PrimaryTurnStatusV1Schema.safeParse(params.latestTurnStatus);
-    const latestTurnStatusObservedAt = parseStoredObservedAt(params.latestTurnStatusObservedAt);
-    if (!actorUserId || !sessionId || !latestTurnStatus.success || latestTurnStatusObservedAt === null) {
-        return { ok: false, error: "invalid-params" };
-    }
-
-    try {
-        return await inTx(async (tx) => {
-            const access = await ensureSessionEditAccess(tx, { actorUserId, sessionId });
-            if (!access.ok) {
-                return { ok: false, error: access.error };
-            }
-
-            const session = await tx.session.findUnique({
-                where: { id: sessionId },
-                select: {
-                    latestTurnId: true,
-                    latestTurnStatusObservedAt: true,
-                    ...selectSessionActivityBadgeInputs(),
-                },
-            });
-            if (!session) {
-                return { ok: false, error: "session-not-found" };
-            }
-
-            const currentObservedAt = parseStoredObservedAt(session.latestTurnStatusObservedAt);
-            const currentStatus = parseStoredLatestTurnStatus(session.latestTurnStatus);
-            const currentIssue = parseStoredLastRuntimeIssue(session.lastRuntimeIssue);
-            if (
-                currentObservedAt !== null
-                && (
-                    currentObservedAt > latestTurnStatusObservedAt
-                    || (currentObservedAt === latestTurnStatusObservedAt && currentStatus === latestTurnStatus.data)
-                )
-            ) {
-                return {
-                    ok: true,
-                    didApply: false,
-                    latestTurnId: session.latestTurnId ?? null,
-                    latestTurnStatus: currentStatus,
-                    latestTurnStatusObservedAt: currentObservedAt,
-                    lastRuntimeIssue: currentIssue,
-                    participantCursors: [],
-                    badgeAttentionChanged: false,
-                };
-            }
-
-            await tx.session.update({
-                where: { id: sessionId },
-                data: {
-                    latestTurnStatus: latestTurnStatus.data,
-                    latestTurnStatusObservedAt: BigInt(latestTurnStatusObservedAt),
-                    // `latestTurnStatus = 'failed'` is an attention arm, so this statement moves the
-                    // session into or out of attention — and nothing here has to say so:
-                    // `Session.needsAttention` is generated from this very column.
-                    ...buildLegacyThinkingProjectionWriteData({
-                        latestTurnId: session.latestTurnId ?? null,
-                        latestTurnStatus: latestTurnStatus.data,
-                        latestTurnStatusObservedAt,
-                        lastRuntimeIssue: currentIssue,
-                    }),
-                },
-            });
-
-            const participantCursors = await markSessionParticipantsChanged({ tx, sessionId });
-            const badgeAttentionChanged = didSessionActivityBadgeContributionChange(
-                toSessionActivityBadgeInputs(session),
-                {
-                    ...toSessionActivityBadgeInputs(session),
-                    latestTurnStatus: latestTurnStatus.data,
-                    lastRuntimeIssue: currentIssue,
-                },
-            );
-            return {
-                ok: true,
-                didApply: true,
-                latestTurnId: session.latestTurnId ?? null,
-                latestTurnStatus: latestTurnStatus.data,
-                latestTurnStatusObservedAt,
-                lastRuntimeIssue: currentIssue,
-                participantCursors,
-                badgeAttentionChanged,
-            };
-        });
-    } catch {
-        return { ok: false, error: "internal" };
-    }
-}
-
 export async function applySessionTurnMutationInTx(params: Readonly<{
     tx: Tx;
     sessionId: string;
@@ -865,10 +767,6 @@ async function ensureSessionEditAccess(tx: Tx, params: { actorUserId: string; se
     }
 
     return { ok: true, sessionOwnerId: session.accountId, sessionEncryptionMode };
-}
-
-async function ensureSessionEditAccessNoTx(params: { actorUserId: string; sessionId: string }): Promise<EnsureSessionEditAccessResult> {
-    return await ensureSessionEditAccess(db as unknown as Tx, params);
 }
 
 async function ensureSessionOwnerAccess(tx: Tx, params: { actorUserId: string; sessionId: string }): Promise<EnsureSessionEditAccessResult> {
@@ -1894,10 +1792,6 @@ export async function applySessionTurnMutation(params: {
     }
 }
 
-export type UpdateSessionReadCursorResult =
-    | { ok: true; lastViewedSessionSeq: number; participantCursors: ParticipantCursor[]; badgeAttentionChanged: boolean }
-    | { ok: false; error: "invalid-params" | "forbidden" | "session-not-found" | "internal" };
-
 export type ApplySessionReadCursorOperationResult =
     | {
         ok: true;
@@ -1918,38 +1812,6 @@ function isValidSessionReadCursorOperation(operation: SessionReadCursorOperation
         && typeof operation.lastViewedSessionSeq === "number"
         && Number.isFinite(operation.lastViewedSessionSeq)
     );
-}
-
-export async function updateSessionReadCursor(params: {
-    actorUserId: string;
-    sessionId: string;
-    lastViewedSessionSeq: number;
-}): Promise<UpdateSessionReadCursorResult> {
-    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
-    const actorUserId = typeof params.actorUserId === "string" ? params.actorUserId : "";
-    const incomingCursor =
-        typeof params.lastViewedSessionSeq === "number" && Number.isFinite(params.lastViewedSessionSeq)
-            ? Math.max(0, Math.floor(params.lastViewedSessionSeq))
-            : NaN;
-
-    if (!sessionId || !actorUserId || !Number.isFinite(incomingCursor)) {
-        return { ok: false, error: "invalid-params" };
-    }
-
-    const result = await applySessionReadCursorOperation({
-        actorUserId,
-        sessionId,
-        operation: { kind: "advance", lastViewedSessionSeq: incomingCursor },
-    });
-    if (!result.ok) {
-        return result;
-    }
-    return {
-        ok: true,
-        lastViewedSessionSeq: Math.max(result.lastViewedSessionSeq ?? 0, 0),
-        participantCursors: result.participantCursors,
-        badgeAttentionChanged: result.badgeAttentionChanged,
-    };
 }
 
 async function applySessionReadCursorOperationInTx(params: Readonly<{

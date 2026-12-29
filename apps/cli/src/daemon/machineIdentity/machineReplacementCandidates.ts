@@ -1,5 +1,3 @@
-import type { MachineReplacementReason } from '@piggercode/protocol';
-
 import { configuration } from '@/configuration';
 import { readSettings, updateSettings, type MachineReplacementCandidate, type Settings } from '@/persistence';
 import { sanitizeServerIdForFilesystem } from '@/server/serverId';
@@ -17,23 +15,6 @@ function normalizeAccountId(accountId: string | null | undefined): string {
 
 function normalizeMachineId(machineId: string | null | undefined): string {
   return typeof machineId === 'string' ? machineId.trim() : '';
-}
-
-function removeMachineReplacementCandidate(
-  settings: Settings,
-  activeServerId: string,
-  accountId: string,
-): Settings {
-  const byServer = { ...(settings.machineReplacementCandidatesByServerIdByAccountId ?? {}) };
-  const byAccount = { ...(byServer[activeServerId] ?? {}) };
-  if (!(accountId in byAccount)) return settings;
-  delete byAccount[accountId];
-  if (Object.keys(byAccount).length) byServer[activeServerId] = byAccount;
-  else delete byServer[activeServerId];
-  return {
-    ...settings,
-    machineReplacementCandidatesByServerIdByAccountId: Object.keys(byServer).length ? byServer : {},
-  };
 }
 
 function removeAcknowledgedMachineReplacementCandidate(
@@ -84,33 +65,6 @@ function findUnambiguousMachineReplacementCandidateForAccount(
   return fallbackCandidates.length === 1 ? fallbackCandidates[0] : null;
 }
 
-export async function recordMachineReplacementCandidateForActiveServer(params: Readonly<{
-  accountId: string | null | undefined;
-  machineId: string | null | undefined;
-  replacementReason: MachineReplacementReason;
-  now?: number;
-}>): Promise<void> {
-  const accountId = normalizeAccountId(params.accountId);
-  const machineId = normalizeMachineId(params.machineId);
-  if (!accountId || !machineId) return;
-
-  await updateSettings((settings) => {
-    const activeServerId = resolveActiveServerId(settings.activeServerId);
-    const byServer = { ...(settings.machineReplacementCandidatesByServerIdByAccountId ?? {}) };
-    const byAccount = { ...(byServer[activeServerId] ?? {}) };
-    byAccount[accountId] = {
-      machineId,
-      replacementReason: params.replacementReason,
-      createdAt: params.now ?? Date.now(),
-    };
-    byServer[activeServerId] = byAccount;
-    return {
-      ...settings,
-      machineReplacementCandidatesByServerIdByAccountId: byServer,
-    };
-  });
-}
-
 export async function readMachineReplacementCandidateForActiveServer(params: Readonly<{
   accountId: string | null | undefined;
 }>): Promise<MachineReplacementCandidate | null> {
@@ -119,17 +73,6 @@ export async function readMachineReplacementCandidateForActiveServer(params: Rea
   const settings = await readSettings();
   const activeServerId = resolveActiveServerId(settings.activeServerId);
   return findUnambiguousMachineReplacementCandidateForAccount(settings, activeServerId, accountId);
-}
-
-export async function clearMachineReplacementCandidateForActiveServer(params: Readonly<{
-  accountId: string | null | undefined;
-}>): Promise<void> {
-  const accountId = normalizeAccountId(params.accountId);
-  if (!accountId) return;
-  await updateSettings((settings) => {
-    const activeServerId = resolveActiveServerId(settings.activeServerId);
-    return removeMachineReplacementCandidate(settings, activeServerId, accountId);
-  });
 }
 
 export async function consumeMachineReplacementCandidateAfterRegistration(params: Readonly<{

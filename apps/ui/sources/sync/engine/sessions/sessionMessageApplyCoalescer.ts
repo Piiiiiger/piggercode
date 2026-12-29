@@ -1,5 +1,4 @@
 import type { NormalizedMessage } from '@/sync/typesRaw';
-import { markStreamingMessagesAppliedForSessionUiTelemetry } from '@/sync/runtime/performance/sessionUiTelemetry';
 import { recordRealtimeFanoutCoalescerActivity } from '@/sync/runtime/performance/realtimeFanoutTelemetry';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
 
@@ -105,11 +104,6 @@ export function createSessionMessageApplyCoalescer(params: Readonly<{
                 () => {
                     params.applyBatch(sessionId, messages);
                     params.onBatchApplied?.(sessionId, messages);
-                    markStreamingMessagesAppliedForSessionUiTelemetry({
-                        sessionId,
-                        messages,
-                        source: 'socketMessage',
-                    });
                 },
             );
             return;
@@ -124,11 +118,6 @@ export function createSessionMessageApplyCoalescer(params: Readonly<{
                 () => {
                     params.applyBatch(sessionId, batch);
                     params.onBatchApplied?.(sessionId, batch);
-                    markStreamingMessagesAppliedForSessionUiTelemetry({
-                        sessionId,
-                        messages: batch,
-                        source: 'socketMessage',
-                    });
                 },
             );
         }
@@ -180,11 +169,6 @@ export function createSessionMessageApplyCoalescer(params: Readonly<{
                 if (currentMessages.length === 0) return;
                 params.applyBatch(sessionId, currentMessages);
                 params.onBatchApplied?.(sessionId, currentMessages);
-                markStreamingMessagesAppliedForSessionUiTelemetry({
-                    sessionId,
-                    messages: currentMessages,
-                    source: 'socketMessage',
-                });
             },
         );
 

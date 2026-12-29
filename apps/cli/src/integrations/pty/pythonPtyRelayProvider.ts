@@ -1,9 +1,9 @@
-import { spawn as spawnChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn as spawnChildProcess, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { accessSync, constants as fsConstants } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 
-import type { Disposable, PtyExitEvent, PtyProcess, PtyProvider, PtySpawnParams } from './ptyProvider';
+import type { PtyProvider, PtySpawnParams } from './ptyProvider';
+import { createRelayPtyProcess } from './relayPtyProcess';
 
 type PythonSpawnProcess = (
   command: string,
@@ -15,10 +15,8 @@ type PythonSpawnProcess = (
   }>,
 ) => ChildProcessWithoutNullStreams;
 
-const relayKillFallbackMs = 2_000;
-
 const PYTHON_PTY_RELAY_SOURCE = String.raw`
-import fcntl, os, pty, select, signal, struct, subprocess, sys, termios
+import base64, fcntl, os, pty, select, signal, struct, subprocess, sys, termios
 
 argv = sys.argv[1:]
 if argv and argv[0] == '--':
@@ -74,6 +72,28 @@ for maybe_sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
 stdin_fd = sys.stdin.fileno()
 stdout_fd = sys.stdout.fileno()
 
+# The program may be busy writing while it is typed to: input waits here instead of holding up its output.
+os.set_blocking(master_fd, False)
+typed = bytearray()
+request_prefix = b'\x1ePIGGERCODE_PTY_'
+requests = b''
+
+def _carry_out(request):
+    kind, _, value = request[len(request_prefix):].partition(b' ')
+    if request.startswith(request_prefix) and kind == b'WRITE':
+        typed.extend(base64.b64decode(value))
+    elif request.startswith(request_prefix) and kind in (b'RESIZE', b'REDRAW'):
+        try:
+            if kind == b'REDRAW':
+                os.killpg(child.pid, signal.SIGWINCH)
+            else:
+                cols, rows = (int(size) for size in value.split())
+                fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
+        except OSError:
+            pass  # the program has just ended, which is reported next
+    else:
+        raise SystemExit('python_pty_relay: unknown request')
+
 def _write_all(fd, data):
     offset = 0
     while offset < len(data):
@@ -96,7 +116,15 @@ while True:
     watched = [master_fd]
     if child.poll() is None:
         watched.append(stdin_fd)
-    readable, _, _ = select.select(watched, [], [], 0.05)
+    readable, writable, _ = select.select(watched, [master_fd] if typed else [], [], 0.05)
+
+    if writable:
+        try:
+            del typed[:os.write(master_fd, typed[:65536])]
+        except BlockingIOError:
+            pass
+        except OSError:
+            typed.clear()
 
     if master_fd in readable:
         try:
@@ -116,7 +144,9 @@ while True:
         if not data:
             _terminate_child()
             break
-        _write_all(master_fd, data)
+        *complete, requests = (requests + data).split(b'\n')
+        for request in complete:
+            _carry_out(request)
 
     if child.poll() is not None and master_fd not in readable:
         try:
@@ -154,14 +184,19 @@ function canExecute(path: string): boolean {
   }
 }
 
-function resolveCommandOnPath(command: string, env: NodeJS.ProcessEnv): string | null {
+function readAppleDeveloperDir(): string | null {
+  const answer = spawnSync('/usr/bin/xcode-select', ['-p'], { encoding: 'utf8' });
+  return answer.status === 0 ? normalizeNonEmptyString(answer.stdout) : null;
+}
+
+function resolveCommandOnPath(command: string, env: NodeJS.ProcessEnv, runs: (path: string) => boolean): string | null {
   const pathValue = normalizeNonEmptyString(env.PATH);
   if (!pathValue) return null;
   for (const segment of pathValue.split(delimiter)) {
     const baseDir = segment.trim();
     if (!baseDir) continue;
     const candidate = join(baseDir, command);
-    if (canExecute(candidate)) {
+    if (runs(candidate)) {
       return candidate;
     }
   }
@@ -193,140 +228,6 @@ function buildPythonRelayEnv(params: Readonly<{
   return env;
 }
 
-function isRelayInputClosed(child: ChildProcessWithoutNullStreams, relayInputClosed: boolean): boolean {
-  const stdin = child.stdin;
-  return relayInputClosed ||
-    stdin.destroyed === true ||
-    stdin.writableEnded === true;
-}
-
-function assertRelayInputWritable(child: ChildProcessWithoutNullStreams, relayInputClosed: boolean): void {
-  if (isRelayInputClosed(child, relayInputClosed)) {
-    throw new Error('terminal_pty_input_closed');
-  }
-}
-
-function childToPtyProcess(child: ChildProcessWithoutNullStreams): PtyProcess {
-  const exitListeners = new Set<(event: PtyExitEvent) => void>();
-  let completedExit: PtyExitEvent | null = null;
-  let relayInputClosed = false;
-  let killFallbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const emitExit = (event: PtyExitEvent) => {
-    if (completedExit) return;
-    completedExit = event;
-    if (killFallbackTimer) {
-      clearTimeout(killFallbackTimer);
-      killFallbackTimer = null;
-    }
-    for (const listener of exitListeners) {
-      listener(event);
-    }
-  };
-
-  const killRelayProcess = (signal?: string) => {
-    if (typeof signal === 'string' && signal.length > 0) {
-      child.kill(signal as NodeJS.Signals);
-      return;
-    }
-    child.kill();
-  };
-
-  const requestRelayTermination = (signal?: string) => {
-    relayInputClosed = true;
-    if (child.stdin.destroyed === true || child.stdin.writableEnded === true) {
-      killRelayProcess(signal);
-      return;
-    }
-    try {
-      child.stdin.end();
-    } catch {
-      killRelayProcess(signal);
-      return;
-    }
-    if (!killFallbackTimer) {
-      killFallbackTimer = setTimeout(() => {
-        if (!completedExit) {
-          child.kill('SIGKILL');
-        }
-      }, relayKillFallbackMs);
-      killFallbackTimer.unref?.();
-    }
-  };
-
-  child.once('error', () => {
-    emitExit({ exitCode: -1 });
-  });
-  child.once('exit', () => {
-    relayInputClosed = true;
-  });
-  child.stdin.on('error', () => {
-    relayInputClosed = true;
-  });
-  child.once('close', (exitCode: number | null, signal: NodeJS.Signals | null) => {
-    const numericSignal = typeof signal === 'string' ? null : signal;
-    emitExit({
-      exitCode: typeof exitCode === 'number' ? exitCode : -1,
-      ...(typeof numericSignal === 'number' ? { signal: numericSignal } : {}),
-    } satisfies PtyExitEvent);
-  });
-
-  return {
-    write: (data) => {
-      assertRelayInputWritable(child, relayInputClosed);
-      child.stdin.write(data);
-    },
-    resize: () => {
-      throw new Error('terminal_resize_unavailable');
-    },
-    kill: requestRelayTermination,
-    onData: (listener) => {
-      const stdoutDecoder = new StringDecoder('utf8');
-      const stderrDecoder = new StringDecoder('utf8');
-      const onStdout = (chunk: string | Buffer) => {
-        const decoded = typeof chunk === 'string' ? chunk : stdoutDecoder.write(chunk);
-        if (decoded) listener(decoded);
-      };
-      const onStderr = (chunk: string | Buffer) => {
-        const decoded = typeof chunk === 'string' ? chunk : stderrDecoder.write(chunk);
-        if (decoded) listener(decoded);
-      };
-      const onStdoutEnd = () => {
-        const decoded = stdoutDecoder.end();
-        if (decoded) listener(decoded);
-      };
-      const onStderrEnd = () => {
-        const decoded = stderrDecoder.end();
-        if (decoded) listener(decoded);
-      };
-      child.stdout.on('data', onStdout);
-      child.stderr.on('data', onStderr);
-      child.stdout.on('end', onStdoutEnd);
-      child.stderr.on('end', onStderrEnd);
-      return {
-        dispose: () => {
-          child.stdout.off('data', onStdout);
-          child.stderr.off('data', onStderr);
-          child.stdout.off('end', onStdoutEnd);
-          child.stderr.off('end', onStderrEnd);
-        },
-      } satisfies Disposable;
-    },
-    onExit: (listener) => {
-      if (completedExit) {
-        listener(completedExit);
-        return { dispose: () => {} } satisfies Disposable;
-      }
-      exitListeners.add(listener);
-      return {
-        dispose: () => {
-          exitListeners.delete(listener);
-        },
-      } satisfies Disposable;
-    },
-  };
-}
-
 export function buildPythonPtyRelaySpawnCommand(params: Readonly<{
   pythonExecutable: string;
   file: string;
@@ -342,6 +243,8 @@ export function resolvePythonPtyRelayExecutable(params?: Readonly<{
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   explicitExecutable?: string | null;
+  appleStandIn?: string;
+  readAppleDeveloperDir?: () => string | null;
 }>): string | null {
   const platform = params?.platform ?? process.platform;
   if (platform === 'win32') return null;
@@ -352,8 +255,17 @@ export function resolvePythonPtyRelayExecutable(params?: Readonly<{
     return explicitExecutable;
   }
 
+  // macOS has a `python3` of its own even without a Python: it stands in for the one in Apple's developer tools and,
+  // while those are missing, only opens a window that offers to install them.
+  const appleStandIn = params?.appleStandIn ?? '/usr/bin/python3';
+  const runs = (path: string): boolean => {
+    if (!canExecute(path)) return false;
+    if (platform !== 'darwin' || path !== appleStandIn) return true;
+    const developerDir = (params?.readAppleDeveloperDir ?? readAppleDeveloperDir)();
+    return developerDir !== null && canExecute(join(developerDir, 'usr', 'bin', 'python3'));
+  };
   const env = params?.env ?? process.env;
-  return resolveCommandOnPath('python3', env) ?? resolveCommandOnPath('python', env);
+  return resolveCommandOnPath('python3', env, runs);
 }
 
 export function createPythonPtyRelayProvider(params?: Readonly<{
@@ -389,7 +301,7 @@ export function createPythonPtyRelayProvider(params?: Readonly<{
         }),
         stdio: 'pipe',
       });
-      return childToPtyProcess(child);
+      return createRelayPtyProcess(child, { redraws: true });
     },
   };
 }

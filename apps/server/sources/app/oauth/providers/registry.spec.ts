@@ -7,7 +7,6 @@ vi.mock("@/app/auth/providers/providerModules", () => ({
                 id: "GitHub",
                 resolveStatus: () => ({ enabled: true, configured: true }),
                 isConfigured: () => true,
-                resolveRedirectUrl: () => "https://server.example.test/v1/oauth/github/callback",
                 resolveScope: () => "openid",
                 resolveAuthorizeUrl: async () => "https://provider.example.test/authorize",
                 exchangeCodeForAccessToken: async () => ({ accessToken: "t" }),

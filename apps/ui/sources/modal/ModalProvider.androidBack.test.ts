@@ -67,7 +67,7 @@ function pressBack(): boolean {
 describe('ModalProvider Android back', () => {
     afterEach(async () => {
         const { Modal } = await import('./ModalManager');
-        Modal.setFunctions(() => 'noop', () => {}, () => {});
+        Modal.registerProvider({ showModal: () => 'noop', hideModal: () => {}, updateCustomModalProps: () => {} });
     });
 
     it('leaves back to navigation and holds no listener while no modal is open', async () => {

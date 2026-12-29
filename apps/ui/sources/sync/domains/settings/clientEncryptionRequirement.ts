@@ -41,14 +41,3 @@ export function isUiSessionEncryptionModeAllowed(params: Readonly<{
 }>): boolean {
     return isSessionEncryptionModeAllowedByClientRequirement(params.requirement, params.mode);
 }
-
-export function assertUiSessionEncryptionModeAllowed(params: Readonly<{
-    mode: SessionEncryptionMode;
-    requirement: ClientEncryptionRequirement;
-}>): void {
-    if (isUiSessionEncryptionModeAllowed(params)) return;
-    throw Object.assign(
-        new Error('This Happier client requires end-to-end encryption and will not write to a plaintext session.'),
-        { code: 'CLIENT_E2EE_REQUIRED' },
-    );
-}

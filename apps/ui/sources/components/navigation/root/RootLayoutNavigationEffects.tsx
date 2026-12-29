@@ -17,13 +17,12 @@ import {
 } from '@/sync/domains/server/url/bootstrapActiveServerFromWebLocation';
 import { buildTerminalConnectWebHref } from '@/utils/path/terminalConnectUrl';
 import { useWebInitialRouteReconcile } from '@/hooks/ui/useWebInitialRouteReconcile';
-import { useHappierVoiceSupport } from '@/hooks/server/useHappierVoiceSupport';
 import { buildScopedSessionRouteHref } from '@/hooks/session/sessionRouteServerScope';
 import { useNotificationResponseRouting } from '@/activity/notifications/runtime/useNotificationResponseRouting';
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { describeFailure } from '@/utils/errors/describeFailure';
-import { storage, useActiveServerAccountScope } from '@/sync/domains/state/storage';
+import { useActiveServerAccountScope } from '@/sync/domains/state/storage';
 
 const bootstrappedWebServerOverride = bootstrapActiveServerFromWebLocation({ scope: 'device' });
 
@@ -87,10 +86,6 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
         auto?: string | string[];
     }>();
     const debugRouterEnabled = process.env.EXPO_PUBLIC_DEBUG === '1';
-    const happierVoiceSupported = useHappierVoiceSupport();
-    const usesHappierVoice = storage((state) =>
-        state.settings.voice.providerId === 'realtime_elevenlabs'
-        && state.settings.voice.adapters.realtime_elevenlabs.billingMode === 'happier');
     const activeServerAccountScope = useActiveServerAccountScope();
     const isTerminalConnectRoute = segments.includes('terminal') && segments.includes('connect');
     const isDesktopPetOverlayWindow = isDesktopPetOverlayWindowContext();
@@ -237,28 +232,6 @@ export function RootLayoutNavigationEffects(): React.ReactElement | null {
 
         pendingTerminalHandledRef.current = false;
     }, [activeServerAccountScope, auth.isAuthenticated, isDesktopPetOverlayWindow, isTerminalConnectRoute]);
-
-    // Server capability gating: if the server doesn't support Happier Voice (misconfigured/disabled),
-    // default the user's voice mode to off (they can still choose BYO ElevenLabs in settings).
-    React.useEffect(() => {
-        if (isDesktopPetOverlayWindow) return;
-        if (!auth.isAuthenticated) return;
-        if (happierVoiceSupported !== false) return;
-        if (!usesHappierVoice) return;
-        let cancelled = false;
-        fireAndForget((async () => {
-            const { applySystemSettings } = await import('@/sync/store/settingsWriters');
-
-            if (cancelled) return;
-            const currentVoice = storage.getState().settings.voice;
-            if (currentVoice.providerId !== 'realtime_elevenlabs') return;
-            if (currentVoice.adapters.realtime_elevenlabs.billingMode !== 'happier') return;
-            applySystemSettings({ voice: { ...currentVoice, providerId: 'off' } });
-        })(), { tag: 'RootLayout.happierVoiceGate' });
-        return () => {
-            cancelled = true;
-        };
-    }, [auth.isAuthenticated, happierVoiceSupported, usesHappierVoice]);
 
     if (debugRouterEnabled && Platform.OS === 'web') {
         return (

@@ -46,9 +46,9 @@ test('installed component paths resolve binary, shim, and node entrypoint locati
     processEnv: env,
   });
 
-  assert.equal(paths.binaryPath, '/Users/tester/.piggercode-custom/cli/current/happier');
+  assert.equal(paths.binaryPath, '/Users/tester/.piggercode-custom/cli/current/piggercode');
   assert.equal(paths.nodeEntrypointPath, '/Users/tester/.piggercode-custom/cli/current/package-dist/index.mjs');
-  assert.equal(paths.shimPaths[0], '/Users/tester/.piggercode-custom/bin/happier');
+  assert.equal(paths.shimPaths[0], '/Users/tester/.piggercode-custom/bin/piggercode');
 });
 
 test('public release rings resolve to distinct install roots and public shims', () => {
@@ -106,7 +106,7 @@ test('publicdev install layout resolves a side-by-side cli root and shim', () =>
 
   assert.equal(cliLayout.installRoot, '/Users/tester/.piggercode-custom/cli-dev');
   assert.equal(cliLayout.currentPath, '/Users/tester/.piggercode-custom/cli-dev/current');
-  assert.equal(daemonPaths.binaryPath, '/Users/tester/.piggercode-custom/cli-dev/current/happier');
+  assert.equal(daemonPaths.binaryPath, '/Users/tester/.piggercode-custom/cli-dev/current/piggercode');
   assert.equal(daemonPaths.nodeEntrypointPath, '/Users/tester/.piggercode-custom/cli-dev/current/package-dist/index.mjs');
   assert.equal(daemonPaths.shimPaths[0], '/Users/tester/.piggercode-custom/bin/hdev');
 });

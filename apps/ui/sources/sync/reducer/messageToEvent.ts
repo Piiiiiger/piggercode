@@ -52,15 +52,3 @@ export function parseMessageAsEvent(msg: NormalizedMessage): AgentEvent | null {
     // No event conversion needed
     return null;
 }
-
-/**
- * Checks if a message should be excluded from normal processing
- * after being converted to an event.
- * 
- * @param msg - The normalized message to check
- * @returns true if the message should skip normal processing
- */
-export function shouldSkipNormalProcessing(msg: NormalizedMessage): boolean {
-    // If a message converts to an event, it should skip normal processing
-    return parseMessageAsEvent(msg) !== null;
-}

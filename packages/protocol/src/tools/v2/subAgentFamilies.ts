@@ -10,10 +10,6 @@ export function isGenericSubAgentToolName(toolName: string): toolName is Generic
     return GENERIC_SUBAGENT_TOOL_NAME_ALIASES.includes(toolName as GenericSubAgentToolNameAlias);
 }
 
-export function canonicalizeGenericSubAgentToolName(toolName: string): 'SubAgent' | null {
-    return isGenericSubAgentToolName(toolName) ? 'SubAgent' : null;
-}
-
 export function isSubAgentTranscriptToolName(toolName: string): boolean {
     return toolName === 'SubAgentRun' || isGenericSubAgentToolName(toolName);
 }

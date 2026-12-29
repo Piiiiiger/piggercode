@@ -28,8 +28,7 @@ export type EffectivePermissionModeReasonCode =
     | 'read_only_best_effort'
     | 'mcp_sandbox_restrictions_apply_on_spawn'
     | 'native_mode_overrides_permissions'
-    | 'native_mode_pending'
-    | 'applies_on_next_message';
+    | 'native_mode_pending';
 
 export type EffectivePermissionModeReason = Readonly<{
     code: EffectivePermissionModeReasonCode;
@@ -54,8 +53,6 @@ function noteForReason(reason: EffectivePermissionModeReason): string {
             return t('agentInput.permissionMode.notes.readOnlyMapped');
         case 'mcp_sandbox_restrictions_apply_on_spawn':
             return t('agentInput.permissionMode.notes.sandboxAtStart');
-        case 'applies_on_next_message':
-            return t('agentInput.permissionMode.notes.nextMessage');
         default:
             return '';
     }
@@ -65,7 +62,6 @@ export function describeEffectivePermissionMode(_params: {
     agentType: AgentType;
     selectedMode: PermissionMode;
     metadata: Metadata | null;
-    applyTiming: 'immediate' | 'next_prompt';
 }): EffectivePermissionModeDescription {
     const agentId = resolveAgentIdFromFlavor(_params.agentType) ?? DEFAULT_AGENT_ID;
     const core = getAgentCore(agentId);
@@ -122,10 +118,6 @@ export function describeEffectivePermissionMode(_params: {
 
     if (core.sessionModes.kind === 'acpPolicyPresets' && !hasAcpSessionMetadata) {
         reasons.push({ code: 'mcp_sandbox_restrictions_apply_on_spawn' });
-    }
-
-    if (_params.applyTiming === 'next_prompt') {
-        reasons.push({ code: 'applies_on_next_message' });
     }
 
     const notes = reasons.map(noteForReason).filter(Boolean);

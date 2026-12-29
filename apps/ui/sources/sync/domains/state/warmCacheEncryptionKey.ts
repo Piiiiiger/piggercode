@@ -44,7 +44,7 @@ const WARM_CACHE_ENCRYPTION_KEY_STORE_KEY = 'warm-cache-encryption-key-v1';
 
 /**
  * The same predicate the rest of this corridor uses (`state/persistence.ts`,
- * `warmCachePersistence.ts`, `utils/system/sentry.ts`): React Native defines `window` but never
+ * `warmCachePersistence.ts`): React Native defines `window` but never
  * `document`, so a DOM document is what actually separates the browser and Tauri desktop bundles
  * from a native build. Neither has a keystore to hold the key, and MMKV's web backend throws on
  * `encryptionKey` outright, so there is no key to resolve there.

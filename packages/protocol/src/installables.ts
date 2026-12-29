@@ -1,7 +1,6 @@
 import type { CapabilityId } from './capabilities.js';
 import {
   CODEX_ACP_DEP_ID,
-  CODEX_ACP_DIST_TAG,
   INSTALLABLE_KEYS as CODEX_INSTALLABLE_KEYS,
 } from './providers/codex/installables.js';
 import {
@@ -13,7 +12,6 @@ import {
 
 export {
   CODEX_ACP_DEP_ID,
-  CODEX_ACP_DIST_TAG,
   GH_BINARY_NAME,
   GH_DEP_ID,
   GH_GITHUB_REPO,

@@ -51,42 +51,6 @@ over every file in this folder.
 5. **Match the shape of the source**: no trailing period if the English has none; ALL CAPS stays
    ALL CAPS; a `\n` count must be preserved.
 6. **Short source, short translation.** A string of ≤12 characters is a control label living in a
-   button or tab that does not reflow. "Cancel" → « Annuler », not « Annuler l'opération ».
+   button or tab that does not reflow.
 7. A value identical to the English is reported by the integrity test. Sometimes that is correct
    (product names, true cognates) — those get an explicit allowlist entry, not a silent pass.
-
-## French (`fr`)
-
-**Register: tutoiement.** Happier addresses the user as **tu**, never *vous*. This is a ratified
-product decision — Happier is a warm companion for developers, and modern French developer tooling
-tutoies. Imperatives take the *tu* form: "Choose a model" → « Choisis un modèle ».
-
-**Technical vocabulary stays in English** — these are the words French developers actually say. Do
-not francise them, do not italicise them.
-
-| English | French |
-|---|---|
-| commit | un commit |
-| branch | une branche *(this one IS francised — universally used)* |
-| worktree | un worktree |
-| repository | un dépôt |
-| merge / rebase / stash | fusionner / rebaser / un stash |
-| pull request | une pull request |
-| prompt | un prompt *(never « invite »)* |
-| provider | un provider *(never « fournisseur »)* |
-| workspace | un workspace |
-| token | un token *(never « jeton »)* |
-| agent, backend, daemon, relay, plugin, pool, runtime, sandbox, webhook | unchanged |
-
-**Typography** — French rules are enforced by eye, not by the compiler, so they are easy to lose:
-
-- Narrow no-break space **U+202F** before `? ! : ;` and inside `« … »`.
-- Typographic apostrophe **’**, never ASCII `'`.
-- Ellipsis is the single character **…**.
-- Decimal comma; space as thousands separator (1 234,5).
-
-**Length**: French runs 15–20 % longer than English. Body copy may run long; control labels may not.
-
-**Tone**: warm, direct, present tense, active voice. Errors say what happened and what to do next —
-they do not apologise and do not blame. Avoid « veuillez » and administrative French. Read each
-string aloud in your head: if it sounds like a bank letter, rewrite it.

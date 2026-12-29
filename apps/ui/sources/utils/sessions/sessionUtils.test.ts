@@ -1343,64 +1343,6 @@ describe('listPendingPermissionRequests', () => {
     });
 });
 
-describe('listPendingTranscriptRequests', () => {
-    it('returns pending transcript-backed user-action requests', async () => {
-        const { listPendingTranscriptRequests } = await import('./sessionUtils');
-        const session = createBaseSession({
-            id: 's-transcript-action',
-            agentState: null,
-        });
-
-        expect(listPendingTranscriptRequests(session, [
-            {
-                kind: 'tool-call',
-                id: 'm-tool-action-1',
-                localId: null,
-                createdAt: 7,
-                children: [],
-                tool: {
-                    id: 'ask_user_question_1',
-                    name: 'AskUserQuestion',
-                    state: 'completed',
-                    input: {
-                        questions: [
-                            {
-                                question: 'Should I continue with local voice QA?',
-                                options: [{ label: 'Yes' }, { label: 'No' }],
-                            },
-                        ],
-                    },
-                    createdAt: 7,
-                    startedAt: 7,
-                    completedAt: 8,
-                    description: 'Ask the user a question',
-                    result: {},
-                    permission: {
-                        id: 'ask_user_question_1',
-                        status: 'pending',
-                        kind: 'user_action',
-                    },
-                },
-            },
-        ] as any)).toEqual([
-            {
-                id: 'ask_user_question_1',
-                tool: 'AskUserQuestion',
-                kind: 'user_action',
-                arguments: {
-                    questions: [
-                        {
-                            question: 'Should I continue with local voice QA?',
-                            options: [{ label: 'Yes' }, { label: 'No' }],
-                        },
-                    ],
-                },
-                createdAt: 7,
-            },
-        ]);
-    });
-});
-
 describe('listPendingUserActionRequests', () => {
     it('does not return requests that are terminal in the transcript even if agentState.requests still contains them', async () => {
         const { listPendingUserActionRequests } = await import('./sessionUtils');
@@ -1850,43 +1792,6 @@ describe('useSessionStatus', () => {
         expect(hook.getCurrent().state).toBe('waiting');
         expect(useSessionSpy).toHaveBeenCalledWith('');
         expect(useSessionMessagesVersionSpy).toHaveBeenCalledWith('s-list-row', false);
-    });
-});
-
-describe('shouldShowAbortButtonForSessionState', () => {
-    it('returns false for waiting (idle online) sessions', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('waiting')).toBe(false);
-    });
-
-    it('returns true for thinking sessions', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('thinking')).toBe(true);
-    });
-
-    it('returns true for permission_required sessions', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('permission_required')).toBe(true);
-    });
-
-    it('returns true for action_required sessions', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('action_required')).toBe(true);
-    });
-
-    it('returns false for disconnected sessions', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('disconnected')).toBe(false);
-    });
-
-    it('returns false for resuming sessions before the provider process is attached', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('resuming')).toBe(false);
-    });
-
-    it('returns false for background-only activity', async () => {
-        const { shouldShowAbortButtonForSessionState } = await import('./sessionUtils');
-        expect(shouldShowAbortButtonForSessionState('background_active')).toBe(false);
     });
 });
 

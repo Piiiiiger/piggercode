@@ -101,7 +101,7 @@ async function resolveRemoteReleaseTargetDefault(params: Readonly<{
 }
 
 export async function installRemoteFirstPartyComponent(params: Readonly<{
-  componentId: 'happier-cli' | 'hstack';
+  componentId: 'happier-cli';
   channel?: string;
   ssh: SshConnectionConfig;
   knownHostsMode?: 'app' | 'system';

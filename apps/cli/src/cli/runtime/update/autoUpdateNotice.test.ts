@@ -40,6 +40,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -81,6 +82,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -91,6 +93,41 @@ describe('maybeAutoUpdateNotice', () => {
 
         expect(output.text()).toBe('');
         expect(spawnDetached).not.toHaveBeenCalled();
+      } finally {
+        output.restore();
+      }
+    });
+  });
+
+  it('stays silent right after an update: the running version counts, not the one that asked last', () => {
+    withUpdateHomeDir((homeDir) => {
+      const output = captureConsoleText();
+      try {
+        mkdirSync(join(homeDir, 'cache'), { recursive: true });
+        // What `self update` leaves behind: its own process is still the old version when it asks again.
+        writeJson(join(homeDir, 'cache', 'update.json'), {
+          checkedAt: 99_000,
+          latest: '0.3.92',
+          current: '0.3.91',
+          runtimeVersion: null,
+          invokerVersion: '0.3.91',
+          updateAvailable: true,
+          notifiedAt: null,
+        });
+
+        maybeAutoUpdateNotice({
+          argv: ['status'],
+          isTTY: true,
+          homeDir,
+          cliRootDir: '/repo/apps/cli',
+          currentVersion: '0.3.92',
+          env: {},
+          publicReleaseRing: 'stable',
+          nowMs: 100_000,
+          spawnDetached: vi.fn(),
+        });
+
+        expect(output.lines).toHaveLength(0);
       } finally {
         output.restore();
       }
@@ -118,6 +155,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '0.2.10',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -142,6 +180,7 @@ describe('maybeAutoUpdateNotice', () => {
         isTTY: true,
         homeDir: '/tmp/nowhere',
         cliRootDir: '/repo/apps/cli',
+        currentVersion: '0.2.10',
         env: { PIGGERCODE_CLI_UPDATE_CHECK: '0' },
         publicReleaseRing: 'stable',
         nowMs: 100_000,
@@ -175,6 +214,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir,
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -205,6 +245,7 @@ describe('maybeAutoUpdateNotice', () => {
             isTTY: true,
             homeDir,
             cliRootDir: '/repo/apps/cli',
+            currentVersion: '1.0.0',
             env: {},
             publicReleaseRing: 'stable',
             nowMs: 100_000,
@@ -232,6 +273,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -275,6 +317,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -315,6 +358,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -355,6 +399,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'stable',
           nowMs: 100_000,
@@ -393,6 +438,7 @@ describe('maybeAutoUpdateNotice', () => {
         isTTY: true,
         homeDir,
         cliRootDir: '/repo/apps/cli',
+        currentVersion: '1.0.0',
         env: { PIGGERCODE_CLI_UPDATE_CHECK_LOCK_TTL_MS: '60000' },
         publicReleaseRing: 'stable',
         nowMs: 100_000,
@@ -405,6 +451,7 @@ describe('maybeAutoUpdateNotice', () => {
         isTTY: true,
         homeDir,
         cliRootDir: '/repo/apps/cli',
+        currentVersion: '1.0.0',
         env: { PIGGERCODE_CLI_UPDATE_CHECK_LOCK_TTL_MS: '60000' },
         publicReleaseRing: 'stable',
         nowMs: 100_001,
@@ -489,6 +536,7 @@ describe('maybeAutoUpdateNotice', () => {
           isTTY: true,
           homeDir,
           cliRootDir: '/repo/apps/cli',
+          currentVersion: '1.0.0',
           env: {},
           publicReleaseRing: 'publicdev',
           nowMs: 100_000,

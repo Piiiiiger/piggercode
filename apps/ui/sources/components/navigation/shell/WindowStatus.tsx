@@ -14,7 +14,6 @@ import { config } from '@/config';
 import { Typography } from '@/constants/Typography';
 import { useFriendsEnabled } from '@/hooks/server/useFriendsEnabled';
 import { isUsingCustomServer } from '@/sync/domains/server/serverConfig';
-import { isStackContext } from '@/sync/domains/server/serverContext';
 import { useFriendRequestCount, useSetting } from '@/sync/domains/state/storage';
 import { resolveVisibleAppEnvironmentBadge } from '@/sync/runtime/appVariant';
 import { t } from '@/text';
@@ -50,7 +49,6 @@ export const WindowStatus = React.memo(function WindowStatus(props: Readonly<{ c
         appVariant: config.variant,
         envAppEnv: process.env.APP_ENV,
         envExpoPublicAppEnv: process.env.EXPO_PUBLIC_APP_ENV,
-        isStackContext: isStackContext(),
         isUsingCustomServer: isUsingCustomServer(),
     });
 

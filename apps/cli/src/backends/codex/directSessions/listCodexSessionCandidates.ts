@@ -74,6 +74,7 @@ async function listCodexSessionCandidatesViaAppServerWithBudget(params: Readonly
     });
     const startedAtMs = Date.now();
     let timedOut = false;
+    let failure: string | null = null;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let client: Awaited<ReturnType<typeof createCodexAppServerClient>> | null = null;
 
@@ -85,7 +86,8 @@ async function listCodexSessionCandidatesViaAppServerWithBudget(params: Readonly
           return null;
         }
         return await listCodexDirectSessionCandidatesViaExistingAppServerClient({ client, processEnv });
-      } catch {
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
         return null;
       } finally {
         if (client) {
@@ -112,6 +114,7 @@ async function listCodexSessionCandidatesViaAppServerWithBudget(params: Readonly
       elapsedMs: Date.now() - startedAtMs,
       budgetMs,
       timedOut,
+      ...(failure ? { failure } : {}),
       returnedCandidates: result?.length ?? 0,
       searchTermLength: searchTerm.length,
     });

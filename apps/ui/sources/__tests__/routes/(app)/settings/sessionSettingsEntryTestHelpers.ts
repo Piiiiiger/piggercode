@@ -24,6 +24,7 @@ const sessionSettingsEntryState = vi.hoisted(() => ({
     settingsState: {
         sessionsRightPaneDefaultOpen: false,
         uiMultiPanePanelsEnabled: false,
+        usageLimitRecoverySettingsV1: { v: 1, mode: 'ask', promptMode: 'standard', resumePromptMode: 'standard' },
     } as Record<string, unknown>,
     options: {
         reactNative: undefined as SettingsEntryModuleFactory | undefined,
@@ -43,6 +44,7 @@ export function resetSessionSettingsEntryState() {
     sessionSettingsEntryState.settingsState = {
         sessionsRightPaneDefaultOpen: false,
         uiMultiPanePanelsEnabled: false,
+        usageLimitRecoverySettingsV1: { v: 1, mode: 'ask', promptMode: 'standard', resumePromptMode: 'standard' },
     };
     sessionSettingsEntryState.options = {
         reactNative: undefined,
@@ -123,11 +125,6 @@ export function installSessionSettingsEntryModuleMocks(
 
     vi.mock('@/components/ui/forms/Switch', () => ({
         Switch: 'Switch',
-    }));
-
-    vi.mock('@/components/settings/llmTasks/LlmTaskRunnerConfigV1BackendModelPicker', () => ({
-        LlmTaskRunnerConfigV1BackendModelPicker: (props: any) =>
-            React.createElement('LlmTaskRunnerConfigV1BackendModelPicker', props),
     }));
 
     vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({

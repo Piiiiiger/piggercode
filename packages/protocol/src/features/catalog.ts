@@ -1,4 +1,4 @@
-import type { FeatureCatalogDefinitionEntry, FeatureFailMode, FeatureRepresentation } from './catalogTypes.js';
+import type { FeatureCatalogDefinitionEntry, FeatureRepresentation } from './catalogTypes.js';
 
 type FeatureCatalogDefinitionEntryBase = Omit<FeatureCatalogDefinitionEntry, 'dependencies'>;
 
@@ -315,44 +315,8 @@ const FEATURE_CATALOG_DEFINITION = {
     dependencies: [],
     representation: 'server',
   },
-  'app.analytics': {
-    description: 'Anonymous analytics and instrumentation (PostHog).',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'app.crashReports': {
-    description: 'Crash reports and error telemetry (Sentry).',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'app.ui.storeReviewPrompts': {
-    description: 'In-app store review prompts (native App Store / Play Store review sheet).',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
   'app.ui.sessionGettingStartedGuidance': {
     description: 'Session getting-started guidance UI (includes CLI install instructions).',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'app.ui.changelog': {
-    description: 'What’s New / changelog UI surfaces (banner, settings entry, changelog screen).',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'app.ui.releaseNotes': {
-    description: 'Curated release-notes story-deck modal (Notelet-style cards). Shares renderer with onboarding showcase.',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'app.ui.onboardingShowcase': {
-    description: 'First-launch onboarding story-deck modal (shares renderer with release notes).',
     defaultFailMode: 'fail_closed',
     dependencies: [],
     representation: 'client',

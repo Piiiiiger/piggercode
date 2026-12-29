@@ -4,16 +4,8 @@
 
 import { describe, it, expect } from 'vitest'
 import { run } from './index'
-import { spawnSync } from 'child_process'
 
-function isRipgrepAvailable(): boolean {
-    const result = spawnSync('rg', ['--version'], {
-        stdio: 'ignore',
-    })
-    return result.status === 0
-}
-
-describe.skipIf(!isRipgrepAvailable())('ripgrep low-level wrapper', () => {
+describe('ripgrep low-level wrapper', () => {
     it('should get version', async () => {
         const result = await run(['--version'])
         expect(result.exitCode).toBe(0)

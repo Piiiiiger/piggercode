@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { getServerFetchUrl } from '@/dev/testkit/mocks/serverFetch';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

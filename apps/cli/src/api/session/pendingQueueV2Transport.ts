@@ -265,19 +265,6 @@ export function readAcceptedPendingQueueV2DeliveryRetryDirective(
     };
 }
 
-function readResolvedLocalIds(value: unknown): string[] {
-    if (!value || typeof value !== 'object') return [];
-    const rawLocalIds = (value as Record<string, unknown>).resolvedLocalIds;
-    if (!Array.isArray(rawLocalIds)) return [];
-    const resolvedLocalIds: string[] = [];
-    for (const rawLocalId of rawLocalIds) {
-        const localId = readPendingLocalId(rawLocalId);
-        if (!localId || resolvedLocalIds.includes(localId)) continue;
-        resolvedLocalIds.push(localId);
-    }
-    return resolvedLocalIds;
-}
-
 function readPendingMaterializePayload(payload: unknown): PendingMaterializePayload {
     if (!payload || typeof payload !== 'object') {
         throw new Error('Invalid pending queue materialize payload');
@@ -724,14 +711,6 @@ function isProviderDeliveryMaterializationValid(params: {
     return isLegacyProviderClaim || isRowFirstProviderDelivery;
 }
 
-export async function listPendingQueueV2LocalIdsFromServer(params: {
-    token: string;
-    sessionId: string;
-}): Promise<string[]> {
-    const pending = await fetchPendingQueueV2Projection(params);
-    return pending.map((entry) => entry.localId);
-}
-
 export type PendingQueueV2DeliveryStatusEntry = Readonly<{
     localId: string;
     status: PendingDeliveryStatusV1['status'];
@@ -776,33 +755,6 @@ export async function readBlockedPendingQueueV2DeliveryByLocalIdFromServer(param
     return entry?.deliveryStatus.status === 'blocked'
         ? { localId, reason: entry.deliveryStatus.reason }
         : null;
-}
-
-export async function discardPendingQueueV2Messages(params: {
-    token: string;
-    sessionId: string;
-    localIds: string[];
-    reason: 'switch_to_local' | 'manual';
-}): Promise<number> {
-    let discarded = 0;
-    const serverUrl = resolveServerHttpBaseUrl();
-    const localIds = params.localIds.map(requirePendingLocalId);
-    for (const localId of localIds) {
-        try {
-            await axios.post(
-                `${serverUrl}/v2/sessions/${params.sessionId}/pending/${encodeURIComponent(localId)}/discard`,
-                { reason: params.reason },
-                { headers: buildSessionRunnerHttpHeaders(params.token), timeout: 10_000 },
-            );
-            discarded += 1;
-        } catch (error) {
-            if (isAuthenticationError(error)) {
-                throw error;
-            }
-            throw error;
-        }
-    }
-    return discarded;
 }
 
 export async function enqueuePendingQueueV2MessageViaHttp(params: {
@@ -922,18 +874,6 @@ export async function blockPendingQueueV2Delivery(params: {
         });
         return { ...fallback, usedLegacySteeringUnavailableFallback: true };
     }
-}
-
-export async function markPendingQueueV2DeliveryHandled(params: {
-    token: string;
-    sessionId: string;
-    localId: string;
-}): Promise<{ pendingQueueState?: KnownPendingQueueState }> {
-    return postPendingQueueV2DeliveryAction({
-        ...params,
-        action: 'handled',
-        body: {},
-    });
 }
 
 async function postPendingQueueV2DeliveryAction(params: {
@@ -1133,41 +1073,6 @@ async function tryMaterializeNextViaHttp(params: {
         ...(providerDeliveryContractInvalid ? { providerDeliveryContractInvalid: true } : {}),
         ...(pendingQueueState ? { pendingQueueState } : {}),
         ...(runtimeActivityNotice ? { runtimeActivityNotice } : {}),
-    };
-}
-
-export async function materializeNextPendingQueueV2MessageViaHttp(params: {
-    token: string;
-    sessionId: string;
-    expectedPendingVersion?: number;
-    expectedRuntimeActivityRevision?: number;
-    deliveryStateOptIn?: boolean;
-    deliveryTiming?: SessionPendingQueueDeliveryTiming;
-    foregroundState?: 'ready' | 'active_steerable' | 'active_unsteerable';
-}): Promise<PendingQueueMaterializeNextResult> {
-    const res = await tryMaterializeNextViaHttp({
-        ...params,
-        deliveryStateOptIn: params.deliveryStateOptIn === true,
-    });
-    if (!res.didMaterialize) {
-        return {
-            didMaterialize: false,
-            localId: null,
-            didWrite: false,
-            ...(res.pendingQueueState ? { pendingQueueState: res.pendingQueueState } : {}),
-            ...(res.deferredReason ? { deferredReason: res.deferredReason } : {}),
-            ...(res.retryAfterMs !== undefined ? { retryAfterMs: res.retryAfterMs } : {}),
-            ...(res.deliveryState ? { deliveryState: res.deliveryState } : {}),
-        };
-    }
-    return {
-        didMaterialize: true,
-        localId: res.localId,
-        didWrite: res.didWrite,
-        message: res.message,
-        ...(res.providerDeliveryContractInvalid ? { providerDeliveryContractInvalid: true } : {}),
-        ...(res.pendingQueueState ? { pendingQueueState: res.pendingQueueState } : {}),
-        ...(res.runtimeActivityNotice ? { runtimeActivityNotice: res.runtimeActivityNotice } : {}),
     };
 }
 

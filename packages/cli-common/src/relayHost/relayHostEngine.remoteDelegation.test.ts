@@ -21,7 +21,7 @@ describe('RelayHostEngine remote installation ownership', () => {
             stdout: `${JSON.stringify({
               ok: true,
               kind: 'relay_host_install',
-              data: { relayUrl: 'http://127.0.0.1:3005', mode: 'user' },
+              data: { relayUrl: 'http://127.0.0.1:3005', mode: 'user', afterLogout: { ok: false, message: 'stops at logout' } },
             })}\n`,
             stderr: '',
           };
@@ -35,7 +35,11 @@ describe('RelayHostEngine remote installation ownership', () => {
       channel: 'dev',
       mode: 'user',
       env: { PORT: '3005' },
-    })).resolves.toEqual({ relayUrl: 'http://127.0.0.1:3005', mode: 'user' });
+    })).resolves.toEqual({
+      relayUrl: 'http://127.0.0.1:3005',
+      mode: 'user',
+      afterLogout: { ok: false, message: 'stops at logout' },
+    });
 
     expect(installedComponents).toEqual(['happier-cli']);
     expect(commands.some((command) => command.includes('relay host install'))).toBe(true);

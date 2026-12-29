@@ -79,8 +79,6 @@ import type {
     ScmBackendId,
     ConnectedServiceCredentialRecordV1,
     ConnectedServiceId,
-    WorkspaceCheckoutKind,
-    WorkspaceLocationScm,
 } from '@piggercode/protocol';
 
 import type { ScmSourceControllerCheckoutMaterializationRequest } from './sourceController/checkoutMaterialization';
@@ -132,18 +130,6 @@ export type ScmBackendSelection = {
     preferenceAllowedModes?: readonly ScmRepoMode[];
 };
 
-export type ScmSourceControllerWorkspaceLocationInspection = Readonly<{
-    rootPath: string;
-    scmProvider?: WorkspaceLocationScm['provider'];
-    checkoutDiscovery?: readonly ScmSourceControllerCheckoutDiscovery[];
-    checkoutProviderKinds?: readonly Exclude<WorkspaceCheckoutKind, 'primary'>[];
-}>;
-
-export type ScmSourceControllerCheckoutDiscovery = Readonly<{
-    kind: Exclude<WorkspaceCheckoutKind, 'primary'>;
-    path?: string;
-}>;
-
 export type ScmSourceControllerPostMaterializationInput = Readonly<{
     context: ScmBackendContext;
     checkoutMaterialization: ScmSourceControllerCheckoutMaterializationRequest;
@@ -191,9 +177,6 @@ export type ScmSourceControllerAdministrativePathInput = Readonly<{
 export type ScmSourceControllerPortableWorkspacePathInput = ScmSourceControllerPortableWorkspacePathRequest;
 
 export type ScmSourceController = Readonly<{
-    inspectWorkspaceLocation: (input: Readonly<{
-        context: ScmBackendContext;
-    }>) => Promise<ScmSourceControllerWorkspaceLocationInspection | null>;
     reconcilePostMaterialization?: (input: ScmSourceControllerPostMaterializationInput) => Promise<void>;
     realizeWorkspaceCheckout?: (
         input: ScmSourceControllerWorkspaceCheckoutRealizationInput,

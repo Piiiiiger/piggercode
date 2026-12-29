@@ -573,7 +573,7 @@ describe('UI testkit mock factories', () => {
 
         expect(useSetting('wrapLinesInDiffs')).toBe(false);
         expect(useSetting('showLineNumbers')).toBeUndefined();
-        expect(useSetting('toolViewTapAction' as any)).toBe('fallback:toolViewTapAction');
+        expect(useSetting('notInTheMap' as any)).toBe('fallback:notInTheMap');
     });
 
     it('installs direct vi.mock factories for modal, react-native, text, and unistyles', async () => {
@@ -629,18 +629,18 @@ describe('UI testkit mock factories', () => {
                 useAllMachines: () => ['machine-a'],
             }) as any);
         const persistenceModule = await installPersistenceModuleMock({
-            loadSettings: () => ({ settings: { analyticsOptOut: true }, version: null }),
+            loadSettings: () => ({ settings: { useMachinePickerSearch: true }, version: null }),
         })(async () =>
             ({
-                loadSettings: () => ({ settings: { analyticsOptOut: false }, version: null }),
+                loadSettings: () => ({ settings: { useMachinePickerSearch: false }, version: null }),
                 loadLocalPetSourcesBySourceKey: () => ({}),
             }) as any);
         const syncOpsModule = await installSyncOpsModuleMock({
-            sessionAbort: vi.fn(async (_sessionId: string) => {}),
+            sessionStopWithServerScope: vi.fn(async (_sessionId: string) => ({ success: true })),
         })(async () =>
             ({
                 machinePreviewEnv: vi.fn(async () => ({ supported: false })),
-                sessionAbort: vi.fn(async () => {
+                sessionStopWithServerScope: vi.fn(async () => {
                     throw new Error('expected override');
                 }),
             }) as any);
@@ -661,15 +661,15 @@ describe('UI testkit mock factories', () => {
         expect(storageModule.useSetting('agentInputEnterToSend')).toBe('mock-setting');
         expect(storageModule.useAllMachines()).toEqual(['machine-a']);
         const loadedSettings = persistenceModule.loadSettings() as {
-            settings: { analyticsOptOut: boolean };
+            settings: { useMachinePickerSearch: boolean };
         };
-        expect(loadedSettings.settings.analyticsOptOut).toBe(true);
+        expect(loadedSettings.settings.useMachinePickerSearch).toBe(true);
         expect(persistenceModule.loadLocalPetSourcesBySourceKey()).toEqual({});
 
-        await syncOpsModule.sessionAbort('session-1');
+        await syncOpsModule.sessionStopWithServerScope('session-1');
 
         expect(syncOpsModule.machinePreviewEnv).toBeTypeOf('function');
-        expect(vi.mocked(syncOpsModule.sessionAbort)).toHaveBeenCalledWith('session-1');
+        expect(vi.mocked(syncOpsModule.sessionStopWithServerScope)).toHaveBeenCalledWith('session-1');
         expect(resolveServerModule.resolveServerIdForSessionIdFromLocalCache('session-1')).toBe('server-cache');
         expect(resolveServerModule.resolveServerIdForSessionIdFromLocalState({}, 'session-1')).toBeNull();
         expect(resolvePreferredModule.resolvePreferredServerIdForSessionId('session-1')).toBe('server-owned');
@@ -790,22 +790,22 @@ describe('UI testkit mock factories', () => {
     it('creates a sync ops module mock by merging overrides onto the original module', async () => {
         const { createSyncOpsModuleMock } = await import('./syncOps');
         const originalPreview = vi.fn(async () => ({ supported: false }));
-        const overrideAbort = vi.fn(async (_sessionId: string) => {});
+        const overrideAbort = vi.fn(async (_sessionId: string) => ({ success: true }));
 
         const mock = await createSyncOpsModuleMock({
             importOriginal: async () =>
                 ({
                     machinePreviewEnv: originalPreview,
-                    sessionAbort: vi.fn(async () => {
+                    sessionStopWithServerScope: vi.fn(async () => {
                         throw new Error('should use override');
                     }),
                 }) as any,
             overrides: {
-                sessionAbort: overrideAbort,
+                sessionStopWithServerScope: overrideAbort,
             },
         });
 
-        await mock.sessionAbort('session-1');
+        await mock.sessionStopWithServerScope('session-1');
 
         expect(mock.machinePreviewEnv).toBe(originalPreview);
         expect(overrideAbort).toHaveBeenCalledWith('session-1');

@@ -70,7 +70,7 @@ export type NativeTerminalProvider = Readonly<{
     rotateAuditWiring?: () => Promise<NativeTerminalAuditLaunchWiring>;
     /**
      * The account's settings as last read; the first read has finished before planLaunch runs. For a
-     * launch that honors one of them, such as Claude's model lookups.
+     * launch that honors one of them: the subagent limit, Claude's model lookups.
      */
     getAccountSettings?: () => NativeTerminalAccountSettings['settings'] | null;
   }>) => NativeTerminalLaunch | Promise<NativeTerminalLaunch>;
@@ -87,9 +87,10 @@ export type RunNativeTerminalOptions = Readonly<{
 }>;
 
 /**
- * Runs a 「终端」 session: the provider's own CLI in this terminal, as if typed into a shell.
- * PiggerCode adds no system prompt, MCP server, hooks or settings; it only registers the session
- * (so the app lists, shows and stops it) and follows the conversation's id and title.
+ * Runs a 「终端」 session: the provider's own CLI in this terminal, as if typed into a shell, with what the
+ * new-session screen chose, the account's subagent limit, the status line and what audits and shared folders
+ * need, all as the CLI's own flags. PiggerCode registers the session (so the app lists, shows and stops it) and
+ * follows the conversation's id and title.
  */
 export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise<void> {
   // The daemon hands over the text typed in the new-session screen; the CLI gets it as its first prompt.
@@ -205,8 +206,8 @@ export async function runNativeTerminal(opts: RunNativeTerminalOptions): Promise
  * The account's settings, as last read: each look also refreshes them in the background (cached
  * between reads, fetched at most once per cache lifetime), so a notification or the unused check never
  * waits for the relay. `firstRead` settles once the first look has read the cached settings. Used: the
- * notification choices, the unused limit, the audit host, and what a provider's launch honors (Claude's
- * model lookups); the CLI gets none of the account's settings in its own configuration.
+ * notification choices, the unused limit, the audit host, and what a provider's launch honors (the subagent
+ * limit, which goes to the CLI as a flag, and Claude's model lookups).
  */
 function accountSettingsReader(credentials: Credentials, logPrefix: string): Readonly<{
   read: () => NativeTerminalAccountSettings | null;

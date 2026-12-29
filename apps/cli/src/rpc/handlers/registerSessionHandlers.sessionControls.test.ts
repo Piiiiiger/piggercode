@@ -58,7 +58,6 @@ describe('registerSessionHandlers session controls', () => {
     const updateSessionMetadata = vi.fn();
 
     registerSessionHandlers(registrar, process.cwd(), {
-      updateSessionMetadata,
       sessionRuntimeControls: {
         enableUsageLimitWaitResume,
         cancelUsageLimitWaitResume,
@@ -595,7 +594,7 @@ describe('registerSessionHandlers session controls', () => {
     expect(notifyUsageLimitWaitResumeCancelled).not.toHaveBeenCalled();
   });
 
-  it('derives fallback cancellation from the retry invocation whose metadata ack commits', async () => {
+  it('derives fallback cancellation from the retry after a version mismatch and writes nothing when another attempt is current', async () => {
     const { handlers, registrar } = createRegistrar();
     const attemptA = {
       v: 1 as const, status: 'waiting' as const, issueFingerprint: 'same-tuple', armedAtMs: 100,
@@ -645,8 +644,8 @@ describe('registerSessionHandlers session controls', () => {
     expect(metadata.sessionUsageLimitRecoveryV1).toMatchObject({
       status: 'waiting', runtimeAuthRecoveryAttemptId: 'runtime-auth-attempt:b',
     });
-    expect(version).toBe(3);
-    expect(socket.emitWithAck).toHaveBeenCalledTimes(2);
+    expect(version).toBe(2);
+    expect(socket.emitWithAck).toHaveBeenCalledTimes(1);
     expect(notifyUsageLimitWaitResumeCancelled).not.toHaveBeenCalled();
   });
 
@@ -757,7 +756,6 @@ describe('registerSessionHandlers session controls', () => {
 
     registerSessionHandlers(registrar, process.cwd(), {
       getSessionMetadata: () => metadata,
-      updateSessionMetadata,
       updateSessionMetadataWithResult,
     });
 

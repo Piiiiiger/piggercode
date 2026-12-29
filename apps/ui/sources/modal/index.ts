@@ -1,3 +1,3 @@
 export { Modal } from './ModalManager';
-export { ModalProvider, useModal, useOptionalModal } from './ModalProvider';
+export { ModalProvider, useOptionalModal } from './ModalProvider';
 export * from './types';

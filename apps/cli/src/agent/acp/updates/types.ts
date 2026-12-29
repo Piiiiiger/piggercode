@@ -1,7 +1,6 @@
 import type { AgentMessage } from '../../core';
 import type { TransportHandler } from '../../transport';
 import type { AcpToolCallTracker } from './toolCalls/AcpToolCallTracker';
-import type { AcpPlanProjection } from '../plans';
 
 /**
  * Default timeout for idle detection after message chunks (ms).
@@ -60,10 +59,6 @@ export interface HandlerContext {
   transport: TransportHandler;
   /** Sole lifecycle, merge, timeout, terminalization, and lookup owner. */
   toolCalls: AcpToolCallTracker;
-  /** Current provider turn/correlation namespace for standard and proprietary plan sources. */
-  turnId?: string;
-  /** Sole plan replace/merge/fingerprint owner. */
-  plans?: AcpPlanProjection;
   /** Current idle timeout handle */
   idleTimeout: NodeJS.Timeout | null;
   /** Whether the most recent prompt included change-title instructions */

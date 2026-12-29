@@ -22,10 +22,6 @@ describe('configuration env url fallback', () => {
     'PIGGERCODE_EXECUTION_RUNS_MAX_DEPTH',
     'PIGGERCODE_EXECUTION_BUDGET_MAX_CONCURRENT_TOTAL_PER_SESSION',
     'PIGGERCODE_EXECUTION_BUDGET_MAX_CONCURRENT_BY_CLASS_JSON',
-    'PIGGERCODE_STACK_PROCESS_KIND',
-    'PIGGERCODE_STACK_STACK',
-    'PIGGERCODE_STACK_ENV_FILE',
-    'PIGGERCODE_STACK_REPO_DIR',
   ] as const;
   let envScope = createEnvKeyScope(envKeys);
   const tempDirs: string[] = [];
@@ -58,7 +54,7 @@ describe('configuration env url fallback', () => {
     }
   });
 
-  it('uses the built-in Pigger relay when nothing is configured', async () => {
+  it('uses the built-in relay when nothing is configured', async () => {
     const homeDir = createTempDirSync('happier-cli-config-');
     tempDirs.push(homeDir);
     process.env.PIGGERCODE_HOME_DIR = homeDir;
@@ -300,7 +296,7 @@ describe('configuration env url fallback', () => {
     expect(configMod.configuration.webappUrl).toBe('http://192.168.1.115:8081');
   });
 
-  it('prefers PIGGERCODE_ACTIVE_SERVER_ID when the env URL matches multiple persisted stack profiles', async () => {
+  it('prefers PIGGERCODE_ACTIVE_SERVER_ID when the env URL matches multiple persisted profiles', async () => {
     const homeDir = createTempDirSync('happier-cli-config-env-active-duplicate-url-');
     tempDirs.push(homeDir);
     const settingsFile = join(homeDir, 'settings.json');
@@ -382,7 +378,7 @@ describe('configuration env url fallback', () => {
     expect(configMod.configuration.daemonLockFile).toBe(join(homeDir, 'servers', lifecycleScopeId, 'daemon.state.json.lock'));
   });
 
-  it('keeps an explicit stack runtime identity when only a different persisted profile matches the endpoint', async () => {
+  it('keeps an explicit runtime identity when only a different persisted profile matches the endpoint', async () => {
     const homeDir = createTempDirSync('happier-cli-config-stable-stack-identity-');
     tempDirs.push(homeDir);
     const stableScopeId = 'stack_repo-remote-dev-d72117acdb__id_default';
@@ -460,26 +456,6 @@ describe('configuration env url fallback', () => {
     expect(configMod.configuration.serverUrl).toBe('http://127.0.0.1:52753');
     expect(configMod.configuration.apiServerUrl).toBe('http://127.0.0.1:52753');
     expect(configMod.configuration.webappUrl).toBe('http://localhost:52753');
-  });
-
-  it('normalizes inherited stack session process kind for daemon processes', async () => {
-    const homeDir = createTempDirSync('happier-cli-config-daemon-process-kind-');
-    tempDirs.push(homeDir);
-    const argv = process.argv;
-    process.argv = ['node', 'happier', 'daemon', 'start-sync'];
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-    process.env.PIGGERCODE_STACK_STACK = 'repo-remote-dev-d72117acdb';
-    process.env.PIGGERCODE_STACK_ENV_FILE = '/tmp/stack.env';
-    process.env.PIGGERCODE_STACK_PROCESS_KIND = 'session';
-
-    try {
-      const configMod = await import('./configuration');
-      configMod.reloadConfiguration();
-      expect(configMod.configuration.isDaemonProcess).toBe(true);
-      expect(process.env.PIGGERCODE_STACK_PROCESS_KIND).toBe('daemon');
-    } finally {
-      process.argv = argv;
-    }
   });
 
   it('reads execution-run and ephemeral-task budget env vars', async () => {

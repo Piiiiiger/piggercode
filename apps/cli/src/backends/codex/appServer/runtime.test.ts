@@ -126,7 +126,6 @@ function createSessionTurnLifecycleTestDouble(overrides: Partial<SessionTurnLife
         cancelTurn: vi.fn(async () => {}),
         endSession: vi.fn(async () => {}),
         markRollbackEligible: vi.fn(async () => {}),
-        markRolledBack: vi.fn(async () => {}),
         hasActiveTurn: vi.fn(() => false),
         ...overrides,
     };
@@ -147,19 +146,14 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         message: string;
     }>;
     loginStartResponseDelayMs?: number;
-    rollbackError?: Readonly<{
-        code: number;
-        message: string;
-    }>;
-    revertError?: Readonly<{
-        code: number;
-        message: string;
-    }>;
     rejectFirstInterruptAsNoActiveTurn?: boolean;
     interruptTerminalWithoutResponse?: boolean;
     interruptTerminalDelayMs?: number;
     rejectSteerAsNoActiveTurn?: boolean;
     rejectPermissionsProfile?: boolean;
+    answeredPermissionProfileId?: string;
+    mcpServerNames?: readonly string[];
+    rejectConfigRead?: boolean;
     managedAllowedApprovalPolicies?: readonly string[];
     ambiguousManagedApprovalRejection?: boolean;
     rejectGoalMethods?: boolean;
@@ -190,7 +184,6 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
     rejectThreadRead?: boolean;
     requireResumeBeforeThreadRead?: boolean;
     oversizedResumePayloadChars?: number;
-    omitTurnStartedForPrompt?: string;
     omitTurnCompletedForPrompt?: string;
     failStateRuntimeInitializationOnce?: boolean;
     failLocalDbLogDbLockInitializationOnce?: boolean;
@@ -231,6 +224,8 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '    const message = "invalid value for " + tick + "approval_policy" + tick + ": " + tick + candidate + tick + " is not in the allowed set [" + allowed.join(", ") + "] (set by system requirements)";',
         '    return { code: -32602, message: ambiguousManagedApprovalRejection ? "invalid approval policy" : message };',
         '};',
+        `const answeredPermissionProfileId = ${JSON.stringify(params.answeredPermissionProfileId ?? null)};`,
+        'const activePermissionProfile = (permissions) => answeredPermissionProfileId ? { id: answeredPermissionProfileId } : typeof permissions === "string" ? { id: permissions, extends: ":read-only" } : permissions ?? null;',
         'for await (const line of rl) {',
         '    if (!line.trim()) continue;',
         '    const msg = JSON.parse(line);',
@@ -240,12 +235,19 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '        continue;',
         '    }',
         '    if (msg.method === "initialized") continue;',
+        '    if (msg.method === "config/read") {',
+        `        const configReadAnswer = ${JSON.stringify(params.rejectConfigRead === true
+            ? { error: { code: -32603, message: 'failed to load configuration' } }
+            : { result: { config: { mcp_servers: Object.fromEntries((params.mcpServerNames ?? []).map((name) => [name, { command: 'x' }])) } } })};`,
+        '        process.stdout.write(JSON.stringify({ id: msg.id, ...configReadAnswer }) + "\\n");',
+        '        continue;',
+        '    }',
         '    if (msg.method === "thread/start") {',
         `        if (${JSON.stringify(params.rejectPermissionsProfile === true)} && msg.params?.permissions) {`,
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32602, message: "invalid params: permissions unsupported" } }) + "\\n");',
         '            continue;',
         '        }',
-        `        if (${JSON.stringify(params.rejectPermissionsProfileAsStringShape === true)} && msg.params?.permissions) {`,
+        `        if (${JSON.stringify(params.rejectPermissionsProfileAsStringShape === true)} && msg.params?.permissions && typeof msg.params.permissions === "object") {`,
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32600, message: "Invalid request: invalid type: map, expected a string" } }) + "\\n");',
         '            continue;',
         '        }',
@@ -255,7 +257,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32000, message: "missing thread/start flags" } }) + "\\n");',
         '            continue;',
         '        }',
-        `        process.stdout.write(JSON.stringify({ id: msg.id, result: { threadId: "thread-started", model: "gpt-5.4", serviceTier: ${JSON.stringify(params.threadStartServiceTier ?? null)}, activePermissionProfile: msg.params?.permissions ?? null } }) + "\\n");`,
+        `        process.stdout.write(JSON.stringify({ id: msg.id, result: { threadId: "thread-started", model: "gpt-5.4", serviceTier: ${JSON.stringify(params.threadStartServiceTier ?? null)}, activePermissionProfile: activePermissionProfile(msg.params?.permissions) } }) + "\\n");`,
         `        if (${JSON.stringify(params.emitIdleMcpRequestAfterThreadStart === true)}) {`,
         '            setTimeout(() => {',
         '                process.stdout.write(JSON.stringify({ id: "idle-mcp-request", method: "mcpServer/elicitation/request", params: { threadId: "thread-started", id: "request_scoped_idle_mcp", serverName: "piggercode", message: "Tool \\"change_title\\" needs input", _meta: { tool_params: { title: "Idle Title" } } } }) + "\\n");',
@@ -285,7 +287,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32602, message: "invalid params: permissions unsupported" } }) + "\\n");',
         '            continue;',
         '        }',
-        `        if (${JSON.stringify(params.rejectPermissionsProfileAsStringShape === true)} && msg.params?.permissions) {`,
+        `        if (${JSON.stringify(params.rejectPermissionsProfileAsStringShape === true)} && msg.params?.permissions && typeof msg.params.permissions === "object") {`,
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32600, message: "Invalid request: invalid type: map, expected a string" } }) + "\\n");',
         '            continue;',
         '        }',
@@ -295,7 +297,8 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32000, message: "missing thread/resume flags" } }) + "\\n");',
         '            continue;',
         '        }',
-        '        const adoptsOverrideThread = Object.prototype.hasOwnProperty.call(msg.params ?? {}, "model") || Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier");',
+        // The boundary cases attach twice; like the real program, the second attach answers with the thread it was asked for.
+        `        const adoptsOverrideThread = ${JSON.stringify(params.emitResumeHistoryBoundaryNotifications !== true)} && (Object.prototype.hasOwnProperty.call(msg.params ?? {}, "model") || Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier"));`,
         `        const resumedThreadId = ${JSON.stringify(params.resumeResponseThreadId ?? null)} ?? (adoptsOverrideThread ? "thread-overrides" : (msg.params?.threadId ?? null));`,
         '        if (resumedThreadId) resumedThreadIds.add(resumedThreadId);',
         `        if (${JSON.stringify(params.emitResumeTurnStartedBeforeResponse === true)}) {`,
@@ -303,7 +306,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            process.stdout.write(JSON.stringify({ method: "turn/started", params: { threadId: resumedThreadId, turn: { id: resumeTurnId } } }) + "\\n");',
         '            process.stdout.write(JSON.stringify({ method: "item/agentMessage/delta", params: { threadId: resumedThreadId, turnId: resumeTurnId, itemId: "resume_msg_1", delta: "Still working" } }) + "\\n");',
         '            setTimeout(() => {',
-        '                process.stdout.write(JSON.stringify({ id: msg.id, result: { threadId: resumedThreadId, model: msg.params?.model ?? (adoptsOverrideThread ? "gpt-5.4-mini" : "gpt-5.4"), serviceTier: Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier") ? msg.params.serviceTier : null, activePermissionProfile: msg.params?.permissions ?? null } }) + "\\n");',
+        '                process.stdout.write(JSON.stringify({ id: msg.id, result: { threadId: resumedThreadId, model: msg.params?.model ?? (adoptsOverrideThread ? "gpt-5.4-mini" : "gpt-5.4"), serviceTier: Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier") ? msg.params.serviceTier : null, activePermissionProfile: activePermissionProfile(msg.params?.permissions) } }) + "\\n");',
         '            }, 20);',
         '            continue;',
         '        }',
@@ -349,7 +352,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            continue;',
         '        }',
         `        const oversizedPayload = ${JSON.stringify(params.oversizedResumePayloadChars ?? 0)} > 0 ? "x".repeat(${JSON.stringify(params.oversizedResumePayloadChars ?? 0)}) : undefined;`,
-        '        const resumeResponse = JSON.stringify({ id: msg.id, result: { threadId: resumedThreadId, model: msg.params?.model ?? (adoptsOverrideThread ? "gpt-5.4-mini" : "gpt-5.4"), serviceTier: Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier") ? msg.params.serviceTier : null, activePermissionProfile: msg.params?.permissions ?? null, ...(oversizedPayload ? { oversizedPayload } : {}) } }) + "\\n";',
+        '        const resumeResponse = JSON.stringify({ id: msg.id, result: { threadId: resumedThreadId, model: msg.params?.model ?? (adoptsOverrideThread ? "gpt-5.4-mini" : "gpt-5.4"), serviceTier: Object.prototype.hasOwnProperty.call(msg.params ?? {}, "serviceTier") ? msg.params.serviceTier : null, activePermissionProfile: activePermissionProfile(msg.params?.permissions), ...(oversizedPayload ? { oversizedPayload } : {}) } }) + "\\n";',
         `        if (${JSON.stringify(params.resumeResponseDelayMs ?? 0)} > 0) {`,
         `            setTimeout(() => { process.stdout.write(resumeResponse); }, ${JSON.stringify(params.resumeResponseDelayMs ?? 0)});`,
         '        } else {',
@@ -755,7 +758,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '            setTimeout(() => {',
         '                process.stdout.write(JSON.stringify({ method: "item/completed", params: { threadId: msg.params?.threadId ?? null, turnId, item: { id: "auth_invalidation_msg_1", type: "agentMessage", text: "I started" } } }) + "\\n");',
         '            }, 6);',
-        `        } else if (text !== ${JSON.stringify(params.omitTurnStartedForPrompt ?? null)}) {`,
+        '        } else {',
         '            setTimeout(() => {',
         '                process.stdout.write(JSON.stringify({ method: "turn/started", params: { threadId: msg.params?.threadId ?? null, turn: { id: turnId } } }) + "\\n");',
         '            }, respondDelayMs + 5);',
@@ -1649,7 +1652,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '        process.stdout.write(JSON.stringify({ id: msg.id, result: { ok: true } }) + "\\n");',
         '        setTimeout(() => {',
         '            process.stdout.write(JSON.stringify({ method: "turn/interrupted", params: { threadId: msg.params?.threadId ?? null, turn: turnId ? { id: turnId } : undefined } }) + "\\n");',
-        '        }, turnId === "turn-cancel-no-active" ? 150 : 5);',
+        '        }, turnId === "turn-cancel-no-active" ? 400 : 5);',
         '        continue;',
         '    }',
         '    if (msg.method === "turn/steer") {',
@@ -1697,32 +1700,6 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '        }',
         '        continue;',
         '    }',
-        '    if (msg.method === "thread/revert") {',
-        `        const revertError = ${JSON.stringify(params.revertError ?? null)};`,
-        '        if (revertError) {',
-        '            process.stdout.write(JSON.stringify({ id: msg.id, error: revertError }) + "\\n");',
-        '            continue;',
-        '        }',
-        '        if (typeof msg.params?.beforeTurnId !== "string" || msg.params.beforeTurnId.length === 0 || typeof msg.params?.threadId !== "string" || msg.params.threadId.length === 0) {',
-        '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32602, message: "thread/revert requires { threadId, beforeTurnId }" } }) + "\\n");',
-        '            continue;',
-        '        }',
-        '        process.stdout.write(JSON.stringify({ id: msg.id, result: { thread: { id: msg.params.threadId, turns: [] }, previousCursor: null, nextCursor: null } }) + "\\n");',
-        '        continue;',
-        '    }',
-        '    if (msg.method === "thread/rollback") {',
-        `        const rollbackError = ${JSON.stringify(params.rollbackError ?? null)};`,
-        '        if (rollbackError) {',
-        '            process.stdout.write(JSON.stringify({ id: msg.id, error: rollbackError }) + "\\n");',
-        '            continue;',
-        '        }',
-        '        if (typeof msg.params?.numTurns !== "number" || !Number.isFinite(msg.params.numTurns) || msg.params.numTurns < 1 || typeof msg.params?.threadId !== "string" || msg.params.threadId.length === 0) {',
-        '            process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32602, message: "thread/rollback requires { threadId, numTurns >= 1 }" } }) + "\\n");',
-            '            continue;',
-        '        }',
-        '        process.stdout.write(JSON.stringify({ id: msg.id, result: { threadId: msg.params.threadId } }) + "\\n");',
-        '        continue;',
-        '    }',
         '    process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32601, message: "method not found" } }) + "\\n");',
         '}',
     ].join('\n');
@@ -1766,70 +1743,11 @@ describe('createCodexAppServerRuntime', () => {
 
     async function createRuntimeFixture(
         prefix: string,
-        options: Readonly<{
-            rollbackError?: Readonly<{
-                code: number;
-                message: string;
-            }>;
-            revertError?: Readonly<{
-                code: number;
-                message: string;
-            }>;
-            rejectFirstInterruptAsNoActiveTurn?: boolean;
-            interruptTerminalWithoutResponse?: boolean;
-            interruptTerminalDelayMs?: number;
-            rejectSteerAsNoActiveTurn?: boolean;
-            rejectPermissionsProfile?: boolean;
-            managedAllowedApprovalPolicies?: readonly string[];
-            ambiguousManagedApprovalRejection?: boolean;
-            rejectGoalMethods?: boolean;
-            rejectGoalMethodsAsInvalidRequest?: boolean;
-            omitGoalGetResponse?: boolean;
-            omitSessionControlsResponses?: boolean;
-            emitGoalContinuationTurn?: boolean;
-            emitGoalContinuationContextWindow?: boolean;
-            emitGoalContinuationUsageLimitFailure?: boolean;
-            emitGoalContinuationItemsBeforeStarted?: boolean;
-            rejectReviewStartMethodUnavailable?: boolean;
-            rejectStructuredTurnInput?: boolean;
-            rejectStructuredSteerInput?: boolean;
-            rejectSteerExpectedTurnId?: boolean;
-            threadStartServiceTier?: string | null;
-            steerUserMessageEchoDelayMs?: number;
-            omitSteerUserMessageEcho?: boolean;
-            emitResumeContinuationUserInputRequest?: boolean;
-            emitHistoricalResumeUserInputRequestBeforeResponse?: boolean;
-            emitResumeTurnStartedBeforeResponse?: boolean;
-            emitResumeHistoryBoundaryNotifications?: boolean;
-            emitHistoricalNotificationOnResume?: boolean;
-            resumeResponseDelayMs?: number;
-            resumeResponseThreadId?: string;
-            threadReadResponseDelayMs?: number;
-            emitIdleMcpRequestAfterThreadStart?: boolean;
-            rejectPermissionsProfileAsStringShape?: boolean;
-            rateLimitReadResult?: unknown;
-            rateLimitReadError?: Readonly<{ code: number; message: string }>;
-            rateLimitReadDelayMs?: number;
-            accountReadResult?: unknown;
-            rejectRateLimitRead?: boolean;
-            rejectAccountRead?: boolean;
-            rejectAccountReadCount?: number;
-            loginStartError?: Readonly<{
-                code: number;
-                message: string;
-            }>;
-            loginStartResponseDelayMs?: number;
-            rejectThreadRead?: boolean;
-            requireResumeBeforeThreadRead?: boolean;
-            oversizedResumePayloadChars?: number;
-            omitTurnStartedForPrompt?: string;
-            omitTurnCompletedForPrompt?: string;
+        options: Omit<Parameters<typeof writeFakeCodexAppServerScript>[0], 'dir' | 'requestLogPath'> & Readonly<{
             maxJsonLineChars?: number;
             rpcTimeoutMs?: number;
             startupRpcTimeoutMs?: number;
             resumeRecoveryTimeoutMs?: number;
-            failStateRuntimeInitializationOnce?: boolean;
-            failLocalDbLogDbLockInitializationOnce?: boolean;
         }> = {},
     ): Promise<{
         root: string;
@@ -1839,60 +1757,7 @@ describe('createCodexAppServerRuntime', () => {
         const root = await createTempDir(prefix);
         tempRoots.add(root);
         const requestLogPath = join(root, 'requests.log');
-        const fakeAppServer = await writeFakeCodexAppServerScript({
-            dir: root,
-            requestLogPath,
-            rollbackError: options.rollbackError,
-            revertError: options.revertError,
-            rejectFirstInterruptAsNoActiveTurn: options.rejectFirstInterruptAsNoActiveTurn,
-            interruptTerminalWithoutResponse: options.interruptTerminalWithoutResponse,
-            interruptTerminalDelayMs: options.interruptTerminalDelayMs,
-            rejectSteerAsNoActiveTurn: options.rejectSteerAsNoActiveTurn,
-            rejectPermissionsProfile: options.rejectPermissionsProfile,
-            managedAllowedApprovalPolicies: options.managedAllowedApprovalPolicies,
-            ambiguousManagedApprovalRejection: options.ambiguousManagedApprovalRejection,
-            rejectGoalMethods: options.rejectGoalMethods,
-            rejectGoalMethodsAsInvalidRequest: options.rejectGoalMethodsAsInvalidRequest,
-            omitGoalGetResponse: options.omitGoalGetResponse,
-            omitSessionControlsResponses: options.omitSessionControlsResponses,
-            emitGoalContinuationTurn: options.emitGoalContinuationTurn,
-            emitGoalContinuationContextWindow: options.emitGoalContinuationContextWindow,
-            emitGoalContinuationUsageLimitFailure: options.emitGoalContinuationUsageLimitFailure,
-            emitGoalContinuationItemsBeforeStarted: options.emitGoalContinuationItemsBeforeStarted,
-            rejectReviewStartMethodUnavailable: options.rejectReviewStartMethodUnavailable,
-            rejectStructuredTurnInput: options.rejectStructuredTurnInput,
-            rejectStructuredSteerInput: options.rejectStructuredSteerInput,
-            rejectSteerExpectedTurnId: options.rejectSteerExpectedTurnId,
-            threadStartServiceTier: options.threadStartServiceTier,
-            steerUserMessageEchoDelayMs: options.steerUserMessageEchoDelayMs,
-            omitSteerUserMessageEcho: options.omitSteerUserMessageEcho,
-            emitResumeContinuationUserInputRequest: options.emitResumeContinuationUserInputRequest,
-            emitHistoricalResumeUserInputRequestBeforeResponse: options.emitHistoricalResumeUserInputRequestBeforeResponse,
-            emitResumeTurnStartedBeforeResponse: options.emitResumeTurnStartedBeforeResponse,
-            emitResumeHistoryBoundaryNotifications: options.emitResumeHistoryBoundaryNotifications,
-            emitHistoricalNotificationOnResume: options.emitHistoricalNotificationOnResume,
-            resumeResponseDelayMs: options.resumeResponseDelayMs,
-            resumeResponseThreadId: options.resumeResponseThreadId,
-            threadReadResponseDelayMs: options.threadReadResponseDelayMs,
-            emitIdleMcpRequestAfterThreadStart: options.emitIdleMcpRequestAfterThreadStart,
-            rejectPermissionsProfileAsStringShape: options.rejectPermissionsProfileAsStringShape,
-            rateLimitReadResult: options.rateLimitReadResult,
-            rateLimitReadError: options.rateLimitReadError,
-            rateLimitReadDelayMs: options.rateLimitReadDelayMs,
-            accountReadResult: options.accountReadResult,
-            rejectRateLimitRead: options.rejectRateLimitRead,
-            rejectAccountRead: options.rejectAccountRead,
-            rejectAccountReadCount: options.rejectAccountReadCount,
-            loginStartError: options.loginStartError,
-            loginStartResponseDelayMs: options.loginStartResponseDelayMs,
-            rejectThreadRead: options.rejectThreadRead,
-            requireResumeBeforeThreadRead: options.requireResumeBeforeThreadRead,
-            oversizedResumePayloadChars: options.oversizedResumePayloadChars,
-            omitTurnStartedForPrompt: options.omitTurnStartedForPrompt,
-            omitTurnCompletedForPrompt: options.omitTurnCompletedForPrompt,
-            failStateRuntimeInitializationOnce: options.failStateRuntimeInitializationOnce,
-            failLocalDbLogDbLockInitializationOnce: options.failLocalDbLogDbLockInitializationOnce,
-        });
+        const fakeAppServer = await writeFakeCodexAppServerScript({ ...options, dir: root, requestLogPath });
         envScope.patch({
             PIGGERCODE_CODEX_APP_SERVER_BIN: fakeAppServer,
             PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS: String(options.rpcTimeoutMs ?? 10000),
@@ -2038,101 +1903,6 @@ describe('createCodexAppServerRuntime', () => {
         expect(outcome).toBe('started');
     });
 
-    it('materializes a fresh zero-turn native attachment once without replacing its identity or policy', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-native-attachment-');
-        let permissionMode: PermissionMode = 'read-only';
-        const session = createApiSessionClientFixture({
-            metadata: { ...createRuntimeMetadata(root), name: 'My actual session' },
-        });
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            session,
-            onThinkingChange: vi.fn(),
-            getPermissionMode: () => permissionMode,
-        });
-        await runtime.setSessionConfigOption('reasoning_effort', 'low');
-        await runtime.startOrLoad({});
-        expect(runtime.getPublishedSessionId()).toBeNull();
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        expect(runtime.getPublishedSessionId()).toBe('thread-started');
-        await runtime.setSessionModel('later-model');
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        permissionMode = 'acceptEdits';
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        const requests = await readRequestLog(requestLogPath);
-        expect(requests.filter((entry) => entry.method === 'thread/start')).toHaveLength(1);
-        expect(requests.filter((entry) => entry.method === 'thread/name/set')).toEqual([
-            expect.objectContaining({ params: { threadId: 'thread-started', name: 'My actual session' } }),
-        ]);
-        expect(requests.filter((entry) => entry.method === 'thread/read')).toEqual([
-            expect.objectContaining({ params: { threadId: 'thread-started', includeTurns: true } }),
-        ]);
-        expect(requests.some((entry) => entry.method === 'turn/start')).toBe(false);
-        expect(requests.find((entry) => entry.method === 'thread/start')?.params).toMatchObject({
-            config: { model_reasoning_effort: 'low' },
-        });
-    });
-
-    it('does not rename resumed threads when preparing native attachment', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-resumed-native-attachment-');
-        const metadata = createRuntimeMetadata(root);
-        const session = createApiSessionClientFixture({ metadata });
-        let rejectPublication = true;
-        // Resume success proves provider persistence even while the outward metadata write fails.
-        vi.spyOn(session, 'updateMetadata').mockImplementation(async (updater) => {
-            if (rejectPublication && updater(metadata).codexSessionId === 'existing-native-thread') {
-                throw new Error('metadata transport offline');
-            }
-        });
-        const runtime = createCodexAppServerRuntime({
-            directory: root, session, onThinkingChange: vi.fn(),
-        });
-        await runtime.startOrLoad({ resumeId: 'existing-native-thread', importHistory: false });
-        await waitForCondition(() => runtime.getPublishedSessionId() === null, { timeoutMs: 1000, label: 'failed resumed-thread metadata publication' });
-        rejectPublication = false;
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('existing-native-thread');
-        expect(runtime.getPublishedSessionId()).toBe('existing-native-thread');
-        const requests = await readRequestLog(requestLogPath);
-        expect(requests.filter((entry) => ['thread/start', 'thread/name/set', 'thread/read', 'turn/start'].includes(entry.method))).toEqual([]);
-    });
-
-    it('retries native attachment metadata publication without renaming or rereading a materialized thread', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-native-attachment-metadata-retry-');
-        const metadata = createRuntimeMetadata(root);
-        const session = createApiSessionClientFixture({ metadata });
-        const runtime = createCodexAppServerRuntime({ directory: root, session, onThinkingChange: vi.fn() });
-        await runtime.startOrLoad({});
-        // The outward Happier metadata write can fail after Codex has persisted the rollout.
-        let rejectPublication = true;
-        const publication = vi.spyOn(session, 'updateMetadata').mockImplementation(async (updater) => {
-            if (rejectPublication && updater(metadata).codexSessionId === 'thread-started') {
-                rejectPublication = false;
-                throw new Error('metadata transport offline');
-            }
-        });
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        await waitForCondition(() => runtime.getPublishedSessionId() === null, { timeoutMs: 1000, label: 'failed native-attachment metadata publication' });
-        await expect(runtime.prepareThreadForCliAttach()).resolves.toBe('thread-started');
-        expect(runtime.getPublishedSessionId()).toBe('thread-started');
-        expect(publication.mock.calls.length).toBeGreaterThanOrEqual(2);
-        const requests = await readRequestLog(requestLogPath);
-        expect(requests.filter((entry) => entry.method === 'thread/start')).toHaveLength(1);
-        expect(requests.filter((entry) => entry.method === 'thread/name/set')).toHaveLength(1);
-        expect(requests.filter((entry) => entry.method === 'thread/read')).toHaveLength(1);
-        expect(requests.some((entry) => entry.method === 'turn/start')).toBe(false);
-    });
-
-    it('does not expose native attachment before materialization succeeds', async () => {
-        const { root } = await createRuntimeFixture('happier-codex-failed-native-attachment-', { rejectThreadRead: true });
-        const runtime = createCodexAppServerRuntime({
-            directory: root, session: createApiSessionClientFixture(), onThinkingChange: vi.fn(),
-        });
-        await runtime.startOrLoad({});
-        await expect(runtime.prepareThreadForCliAttach()).rejects.toThrow();
-        expect(runtime.getPublishedSessionId()).toBeNull();
-    });
-
     it('keeps a new app-server thread provisional until the first provider turn is accepted', async () => {
         const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-start-');
 
@@ -2160,7 +1930,6 @@ describe('createCodexAppServerRuntime', () => {
         );
 
         expect(runtime.getSessionId()).toBe('thread-started');
-        expect(runtime.getPublishedSessionId()).toBeNull();
         expect(updateMetadata).toHaveBeenCalled();
         expect(updateMetadata.mock.results.map((result) => result.value)).not.toContainEqual(
             expect.objectContaining({ codexSessionId: 'thread-started' }),
@@ -2193,8 +1962,6 @@ describe('createCodexAppServerRuntime', () => {
         ]));
 
         await runtime.sendPrompt('publish-after-provider-acceptance');
-
-        expect(runtime.getPublishedSessionId()).toBe('thread-started');
         expect(updateMetadata.mock.results.map((result) => result.value)).toContainEqual(
             expect.objectContaining({
                 codexSessionId: 'thread-started',
@@ -2220,6 +1987,109 @@ describe('createCodexAppServerRuntime', () => {
                 expect.objectContaining({ method: 'model/list' }),
             ]),
         );
+    });
+
+    describe('for a run that only looks', () => {
+        const createReadOnlyRuntime = (directory: string, withoutTools?: boolean) => createCodexAppServerRuntime({
+            directory,
+            onThinkingChange: vi.fn(),
+            session: { updateMetadata: vi.fn() } as any,
+            permissionMode: 'read-only',
+            ...(withoutTools ? { withoutTools } : {}),
+        });
+        const paramsOf = (log: Awaited<ReturnType<typeof readRequestLog>>, ...methods: string[]) =>
+            log.filter(({ method }) => methods.includes(method)).map(({ params }) => params as Record<string, any>);
+
+        it('brings a permission profile of its own to every start and reopening, without network and external tools', async () => {
+            const { root, requestLogPath } = await createRuntimeFixture('happier-codex-read-only-', {
+                mcpServerNames: ['docs', 'my tools'],
+            });
+            const first = createReadOnlyRuntime(root);
+            await first.startOrLoad({});
+            await first.sendPrompt('look');
+            await first.reset();
+            const second = createReadOnlyRuntime(root);
+            await second.setSessionConfigOption('reasoning_effort', 'high');
+            await second.startOrLoad({ resumeId: 'thread-earlier' });
+            await second.sendPrompt('look again');
+            await second.reset();
+
+            const log = await readRequestLog(requestLogPath);
+            const [start, resume] = paramsOf(log, 'thread/start', 'thread/resume');
+            // One used twice could by then stand in the settings of the user, and Codex would mix the two.
+            expect(start?.permissions).not.toBe(resume?.permissions);
+            for (const [request, effort] of [[start, {}], [resume, { model_reasoning_effort: 'high' }]] as const) {
+                expect(request).toMatchObject({ approvalPolicy: 'never', permissions: expect.stringMatching(/^piggercode-read-only-./) });
+                expect(request).not.toHaveProperty('sandbox');
+                expect(request?.config).toEqual({
+                    ...effort,
+                    permissions: {
+                        [request?.permissions]: {
+                            extends: ':read-only',
+                            filesystem: { [join(root, 'codex-home', 'auth.json')]: 'deny' },
+                            network: { enabled: false },
+                        },
+                    },
+                    mcp_servers: { docs: { enabled: false }, 'my tools': { enabled: false } },
+                    features: { apps: false, plugins: false },
+                });
+            }
+            expect(paramsOf(log, 'config/read')).toEqual([
+                { cwd: root, includeLayers: false },
+                { cwd: root, includeLayers: false },
+            ]);
+            // Its turns keep the permissions of their thread.
+            expect(paramsOf(log, 'turn/start')).toHaveLength(2);
+            for (const turn of paramsOf(log, 'turn/start')) {
+                for (const name of ['permissions', 'approvalPolicy', 'sandboxPolicy', 'environments']) expect(turn).not.toHaveProperty(name);
+            }
+        });
+
+        it.each([
+            ['refuses the profile', { rejectPermissionsProfile: true }, 1, /Update Codex/],
+            ['works with another profile', { answeredPermissionProfileId: ':workspace' }, 1, /Update Codex/],
+            ['cannot say which external tools there are', { rejectConfigRead: true }, 0, /failed to load configuration/],
+        ] as const)('does not start when Codex %s', async (_name, options, requests, message) => {
+            const { root, requestLogPath } = await createRuntimeFixture('happier-codex-read-only-refused-', options);
+
+            for (const startOptions of [{}, { resumeId: 'thread-earlier' }]) {
+                const runtime = createReadOnlyRuntime(root);
+                await expect(runtime.startOrLoad(startOptions)).rejects.toThrow(message);
+                await runtime.reset();
+            }
+
+            const log = await readRequestLog(requestLogPath);
+            expect(paramsOf(log, 'thread/start')).toHaveLength(requests);
+            expect(paramsOf(log, 'thread/resume')).toHaveLength(requests);
+        });
+
+        it('does not go on with a thread when it cannot read which permissions that has', async () => {
+            const { root } = await createRuntimeFixture('happier-codex-read-only-unread-', {
+                oversizedResumePayloadChars: 20_000,
+                maxJsonLineChars: 10_000,
+            });
+            const runtime = createReadOnlyRuntime(root);
+
+            await expect(runtime.startOrLoad({ resumeId: 'thread-earlier' })).rejects.toThrow(/10000|too large|limit/i);
+            await runtime.reset();
+        });
+
+        it('gives no turn a place to work in when the run has no tools', async () => {
+            const { root, requestLogPath } = await createRuntimeFixture('happier-codex-no-tools-');
+            for (const startOptions of [{}, { resumeId: 'thread-earlier' }]) {
+                const runtime = createReadOnlyRuntime(root, true);
+                await runtime.startOrLoad(startOptions);
+                await runtime.sendPrompt('answer');
+                await runtime.reset();
+            }
+
+            const log = await readRequestLog(requestLogPath);
+            for (const { config } of paramsOf(log, 'thread/start', 'thread/resume')) {
+                // Codex goes on with a goal by itself when a thread is reopened, in a turn that is not one of ours.
+                expect(config).toMatchObject({ web_search: 'disabled', features: { apps: false, plugins: false, goals: false } });
+            }
+            expect(paramsOf(log, 'turn/start').map(({ environments }) => environments)).toEqual([[], []]);
+        });
     });
 
     it('starts safe-yolo app-server threads with auto-reviewer approvals instead of disabling approvals', async () => {
@@ -2263,7 +2133,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({});
@@ -2275,13 +2145,13 @@ describe('createCodexAppServerRuntime', () => {
         expect(startRequests[0]?.params).toMatchObject({
             permissions: {
                 type: 'profile',
-                id: ':read-only',
+                id: ':danger-no-sandbox',
             },
         });
         expect(startRequests[0]?.params).not.toHaveProperty('sandbox');
         expect(startRequests[1]?.params).toMatchObject({
             approvalPolicy: 'never',
-            sandbox: 'read-only',
+            sandbox: 'danger-full-access',
         });
         expect(startRequests[1]?.params).not.toHaveProperty('permissions');
 
@@ -2289,7 +2159,7 @@ describe('createCodexAppServerRuntime', () => {
         expect(turnStart?.params).toMatchObject({
             approvalPolicy: 'never',
             sandboxPolicy: {
-                type: 'readOnly',
+                type: 'dangerFullAccess',
             },
         });
         expect(turnStart?.params).not.toHaveProperty('permissions');
@@ -2454,7 +2324,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({});
@@ -2465,18 +2335,18 @@ describe('createCodexAppServerRuntime', () => {
         expect(startRequests[0]?.params).toMatchObject({
             permissions: {
                 type: 'profile',
-                id: ':read-only',
+                id: ':danger-no-sandbox',
             },
         });
         expect(startRequests[1]?.params).toMatchObject({
             approvalPolicy: 'never',
-            sandbox: 'read-only',
+            sandbox: 'danger-full-access',
         });
         expect(startRequests[1]?.params).not.toHaveProperty('permissions');
     });
 
     it('publishes connected-service direct-session metadata when activeServerDir owns CODEX_HOME', async () => {
-        const { root, requestLogPath, fakeAppServer } = await createRuntimeFixture('happier-codex-app-server-runtime-direct-');
+        const { root, fakeAppServer } = await createRuntimeFixture('happier-codex-app-server-runtime-direct-');
         const scopedEnv = createCodexAppServerProcessEnv(fakeAppServer, {
             PIGGERCODE_TRANSCRIPT_STORAGE: 'direct',
             CODEX_HOME: join(root, 'servers', 'cloud', 'daemon', 'connected-services', 'homes', 'openai-codex', 'profile', 'codex', 'codex-home'),
@@ -2521,7 +2391,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({ ephemeral: true });
@@ -2613,7 +2483,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({ resumeId: 'resume-123' });
@@ -2648,7 +2518,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({ resumeId: 'resume-slow' });
@@ -2686,7 +2556,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({ resumeId: 'resume-slow-read' });
@@ -2713,7 +2583,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({ resumeId: 'resume-123', importHistory: true });
@@ -2727,7 +2597,7 @@ describe('createCodexAppServerRuntime', () => {
                         threadId: 'resume-123',
                         permissions: {
                             type: 'profile',
-                            id: ':read-only',
+                            id: ':danger-no-sandbox',
                         },
                         persistExtendedHistory: true,
                         excludeTurns: false,
@@ -2825,7 +2695,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange,
             session: { updateMetadata: vi.fn(), sessionTurnLifecycle } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
 
         await runtime.startOrLoad({});
@@ -2855,7 +2725,7 @@ describe('createCodexAppServerRuntime', () => {
                     input: [{ type: 'text', text: 'hello-world' }],
                     permissions: {
                         type: 'profile',
-                        id: ':read-only',
+                        id: ':danger-no-sandbox',
                     },
                 }),
             }),
@@ -3103,11 +2973,9 @@ describe('createCodexAppServerRuntime', () => {
         expect(sessionTurnLifecycle.beginTurn).toHaveBeenCalledWith(expect.objectContaining({
             provider: 'codex',
         }));
-        expect(sessionTurnLifecycle.attachProviderTurnId).toHaveBeenCalledTimes(1);
-        expect(sessionTurnLifecycle.attachProviderTurnId).toHaveBeenCalledWith({
-            provider: 'codex',
-            providerTurnId: 'turn-usage-limit-then-late-raw-item',
-        });
+        // Codex names the turn in its answer and in its notification, in either order: once or twice, always the same one.
+        const attachedTurnIds = vi.mocked(sessionTurnLifecycle.attachProviderTurnId).mock.calls.map(([turn]) => turn.providerTurnId);
+        expect(new Set(attachedTurnIds)).toEqual(new Set(['turn-usage-limit-then-late-raw-item']));
         expect(sessionTurnLifecycle.failTurn).toHaveBeenCalledWith(expect.objectContaining({
             provider: 'codex',
             providerTurnId: 'turn-usage-limit-then-late-raw-item',
@@ -3679,13 +3547,6 @@ describe('createCodexAppServerRuntime', () => {
                 safeToApply: true,
             },
         });
-        await expect((runtime as any).rollbackConversation({
-            v: 1,
-            target: { type: 'latest_turn' },
-        })).resolves.toMatchObject({
-            ok: false,
-            errorCode: 'turn_in_flight',
-        });
 
         const competingPrompt = runtime.sendPrompt('must-not-start-during-native-handoff');
         competingPrompt.catch(() => undefined);
@@ -3732,7 +3593,7 @@ describe('createCodexAppServerRuntime', () => {
     });
 
     it('does not resurrect a native successor when reset disposes the runtime during handoff', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture(
+        const { root } = await createRuntimeFixture(
             'happier-codex-app-server-runtime-goal-successor-reset-handoff-',
         );
         let releasePredecessorCompletion!: () => void;
@@ -4216,17 +4077,13 @@ describe('createCodexAppServerRuntime', () => {
         });
 
         const cancel = runtime.cancel();
-        await new Promise((resolve) => setTimeout(resolve, 75));
-
-        const requestsBeforeTerminal = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestsBeforeTerminal.filter((entry: { method: string }) => entry.method === 'turn/interrupt')).toEqual([
-            expect.objectContaining({
-                params: expect.objectContaining({ threadId: 'thread-started', turnId: 'turn-cancel-no-active' }),
-            }),
-            expect.objectContaining({
-                params: expect.objectContaining({ threadId: 'thread-started', turnId: 'turn-cancel-no-active' }),
-            }),
-        ]);
+        await waitForCondition(async () => (
+            (await readRequestLog(requestLogPath)).filter((entry) => entry.method === 'turn/interrupt').length === 2
+        ), {
+            timeoutMs: 2_000,
+            intervalMs: 10,
+            label: 'the interrupt to be sent once more',
+        });
         expect(runtime.isTurnInFlight()).toBe(true);
         expect(cancelTurn).not.toHaveBeenCalled();
 
@@ -4308,26 +4165,15 @@ describe('createCodexAppServerRuntime', () => {
         expect(onThinkingChange).toHaveBeenLastCalledWith(false);
     });
 
-    it('advertises in-flight steer support and can call turn/steer while a turn is in flight', async () => {
+    it('steers the turn in flight through turn/steer', async () => {
         const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-steer-');
-        const acceptedPrompts: Array<{
-            localIds?: readonly string[] | null;
-            userMessageSeq: number | null;
-            providerTurnId: string;
-        }> = [];
-
         const runtime = createCodexAppServerRuntime({
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
         });
-        runtime.setOnPromptAcceptedByProvider((prompt) => {
-            acceptedPrompts.push(prompt);
-        });
 
         await runtime.startOrLoad({});
-        expect(runtime.supportsInFlightSteer()).toBe(true);
-        expect(runtime.supportsInFlightConfigApply()).toBe(true);
 
         const sendPromptPromise = runtime.sendPrompt('overlap-start');
         await new Promise((resolve) => setTimeout(resolve, 30));
@@ -4352,74 +4198,7 @@ describe('createCodexAppServerRuntime', () => {
             }),
         ]);
         expect(requestLog.filter((entry: { method: string }) => entry.method === 'turn/start')).toHaveLength(1);
-        expect(acceptedPrompts).toContainEqual({
-            localIds: [' local-steer-42\n'],
-            userMessageSeq: 42,
-            providerTurnId: 'turn-overlap-start',
-        });
         expect(onProviderPromptAccepted).toHaveBeenCalledTimes(1);
-    });
-
-    it('places a correlated steer at the provider user-message boundary before accepting Pending custody', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture(
-            'happier-codex-app-server-runtime-steer-user-boundary-',
-            { steerUserMessageEchoDelayMs: 80 },
-        );
-        const sendUserTextMessageCommitted = vi.fn(async () => {});
-        const acceptedPrompts: Array<Readonly<{
-            localIds?: readonly string[] | null;
-            userMessageSeq: number | null;
-            providerTurnId: string;
-        }>> = [];
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn(),
-                getCommittedUserMessageSeq: vi.fn(() => null),
-                sendUserTextMessageCommitted,
-            } as any,
-        });
-        runtime.setOnPromptAcceptedByProvider((prompt) => {
-            acceptedPrompts.push(prompt);
-        });
-
-        await runtime.startOrLoad({});
-        const activeTurn = runtime.sendPrompt('overlap-start');
-        await waitForCondition(() => runtime.canSteerPrompt(), {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'active Codex turn to become steerable',
-        });
-
-        await runtime.steerPrompt('correlated steer', {
-            localId: 'pending-steer-287',
-            userMessageSeq: 287,
-        });
-
-        const requestLog = await readRequestLog(requestLogPath);
-        expect(requestLog).toEqual(expect.arrayContaining([
-            expect.objectContaining({
-                method: 'turn/steer',
-                params: expect.objectContaining({
-                    clientUserMessageId: 'pending-steer-287',
-                }),
-            }),
-        ]));
-        expect(acceptedPrompts).not.toContainEqual(expect.objectContaining({
-            localIds: ['pending-steer-287'],
-        }));
-
-        await waitForCondition(
-            () => acceptedPrompts.some((prompt) => prompt.localIds?.includes('pending-steer-287') === true),
-            {
-                timeoutMs: 1_000,
-                intervalMs: 10,
-                label: 'provider user-message echo to settle Pending custody',
-            },
-        );
-        expect(sendUserTextMessageCommitted).not.toHaveBeenCalled();
-        await activeTurn;
     });
 
     describe('when Codex leaves turn/start unanswered', () => {
@@ -4431,68 +4210,64 @@ describe('createCodexAppServerRuntime', () => {
             (await readRequestLog(requestLogPath)).filter((entry) => entry.method === method).length
         );
 
-        it('stops the stuck app-server, returns the prompt as not delivered, and the next prompt runs on a fresh one', async () => {
+        it('stops the stuck app-server, reports the prompt as not delivered, and the next prompt runs on a fresh one', async () => {
             const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-stalled-turn-start-');
-            const undeliverablePrompts: unknown[] = [];
-            const acceptedPrompts: Array<Readonly<{ localIds?: readonly string[] | null; providerTurnId: string }>> = [];
             const runtime = createCodexAppServerRuntime({
                 directory: root,
                 processEnv: stallEnv(),
                 onThinkingChange: vi.fn(),
                 session: { updateMetadata: vi.fn() } as any,
             });
-            runtime.setOnUndeliverablePrompts((prompts) => { undeliverablePrompts.push(...prompts); });
-            runtime.setOnPromptAcceptedByProvider((prompt) => { acceptedPrompts.push(prompt); });
 
             await runtime.startOrLoad({});
-            const failure = await runtime.sendPrompt('stall-turn-start-once', { localId: 'pending-stalled-1', userMessageSeq: 7 })
+            const failure = await runtime.sendPrompt('stall-turn-start-once', { localId: 'pending-stalled-1' })
                 .then(() => null, (error: unknown) => error);
             expect(failure).toMatchObject({
                 name: 'ProviderPromptSubmissionRejectedBeforeEffectError',
                 reason: 'provider_unavailable_before_acceptance',
                 message: expect.stringMatching(/did not respond to this message.*restarted it.*not delivered/),
             });
-
-            expect(undeliverablePrompts).toEqual([
-                expect.objectContaining({
-                    localIds: ['pending-stalled-1'],
-                    userMessageSeq: 7,
-                    reason: 'provider_unavailable_before_acceptance',
-                }),
-            ]);
-            expect(acceptedPrompts).toEqual([]);
             expect(runtime.isTurnInFlight()).toBe(false);
             expect(await countRequests(requestLogPath, 'turn/start')).toBe(1);
 
             await runtime.sendPrompt('after-stall', { localId: 'pending-after-stall' });
             expect(await countRequests(requestLogPath, 'initialize')).toBe(2);
             expect(await countRequests(requestLogPath, 'thread/resume')).toBe(1);
-            expect(acceptedPrompts).toContainEqual(expect.objectContaining({ localIds: ['pending-after-stall'] }));
         });
 
-        it('reports a prompt the user stopped during the stall only once', async () => {
+        it('ends a prompt the user stops during the stall', async () => {
             // cancel() waits up to one RPC timeout for a turn id that never comes.
             const { root } = await createRuntimeFixture('happier-codex-app-server-runtime-stalled-turn-start-cancel-', { rpcTimeoutMs: 1000 });
-            const undeliverablePrompts: unknown[] = [];
             const runtime = createCodexAppServerRuntime({
                 directory: root,
                 processEnv: stallEnv(),
                 onThinkingChange: vi.fn(),
                 session: { updateMetadata: vi.fn() } as any,
             });
-            runtime.setOnUndeliverablePrompts((prompts) => { undeliverablePrompts.push(...prompts); });
 
             await runtime.startOrLoad({});
-            const sending = runtime.sendPrompt('stall-turn-start-once', { localId: 'pending-stalled-2', userMessageSeq: 8 });
-            const settled = sending.then(() => 'resolved', () => 'rejected');
+            const settled = runtime.sendPrompt('stall-turn-start-once', { localId: 'pending-stalled-2' })
+                .then(() => 'resolved', () => 'rejected');
             await new Promise((resolve) => setTimeout(resolve, 100));
             const cancelling = runtime.cancel();
             expect(await settled).toBe('rejected');
             await cancelling;
+        });
 
-            expect(undeliverablePrompts).toEqual([
-                expect.objectContaining({ localIds: ['pending-stalled-2'], userMessageSeq: 8 }),
-            ]);
+        it('keeps waiting for a slow turn/start once Codex has started the turn', async () => {
+            const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-slow-turn-start-');
+            const runtime = createCodexAppServerRuntime({
+                directory: root,
+                processEnv: stallEnv(),
+                onThinkingChange: vi.fn(),
+                session: { updateMetadata: vi.fn() } as any,
+            });
+
+            await runtime.startOrLoad({});
+            await runtime.sendPrompt('slow-turn-start-after-started', { localId: 'pending-slow-1' });
+
+            expect(await countRequests(requestLogPath, 'turn/start')).toBe(1);
+            expect(await countRequests(requestLogPath, 'initialize')).toBe(1);
         });
 
         it('keeps waiting when the app-server behind the session cannot be stopped from here', async () => {
@@ -4515,59 +4290,6 @@ describe('createCodexAppServerRuntime', () => {
             expect(await countRequests(requestLogPath, 'turn/start')).toBe(1);
             expect(await countRequests(requestLogPath, 'initialize')).toBe(1);
         });
-
-        it('keeps waiting for a slow turn/start once Codex has started the turn', async () => {
-            const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-slow-turn-start-');
-            const undeliverablePrompts: unknown[] = [];
-            const runtime = createCodexAppServerRuntime({
-                directory: root,
-                processEnv: stallEnv(),
-                onThinkingChange: vi.fn(),
-                session: { updateMetadata: vi.fn() } as any,
-            });
-            runtime.setOnUndeliverablePrompts((prompts) => { undeliverablePrompts.push(...prompts); });
-
-            await runtime.startOrLoad({});
-            await runtime.sendPrompt('slow-turn-start-after-started', { localId: 'pending-slow-1' });
-
-            expect(await countRequests(requestLogPath, 'turn/start')).toBe(1);
-            expect(await countRequests(requestLogPath, 'initialize')).toBe(1);
-            expect(undeliverablePrompts).toEqual([]);
-        });
-    });
-
-    it('returns an unconfirmed steer to Pending custody when its provider turn ends without a user-message echo', async () => {
-        const { root } = await createRuntimeFixture(
-            'happier-codex-app-server-runtime-steer-without-user-echo-',
-            { omitSteerUserMessageEcho: true },
-        );
-        const undeliverablePrompts: Array<Readonly<{ localIds?: readonly string[] | null }>> = [];
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: { updateMetadata: vi.fn() } as any,
-        });
-        runtime.setOnUndeliverablePrompts((prompts) => {
-            undeliverablePrompts.push(...prompts);
-        });
-
-        await runtime.startOrLoad({});
-        const activeTurn = runtime.sendPrompt('overlap-start');
-        await waitForCondition(() => runtime.canSteerPrompt(), {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'active Codex turn to become steerable',
-        });
-
-        await runtime.steerPrompt('unconfirmed steer', {
-            localId: 'pending-steer-without-echo',
-            userMessageSeq: 288,
-        });
-        await activeTurn;
-
-        expect(undeliverablePrompts).toContainEqual(expect.objectContaining({
-            localIds: ['pending-steer-without-echo'],
-        }));
     });
 
     it('blocks turn/start and turn/steer on unavailable group truth until a valid generation is applied', async () => {
@@ -4682,56 +4404,6 @@ describe('createCodexAppServerRuntime', () => {
         await expect(runtime.sendPrompt('works-after-valid-generation')).resolves.toBeUndefined();
     });
 
-    it('does not let a delayed turn/start response confirm an overlapping steer prompt', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-steer-overlap-');
-        const acceptedPrompts: Array<{ userMessageSeq: number | null; providerTurnId: string }> = [];
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: { updateMetadata: vi.fn() } as any,
-        });
-        runtime.setOnPromptAcceptedByProvider((prompt) => {
-            acceptedPrompts.push(prompt);
-        });
-
-        await runtime.startOrLoad({});
-        const sendPromptPromise = runtime.sendPrompt('overlap-start', { userMessageSeq: 10 });
-        await waitForCondition(() => acceptedPrompts.some((prompt) => prompt.userMessageSeq === 10), {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'initial turn/start prompt acceptance',
-        });
-        await waitForCondition(() => runtime.canSteerPrompt() === true, {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'Codex app-server turn to become steerable',
-        });
-
-        const steerPromise = runtime.steerPrompt('overlap-steer', { userMessageSeq: 11 });
-        await waitForCondition(async () => {
-            const requestLog = await readRequestLog(requestLogPath);
-            return requestLog.some((entry) => entry.method === 'turn/steer');
-        }, {
-            timeoutMs: 1_000,
-            intervalMs: 10,
-            label: 'overlapping turn/steer request',
-        });
-
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        expect(acceptedPrompts).toEqual([{
-            userMessageSeq: 10,
-            providerTurnId: 'turn-overlap-start',
-        }]);
-
-        await steerPromise;
-        expect(acceptedPrompts).toEqual([
-            { userMessageSeq: 10, providerTurnId: 'turn-overlap-start' },
-            { userMessageSeq: 11, providerTurnId: 'turn-overlap-start' },
-        ]);
-        await sendPromptPromise;
-    });
-
     it('clears stale in-flight state when native steer reports no active turn', async () => {
         const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-steer-no-active-', {
             rejectSteerAsNoActiveTurn: true,
@@ -4830,7 +4502,7 @@ describe('createCodexAppServerRuntime', () => {
             directory: root,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
-            permissionMode: 'read-only',
+            permissionMode: 'yolo',
         });
         const onProviderPromptAccepted = vi.fn();
         await runtime.startOrLoad({});
@@ -4855,7 +4527,7 @@ describe('createCodexAppServerRuntime', () => {
                 { type: 'skill', name: 'Review', path: '/skills/review/SKILL.md' },
                 { type: 'image', url: 'https://example.com/review.png' },
             ],
-            permissions: { type: 'profile', id: ':read-only' },
+            permissions: { type: 'profile', id: ':danger-no-sandbox' },
         });
         // A failed structured submission must leave the runtime ready for a valid follow-up.
         await runtime.sendPrompt('plain-follow-up');
@@ -4966,80 +4638,6 @@ describe('createCodexAppServerRuntime', () => {
 
         const requestLog = await readRequestLog(requestLogPath);
         expect(requestLog.filter((entry) => entry.method === 'turn/steer')).toHaveLength(1);
-    });
-
-    it('records one durable turn-start boundary for a steered turn and rejects the steer user row as a point rollback target', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-steer-session-turn-');
-
-        let metadataSnapshot: Record<string, unknown> = { machineId: 'machine_1' };
-        let lastObservedMessageSeq = 10;
-        let lastObservedUserMessageSeq = 10;
-        const committedUserSeqs = new Map([
-            ['prompt-local-1', 10],
-            ['steer-local-1', 12],
-        ]);
-        const updateMetadata = vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) => {
-            metadataSnapshot = updater(metadataSnapshot);
-            return metadataSnapshot;
-        });
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                sessionId: 'session_1',
-                updateMetadata,
-                getMetadataSnapshot: vi.fn(() => metadataSnapshot),
-                getLastObservedMessageSeq: vi.fn(() => lastObservedMessageSeq),
-                getLastObservedUserMessageSeq: vi.fn(() => lastObservedUserMessageSeq),
-                waitForCommittedUserMessageSeq: vi.fn(async (localId: string) => committedUserSeqs.get(localId) ?? null),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-
-        const sendPromptPromise = (runtime as any).sendPrompt('cancel-me', {
-            localId: 'prompt-local-1',
-        });
-        await new Promise((resolve) => setTimeout(resolve, 30));
-
-        lastObservedMessageSeq = 12;
-        lastObservedUserMessageSeq = 12;
-        await (runtime as any).steerPrompt('nudge', {
-            localId: 'steer-local-1',
-        });
-        lastObservedMessageSeq = 15;
-        await sendPromptPromise;
-
-        expect(metadataSnapshot).not.toHaveProperty('sessionTurnLedgerV1');
-
-        await expect((runtime as any).rollbackConversation({
-            v: 1,
-            target: {
-                type: 'before_user_message',
-                userMessageSeq: 12,
-            },
-        })).resolves.toEqual({
-            ok: false,
-            errorCode: 'invalid_parameters',
-            errorMessage: 'Rollback target is not available in the active conversation',
-        });
-
-        await expect((runtime as any).rollbackConversation({
-            v: 1,
-            target: {
-                type: 'before_user_message',
-                userMessageSeq: 10,
-            },
-        })).resolves.toMatchObject({ ok: true });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog.filter((entry: { method: string }) => entry.method === 'thread/revert')).toEqual([
-            expect.objectContaining({
-                params: { threadId: 'thread-started', beforeTurnId: 'turn-cancel-me' },
-            }),
-        ]);
     });
 
     it('marks a completed turn as non-steerable while completion is still settling', async () => {
@@ -5277,7 +4875,7 @@ describe('createCodexAppServerRuntime', () => {
     });
 
     it('bridges stream notifications into transcript deltas and tool updates during sendPrompt', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-bridge-streams-');
+        const { root } = await createRuntimeFixture('happier-codex-app-server-runtime-bridge-streams-');
 
         const session = {
             updateMetadata: vi.fn(),
@@ -5693,7 +5291,7 @@ describe('createCodexAppServerRuntime', () => {
     });
 
     it('does not append the full final assistant text into streaming drafts when the final text diverges from earlier deltas', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-divergent-final-');
+        const { root } = await createRuntimeFixture('happier-codex-app-server-runtime-divergent-final-');
 
         const session = {
             updateMetadata: vi.fn(),
@@ -6494,7 +6092,7 @@ describe('createCodexAppServerRuntime', () => {
     });
 
     it('emits a canonical Diff tool when the app-server publishes turn diff updates', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-bridge-turn-diff-');
+        const { root } = await createRuntimeFixture('happier-codex-app-server-runtime-bridge-turn-diff-');
 
         const session = {
             updateMetadata: vi.fn(),
@@ -7952,7 +7550,7 @@ describe('createCodexAppServerRuntime', () => {
         const backend = createCodexAppServerExecutionRunBackend({
             cwd: root,
             permissionMode: 'read-only',
-            permissionHandler: createExecutionRunPermissionHandler({ permissionMode: 'read-only', backendId: 'codex' }),
+            permissionHandler: createExecutionRunPermissionHandler({ permissionMode: 'read-only' }),
         });
         backend.onMessage((message) => messages.push(message));
         try {
@@ -9964,8 +9562,6 @@ describe('createCodexAppServerRuntime', () => {
             } as unknown as Parameters<typeof createCodexAppServerRuntime>[0]['session'],
         });
 
-        const onPromptAcceptedByProvider = vi.fn();
-        runtime.setOnPromptAcceptedByProvider(onPromptAcceptedByProvider);
         await runtime.startOrLoad({});
 
         await expect(runtime.sendPrompt('usage-limit-before-turn-response', { userMessageSeq: 50 })).rejects.toMatchObject({
@@ -9994,10 +9590,6 @@ describe('createCodexAppServerRuntime', () => {
                 }),
             }),
         ]));
-        expect(onPromptAcceptedByProvider).toHaveBeenCalledWith({
-            providerTurnId: 'turn-usage-limit-before-turn-response',
-            userMessageSeq: 50,
-        });
     });
 
     it('arms usage-limit wait/resume from the latest issue and probes Codex rate limits on check-now', async () => {
@@ -11595,84 +11187,6 @@ describe('createCodexAppServerRuntime', () => {
                 rateLimitReachedType: null,
             },
         }, undefined);
-    });
-
-    it('notifies prompt acceptance only after the provider turn/started event', async () => {
-        const { root } = await createRuntimeFixture('happier-codex-app-server-runtime-prompt-accepted-');
-
-        const onPromptAcceptedByProvider = vi.fn();
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn(),
-                sendCodexMessage: vi.fn(),
-                sendSessionEvent: vi.fn(),
-            } as any,
-        });
-
-        (runtime as any).setOnPromptAcceptedByProvider(onPromptAcceptedByProvider);
-
-        await runtime.startOrLoad({});
-        await runtime.sendPrompt('hello-world', {
-            userMessageSeq: 42,
-            appliedModelId: 'gpt-5.6-sol',
-        } as any);
-
-        expect(onPromptAcceptedByProvider).toHaveBeenCalledWith({
-            userMessageSeq: 42,
-            providerTurnId: 'turn-hello-world',
-            appliedModelId: 'gpt-5.6-sol',
-        });
-        expect(onPromptAcceptedByProvider).toHaveBeenCalledTimes(1);
-    });
-
-    it('uses the exact turn/start response as prompt acceptance while notification and completion remain outstanding', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-prompt-accepted-response-', {
-            omitTurnStartedForPrompt: 'turn-start-response-only',
-            omitTurnCompletedForPrompt: 'turn-start-response-only',
-        });
-
-        const onPromptAcceptedByProvider = vi.fn();
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn(),
-                sendCodexMessage: vi.fn(),
-                sendSessionEvent: vi.fn(),
-            } as any,
-        });
-
-        (runtime as any).setOnPromptAcceptedByProvider(onPromptAcceptedByProvider);
-
-        await runtime.startOrLoad({});
-        const send = runtime.sendPrompt('turn-start-response-only', {
-            localId: 'local-turn-start-response-only',
-            userMessageSeq: 43,
-        } as any);
-
-        await vi.waitFor(() => {
-            expect(onPromptAcceptedByProvider).toHaveBeenCalledTimes(1);
-        });
-
-        const requestLog = await readRequestLog(requestLogPath);
-        expect(requestLog).toEqual(expect.arrayContaining([
-            expect.objectContaining({
-                method: 'turn/start',
-                params: expect.objectContaining({
-                    input: [expect.objectContaining({ text: 'turn-start-response-only' })],
-                }),
-            }),
-        ]));
-        expect(onPromptAcceptedByProvider).toHaveBeenCalledWith({
-            localIds: ['local-turn-start-response-only'],
-            userMessageSeq: 43,
-            providerTurnId: 'turn-turn-start-response-only',
-        });
-        expect(runtime.isTurnInFlight()).toBe(true);
-        await runtime.reset();
-        await send.catch(() => undefined);
     });
 
     it('merges sparse Codex account/rateLimits/updated notifications with the last known snapshot', async () => {
@@ -13432,375 +12946,5 @@ describe('createCodexAppServerRuntime', () => {
             type: 'turn_aborted',
         }));
         expect(sendSessionEvent).not.toHaveBeenCalled();
-    });
-
-    it('rolls back the latest conversation turn through the app-server thread API and records its transcript seq range', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-rollback-');
-
-        let lastObservedMessageSeq = 7;
-        const updateMetadata = vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) =>
-            updater({ machineId: 'machine_1' }),
-        );
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata,
-                getLastObservedMessageSeq: vi.fn(() => lastObservedMessageSeq),
-                sendAgentMessageCommitted: vi.fn(async () => {
-                    lastObservedMessageSeq = 11;
-                }),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-        await runtime.sendPrompt('bridge-streams', { userMessageSeq: 7 });
-        lastObservedMessageSeq = 25; // A later interrupted turn has transcript rows but is not rollback-eligible.
-        await (runtime as any).rollbackConversation({ v: 1, target: { type: 'latest_turn' } });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    method: 'thread/revert',
-                    params: { threadId: 'thread-started', beforeTurnId: 'turn-bridge-streams' },
-                }),
-            ]),
-        );
-        expect(updateMetadata.mock.results.at(-1)?.value).toMatchObject({
-            sessionRollbackRangesV1: {
-                v: 1,
-                ranges: [
-                    {
-                        target: { type: 'latest_turn' },
-                        startSeqInclusive: 7,
-                        endSeqInclusive: 25,
-                        rolledBackAt: expect.any(Number),
-                    },
-                ],
-                updatedAt: expect.any(Number),
-            },
-        });
-    });
-
-    it('does not fail rollback after app-server success when rollback metadata persistence rejects', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-rollback-metadata-reject-');
-
-        let lastObservedMessageSeq = 7;
-        let metadataSnapshot: Record<string, unknown> = { machineId: 'machine_1' };
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) => {
-                    const nextMetadata = updater(metadataSnapshot);
-                    if (Object.prototype.hasOwnProperty.call(nextMetadata, 'sessionRollbackRangesV1')) {
-                        throw new Error('rollback metadata unavailable');
-                    }
-                    metadataSnapshot = nextMetadata;
-                    return metadataSnapshot;
-                }),
-                getMetadataSnapshot: vi.fn(() => metadataSnapshot),
-                getLastObservedMessageSeq: vi.fn(() => lastObservedMessageSeq),
-                waitForCommittedUserMessageSeq: vi.fn(async (localId: string) => localId === 'rollback-metadata-reject-local' ? 7 : null),
-                sendAgentMessageCommitted: vi.fn(async () => {
-                    lastObservedMessageSeq = 11;
-                }),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-metadata-reject-local' });
-
-        await expect((runtime as any).rollbackConversation({ v: 1, target: { type: 'latest_turn' } })).resolves.toMatchObject({
-            ok: true,
-            target: { type: 'latest_turn' },
-            threadId: 'thread-started',
-        });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    method: 'thread/revert',
-                    params: { threadId: 'thread-started', beforeTurnId: 'turn-bridge-streams' },
-                }),
-            ]),
-        );
-    });
-
-    it('rolls back before a user message even when user-message seq increments after the onUserMessage callback fires', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-rollback-user-message-seq-order-');
-
-        let lastObservedMessageSeq = 0;
-        let lastObservedUserMessageSeq = 0;
-        const updateMetadata = vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) =>
-            updater({ machineId: 'machine_1' }),
-        );
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata,
-                getLastObservedMessageSeq: vi.fn(() => lastObservedMessageSeq),
-                getLastObservedUserMessageSeq: vi.fn(() => lastObservedUserMessageSeq),
-                waitForCommittedUserMessageSeq: vi.fn(async (localId: string) => localId === 'rollback-seq-order-local' ? 1 : null),
-                // Simulate session client updating the seq counters after the user-message callback begins.
-                sendAgentMessageCommitted: vi.fn(async () => {
-                    lastObservedMessageSeq = 3;
-                    lastObservedUserMessageSeq = 1;
-                }),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-seq-order-local' });
-
-        await expect((runtime as any).rollbackConversation({
-            v: 1,
-            target: {
-                type: 'before_user_message',
-                userMessageSeq: 1,
-            },
-        })).resolves.toMatchObject({ ok: true });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    method: 'thread/revert',
-                    params: { threadId: 'thread-started', beforeTurnId: 'turn-bridge-streams' },
-                }),
-            ]),
-        );
-    });
-
-    it('uses canonical persisted session turns as exact rollback evidence after resume', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-rollback-resume-session-turn-');
-
-        let metadataSnapshot: Record<string, unknown> = {
-            machineId: 'machine_1',
-            sessionTurnLedgerV1: {
-                v: 1,
-                sessionId: 'codex-app-server',
-                backendId: 'codex-app-server',
-                agentId: 'codex',
-                providerThreadId: 'thread-resumed',
-                currentTurnId: 'provider-turn-1',
-                updatedAt: 10,
-                entries: [
-                    {
-                        turnId: 'provider-turn-1',
-                        status: 'completed',
-                        startedAt: 1,
-                        updatedAt: 10,
-                        terminalAt: 10,
-                        transcriptAnchors: {
-                            startUserMessageSeq: 21,
-                            userMessageSeqs: [21],
-                            startSeqInclusive: 21,
-                            endSeqInclusive: 25,
-                        },
-                        rollback: { state: 'eligible', updatedAt: 10 },
-                    },
-                ],
-                recentMutationIds: ['provider-turn-1'],
-            },
-        };
-        const updateMetadata = vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) => {
-            metadataSnapshot = updater(metadataSnapshot);
-            return metadataSnapshot;
-        });
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata,
-                getMetadataSnapshot: vi.fn(() => metadataSnapshot),
-                getLastObservedMessageSeq: vi.fn(() => 25),
-                readSessionTurnsProjection: vi.fn(async () => ({
-                    v: 1,
-                    sessionId: 'session-1',
-                    latestTurnId: 'session-turn-1',
-                    updatedAt: 10,
-                    turns: [{
-                        turnId: 'session-turn-1',
-                        provider: 'codex',
-                        providerTurnId: 'provider-turn-1',
-                        status: 'completed',
-                        startedAt: 1,
-                        updatedAt: 10,
-                        terminalAt: 10,
-                        transcriptAnchors: {
-                            startUserMessageSeq: 21,
-                            userMessageSeqs: [21],
-                            startSeqInclusive: 21,
-                            endSeqInclusive: 25,
-                        },
-                        rollback: { state: 'eligible', updatedAt: 10 },
-                    }],
-                })),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({ existingSessionId: 'thread-resumed' });
-
-        await expect((runtime as any).rollbackConversation({
-            v: 1,
-            target: {
-                type: 'before_user_message',
-                userMessageSeq: 21,
-            },
-        })).resolves.toMatchObject({ ok: true });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog).toEqual(expect.arrayContaining([
-            expect.objectContaining({
-                method: 'thread/revert',
-                params: { threadId: 'thread-resumed', beforeTurnId: 'provider-turn-1' },
-            }),
-        ]));
-        expect(requestLog.filter((entry: { method: string }) => entry.method === 'thread/rollback')).toEqual([]);
-    });
-
-    it('rolls back multiple turns before a target user message and records the rolled-back seq range', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture('happier-codex-app-server-runtime-rollback-before-user-message-');
-
-        let lastObservedMessageSeq = 3;
-        let lastObservedUserMessageSeq = 1;
-        let nextTurnEndSeq = 5;
-        const updateMetadata = vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) =>
-            updater({ machineId: 'machine_1' }),
-        );
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata,
-                getLastObservedMessageSeq: vi.fn(() => lastObservedMessageSeq),
-                getLastObservedUserMessageSeq: vi.fn(() => lastObservedUserMessageSeq),
-                waitForCommittedUserMessageSeq: vi.fn(async (localId: string) => {
-                    if (localId === 'rollback-first-local') return 1;
-                    if (localId === 'rollback-second-local') return 4;
-                    return null;
-                }),
-                sendAgentMessageCommitted: vi.fn(async () => {
-                    lastObservedMessageSeq = nextTurnEndSeq;
-                }),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-first-local' });
-        lastObservedMessageSeq = 7;
-        lastObservedUserMessageSeq = 4;
-        nextTurnEndSeq = 9;
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-second-local' });
-
-        await (runtime as any).rollbackConversation({
-            v: 1,
-            target: {
-                type: 'before_user_message',
-                userMessageSeq: 1,
-            },
-        });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    method: 'thread/revert',
-                    params: { threadId: 'thread-started', beforeTurnId: 'turn-bridge-streams' },
-                }),
-            ]),
-        );
-        expect(updateMetadata.mock.results.at(-1)?.value).toMatchObject({
-            sessionRollbackRangesV1: {
-                v: 1,
-                ranges: [
-                    {
-                        target: {
-                            type: 'before_user_message',
-                            userMessageSeq: 1,
-                        },
-                        startSeqInclusive: 3,
-                        endSeqInclusive: 9,
-                        rolledBackAt: expect.any(Number),
-                    },
-                ],
-                updatedAt: expect.any(Number),
-            },
-        });
-    });
-
-    it('returns unsupported_action when rollback is rejected by app-server schema support', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture(
-            'happier-codex-app-server-runtime-rollback-unsupported-',
-            { revertError: { code: -32602, message: 'invalid params: expected { threadId, beforeTurnId }' } },
-        );
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) => updater({ machineId: 'machine_1' })),
-                getLastObservedMessageSeq: vi.fn(() => 11),
-                waitForCommittedUserMessageSeq: vi.fn(async (localId: string) => localId === 'rollback-unsupported-local' ? 11 : null),
-                sendAgentMessageCommitted: vi.fn(async () => undefined),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-unsupported-local' });
-
-        await expect((runtime as any).rollbackConversation({ v: 1, target: { type: 'latest_turn' } })).resolves.toEqual({
-            ok: false,
-            errorCode: 'unsupported_action',
-            errorMessage: expect.stringContaining('invalid params'),
-        });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog.filter((entry: { method: string }) => entry.method === 'thread/rollback')).toEqual([]);
-    });
-
-    it('uses the count rollback compatibility path only when thread/revert is definitively absent', async () => {
-        const { root, requestLogPath } = await createRuntimeFixture(
-            'happier-codex-app-server-runtime-rollback-legacy-fallback-',
-            { revertError: { code: -32601, message: 'method not found' } },
-        );
-
-        const runtime = createCodexAppServerRuntime({
-            directory: root,
-            onThinkingChange: vi.fn(),
-            session: {
-                updateMetadata: vi.fn((updater: (metadata: Record<string, unknown>) => Record<string, unknown>) => updater({ machineId: 'machine_1' })),
-                getLastObservedMessageSeq: vi.fn(() => 11),
-                waitForCommittedUserMessageSeq: vi.fn(async () => 11),
-                sendAgentMessageCommitted: vi.fn(async () => undefined),
-                sendCodexMessage: vi.fn(),
-            } as any,
-        });
-
-        await runtime.startOrLoad({});
-        await (runtime as any).sendPrompt('bridge-streams', { localId: 'rollback-legacy-local' });
-
-        await expect((runtime as any).rollbackConversation({ v: 1, target: { type: 'latest_turn' } })).resolves.toMatchObject({ ok: true });
-
-        const requestLog = (await readFile(requestLogPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-        expect(requestLog.filter((entry: { method: string }) => entry.method === 'thread/revert')).toHaveLength(1);
-        expect(requestLog.filter((entry: { method: string }) => entry.method === 'thread/rollback')).toEqual([
-            expect.objectContaining({ params: { threadId: 'thread-started', numTurns: 1 } }),
-        ]);
     });
 });

@@ -7,24 +7,10 @@ export const AttachmentFilePicker = React.forwardRef<AttachmentFilePickerHandle,
         const inputRef = React.useRef<HTMLInputElement | null>(null);
 
         const openFiles = React.useCallback(() => {
-            if (inputRef.current) {
-                inputRef.current.accept = '';
-                inputRef.current.click();
-            }
+            inputRef.current?.click();
         }, []);
 
-        const openImages = React.useCallback(() => {
-            if (inputRef.current) {
-                inputRef.current.accept = 'image/*';
-                inputRef.current.click();
-            }
-        }, []);
-
-        React.useImperativeHandle(ref, () => ({
-            open: openFiles,
-            openFiles,
-            openImages,
-        }), [openFiles, openImages]);
+        React.useImperativeHandle(ref, () => ({ openFiles }), [openFiles]);
 
         return (
             <input

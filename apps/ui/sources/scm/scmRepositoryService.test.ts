@@ -647,7 +647,6 @@ describe('ScmRepositoryService.fetchSnapshotForSession', () => {
         const result = await service.fetchSnapshotForSession('session_1');
 
         expect(result?.projectKey).toBe('machine-a:/Users/tester/repo');
-        expect(service.readCachedSnapshotForSession('session_1')).toEqual(result);
         expect(service.readCachedSnapshotForMachinePath({
             machineId: 'machine-a',
             path: '~/repo',

@@ -10,17 +10,17 @@ import { __resetToolTraceForTests, initToolTraceIfEnabled, recordToolTraceEvent,
 
 function withToolTraceDir(prefix: string, fn: (dir: string) => void): void {
   const envScope = createEnvKeyScope([
-    'PIGGERCODE_STACK_TOOL_TRACE',
-    'PIGGERCODE_STACK_TOOL_TRACE_DIR',
-    'PIGGERCODE_STACK_TOOL_TRACE_FILE',
+    'PIGGERCODE_TOOL_TRACE',
+    'PIGGERCODE_TOOL_TRACE_DIR',
+    'PIGGERCODE_TOOL_TRACE_FILE',
   ]);
 
   try {
     withTempDirSync(prefix, (dir) => {
       envScope.patch({
-        PIGGERCODE_STACK_TOOL_TRACE: '1',
-        PIGGERCODE_STACK_TOOL_TRACE_DIR: dir,
-        PIGGERCODE_STACK_TOOL_TRACE_FILE: undefined,
+        PIGGERCODE_TOOL_TRACE: '1',
+        PIGGERCODE_TOOL_TRACE_DIR: dir,
+        PIGGERCODE_TOOL_TRACE_FILE: undefined,
       });
       __resetToolTraceForTests();
       fn(dir);

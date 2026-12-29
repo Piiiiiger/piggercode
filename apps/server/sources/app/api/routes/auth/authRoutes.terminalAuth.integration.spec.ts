@@ -6,7 +6,6 @@ import * as privacyKit from "privacy-kit";
 import tweetnacl from "tweetnacl";
 
 import { db } from "@/storage/db";
-import { auth } from "@/app/auth/auth";
 import { authRoutes } from "./authRoutes";
 import { enableAuthentication } from "../../utils/enableAuthentication";
 import { createAppCloseTracker } from "../../testkit/appLifecycle";

@@ -15,7 +15,6 @@ function createHandlerContext(): Readonly<{
   const transport: TransportHandler = {
     agentName: 'test',
     getInitTimeout: () => 1_000,
-    getToolPatterns: () => [],
   };
 
   const ctx: HandlerContext = {

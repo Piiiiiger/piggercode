@@ -134,28 +134,6 @@ function readEntryEndSeq(entry: CodexAppServerRollbackEvidenceEntry): number | n
     return normalizeSeq(entry.transcriptAnchors?.endSeqInclusive ?? null);
 }
 
-function buildRolledBackSessionTurnEvidence(params: Readonly<{
-    current: CodexAppServerRollbackEvidenceSet;
-    providerThreadId: string | null;
-    updatedAt: number;
-    numTurns: number;
-}>): CodexAppServerRollbackEvidenceSet | null {
-    const completedTurnIds = params.current.entries
-        .filter((entry) => entry.status === 'completed' && readEntryEndSeq(entry) !== null)
-        .slice(-params.numTurns)
-        .map((entry) => entry.turnId);
-    if (completedTurnIds.length === 0) return null;
-    const completedTurnIdSet = new Set(completedTurnIds);
-    return buildSessionTurnEvidence({
-        current: params.current,
-        providerThreadId: params.providerThreadId,
-        updatedAt: params.updatedAt,
-        entries: params.current.entries.map((entry) => completedTurnIdSet.has(entry.turnId)
-            ? { ...entry, rollback: { ...(entry.rollback ?? {}), state: 'rolled_back', updatedAt: params.updatedAt }, updatedAt: params.updatedAt }
-            : entry),
-    });
-}
-
 function entryOverlapsRollbackRange(
     entry: CodexAppServerRollbackEvidenceEntry,
     range: Readonly<{ startSeqInclusive: number; endSeqInclusive: number }>,
@@ -816,38 +794,6 @@ export function createCodexAppServerSessionTurnTracker(params: Readonly<{
                 sessionTurnEvidence: readRollbackPlanningEvidence(),
                 lastObservedMessageSeq,
             });
-        },
-
-        async markRolledBack(rollbackPlan: CodexAppServerRollbackPlan): Promise<void> {
-            const rollbackTurnIds = sessionTurnEvidence.entries
-                .filter((entry) => entry.status === 'completed' && readEntryEndSeq(entry) !== null)
-                .slice(-rollbackPlan.numTurns)
-                .map((entry) => entry.turnId);
-            const fallbackTimestamp = now();
-            const fallbackSessionTurnEvidence = buildRolledBackSessionTurnEvidence({
-                current: sessionTurnEvidence,
-                providerThreadId: params.getProviderThreadId(),
-                updatedAt: fallbackTimestamp,
-                numTurns: rollbackPlan.numTurns,
-            });
-            if (!fallbackSessionTurnEvidence) return;
-
-            const lifecycle = params.session.sessionTurnLifecycle;
-            if (lifecycle) {
-                sessionTurnEvidence = fallbackSessionTurnEvidence;
-                for (const turnId of rollbackTurnIds) {
-                    await lifecycle.markRolledBack({ turnId, provider: CODEX_AGENT_ID });
-                }
-                return;
-            }
-
-            const nextSessionTurnEvidence = buildRolledBackSessionTurnEvidence({
-                current: sessionTurnEvidence,
-                providerThreadId: params.getProviderThreadId(),
-                updatedAt: now(),
-                numTurns: rollbackPlan.numTurns,
-            });
-            sessionTurnEvidence = nextSessionTurnEvidence ?? fallbackSessionTurnEvidence;
         },
     };
 }

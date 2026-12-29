@@ -63,11 +63,6 @@ vi.mock('@/scm/operations/remoteFeedback', () => ({
 
 vi.mock('@/scm/operations/reporting', () => ({
   reportSessionScmOperation: () => {},
-  trackBlockedScmOperation: () => {},
-}));
-
-vi.mock('@/track', () => ({
-  tracking: null,
 }));
 
 vi.mock('@/components/sessions/files/commit/showScmCommitMessageEditorModal', () => ({

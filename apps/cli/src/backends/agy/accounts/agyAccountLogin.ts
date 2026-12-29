@@ -324,7 +324,17 @@ export function createAgyAccountLogins(params: Readonly<{
       })
       : null;
     if (!reading?.email) logger.infoFile('[agy-accounts] agy did not show which account a new login is: adding it as a new one');
-    return await inFolderTurn(() => place(attempt, reading));
+    return await inFolderTurn(async () => {
+      const placed = await place(attempt, reading);
+      // A real home without a login leaves the list at once: new sessions would wait for limits that agy cannot tell
+      // there.
+      if (placed.ok && !(await isAgyLoginComplete(params.realHomeDir))) {
+        await joinRealHome().catch((error: unknown) => {
+          logger.infoFile('[agy-accounts] agy\'s real home could not leave the list', error instanceof Error ? error.message : String(error));
+        });
+      }
+      return placed;
+    });
   };
 
   /** Ends an open attempt. A folder that never signed in only holds agy's first-run files and goes. */
@@ -375,7 +385,7 @@ export function createAgyAccountLogins(params: Readonly<{
    * choice for good, so removing this login (its link) removes it. Only where the namespace works, since every
    * session will need it; elsewhere the real home stays the machine's one login.
    */
-  const adoptRealHome = (): Promise<string | null> => inFolderTurn(async () => {
+  const joinRealHome = async (): Promise<string | null> => {
     if ((params.platform ?? process.platform) !== 'linux') return null;
     if (await isAgyHomeAdopted(params.accountsDir)) return null;
     const namespace = await params.namespaceSupport();
@@ -399,12 +409,15 @@ export function createAgyAccountLogins(params: Readonly<{
         await symlink(realHome, join(params.accountsDir, adopted));
         linkedNow = true;
       }
+      // Without any login the real home stays the machine's one login: agy asks for the sign-in in the first session
+      // there, and that login joins at the next start.
+      if (!adopted && !(await params.listLogins()).some((login) => login.accountId !== AGY_DEFAULT_ACCOUNT_ID)) return null;
       if (adopted) await params.onAdopted(adopted, { linkedNow });
       await markAgyHomeAdopted(params.accountsDir);
       logger.infoFile('[agy-accounts] agy\'s real home joined the logins', { accountId: adopted });
       return adopted;
     });
-  });
+  };
 
   /** Picks the new login's name and makes its hidden folder: the part two starts must not do at once. */
   const reserve = async (): Promise<Attempt> => {
@@ -445,6 +458,12 @@ export function createAgyAccountLogins(params: Readonly<{
     if ((params.platform ?? process.platform) !== 'linux') return { ok: false, errorCode: 'unsupported_platform' };
     const agy = params.resolveAgy();
     if (!agy) return { ok: false, errorCode: 'agy_not_installed' };
+    // Asked before the person signs in to Google: no session could use the login afterwards.
+    const namespace = await params.namespaceSupport();
+    if (!namespace.ok) {
+      logger.infoFile('[agy-accounts] No login can be added: the namespace is unavailable', { reason: namespace.reason });
+      return { ok: false, errorCode: 'namespace_unavailable' };
+    }
     const attempt = await inFolderTurn(reserve);
     const { accountId, dir } = attempt;
 
@@ -557,7 +576,7 @@ export function createAgyAccountLogins(params: Readonly<{
       await params.onRemoved(accountId, outcome.removedEntry ?? undefined);
       return { ok: true };
     }),
-    adoptRealHome,
+    adoptRealHome: () => inFolderTurn(joinRealHome),
     dispose: async () => {
       await Promise.all([...attempts.values()].map((attempt) => inTurn(attempt, () => abandon(attempt))));
     },

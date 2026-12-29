@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { CapacityRing } from '@/components/ui/progress/CapacityRing';

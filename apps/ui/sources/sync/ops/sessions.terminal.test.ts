@@ -9,7 +9,7 @@ const machineRPC = vi.hoisted(() => vi.fn());
 // The network boundary captures the request after real targeting and payload construction.
 vi.mock('@/sync/api/session/apiSocket', () => ({ apiSocket: { machineRPC } }));
 
-import { ensureSessionRuntimeForPendingInput, resumeSession } from './sessions';
+import { resumeSession } from './sessions';
 
 /** A machine whose daemon starts sessions as their CLI in a terminal (CLI 0.3.19 and later). */
 function createTerminalMachineFixture() {
@@ -40,11 +40,8 @@ describe('session resume terminal settings', () => {
         accountSettingsVersionHint: 0,
     } as const;
 
-    it.each([
-        ['explicit resume', resumeSession],
-        ['pending input', ensureSessionRuntimeForPendingInput],
-    ] as const)('honors account tmux settings for %s', async (_label, resume) => {
-        expect(await resume(options)).toMatchObject({ type: 'success' });
+    it('honors the account tmux settings', async () => {
+        expect(await resumeSession(options)).toMatchObject({ type: 'success' });
         expect(machineRPC).toHaveBeenCalledWith('machine-1', 'spawn-happy-session', expect.objectContaining({
             type: 'resume-session',
             terminal: { mode: 'tmux', tmux: { sessionName: '', isolated: true, tmpDir: null } },

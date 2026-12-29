@@ -79,6 +79,7 @@ const NativeTerminalSessionPane = React.memo(function NativeTerminalSessionPane(
     const [actions] = React.useState(() => ({
         refresh: () => controllerRef.current.requestRestart(),
         clear: () => controllerRef.current.clearTerminal(),
+        focus: () => terminalRef.current?.focus(),
     }));
     useOfferSessionTerminalActions(actions);
 

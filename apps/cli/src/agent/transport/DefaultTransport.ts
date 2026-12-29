@@ -9,7 +9,6 @@
 
 import type {
   TransportHandler,
-  ToolPattern,
   StderrContext,
   StderrResult,
   ToolNameContext,
@@ -151,13 +150,6 @@ export class DefaultTransport implements TransportHandler {
   }
 
   /**
-   * Default: no special tool patterns
-   */
-  getToolPatterns(): ToolPattern[] {
-    return [];
-  }
-
-  /**
    * Default: no investigation tools
    */
   isInvestigationTool(_toolCallId: string, _toolKind?: string): boolean {
@@ -213,7 +205,6 @@ export class DefaultTransport implements TransportHandler {
   sanitizeToolUpdateContent<T extends { content?: unknown }>(update: T): T {
     return update;
   }
-
 }
 
 /**

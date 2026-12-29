@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Pressable } from 'react-native';
 
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';

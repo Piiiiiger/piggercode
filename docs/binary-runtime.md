@@ -1,27 +1,52 @@
 # Binary-Safe Runtime and Bundled Workspaces
 
-Happier ships binary installers. First-party runtime paths must work on machines that do not have system `node`, `npm`, `npx`, `pnpm`, `yarn`, or `bunx`.
+PiggerCode ships binary installers. First-party runtime paths must work on machines that do not have system `node`, `npm`, `npx`, `pnpm`, `yarn`, or `bunx`.
 
 ## Releases in this fork
 
-PiggerCode publishes from this repository's GitHub Releases. Upstream's release automation
-(`release.yml`, Homebrew, npm, candidate pipelines) was removed; sections below that describe it are
-upstream background.
+PiggerCode publishes from this repository's GitHub Releases. There are no npm or Homebrew packages;
+sentences below that mention other channels than stable describe upstream's.
 
 - **Release key.** `DEFAULT_MINISIGN_PUBLIC_KEY` (`packages/release-runtime/src/minisign.ts`) is
   the PiggerCode release key. First-party downloads (CLI self-update, the desktop app's CLI setup,
   relay runtimes, optional components) verify the release's signed `checksums-*.txt` against it, and
   the desktop updater feed uses the same key. Its secret half is not in the repository or in CI; a
-  release is signed where it is assembled.
-- **CLI.** `scripts/pipeline/release/build-cli-binaries.mjs` builds
-  `happier-v<version>-<os>-<arch>.tar.gz` per target and `checksums-happier-v<version>.txt`
-  (signed when `MINISIGN_SECRET_KEY` is set). They are published to the rolling `cli-stable` release.
+  release is signed where it is assembled: `minisign -S`, or `MINISIGN_SECRET_KEY` set for the build
+  scripts below.
+- **Versions.** Before a release set its version in `apps/cli/package.json` or
+  `apps/server/package.json`. A CLI run from this source reports that version, and the other machines
+  and the app decide by it what the machine can do.
+- **Licence.** `packagePreparedTargetBinary` puts the root `LICENCE` into every archive.
+- **CLI.** `node scripts/pipeline/release/build-cli-binaries.mjs --targets
+  linux-x64,darwin-arm64,darwin-x64` writes `happier-v<version>-<os>-<arch>.tar.gz` per target and
+  `checksums-happier-v<version>.txt` to `dist/release-assets/cli`. They are published to the rolling
+  `cli-stable` release, where the root `install.sh`, `piggercode self update` and the desktop app's
+  setup find them.
   Optional runtime components (the immutable `cli-vVERSION` releases described below) are not
   published yet.
-- **Desktop.** `.github/workflows/desktop.yml` builds the Tauri app on GitHub-hosted runners for
-  darwin-arm64, darwin-x64, windows-x64 and linux-x64 and can upload the installers to a release.
-  There is no paid signing: macOS bundles get an ad-hoc signature with the hardened runtime off
-  (nothing is notarized), so the first launch needs "Open Anyway"; Windows shows SmartScreen once.
+- **Relay.** `node scripts/pipeline/release/build-server-binaries.mjs --targets
+  linux-x64,darwin-arm64,darwin-x64` writes the relay with its web pages to
+  `dist/release-assets/server`, for the rolling `server-stable` release that `piggercode setup` and
+  `piggercode relay host install` download from. The published package supports SQLite only, which
+  keeps it small; `PIGGERCODE_BUILD_DB_PROVIDERS=all` adds the other databases.
+- **Desktop.** `.github/workflows/desktop.yml` (dispatched by hand with the release's tag) builds the
+  Tauri app on GitHub-hosted runners for darwin-arm64, darwin-x64, windows-x64 and linux-x64 and can
+  upload the installers to a release. There is no paid signing: macOS bundles get an ad-hoc signature
+  with the hardened runtime off (nothing is notarized), so the first launch needs "Open Anyway";
+  Windows shows SmartScreen once. The in-app update reads the release's `latest.json`: sign the
+  AppImage and the macOS `.app.tar.gz` with the release key (the minisign signature, base64-encoded),
+  put signatures and download addresses into `latest.json` and upload it. The matching public key is
+  `updater.pubkey` in `tauri.conf.json`.
+- **Android.** `.github/workflows/android.yml` (`release_tag`: `ui-android-stable`) builds the arm64
+  APK with the release keystore, uploads it once the emulator smoke test has passed, and then writes
+  `latest.json` (version, address, size). The installed app reads that file on start, on return to the
+  foreground when the last check is a day old, and from Settings; it downloads a newer APK and hands
+  it to Android's installer. The same package name and signature with a higher `versionCode` keep the
+  data.
+- **Afterwards.** The relay's package brings its web pages along, so a new version of the app reaches
+  other people's browsers only with a new relay release. After a release of the CLI or the relay start
+  `.github/workflows/install.yml`: it installs both from the published packages on new Linux and macOS
+  computers.
 
 ## Runtime contract
 
@@ -51,7 +76,7 @@ Before adding or changing a provider/runtime/install/update flow, classify it as
 - vendor install recipe
 - managed JS-runtime dependent
 
-Provider detection, install status, daemon validation, runtime spawning, and UI/installables must reuse the same source of truth. Backend CLIs should prefer user/system installs by default over Happier-managed installs unless an explicit setting says otherwise.
+Provider detection, install status, daemon validation, runtime spawning, and UI/installables must reuse the same source of truth. Backend CLIs should prefer user/system installs by default over PiggerCode-managed installs unless an explicit setting says otherwise.
 
 In current development source, Windows command discovery and invocation share
 `packages/cli-common/windowsCommandInvocation.mjs`. A recognized npm wrapper that
@@ -83,38 +108,11 @@ boundary. The primary-session classifier preserves it as `dependency_failure` wi
 `provider_cli_not_found` and the canonical remediation, without exposing raw paths or
 mistaking runner turn allocation for provider prompt acceptance.
 
-## Installer GitHub authentication
-
-In current development source, the standalone Bash and PowerShell installers prefer
-`PIGGERCODE_GITHUB_TOKEN` over `GITHUB_TOKEN`. A token rejected with HTTP 401 triggers
-an anonymous retry and a visible warning, including outside verbose mode. Other
-failures retain authentication for the existing retry policy. Bash buffers metadata
-responses so a failed transfer cannot contaminate a later successful response.
-The canonical request helpers live in `scripts/release/installers/install.sh` and
-`install.ps1`; website copies are generated by `release:sync:installers`.
-
-## Installer state home
-
-Both shell installers resolve the data home from an explicit `PIGGERCODE_HOME_DIR`,
-otherwise following `PIGGERCODE_INSTALL_DIR` or the default `.piggercode` directory.
-In current development source, the POSIX installer uses that same resolved home
-for daemon commands and shell startup-file exports, preserving an explicit data
-home when the binary install directory differs.
-
-In current development source, `install.ps1` persists its resolved state home as
-the user-scoped `PIGGERCODE_HOME_DIR` and applies it to the installer process before
-post-install CLI commands. The background service and new terminals therefore
-read the same credentials. An explicit `PIGGERCODE_HOME_DIR` selects the data home;
-otherwise it follows `PIGGERCODE_INSTALL_DIR`, falling back to `%USERPROFILE%\.piggercode`.
-The binary install directory can remain separate from an explicit data home.
-On Windows, `PIGGERCODE_NO_PATH_UPDATE` skips PATH changes only, not state-home persistence.
-This does not copy or migrate credentials from a previous data home.
-
 ## Desktop executable identity
 
 Current development source configures `mainBinaryName` per desktop channel:
-`happier-desktop`, `happier-desktop-preview`, and `happier-desktop-dev`. These names
-keep Linux executables and icons distinct between channels and from the `happier`
+`piggercode-desktop`, `piggercode-desktop-preview`, and `piggercode-desktop-dev`. These names
+keep Linux executables and icons distinct between channels and from the `piggercode`
 CLI. The Tauri configs own the names; candidate transfer, AppImage diagnostics, and
 macOS updater architecture inspection read them through the shared channel-config
 resolver instead of assuming the Cargo template name `app`.
@@ -126,32 +124,9 @@ off. An unknown setting leaves the item untouched; failures remain visible in
 the tray and retry on the next setting observation. This reuses the existing
 login-item migration rather than adding another startup preference or writer.
 
-## Linux desktop rendering runtime
-
-In development source, the desktop release pipeline prepares WebKitGTK 2.54.1
-for AppImage bundling. The trusted Linux finalizer opts into
-`.github/actions/install-tauri-linux-dependencies`; its checksum-pinned source
-recipe builds on Ubuntu 22.04 with Clang 18 and GCC 12's standard library.
-An exact Actions cache reuses the staged SDK. Missing helpers, unresolved native
-dependencies, the wrong engine version or a newer libc ABI fail validation rather
-than falling back to the distribution engine. The AppImage artifact audit repeats
-the runtime validation after bundling.
-
-Candidate compilation keeps Ubuntu's native WebKit headers. DEB and RPM packages
-continue to use the installed distribution runtime; the SDK and additional GPU
-helper are bundled only into AppImage. Direct Tauri development commands retain
-their system-runtime behavior; the pinned runtime contract belongs to the release
-pipeline. This source change does not establish availability in a published release.
-
-WebKit can migrate IndexedDB when opening an existing desktop profile. An older
-engine may then be unable to open that database; replacing the executable does
-not reverse the migration. Do not downgrade the desktop app over a newer profile;
-preserve pending drafts and messages, and do not delete the profile to diagnose
-rendering performance. No second storage writer or profile migration is added.
-
 ## Desktop-initiated CLI acquisition
 
-The desktop app acquires the Happier CLI itself; the user never runs an installer to connect the
+The desktop app acquires the PiggerCode CLI itself; the user never runs an installer to connect the
 computer the app is on. Acquisition is not a separate step: `runLocalHappierJsonCommand`
 (`apps/bootstrap/src/systemTasks/happierCli.ts`) calls
 `ensureLocalFirstPartyComponentCommand(...)` before every CLI invocation that does not already
@@ -208,20 +183,20 @@ Resolution order and provenance (`systemTasks/localFirstPartyCommand.ts`):
 | **Keep my own** is recorded but that CLI is gone | — | Fails `cli_choice_required`: no leftover managed copy and no acquisition stands in for it; setup asks first (R13 b). |
 | Installed managed payload for the caller's release ring | `managed` | The desktop-managed install layout recorded it. |
 | Repo-local `apps/cli/bin/piggercode.mjs` | `override` | Accepted on path existence alone. |
-| No recorded **Let Happier manage it**, and a `happier` this layout did not place resolves on PATH | `override` | Until the one question is answered, no read acquires a second CLI beside the user's (R12). |
+| No recorded **Let PiggerCode manage it**, and a `piggercode` this layout did not place resolves on PATH | `override` | Until the one question is answered, no read acquires a second CLI beside the user's (R12). |
 | Nothing resolvable | — | Acquire through the managed path, then `managed`. |
 
 ### One CLI per computer (plan R12)
 
-When the `happier` a new terminal runs first (`resolveTerminalHappierCli`, the same search path PATH
+When the `piggercode` a new terminal runs first (`resolveTerminalHappierCli`, the same search path PATH
 exposure uses, including the macOS `buildServicePath` list and Windows `PATHEXT` spellings) is one
 the managed layout did not place (npm, Homebrew, a manual copy), and this computer has not answered
-yet, the setup executor asks once, before it writes anything: **Let Happier manage it**
+yet, the setup executor asks once, before it writes anything: **Let PiggerCode manage it**
 or **Keep my own** (prompt `setup.cliChoice`, naming the version from that CLI's `--version`, its
 path, and where it came from). The answer is recorded in `<piggercode home>/cli-choice.json`
 (`happierCliChoice.ts`, beside `current.version` and `default-cli-release-channel.json`), so every
-Happier app sharing that home and every bootstrap task resolves the same CLI. A computer with no
-other `happier` is never asked and keeps the managed default; a developer override is never asked
+PiggerCode app sharing that home and every bootstrap task resolves the same CLI. A computer with no
+other `piggercode` is never asked and keeps the managed default; a developer override is never asked
 about.
 
 Every other copy is found by `resolveForeignHappierCli`, which walks that path **past** the managed
@@ -237,10 +212,10 @@ that path would have to be removed first.
 A working foreign CLI is not interrupted (plan R13 b): while nobody has answered, the app-open read
 uses it as it is, and the question appears only when setup needs to act — a setup run, or a read that
 CLI cannot serve (below). Settings › This computer › Command line offers the change whenever another
-`happier` exists, including the old copy after **Manage**.
+`piggercode` exists, including the old copy after **Manage**.
 
 - **Manage**: the managed CLI is acquired through the existing owner, its PATH line is written even
-  though another `happier` resolves (INV5 as amended by R12), and a service that runs the old CLI is
+  though another `piggercode` resolves (INV5 as amended by R12), and a service that runs the old CLI is
   switched through the install dry-run's `runtimeReplacement`: the recorded answer is that consent,
   so a pure runtime switch is not asked about twice. Any other ownership change (competing
   services, a manual daemon) still asks. The switch is symmetric (R13 b): after **Keep my own** a
@@ -268,7 +243,7 @@ CLI cannot serve (below). Settings › This computer › Command line offers the
   acquisition and required upgrades retain the existing update contract.
 - A kept CLI that disappeared is still the recorded answer (R13 b). The resolver fails
   `cli_choice_required` instead of using a managed copy left on disk or acquiring one, so the app-open
-  read routes into setup, whose first step asks again: about a `happier` installed since elsewhere,
+  read routes into setup, whose first step asks again: about a `piggercode` installed since elsewhere,
   or else about the missing one by the path it was at (`setup.cliChoice` with `missing: true`).
   **Manage** proceeds as above; **Keep my own** ends `cli_own_missing` with nothing written — the
   person reinstalls it, or chooses **Manage**.
@@ -279,20 +254,20 @@ CLI cannot serve (below). Settings › This computer › Command line offers the
   naming the version when known and otherwise just the path. **Manage** proceeds as above; **Keep my
   own** with a CLI that cannot serve setup ends in `cli_own_below_setup_floor` and its update command.
 - On Windows, **manage** also moves the managed bin dir to the front of the user `Path` when it is
-  already present behind another `happier` (an npm global dir) — moved, never duplicated, and its
+  already present behind another `piggercode` (an npm global dir) — moved, never duplicated, and its
   added-entry provenance unchanged. The move is recorded in the user environment variable
   `PIGGERCODE_DESKTOP_PATH_MOVES` (`<entry>|<entries it was moved ahead of>`), so **Keep my own**
   (`removeHappierCliPathExposure`) puts it back behind exactly those entries — only while the move
   still holds (the entry is still ahead of every one of them that remains); an entry the person added
   since stays where it is, and a move they already undid is left alone. Either way the record is
   cleared. Windows builds a process PATH as the machine `Path` followed by the user `Path`, so no user
-  `Path` change can put the managed CLI ahead of a `happier` on the machine `Path` (for example a
+  `Path` change can put the managed CLI ahead of a `piggercode` on the machine `Path` (for example a
   machine-wide Node.js install's global bin); that copy keeps answering first in new terminals until
   it is removed with the command Settings shows.
 - A CLI found this way must also start from the desktop: on macOS every hsetup CLI command runs
-  with the same search PATH that found it (`resolveHappierCliSearchPath`), so an npm `happier`'s
+  with the same search PATH that found it (`resolveHappierCliSearchPath`), so an npm `piggercode`'s
   `#!/usr/bin/env node` finds the `node` beside it from a Dock-launched app; on Windows
-  `runCommandCapture` runs an npm `happier.cmd` shim through the process owner's cmd.exe invocation
+  `runCommandCapture` runs an npm `piggercode.cmd` shim through the process owner's cmd.exe invocation
   (`resolveWindowsCommandInvocation`). A version manager's shim (nvm, fnm, volta) is not found, as
   for PATH exposure below.
 - `daemon.service.status.v1` reports the answer and the non-managed CLI as `cli.choice`
@@ -300,10 +275,10 @@ CLI cannot serve (below). Settings › This computer › Command line offers the
 
 The release ring is never a hardcoded default: it is the **default channel's** while that
 channel's managed CLI is installed — an app of another channel adopts it (plan R10 D2,
-[One default channel per Happier home](cli-architecture.md#one-default-channel-per-happier-home)) —
-or while this computer has any R12 answer recorded (plan R13 b: its CLI is or was a `happier` the
+[One default channel per PiggerCode home](cli-architecture.md#one-default-channel-per-piggercode-home)) —
+or while this computer has any R12 answer recorded (plan R13 b: its CLI is or was a `piggercode` the
 user installed, which follows the default channel, so the service it runs is the default channel's
-and **Let Happier manage it** adopts that channel's managed CLI — the pure runtime switch the answer
+and **Let PiggerCode manage it** adopts that channel's managed CLI — the pure runtime switch the answer
 consents to — rather than making the app's channel the default and leaving the user's service as
 another ring's to remove, which the service consent would still ask about) — and otherwise the
 caller's own (the app's variant), so a preview app on an empty home acquires a preview CLI. When the adopted default channel's newest CLI is below the floor, setup fails
@@ -319,58 +294,6 @@ immediately. Only `managed` is approved for pairing silently; an
 `override` CLI is put to the user once, naming the resolved path. `managed` records install
 ownership, not verified publisher provenance — see
 [Managed-CLI install ownership](cli-architecture.md#managed-cli-install-ownership-silent-vs-attended-approval).
-
-## Homebrew-owned CLIs
-
-Status: prepared, not published. `scripts/pipeline/release/render-homebrew-packages.mjs` renders
-the formula (tap `happier-dev/homebrew-tap`) and the cask (intended for `homebrew/cask`) from a
-stable release's real assets and its signed `checksums-*.txt`.
-
-- The formula is a release product, never checked in. `release.yml` job `publish_homebrew_tap`
-  renders it from the verified stable `cli-v<version>` release (the one this run promoted, or the
-  one a resumed run's origin already promoted) and commits it to the tap. The job does nothing
-  until the repository variable `HOMEBREW_TAP_REPO_NAME` is set.
-- The generator refuses CLI releases before `HOMEBREW_FORMULA_MIN_CLI_VERSION` (0.2.13), the first
-  whose `self update` and service launcher are correct under Homebrew. The 0.2.12 rendering is kept
-  only as a test fixture.
-- Happier requires macOS 13 (Ventura), from one owner: `PIGGERCODE_MIN_MACOS` in the generator
-  renders `depends_on macos: :ventura` for the formula (inside `on_macos`) and the cask alike.
-  The darwin CLI binaries (Bun) declare LC_BUILD_VERSION minos 13.0, and the desktop app installs
-  that CLI, so `apps/ui/src-tauri/tauri.conf.json` declares
-  `bundle.macOS.minimumSystemVersion: "13.0"` too (decided 2026-09-26). A generator test binds the
-  Tauri value to `PIGGERCODE_MIN_MACOS`. The preview and publicdev configs merge over it without
-  overriding `bundle.macOS`.
-- The cask submission candidate is `packaging/homebrew/Casks/happier.rb`. Submit it for the first
-  desktop release built with that minimum. Earlier DMGs declare `LSMinimumSystemVersion` 10.13,
-  which `brew audit --online` would flag against `:ventura`.
-
-- **Layout.** The formula installs the unmodified `cli-v<version>` payload for darwin/linux ×
-  arm64/x64 into `Cellar/happier/<version>/libexec` (the compiled `happier` with its
-  `package-dist`, `node_modules`, `tools` and `scripts`; `skip_clean` keeps Homebrew's cleaner out
-  of it) and links `bin/happier` to it. The runtime root comes from `process.execPath`, which Bun
-  resolves through the links to the real file in the keg, so the payload is found without the
-  managed `~/.piggercode/cli` layout. Optional runtimes (difftastic, local embeddings) are still
-  acquired on first use into `<piggercode home>`, as for any install.
-- **Origin.** `describeHappierCliOrigin` recognises Homebrew from the `Cellar/<formula>/` segment of
-  the resolved path. A compiled `happier` reports `argv[1]` as its embedded bundle
-  (`/$bunfs/root/happier`), so the running CLI's package-manager origin
-  (`resolveRunningCliPackageManagerOrigin`, `apps/cli/src/cli/runtime/update/cliUpdateFacts.ts`)
-  reads both the invoked path and `execPath`. `self update` and the K5 update facts consume that
-  one owner: `self update` prints `brew upgrade <formula>` instead of installing a managed copy,
-  and remote `cli.update.v1` refuses with `cli_not_managed`.
-- **Desktop.** A Homebrew `happier` is a CLI the managed layout did not place, so desktop setup asks
-  **Let Happier manage it** / **Keep my own** once ([One CLI per computer](#one-cli-per-computer-plan-r12)).
-- **No `brew services`.** The CLI owns its background service (`piggercode service install`).
-  The running executable resolves into the versioned keg (`Cellar/<formula>/<version>/…`), which
-  `brew upgrade` cleans up by default, so the service runtime owner
-  (`resolveDaemonServiceInstallRuntimeTarget`) records the same file through Homebrew's opt prefix
-  instead (`<prefix>/opt/<formula>/libexec/happier`, the `optPath` of the brew origin; the opt
-  prefix is a link to the active keg). Like the managed shim, the service launches that binary
-  directly with no entry path. An installed managed shim still takes precedence unless this
-  computer chose **Keep my own**. The expected definition the drift check builds resolves
-  to the same path before and after an upgrade, so an upgrade is not drift; a definition an older
-  CLI wrote with the keg path is ordinary drift between two user-installed launchers (not a
-  managed ↔ user runtime replacement) and is refreshed by `service start`/`restart`.
 
 ## Optional CLI runtimes
 
@@ -421,30 +344,28 @@ invariants for unused Claude native fallbacks and Windows-only PTY inputs.
 ## PATH exposure
 
 `packages/cli-common/src/firstPartyRuntime/ensureHappierCliPathExposure.ts` is the sole owner of
-making `happier` resolve in a new terminal after desktop setup. It is deliberately **not** part of
+making `piggercode` resolve in a new terminal after desktop setup. It is deliberately **not** part of
 `installVersionedPayload`: that installs every first-party payload, while PATH exposure is
 CLI-specific and must never block setup.
 
 What it guarantees:
 
-- **Never shadows another `happier` unasked, never duplicates the managed one.** Before writing
-  anything the owner resolves `happier` on the process PATH. If it already is the managed shim (for
-  example the POSIX installer's `~/.local/bin/happier` link to `<piggercode home>/bin/happier`), nothing
+- **Never shadows another `piggercode` unasked, never duplicates the managed one.** Before writing
+  anything the owner resolves `piggercode` on the process PATH. If it already is the managed shim (for
+  example the POSIX installer's `~/.local/bin/piggercode` link to `<piggercode home>/bin/piggercode`), nothing
   is added. If it is another CLI (npm, Homebrew, a checkout), what happens follows this computer's
   R12 answer: with no answer nothing is added — prepending the managed directory would silently
-  change which CLI the user's terminal runs; after **Let Happier manage it** the line is written so
+  change which CLI the user's terminal runs; after **Let PiggerCode manage it** the line is written so
   the managed CLI comes first; after **Keep my own** nothing is ever written. The result names the
   other CLI as `existingCommand`, which the `cli.pathExposure.ensure.v1` result carries to machine
   settings › Terminal. The PATH checked is the desktop process's own; a GUI launch whose PATH lacks a shell
-  directory can still write a line for a `happier` that shells already resolve.
-- **Byte-identical lines.** The POSIX export line and shell/rc-file selection are a transcription
-  of the shell installer (`install.sh`), so if it already wrote that exact line the
-  desktop writes nothing. Deduplication is exact-line equality, and on Windows a case-insensitive
-  entry comparison against the user `Path`. On POSIX the installer writes its line for its own
-  `BIN_DIR` (`~/.local/bin`), not `<piggercode home>/bin`, so the two lines are not byte-identical;
-  the PATH check above, not line equality, is what keeps the desktop from adding a second one.
+  directory can still write a line for a `piggercode` that shells already resolve.
+- **Byte-identical lines.** The root `install.sh` and the desktop write the same POSIX export line,
+  for `<piggercode home>/bin`, into the same profile files, so whichever comes second finds the line
+  and writes nothing. Deduplication is exact-line equality, and on Windows a case-insensitive
+  entry comparison against the user `Path`.
 - **Provenance, in both directions.** A Desktop-written POSIX line is preceded by
-  `# Added by Happier Desktop`; on Windows the entries Desktop added are listed in the user
+  `# Added by PiggerCode Desktop`; on Windows the entries Desktop added are listed in the user
   environment variable `PIGGERCODE_DESKTOP_PATH_ENTRIES`. Removal
   (`removeHappierCliPathExposure`, exposed as the `cli.pathExposure.remove.v1` task and a settings
   action) strips only Desktop-created entries; a pre-existing installer-owned line is never
@@ -452,7 +373,7 @@ What it guarantees:
   removal scans every profile file in that same table (`.zshrc`, `.zprofile`, `.bashrc`,
   `.bash_profile`, `.profile`), so switching shells after setup cannot strand a marked line.
   Windows needs no equivalent: the user `Path` and `PIGGERCODE_DESKTOP_PATH_ENTRIES` live in
-  `HKCU\Environment` and are shell-independent. A reorder Desktop made there after **Let Happier
+  `HKCU\Environment` and are shell-independent. A reorder Desktop made there after **Let PiggerCode
   manage it** is recorded in `PIGGERCODE_DESKTOP_PATH_MOVES` and undone by the same removal, only while
   it still holds (see [One CLI per computer](#one-cli-per-computer-plan-r12)).
 - **Never gating.** The setup executor starts PATH exposure alongside the remaining service work
@@ -477,20 +398,14 @@ Limits, stated so they are not assumed away:
 - **There is no uninstall hook.** No desktop uninstall path exists in the Tauri/bootstrap shell,
   and dragging the app to the Trash cannot run app code, so PATH cleanup happens only when the
   user asks for it in machine settings.
-- The installer's default POSIX `BIN_DIR` (`~/.local/bin`) differs from the Desktop-managed shim
-  directory (`<piggercode home>/bin`). When a `happier` already resolves the desktop adds nothing
-  (INV5). On macOS, where an app opened from the Dock gets launchd's PATH, that check also searches
-  the service PATH owner's locations (`buildServicePath`: `~/.local/bin`, `~/bin`, Homebrew's
-  `/opt/homebrew/bin` and `/usr/local/bin`), so the installer link and an npm or Homebrew `happier`
-  in the standard locations are detected. A version manager's shim (nvm, fnm, volta) lives only on
-  the login shell's PATH and is **not** detected: the desktop then writes its line and the managed
-  CLI comes first in new terminals. On Linux the check reads the desktop's own PATH; when that
-  lacks `~/.local/bin`, two valid lines can coexist — both resolve the same managed binary.
-- **fish is not exposed.** `install.sh` routes every shell that is not bash or zsh to
-  `~/.profile`, and the desktop transcribes that table verbatim (INV5), so a fish user gets a
-  `~/.profile` line fish never reads and a reload hint that is not fish syntax. Changing this means
-  changing `install.sh` first — it owns the policy — and the desktop following it; until then fish
-  users invoke the CLI by path or add `<piggercode home>/bin` to `fish_user_paths` themselves.
+- When a `piggercode` already resolves the desktop adds nothing (INV5). On macOS, where an app opened
+  from the Dock gets launchd's PATH, that check also searches the service PATH owner's locations
+  (`buildServicePath`: `~/.local/bin`, `~/bin`, Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`).
+  A version manager's shim (nvm, fnm, volta) lives only on the login shell's PATH and is **not**
+  detected: the desktop then writes its line and the managed CLI comes first in new terminals.
+- **fish is not exposed.** `install.sh` and the desktop send every shell that is not bash or zsh to
+  `~/.profile`, which fish never reads. fish users call the CLI by path or add
+  `<piggercode home>/bin` to `fish_user_paths` themselves.
 - On Windows the two PowerShell helpers receive their inputs (the new `Path` value, its registry
   value kind, the provenance variable name and value) through the child process environment, read
   back as `$env:PIGGERCODE_PATH_*`. Nothing is passed as an argument after `-Command`: PowerShell
@@ -498,17 +413,11 @@ Limits, stated so they are not assumed away:
 
 ## Internal workspace packages
 
-Private workspace packages such as `packages/protocol`, `packages/agents`, `packages/cli-common`, and `packages/release-runtime` are not published independently, but they must ship inside published npm packages that import them at runtime.
+Private workspace packages such as `packages/protocol`, `packages/agents`, `packages/cli-common`, and `packages/release-runtime` are not published independently, but they must ship inside the release package that imports them at runtime.
 
-Published hosts currently include:
+`apps/cli` is such a host. `buildCliBinaryArtifactPayload.ts` copies the workspaces named in its `bundledDependencies` into the payload's `node_modules` and vendors each one's external runtime dependency tree under that workspace's own `node_modules`.
 
-- `apps/cli`
-- `apps/stack`
-- `packages/relay-server`
-
-Their `prepack` scripts run `scripts/bundleWorkspaceDeps.mjs` to copy bundled workspaces into the host package and vendor each bundled workspace's external runtime dependency tree under that workspace's bundled `node_modules`.
-
-Current source bundling preserves package-local `imports` declarations and their conditional order, alongside `exports`. The existing workspace copier and bootstrap sync include exact relative import targets outside `dist`; external package targets still use the package's declared dependency closure. Stack bundle freshness also observes those package-root targets, so changing only an imported runtime helper requires a refresh.
+Current source bundling preserves package-local `imports` declarations and their conditional order, alongside `exports`. The existing workspace copier and bootstrap sync include exact relative import targets outside `dist`; external package targets still use the package's declared dependency closure.
 
 ## Dependency ownership
 
@@ -518,7 +427,7 @@ Add dependencies to the package that imports them:
 - If `apps/cli` imports a library directly, add it to `apps/cli/package.json#dependencies`.
 - Do not mirror protocol-only dependencies into `apps/cli` merely because CLI bundles protocol.
 
-Bundled workspaces are copied into the host package and are not installed by npm as independent workspace packages. The bundler vendors their external runtime dependencies based on each bundled workspace's own `package.json`.
+Bundled workspaces are copied into the host package. The bundler vendors their external runtime dependencies based on each bundled workspace's own `package.json`.
 
 The current source also corrects one upstream metadata gap in the shared vendoring owner:
 Transformers 3.8.1's Node distribution imports `onnxruntime-common` directly without declaring it.
@@ -546,7 +455,7 @@ fails visibly through Sharp's runtime loading path. The platform shims' guarded
 `require.resolve('@img/sharp-libvips-*/binary')` hints stay external, so the executable does not
 embed every installed platform's libvips; the selected library ships only as its sidecar.
 This does not enable Bun's package-json autoloader; the CLI also keeps dotenv autoloading
-disabled. The canonical Bun compiler defaults disable bunfig autoloading for standalone CLI, server, hsetup, hstack and Prisma
+disabled. The canonical Bun compiler defaults disable bunfig autoloading for standalone CLI, server, hsetup and Prisma
 migration executables, so a working directory cannot inject a preload before startup.
 Both custom Bun build adapters consume the same defaults.
 
@@ -561,7 +470,7 @@ types and helpers, including Homebridge's unconditionally imported `prebuild-fil
 The shared PTY permission owner
 repairs `spawn-helper` in both build and prebuild locations during package installation and
 artifact finalization. Foreign `ps-list` fastlist executables are omitted on non-Windows targets;
-Windows keeps them. Happier's Agent SDK runner always supplies the separately installed Claude
+Windows keeps them. PiggerCode's Agent SDK runner always supplies the separately installed Claude
 Code executable, so standalone artifacts keep the SDK's JavaScript package but omit its unused
 optional native CLI fallback packages. Target-specific standalone payloads retain executable
 source maps for Bun and Node diagnostics and dependency declarations for SDK/plugin authoring.
@@ -576,16 +485,24 @@ dependency copies is removed only when the surviving ancestor is reachable from 
 the two trees are recursively byte-identical without symbolic links, and direct peer resolution is
 unchanged; missing, shadowed, divergent, peer-dependent, or linked copies are retained.
 
-In current development source, the PTY provider uses the existing Python relay on
-POSIX Bun. Both native packages use `tty.ReadStream` for a nonblocking PTY master;
+In current development source, a helper process owns each PTY on POSIX Bun.
+Both native packages use `tty.ReadStream` for a nonblocking PTY master;
 the bundled Bun 1.4.2 can return a successful spawn without working input/output
 ([upstream issue](https://github.com/oven-sh/bun/issues/25822)). Module-load success
 therefore cannot establish backend usability. Re-enable native POSIX selection
 only after the bundled runtime passes interactive input/output and cleanup checks.
-The relay requires Python 3. It sets the child's `TERM` from the requested PTY
-name when provided, applies the initial window size, and reports
-`terminal_resize_unavailable` for subsequent resizes. Node-hosted and Windows
-backend selection are unchanged.
+The helper is a Python 3 program (`pythonPtyRelayProvider.ts`) or, where there is no
+Python 3, PiggerCode's own Node with the packaged node-pty (`nodePtyRelayProvider.ts`,
+`scripts/node_pty_relay.cjs`; Windows uses it when its native backends fail). Python comes
+first because the packaged node-pty needs glibc 2.34. The `python3` that macOS itself brings
+counts only while Apple's developer tools are installed: without them it opens a window that
+offers to install them. Node is looked for at every terminal, since it arrives with the first
+session. Both helpers set the child's `TERM` from the requested PTY name and the initial window
+size, and both read the same lines from their input (`relayPtyProcess.ts`): a write, a resize,
+and a redraw, which sends the window-change signal to the program's process group. Input waits
+in the helper while the program is busy writing, so a long paste cannot stop both. Node-hosted
+backend selection is unchanged. CLIs before 0.3.88 answered `terminal_resize_unavailable` to a
+resize in this mode.
 
 ## Internal dependency closure
 
@@ -599,8 +516,7 @@ When introducing a new `packages/<name>` that must ship with CLI:
 
 1. Add it to `apps/cli/package.json#bundledDependencies`.
 2. Add it to `apps/cli/package.json#dependencies` with workspace version `"0.0.0"`.
-3. Add it to the `bundles` list in `apps/cli/scripts/bundleWorkspaceDeps.mjs`.
-4. Update CLI bundling and published-dependency tests.
+3. Update `apps/cli/scripts/__tests__/publishBundledDependencies.test.ts`.
 
 ## Missing `dist` / invalid exports
 
@@ -611,8 +527,6 @@ Fix by building the workspace, for example:
 ```bash
 yarn workspace @piggercode/protocol build
 ```
-
-Stack builds should fail fast or build missing internal workspace outputs through the stack build helpers.
 
 ## Bundling sanity checks
 

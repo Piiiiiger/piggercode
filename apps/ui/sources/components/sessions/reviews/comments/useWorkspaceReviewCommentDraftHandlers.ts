@@ -10,7 +10,7 @@ import { t } from '@/text';
 export function useWorkspaceReviewCommentDraftHandlers(scope: WorkspaceScopeBase | null | undefined): Readonly<{
     onUpsertReviewCommentDraft: (draft: ReviewCommentDraft) => void;
     onDeleteReviewCommentDraft: (commentId: string) => void;
-    clearReviewCommentDrafts: () => void;
+    onClearReviewCommentDrafts: () => void;
     onReviewCommentError: (message: string) => void;
 }> {
     const cacheKey = React.useMemo(() => {
@@ -32,7 +32,7 @@ export function useWorkspaceReviewCommentDraftHandlers(scope: WorkspaceScopeBase
         storage.getState().deleteWorkspaceReviewCommentDraft(cacheKey, commentId);
     }, [cacheKey]);
 
-    const clearReviewCommentDrafts = React.useCallback(() => {
+    const onClearReviewCommentDrafts = React.useCallback(() => {
         if (!cacheKey) return;
         storage.getState().clearWorkspaceReviewCommentDrafts(cacheKey);
     }, [cacheKey]);
@@ -41,5 +41,5 @@ export function useWorkspaceReviewCommentDraftHandlers(scope: WorkspaceScopeBase
         Modal.alert(t('common.error'), message);
     }, []);
 
-    return { onUpsertReviewCommentDraft, onDeleteReviewCommentDraft, clearReviewCommentDrafts, onReviewCommentError };
+    return { onUpsertReviewCommentDraft, onDeleteReviewCommentDraft, onClearReviewCommentDrafts, onReviewCommentError };
 }

@@ -420,6 +420,7 @@ describe('zellij actions', () => {
     if (!originalPlatformDescriptor) {
       throw new Error('process.platform descriptor unavailable');
     }
+    const socketDir = await mkdtemp(join(tmpdir(), 'piggercode-zellij-windows-'));
     Object.defineProperty(process, 'platform', { ...originalPlatformDescriptor, value: 'win32' });
     delete process.env.PATH;
     process.env.Path = 'C:\\Windows\\System32;C:\\Tools';
@@ -427,11 +428,12 @@ describe('zellij actions', () => {
       const { closePane } = await import('./actions');
       await closePane({
         zellijBinary: 'C:\\Tools\\zellij.exe',
-        env: { ZELLIJ_SOCKET_DIR: 'C:\\Temp\\zellij' },
+        env: { ZELLIJ_SOCKET_DIR: socketDir },
         paneId: 'terminal_1',
       });
     } finally {
       Object.defineProperty(process, 'platform', originalPlatformDescriptor);
+      await rm(socketDir, { recursive: true, force: true });
       if (previousPath === undefined) {
         delete process.env.PATH;
       } else {

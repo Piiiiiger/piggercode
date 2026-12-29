@@ -91,9 +91,7 @@ vi.mock('@/components/ui/text/Text', () => ({
 vi.mock('@/components/sessions/attachments/AttachmentFilePicker', () => ({
     AttachmentFilePicker: React.forwardRef(function AttachmentFilePickerMock(props: Record<string, unknown>, ref) {
         React.useImperativeHandle(ref, () => ({
-            open: () => openIdentityFilePickerSpy(props),
             openFiles: () => openIdentityFilePickerSpy(props),
-            openImages: () => {},
         }));
         return React.createElement('AttachmentFilePicker', props);
     }),

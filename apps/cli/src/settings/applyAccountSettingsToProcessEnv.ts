@@ -1,5 +1,4 @@
 type AccountSettingsEnvInput = Readonly<Record<string, unknown> & {
-  scmIncludeCoAuthoredBy?: boolean;
   actionsSettingsV1?: unknown;
   backendCliSourcePreferenceById?: unknown;
   backendCliSourcePreferenceByTargetKey?: unknown;
@@ -7,16 +6,12 @@ type AccountSettingsEnvInput = Readonly<Record<string, unknown> & {
 
 let backendCliSourcePreferencesManagedBySettings = false;
 let backendCliSourcePreferencesLastManagedValue: string | null = null;
-let scmIncludeCoAuthoredByManagedBySettings = false;
-let scmIncludeCoAuthoredByLastManagedValue: string | null = null;
 let actionsSettingsManagedBySettings = false;
 let actionsSettingsLastManagedValue: string | null = null;
 
 export function __resetApplyAccountSettingsToProcessEnvStateForTests(): void {
   backendCliSourcePreferencesManagedBySettings = false;
   backendCliSourcePreferencesLastManagedValue = null;
-  scmIncludeCoAuthoredByManagedBySettings = false;
-  scmIncludeCoAuthoredByLastManagedValue = null;
   actionsSettingsManagedBySettings = false;
   actionsSettingsLastManagedValue = null;
 }
@@ -24,27 +19,6 @@ export function __resetApplyAccountSettingsToProcessEnvStateForTests(): void {
 export function applyAccountSettingsToProcessEnv(params: Readonly<{
   settings: AccountSettingsEnvInput;
 }>): void {
-  const currentScmEnvValue = typeof process.env.PIGGERCODE_SCM_INCLUDE_CO_AUTHORED_BY === 'string'
-    ? process.env.PIGGERCODE_SCM_INCLUDE_CO_AUTHORED_BY
-    : null;
-  if (scmIncludeCoAuthoredByManagedBySettings && currentScmEnvValue !== scmIncludeCoAuthoredByLastManagedValue) {
-    scmIncludeCoAuthoredByManagedBySettings = false;
-    scmIncludeCoAuthoredByLastManagedValue = null;
-  }
-  if (currentScmEnvValue === null || scmIncludeCoAuthoredByManagedBySettings) {
-    const raw = params.settings?.scmIncludeCoAuthoredBy;
-    if (typeof raw === 'boolean') {
-      const nextValue = raw ? '1' : '0';
-      process.env.PIGGERCODE_SCM_INCLUDE_CO_AUTHORED_BY = nextValue;
-      scmIncludeCoAuthoredByManagedBySettings = true;
-      scmIncludeCoAuthoredByLastManagedValue = nextValue;
-    } else if (scmIncludeCoAuthoredByManagedBySettings) {
-      delete process.env.PIGGERCODE_SCM_INCLUDE_CO_AUTHORED_BY;
-      scmIncludeCoAuthoredByManagedBySettings = false;
-      scmIncludeCoAuthoredByLastManagedValue = null;
-    }
-  }
-
   const currentActionsEnvValue = typeof process.env.PIGGERCODE_ACTIONS_SETTINGS_V1 === 'string'
     ? process.env.PIGGERCODE_ACTIONS_SETTINGS_V1
     : null;

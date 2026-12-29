@@ -1,9 +1,6 @@
 import {
     isExactSessionTurnEndMutationV1,
-    SessionTurnMutationActionV1Schema,
-    SessionTurnMutationDecisionV1Schema,
     type PrimaryTurnStatusV1,
-    type SessionRuntimeIssueV1,
     type SessionTurnMutationDecisionV1,
     type SessionTurnMutationReceiptV1,
     type SessionTurnMutationV1,
@@ -500,14 +497,4 @@ export function applySessionTurnMutationToTurns(params: Readonly<{
             appliedAt: params.appliedAt,
         }),
     };
-}
-
-export function parseSessionTurnMutationDecision(value: string): SessionTurnMutationDecisionV1 | null {
-    const parsed = SessionTurnMutationDecisionV1Schema.safeParse(value);
-    return parsed.success ? parsed.data : null;
-}
-
-export function parseSessionTurnMutationAction(value: string): SessionTurnMutationV1["action"] | null {
-    const parsed = SessionTurnMutationActionV1Schema.safeParse(value);
-    return parsed.success ? parsed.data : null;
 }

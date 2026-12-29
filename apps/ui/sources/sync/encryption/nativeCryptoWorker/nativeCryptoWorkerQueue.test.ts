@@ -262,7 +262,6 @@ describe('createNativeCryptoWorkerBatchQueue', () => {
 
         const accepted = [queue.enqueue(1), queue.enqueue(2), queue.enqueue(3), queue.enqueue(4)];
         await Promise.resolve();
-        expect(queue.getQueueDepth()).toBe(2);
 
         const concurrentOverflow = queue.enqueue(5);
         expect(await getPromiseSettlement(concurrentOverflow)).toBeNull();
@@ -270,7 +269,6 @@ describe('createNativeCryptoWorkerBatchQueue', () => {
         firstDispatch.resolve(['r1', 'r2']);
         await expect(Promise.all([...accepted, concurrentOverflow])).resolves.toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
         expect(dispatchCount).toBe(3);
-        expect(queue.getQueueDepth()).toBe(0);
     });
 
     it('serializes concurrent queued batch callers through the same native worker scope', async () => {

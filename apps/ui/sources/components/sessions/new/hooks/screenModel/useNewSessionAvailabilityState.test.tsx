@@ -25,8 +25,6 @@ vi.mock('@/hooks/auth/useCLIDetection', () => ({
         useCLIDetectionMock(...args);
         return {
             available: { claude: false, codex: true },
-            login: {},
-            authStatus: {},
             resolvedPath: {},
             resolvedCommand: {},
             resolutionSource: {},
@@ -50,11 +48,6 @@ vi.mock('@/hooks/server/useDaemonScopedMachineCapabilitiesCache', () => ({
     }),
 }));
 
-vi.mock('@/components/sessions/new/modules/newSessionAgentSelection', () => ({
-    isAgentSelectableForNewSession: ({ agentId, availabilityById }: any) => availabilityById?.[agentId] !== false,
-    resolveProfileAvailabilityForNewSession: () => ({ available: true }),
-}));
-
 vi.mock('@/utils/timing/runAfterInteractionsWithFallback', () => ({
     runAfterInteractionsWithFallback: (fn: () => void) => {
         fn();
@@ -63,7 +56,7 @@ vi.mock('@/utils/timing/runAfterInteractionsWithFallback', () => ({
 }));
 
 // Prepare the real module before measuring hook interaction under the existing test budget.
-const { useNewSessionAvailabilityState: preparedAvailabilityHook } = await import('./useNewSessionAvailabilityState');
+await import('./useNewSessionAvailabilityState');
 
 describe('useNewSessionAvailabilityState', () => {
     beforeEach(() => {
@@ -78,32 +71,13 @@ describe('useNewSessionAvailabilityState', () => {
         capabilitiesStateCurrent = { status: 'idle' };
     });
 
-    it.each(['herdr', 'zellij', 'tmux', 'none'] as const)('requests a tmux warning only for effective tmux, not %s', async (host) => {
-        const { settingsDefaults } = await import('@/sync/domains/settings/settings');
-        const hook = await renderHook(() => preparedAvailabilityHook({
-            selectedMachineId: 'machine-1', selectedMachine: null, capabilityServerId: 'server-1',
-            settings: { ...settingsDefaults, sessionTerminalHost: 'tmux', sessionUseTmux: true,
-                sessionTerminalHostByMachineId: host === 'herdr' || host === 'zellij' ? { 'machine-1': host } : {},
-                sessionTmuxByMachineId: { 'machine-1': { useTmux: host === 'tmux', sessionName: 'happy', isolated: true, tmpDir: null } },
-            },
-            agentType: 'codex', resumeSessionId: null, enabledAgentIds: ['codex'],
-            agentNewSessionOptionStateByAgentId: {}, resolvedBackendEntries: [], selectedBackendEntry: null,
-            setBackendTarget: vi.fn(), machines: [], dismissedCliWarnings: null,
-            setDismissedCliWarnings: vi.fn(), allProfiles: [],
-        }));
-        expect(hook.getCurrent().tmuxRequested).toBe(host === 'tmux');
-    });
-
     it('keeps selection callbacks stable when CLI detection stays ready', async () => {
         vi.resetModules();
 
         const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
         const settings = {};
-        const enabledAgentIds = ['claude', 'codex'] as any;
-        const agentNewSessionOptionStateByAgentId = {};
         const resolvedBackendEntries: any[] = [];
         const machines: Machine[] = [];
-        const setBackendTarget = vi.fn();
         const setDismissedCliWarnings = vi.fn();
         const allProfiles: any[] = [];
 
@@ -113,12 +87,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: settings as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds,
-            agentNewSessionOptionStateByAgentId,
             resolvedBackendEntries,
-            selectedBackendEntry: null,
-            setBackendTarget,
             machines,
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
@@ -147,9 +116,6 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [
                 {
                     family: 'builtInAgent',
@@ -166,14 +132,6 @@ describe('useNewSessionAvailabilityState', () => {
                     title: 'Codex',
                 } as any,
             ],
-            selectedBackendEntry: {
-                family: 'builtInAgent',
-                builtInAgentId: 'claude',
-                target: { kind: 'builtInAgent', agentId: 'claude' },
-                targetKey: 'agent:claude',
-                title: 'Claude',
-            } as any,
-            setBackendTarget,
             machines: [],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -183,23 +141,31 @@ describe('useNewSessionAvailabilityState', () => {
         expect(setBackendTarget).not.toHaveBeenCalled();
     });
 
-    it('requests CLI login-status probes for the enabled agents on the selected server', async () => {
+    it('asks the machine only whether the agents are installed, never for a CLI login of its own', async () => {
         vi.resetModules();
 
         const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
+        const machine: Machine = {
+            id: 'machine-1',
+            seq: 1,
+            createdAt: 1,
+            updatedAt: 1,
+            active: true,
+            activeAt: Date.now(),
+            revokedAt: null,
+            metadata: null,
+            metadataVersion: 1,
+            daemonState: null,
+            daemonStateVersion: 1,
+        };
 
-        await renderHook(() => useNewSessionAvailabilityState({
+        const hook = await renderHook(() => useNewSessionAvailabilityState({
             selectedMachineId: 'machine-1',
-            selectedMachine: null,
+            selectedMachine: machine,
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -208,72 +174,11 @@ describe('useNewSessionAvailabilityState', () => {
 
         expect(useCLIDetectionMock).toHaveBeenCalledWith('machine-1', {
             autoDetect: false,
-            includeLoginStatus: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
             serverId: 'server-1',
         });
-    });
-
-    it('filters manual-only providers out of automatic login-status probes', async () => {
-        vi.resetModules();
-
-        const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
-
-        await renderHook(() => useNewSessionAvailabilityState({
-            selectedMachineId: 'machine-1',
-            selectedMachine: null,
-            capabilityServerId: 'server-1',
-            settings: {} as any,
-            agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude'] as any,
-            agentNewSessionOptionStateByAgentId: {},
-            resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
-            machines: [],
-            dismissedCliWarnings: null,
-            setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
-        }));
-
-        expect(useCLIDetectionMock).toHaveBeenCalledWith('machine-1', {
-            autoDetect: false,
-            includeLoginStatus: true,
-            includeLoginStatusForAgentIds: ['claude'],
-            serverId: 'server-1',
-        });
-    });
-
-    it('disables automatic login-status probes when no enabled agent supports background auth checks', async () => {
-        vi.resetModules();
-
-        const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
-
-        await renderHook(() => useNewSessionAvailabilityState({
-            selectedMachineId: 'machine-1',
-            selectedMachine: null,
-            capabilityServerId: 'server-1',
-            settings: {} as any,
-            agentType: 'codex' as any,
-            resumeSessionId: null,
-            enabledAgentIds: [] as any,
-            agentNewSessionOptionStateByAgentId: {},
-            resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
-            machines: [],
-            dismissedCliWarnings: null,
-            setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
-        }));
-
-        expect(useCLIDetectionMock).toHaveBeenCalledWith('machine-1', {
-            autoDetect: false,
-            includeLoginStatus: false,
-            includeLoginStatusForAgentIds: [],
-            serverId: 'server-1',
-        });
+        expect(cliRefreshA.mock.calls).toEqual([[{ bypassCache: true }]]);
+        expect(hook.getCurrent().isAgentSelectable('codex')).toBe(true);
+        expect(hook.getCurrent().isAgentSelectable('claude')).toBe(false);
     });
 
     it('does not re-run the initial probe refresh when refresh callback identities churn', async () => {
@@ -281,7 +186,6 @@ describe('useNewSessionAvailabilityState', () => {
 
         const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
 
-        const setBackendTarget = vi.fn();
         const machine: Machine = {
             id: 'm1',
             seq: 1,
@@ -302,12 +206,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget,
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -315,10 +214,7 @@ describe('useNewSessionAvailabilityState', () => {
         }), { initialProps: { refreshSalt: 0 } });
 
         expect(cliRefreshA).toHaveBeenCalledTimes(1);
-        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
-        });
+        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({ bypassCache: true });
         expect(capabilitiesRefreshA).toHaveBeenCalledTimes(1);
 
         cliRefreshCurrent = cliRefreshB;
@@ -326,10 +222,7 @@ describe('useNewSessionAvailabilityState', () => {
         await hook.rerender({ refreshSalt: 1 });
 
         expect(cliRefreshA).toHaveBeenCalledTimes(1);
-        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
-        });
+        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({ bypassCache: true });
         expect(capabilitiesRefreshA).toHaveBeenCalledTimes(1);
         expect(cliRefreshB).toHaveBeenCalledTimes(0);
         expect(capabilitiesRefreshB).toHaveBeenCalledTimes(0);
@@ -361,12 +254,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [props.machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -378,19 +266,13 @@ describe('useNewSessionAvailabilityState', () => {
 
         await hook.rerender({ machine: { ...baseMachine, active: true, activeAt: Date.now() } });
         expect(cliRefreshA).toHaveBeenCalledTimes(1);
-        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
-        });
+        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({ bypassCache: true });
         expect(capabilitiesRefreshA).toHaveBeenCalledTimes(1);
 
         await hook.rerender({ machine: { ...baseMachine, active: false } });
         await hook.rerender({ machine: { ...baseMachine, active: true, activeAt: Date.now() } });
         expect(cliRefreshA).toHaveBeenCalledTimes(2);
-        expect(cliRefreshA.mock.calls[1]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
-        });
+        expect(cliRefreshA.mock.calls[1]?.[0]).toEqual({ bypassCache: true });
         expect(capabilitiesRefreshA).toHaveBeenCalledTimes(2);
     });
 
@@ -419,12 +301,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -469,12 +346,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
@@ -485,59 +357,6 @@ describe('useNewSessionAvailabilityState', () => {
             status: 'ready',
             machineId: 'm1',
         });
-    });
-
-    it('re-runs the initial probe refresh when the enabled agent set changes', async () => {
-        vi.resetModules();
-
-        const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
-
-        const machine: Machine = {
-            id: 'm1',
-            seq: 1,
-            createdAt: 1,
-            updatedAt: 1,
-            active: true,
-            activeAt: Date.now(),
-            revokedAt: null,
-            metadata: null,
-            metadataVersion: 1,
-            daemonState: null,
-            daemonStateVersion: 1,
-        };
-
-        const hook = await renderHook((props: { enabledAgentIds: readonly string[] }) => useNewSessionAvailabilityState({
-            selectedMachineId: 'm1',
-            selectedMachine: machine,
-            capabilityServerId: 'server-1',
-            settings: {} as any,
-            agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: props.enabledAgentIds as any,
-            agentNewSessionOptionStateByAgentId: {},
-            resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
-            machines: [machine],
-            dismissedCliWarnings: null,
-            setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
-        }), { initialProps: { enabledAgentIds: ['claude'] } });
-
-        expect(cliRefreshA).toHaveBeenCalledTimes(1);
-        expect(cliRefreshA.mock.calls[0]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude'],
-        });
-
-        await hook.rerender({ enabledAgentIds: ['claude', 'codex'] });
-
-        expect(cliRefreshA).toHaveBeenCalledTimes(2);
-        expect(cliRefreshA.mock.calls[1]?.[0]).toEqual({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['claude', 'codex'],
-        });
-        expect(capabilitiesRefreshA).toHaveBeenCalledTimes(2);
     });
 
     it('keeps temporary CLI banner dismissals across hook remounts (same app session)', async () => {
@@ -566,12 +385,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
@@ -596,12 +410,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
@@ -637,12 +446,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [baseMachine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
@@ -664,12 +468,7 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resumeSessionId: null,
-            enabledAgentIds: ['claude', 'codex'] as any,
-            agentNewSessionOptionStateByAgentId: {},
             resolvedBackendEntries: [],
-            selectedBackendEntry: null,
-            setBackendTarget: vi.fn(),
             machines: [otherMachine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,

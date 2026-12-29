@@ -228,7 +228,8 @@ async function recordComposerHeightsAcrossPaste(page: Page, text: string): Promi
             }
             requestAnimationFrame(sample);
         };
-        requestAnimationFrame(sample);
+        // The first sample is the height before the paste, so that every change after it counts.
+        sample();
     });
     // insertText dispatches a single input event carrying the whole string, like a paste.
     await page.keyboard.insertText(text);

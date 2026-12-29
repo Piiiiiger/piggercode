@@ -56,11 +56,6 @@ export type RpcHandlerMap = Map<string, RpcHandler>;
 export type RpcRequest = SocketRpcRequestPayload;
 
 /**
- * RPC response callback
- */
-export type RpcResponseCallback = (response: unknown) => void;
-
-/**
  * Configuration for RPC handler manager
  */
 export interface RpcHandlerConfig {
@@ -94,10 +89,3 @@ export type RpcHandlerActiveExecution = Readonly<{
 export type RpcAuthorizationResult =
     | { ok: true }
     | { ok: false; error: string; errorCode?: string };
-
-/**
- * Result of RPC handler execution
- */
-export type RpcHandlerResult<T = any> =
-    | { success: true; data: T }
-    | { success: false; error: string };

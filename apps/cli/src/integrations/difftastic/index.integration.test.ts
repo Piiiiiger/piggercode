@@ -7,16 +7,8 @@ import { run } from './index';
 import { writeFileSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { spawnSync } from 'child_process';
 
-function isDifftasticAvailable(): boolean {
-    const result = spawnSync('difft', ['--version'], {
-        stdio: 'ignore',
-    });
-    return result.status === 0;
-}
-
-describe.skipIf(!isDifftasticAvailable())('difftastic', () => {
+describe('difftastic', () => {
     let testDir: string;
     let file1Path: string;
     let file2Path: string;

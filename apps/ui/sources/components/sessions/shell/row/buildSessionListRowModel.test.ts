@@ -1,21 +1,16 @@
-import { buildSessionListRenderableMetadata } from '@/sync/domains/session/listing/sessionListRenderable';
 import { describe, expect, it } from 'vitest';
 
 import type { Message } from '@/sync/domains/messages/messageTypes';
 import { buildTranscriptRenderableAggregate } from '@/sync/domains/messages/transcriptRenderableAggregate';
 import type { SessionListViewItem } from '@/sync/domains/session/listing/sessionListViewData';
 import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
-import {
-    EMPTY_AGENT_ACTIVITY_COUNTS,
-    type AgentActivityCounts,
-} from '@/sync/domains/session/agentActivity/deriveAgentActivityCounts';
 import type { SessionMessages } from '@/sync/store/domains/messages';
 import type { SessionPending } from '@/sync/store/domains/pending';
 import { createReducer } from '@/sync/reducer/reducer';
 import { SESSION_RUNTIME_STATUS_STALE_SIGNAL_MS } from '@/sync/domains/session/attention/deriveSessionRuntimePresentationState';
 import { sessionTagKey } from '../sessionTagUtils';
 import { treeRowId } from '../drop-resolution/treeRowId';
-import { toSessionOverviewRow } from '../overview/sessionOverviewGroups';
+import { toSessionOverviewRow } from '../overview/sessionOverviewRanking';
 import { buildSessionListRowModel } from './buildSessionListRowModel';
 import type { SessionListRowPresentationSettings } from './sessionListRowModelTypes';
 
@@ -86,7 +81,6 @@ function createMessages(messages: readonly Message[] = []): SessionMessages {
     return {
         messageIdsOldestFirst: messages.map((message) => message.id),
         messagesById: Object.fromEntries(messages.map((message) => [message.id, message])),
-        messageRevisionsById: {},
         messagesMap: Object.fromEntries(messages.map((message) => [message.id, message])),
         reducerState: createReducer(),
         reducerVersion: 0,
@@ -145,7 +139,6 @@ function createSettings(
         hideInactiveSessions: false,
         showServerBadge: false,
         showPinnedServerBadge: true,
-        agentActivityCountEnabled: false,
         tagsEnabled: true,
         sessionTagsByKey: {},
         allKnownTags: [],
@@ -1241,81 +1234,5 @@ describe('buildSessionListRowModel', () => {
 
         expect(unblockedModel.pendingBlockedCount).toBe(0);
         expect(unblockedModel.attention.listState).toBe('pending');
-    });
-
-    /**
-     * A list row never holds a session's real metadata, only the narrow renderable projection, so
-     * the count has to travel on that projection. A test that fed a full `Session` here would pass
-     * while every real virtualized row silently reported zero.
-     */
-    describe('agent activity count (R-8)', () => {
-        function renderableWithCounts(counts: Partial<AgentActivityCounts>): SessionListRenderableSession {
-            const base = createRenderable('s-agents');
-            return {
-                ...base,
-                metadata: {
-                    ...base.metadata!,
-                    agentActivityCounts: { ...EMPTY_AGENT_ACTIVITY_COUNTS, ...counts },
-                },
-            };
-        }
-
-        function buildWithSetting(enabled: boolean, counts: Partial<AgentActivityCounts>) {
-            return buildSessionListRowModel({
-                item: createSessionItem(renderableWithCounts(counts)),
-                isFirst: true,
-                isLast: true,
-                isSingle: true,
-                settings: createSettings({ agentActivityCountEnabled: enabled }),
-            });
-        }
-
-        it('says nothing while the opt-in setting is off, which is the default', () => {
-            expect(createSettings().agentActivityCountEnabled).toBe(false);
-            expect(buildWithSetting(false, { live: 3, liveSubagents: 3 }).agentActivityLabel).toBeNull();
-        });
-
-        it('names the session\'s live agents once the setting is on', () => {
-            expect(buildWithSetting(true, { live: 3, liveSubagents: 3 }).agentActivityLabel)
-                .toBe('3 subagents working');
-        });
-
-        /**
-         * RULING-10 at the row.
-         *
-         * The row understated a five-agent workflow exactly as the chip did — one number through one
-         * noun, "1 agent working" — because it read a scalar rather than the description. It now
-         * composes through the same owner as the chip, so the two cannot disagree about the same
-         * session.
-         */
-        it('states a workflow and its agent complement, exactly as the composer chip does', () => {
-            expect(buildWithSetting(true, { live: 1, liveWorkflowRuns: 1, liveWorkflowAgents: 5 }).agentActivityLabel)
-                .toBe('1 workflow, 5 agents');
-        });
-
-        it('retires a metadata-only live claim after loss without requiring transcript hydration', () => {
-            const session = createRenderable('s-agents', {
-                active: false, activeAt: NOW_MS - 300_000, presence: NOW_MS - 300_000,
-                metadata: buildSessionListRenderableMetadata({ path: '', host: '', sessionAgentActivityHeadlineV1: {
-                    v: 1, backendId: 'claude', updatedAt: NOW_MS - 400_000,
-                    activeEntries: [{ entryId: 'workflow_agent:run_1:alpha', kind: 'workflow_agent', title: 'Audit', status: 'running', updatedAt: NOW_MS - 400_000 }],
-                } }),
-            });
-            expect(session.metadata?.agentActivityCounts?.live).toBe(1);
-            expect(buildSessionListRowModel({
-                item: createSessionItem(session), isFirst: true, isLast: true, isSingle: true,
-                settings: createSettings({ agentActivityCountEnabled: true }),
-            }).agentActivityLabel).toBeNull();
-        });
-
-        it('says nothing for a session with no published activity', () => {
-            expect(buildSessionListRowModel({
-                item: createSessionItem(createRenderable('s-quiet')),
-                isFirst: true,
-                isLast: true,
-                isSingle: true,
-                settings: createSettings({ agentActivityCountEnabled: true }),
-            }).agentActivityLabel).toBeNull();
-        });
     });
 });

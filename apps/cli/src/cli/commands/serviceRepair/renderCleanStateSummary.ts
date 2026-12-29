@@ -5,7 +5,9 @@ import type { DoctorRepairReport } from '@/diagnostics/doctorRepair';
 import {
   CLEAN_STATE_HEADER,
   CONFIGURED_NOT_RUNNING,
+  CONNECTION_UNKNOWN_HEADER,
   MATCHES_THIS_CLI,
+  NO_SERVICE_ANSWER_HEADER,
   SECTION_BACKGROUND_SERVICES,
   SECTION_CURRENT_CLI,
   SECTION_LOCAL_RELAYS,
@@ -38,7 +40,9 @@ function summarizeAutomaticStartupStatus(
  */
 export function renderCleanStateSummary(report: DoctorRepairReport): string[] {
   const lines: string[] = [];
-  lines.push(success(CLEAN_STATE_HEADER));
+  const connectionUnknown = report.currentlyRunning.some((daemon) => !daemon.relayConnection);
+  if (report.currentlyRunning.length === 0) lines.push(NO_SERVICE_ANSWER_HEADER);
+  else lines.push(connectionUnknown ? CONNECTION_UNKNOWN_HEADER : success(CLEAN_STATE_HEADER));
   lines.push('');
 
   const cli = report.currentCli;

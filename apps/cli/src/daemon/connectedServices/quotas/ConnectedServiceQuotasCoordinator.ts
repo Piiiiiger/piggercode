@@ -12,7 +12,6 @@ import {
   isProviderAccountUsageOrganizationContextMatch,
   compareConnectedServiceQuotaObservationRecency,
   isConnectedServiceCredentialHealthStatusUsable,
-  type ConnectedServiceAuthGroupRuntimeStatePatchRequestV1,
   type ConnectedServiceAuthGroupV1,
   openConnectedServiceCredentialCiphertext,
   openConnectedServiceQuotaSnapshotCiphertext,
@@ -26,7 +25,6 @@ import {
   type ConnectedServiceCredentialRevisionV1,
   type ConnectedServiceId,
   type ConnectedServiceUsageSourceV1,
-  type ProviderAccountUsageRecordKeyV1,
   type ProviderAccountUsageSnapshotV1,
   type ProviderAccountSubscriptionV1,
   type ConnectedServiceQuotaRecoveryCreditConsumeReceiptV1,
@@ -49,13 +47,11 @@ import {
   classifyDaemonServerWorkError,
   type DaemonServerWorkGate,
   type DaemonServerWorkGateResult,
-  type DaemonServerWorkOutcome,
   type DaemonServerWorkScheduler,
 } from '@/daemon/serverWork';
 
 import {
   readConnectedServiceChildSelectionsFromEnv,
-  type ConnectedServiceChildSelection,
 } from '../connectedServiceChildEnvironment';
 import { ConnectedServiceAuthGroupRuntimeQuotaSnapshotStore } from '../accountGroups/quotas/ConnectedServiceAuthGroupRuntimeQuotaSnapshotStore';
 import {
@@ -64,7 +60,6 @@ import {
 import {
   buildConnectedServiceAuthGroupSwitchStateFromAccountUsage,
   resolveAccountUsageSnapshotsByGroupProfile,
-  type AccountUsageStoreForAuthGroupSwitchState,
   type ConnectedServiceUsageSourceRecordRef,
 } from '../accountGroups/switching/buildConnectedServiceAuthGroupSwitchStateFromAccountUsage';
 import {
@@ -83,10 +78,9 @@ import {
   computeQuotaSnapshotFingerprint,
   deriveQuotaSnapshotFingerprintHmacKey,
 } from './quotaSnapshotFingerprint';
-import { shouldPersistQuotaSnapshot, type ShouldPersistQuotaSnapshotStatus } from './shouldPersistQuotaSnapshot';
+import { shouldPersistQuotaSnapshot } from './shouldPersistQuotaSnapshot';
 import {
   createConnectedServiceQuotaPersistenceScheduler,
-  type ConnectedServiceQuotaPersistenceFlushResult as InProcessQuotaPersistenceFlushResult,
   type ConnectedServiceQuotaPersistenceScheduler,
 } from './createConnectedServiceQuotaPersistenceScheduler';
 import {
@@ -112,7 +106,6 @@ import type {
   RuntimeAccountIdentityRecordResult,
   RuntimeAccountIdentitySelection,
   RuntimeAccountIdentitySelectionInput,
-  RuntimeAccountIdentitySource,
 } from './identity/runtimeAccountIdentityTypes';
 import {
   resolveQuotaProbeFreshProof,
@@ -134,9 +127,7 @@ import type { ConnectedServiceAuthGroupGenerationConsumptionOutcome } from '../a
 import { hasExactAcceptedConnectedServiceTargetAdoptionProof } from '../accountTransitions/acceptedConnectedServiceAccountVerification';
 import {
   ConnectedServiceRuntimeRegistry,
-  type ConnectedServiceRuntimeQuotaTarget,
 } from '../runtimeRegistry/registry';
-import type { ProviderAccountUsageStore } from '../accountUsage/store';
 import type { ProviderAccountUsagePersistenceScheduler } from '../accountUsage/persistence';
 import {
   evaluateConnectedServiceAuthGroupQuotaLifecycle,
@@ -146,7 +137,6 @@ import {
   buildProviderAccountUsageSnapshotFromConnectedServiceQuotaObservation,
 } from '../accountUsage/fromConnectedServiceQuotaObservation';
 import {
-  authorizeProviderAccountUsageObservation,
   canRecordProviderAccountUsageSourceLinks,
 } from '../accountUsage/record';
 import { computeProviderAccountUsageSnapshotFingerprint } from '../accountUsage/fingerprint';
@@ -168,7 +158,6 @@ import {
   isQuotaAuthFailure,
   normalizeConnectedServiceQuotaGeneration,
   QUOTA_AUTH_FAILURE_INCONCLUSIVE_PROBE_LIMIT,
-  QUOTA_AUTH_FAILURE_REAUTH_CONSECUTIVE_FAILURES,
   readCredentialAccountIdentity,
   readFiniteNonNegativeMs,
   readQuotaRetryAfterMs,
@@ -185,7 +174,6 @@ import {
   type ConnectedServiceQuotaCoordinatorDiagnostic,
   type ConnectedServiceQuotaGroupContext,
   type ConnectedServiceQuotaLifecycleListener,
-  type ConnectedServiceQuotaLifecycleTransition,
   type ConnectedServiceQuotaPersistenceFlushResult,
   type ConnectedServiceQuotaRecoveryCreditConsumeResult,
   type ConnectedServiceQuotaSoftSwitchPolicyGuard,
@@ -833,16 +821,6 @@ export class ConnectedServiceQuotasCoordinator {
     return this.runtimeRegistry.recordRuntimeAccountIdentity(input);
   }
 
-  public recordRuntimeAccountIdentityFromSelection(input: Readonly<{
-    sessionId: string;
-    selection: RuntimeAccountIdentitySelectionInput;
-  }>): RuntimeAccountIdentityRecordResult {
-    return this.recordRuntimeAccountIdentitySelection({
-      sessionId: input.sessionId,
-      selection: input.selection,
-    });
-  }
-
   public async recordAccountExhaustionAndFanout(input: Readonly<{
     sourceSessionId: string;
     serviceId: ConnectedServiceId;
@@ -1303,10 +1281,6 @@ export class ConnectedServiceQuotasCoordinator {
     });
   }
 
-  public computeQuotaSnapshotMaterialFingerprint(snapshot: ConnectedServiceQuotaSnapshotV1): string {
-    return this.computeQuotaMaterialFingerprint(snapshot);
-  }
-
   private async resolveSameAccountFanoutStrategy(input: Readonly<{
     sourceSessionId: string;
     serviceId: ConnectedServiceId;
@@ -1444,18 +1418,6 @@ export class ConnectedServiceQuotasCoordinator {
         expectedGroupGeneration: input.expectedGroupGeneration ?? null,
         proofSourcesTried: input.proofSourcesTried,
       }),
-    });
-  }
-
-  private recordNoEligibleSameAccountFanoutTarget(
-    targetEligibility: Extract<GroupSwitchTargetEligibility, { status: 'no_eligible_target' }>,
-  ): void {
-    this.recordDiagnostic?.({
-      event: 'quota_work_suppressed',
-      phase: 'same_account_fanout',
-      reason: 'group_exhausted_no_eligible_target',
-      ...(targetEligibility.retryAfterMs === null ? {} : { retryAfterMs: targetEligibility.retryAfterMs }),
-      ...(targetEligibility.decisionTrace === undefined ? {} : { decisionTrace: targetEligibility.decisionTrace }),
     });
   }
 

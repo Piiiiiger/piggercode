@@ -28,8 +28,6 @@ export {
 } from './updates/messages';
 
 export {
-  formatDuration,
-  formatDurationMinutes,
   markToolCallRunningAfterPermission,
   markToolCallWaitingForPermission,
   handleToolCallUpdate,
@@ -41,6 +39,5 @@ export {
   handleCurrentModeUpdate,
   readCurrentModeId,
   handleSessionInfoUpdate,
-  handlePlanUpdate,
   handleThinkingUpdate,
 } from './updates/events';

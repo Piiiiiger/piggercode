@@ -49,26 +49,11 @@ describe('AgentInput agent identity', () => {
         expect(readEngineAgent(screen)).toBeNull();
     });
 
-    it('can still name an armed continuation when the existing Session identity is unknown', async () => {
-        const screen = await renderComposer({
-            sessionId: 'unknown-session', agentType: 'claude',
-            metadata: { path: '/repo', host: 'test.local' },
-            armedContinuationTarget: { agentId: 'codex', label: 'Codex' },
-        });
-        expect(readEngineAgent(screen)).toBe('codex');
-    });
-
     it('does not replace Codex with stale Claude flavor', async () => {
         expect(readEngineAgent(await renderComposer())).toBe('codex');
     });
 
     it('retains the selected new-session Agent without metadata', async () => {
         expect(readEngineAgent(await renderComposer({ metadata: null }))).toBe('codex');
-    });
-
-    it('shows the armed continuation Agent while retaining the running Session', async () => {
-        expect(readEngineAgent(await renderComposer({
-            armedContinuationTarget: { agentId: 'claude', label: 'Claude' },
-        }))).toBe('claude');
     });
 });

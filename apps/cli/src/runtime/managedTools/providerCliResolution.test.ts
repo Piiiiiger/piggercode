@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { writeTextFileSync } from '@/testkit/fs/fileHelpers';
-import { resolveSystemJavaScriptRuntimeBinary, writeExecutableShimSync } from '@/testkit/fs/executableShim';
+import { writeExecutableShimSync } from '@/testkit/fs/executableShim';
 import { createTempDirSync, removeTempDirSync } from '@/testkit/fs/tempDir';
 import {
   resolveProviderCliCommand,
@@ -23,7 +23,6 @@ const envKeys = [
   'PATH',
   'PATHEXT',
 ] as const;
-const originalPath = process.env.PATH;
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
 
 function makeExecutable(dir: string, name: string): string {
@@ -228,7 +227,7 @@ describe('resolveProviderCliCommand', () => {
     writeTextFileSync(overridePath, 'import "./entry.cjs";\n');
     if (process.platform !== 'win32') chmodSync(overridePath, 0o644);
     process.env.PIGGERCODE_CLAUDE_PATH = overridePath;
-    process.env.PIGGERCODE_JS_RUNTIME_PATH = resolveSystemJavaScriptRuntimeBinary(originalPath);
+    process.env.PIGGERCODE_JS_RUNTIME_PATH = process.execPath;
 
     expect(resolveProviderCliCommand('claude')).toEqual(
       expect.objectContaining({

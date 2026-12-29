@@ -7,12 +7,8 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
   it('invokes the provider runtime auth adapter for connected bindings', async () => {
     const hotApply = vi.fn(async () => ({ applied: true }));
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply,
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -48,12 +44,8 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
 
   it('returns failure when the provider runtime adapter rejects hot apply', async () => {
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({ applied: false, reason: 'not_ready' }),
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -87,9 +79,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
 
   it('returns exact accepted verification from provider runtime hot-apply proof', async () => {
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({
         applied: true,
         verification: {
@@ -99,7 +88,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
         },
       }),
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -136,9 +124,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
 
   it('returns exact accepted verification from shared auth-surface hot-apply proof', async () => {
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({
         applied: true,
         verification: {
@@ -149,7 +134,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
         },
       }),
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -186,9 +170,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
 
   it('does not accept exact hot-apply proof without provider account identity material', async () => {
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({
         applied: true,
         verification: {
@@ -198,7 +179,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
         },
       }),
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -225,16 +205,12 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
 
   it('returns restart-required when the provider can recover a hot-apply miss by restart', async () => {
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({
         applied: false,
         reason: 'transport_invalidation_failed',
         recovery: 'restart_resume',
       }),
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -276,9 +252,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
       },
     }));
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply: async (input) => {
         const currentness = await input.validateCurrentBeforeMutation?.();
         return currentness?.current === false
@@ -286,7 +259,6 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
           : { applied: true };
       },
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -342,12 +314,8 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
       .mockResolvedValueOnce({ applied: true })
       .mockResolvedValueOnce({ applied: false, reason: 'not_ready' });
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply,
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,
@@ -384,12 +352,8 @@ describe('createSessionConnectedServiceAuthHotApply', () => {
   it('applies only requested connected service bindings when a switch scope is provided', async () => {
     const hotApply = vi.fn(async () => ({ applied: true }));
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({}),
-      canHotApply: () => ({ supported: true }),
       hotApply,
       recoverAfterRuntimeAuthSwitch: async () => ({}),
-      probeQuota: async () => ({}),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const apply = createSessionConnectedServiceAuthHotApply({
       resolveRuntimeAuthAdapter: async () => adapter,

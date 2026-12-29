@@ -136,20 +136,12 @@ vi.mock('@/components/navigation/Header', () => {
     return { createHeader: () => null };
 });
 
-vi.mock('@/constants/Typography', () => {
-    return { Typography: { default: () => ({}), eyebrow: () => ({}), header: () => ({}), keyHint: () => ({}), tabular: () => ({}) } };
-});
-
 vi.mock('@/text', async () => {
     const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
     return createTextModuleMock({
         translate: (key: string) => key,
     });
 });
-
-vi.mock('@/hooks/server/useHappierVoiceSupport', () => ({
-    useHappierVoiceSupport: () => true,
-}));
 
 vi.mock('@/activity/badges/ActivityBadgeRuntime', () => ({
     ActivityBadgeRuntime: () => null,
@@ -518,7 +510,6 @@ describe('RootLayout native freeze policy', () => {
             for (const routeName of [
                 'new/index',
                 'direct/browse',
-                'friends/manage',
                 'oauth/[provider]',
                 'mtls',
                 'setup',

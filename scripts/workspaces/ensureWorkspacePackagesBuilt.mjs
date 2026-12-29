@@ -3,12 +3,14 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-import { buildIntoTempThenReplace } from '../../apps/stack/scripts/utils/fs/atomic_dir_swap.mjs';
-import { withCliDistBuildLock } from '../../apps/stack/scripts/utils/proc/cliDistBuildLock.mjs';
-import { collectInternalWorkspaceDependencyNames } from '../../apps/stack/scripts/utils/proc/workspace_dependencies.mjs';
-import { collectWorkspacePackageJsonPaths } from '../../apps/stack/scripts/utils/proc/workspace_package_manifests.mjs';
-import { coerceHappyMonorepoRootFromPath } from '../../apps/stack/scripts/utils/paths/paths.mjs';
 import { resolveYarnCommandInvocation } from './execYarnCommand.mjs';
+import {
+  collectInternalDependencyNames,
+  collectWorkspacePackageJsonPaths,
+  findMonorepoRoot,
+} from './monorepoPackages.mjs';
+import { buildIntoTempThenReplace } from './replaceDirectory.mjs';
+import { withWorkspaceBundleLock } from './workspaceBundleLock.mjs';
 import { resolveWorkspacePackageBuildLockPath } from './workspacePackageBuildLock.mjs';
 
 async function readJson(path) {
@@ -364,7 +366,7 @@ async function ensureWorkspacePackageBuilt(pkgDir, {
 
   const env = await workspaceBuildBoundary.prepareEnv(pkgDir, envIn);
   const lockPath = resolveWorkspacePackageBuildLockPath(pkgDir, pkgJson);
-  return await withCliDistBuildLock(
+  return await withWorkspaceBundleLock(
     ({ heldLockValue }) => ensureWorkspacePackageBuiltUnderLock({
       pkgDir,
       pkgJsonPath,
@@ -373,7 +375,7 @@ async function ensureWorkspacePackageBuilt(pkgDir, {
       heldLockValue,
       workspaceBuildBoundary,
     }),
-    { lockPath },
+    { lockPath, errorLabel: `${pkgJson?.name ?? pkgDir} workspace dist build lock` },
   );
 }
 
@@ -398,7 +400,7 @@ async function ensureWorkspacePackageNamesBuilt(monorepoRoot, packageNames, {
     if (pkgName && visited.has(pkgName)) return;
     if (pkgName) visited.add(pkgName);
 
-    for (const depName of collectInternalWorkspaceDependencyNames(pkgJson, pkgName, {
+    for (const depName of collectInternalDependencyNames(pkgJson, pkgName, {
       workspacePackageNames,
     })) {
       const depDir = packageDirsByName.get(depName);
@@ -428,7 +430,7 @@ export async function ensureWorkspacePackagesBuiltByName(monorepoPath, packageNa
   env = process.env,
   workspaceBuildBoundary = defaultWorkspaceBuildBoundary,
 } = {}) {
-  const monorepoRoot = coerceHappyMonorepoRootFromPath(monorepoPath);
+  const monorepoRoot = findMonorepoRoot(monorepoPath);
   if (!monorepoRoot) return { ok: true, built: [], skipped: ['not-monorepo'] };
 
   const built = await ensureWorkspacePackageNamesBuilt(monorepoRoot, packageNames, {
@@ -444,7 +446,7 @@ export async function ensureWorkspacePackagesBuiltForComponent(componentDir, {
   env = process.env,
   workspaceBuildBoundary = defaultWorkspaceBuildBoundary,
 } = {}) {
-  const monorepoRoot = coerceHappyMonorepoRootFromPath(componentDir);
+  const monorepoRoot = findMonorepoRoot(componentDir);
   if (!monorepoRoot) return { ok: true, built: [], skipped: ['not-monorepo'] };
 
   const componentPkgPath = join(componentDir, 'package.json');
@@ -455,7 +457,7 @@ export async function ensureWorkspacePackagesBuiltForComponent(componentDir, {
   const componentPkg = await readJson(componentPkgPath);
   const componentName = typeof componentPkg?.name === 'string' ? componentPkg.name : '';
   const packageDirsByName = await collectWorkspacePackageDirsByName(monorepoRoot);
-  const packageNames = collectInternalWorkspaceDependencyNames(componentPkg, componentName, {
+  const packageNames = collectInternalDependencyNames(componentPkg, componentName, {
     workspacePackageNames: packageDirsByName.keys(),
   });
   const built = await ensureWorkspacePackageNamesBuilt(monorepoRoot, packageNames, {

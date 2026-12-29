@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SessionResumeProvider } from '@/components/sessions/model/SessionResumeContext';
 import { renderScreen } from '@/dev/testkit';
 import { installSessionDetailsPanelCommonModuleMocks } from '../sessionDetailsPanelTestHelpers';
 
@@ -9,7 +8,7 @@ import { installSessionDetailsPanelCommonModuleMocks } from '../sessionDetailsPa
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let capturedInactiveProps: any = null;
-const emitSessionResumeRequestSpy = vi.hoisted(() => vi.fn());
+const machineRPC = vi.hoisted(() => vi.fn(async () => ({ type: 'success', sessionId: 's1' })));
 const loadCommitHistorySpy = vi.hoisted(() => vi.fn());
 let machineReachable = false;
 let machineRpcTargetAvailable = false;
@@ -19,8 +18,19 @@ let activeGitSubTab: 'commit' | 'update' | 'history' = 'commit';
 
 installSessionDetailsPanelCommonModuleMocks({
     storage: async () => {
-        const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
+        const { createStorageModuleStub, createStorageStoreMock } = await import('@/dev/testkit/mocks/storage');
+        const { createMachineFixture, createSessionFixture } = await import('@/dev/testkit');
+        const { settingsDefaults } = await import('@/sync/domains/settings/settings');
+        const machine = createMachineFixture({ id: 'm1', active: true });
         return createStorageModuleStub({
+            storage: createStorageStoreMock({
+                sessions: { s1: createSessionFixture({ id: 's1', active: false, metadata: { path: '/repo', host: 'mbp', machineId: 'm1', flavor: 'claude', claudeSessionId: 'claude-1' } }) },
+                machines: { m1: { ...machine, metadata: { ...machine.metadata!, daemonNativeTerminalSessionsSupported: true } } },
+                settings: settingsDefaults,
+                markSessionResuming: () => undefined,
+                armSessionResumingFallback: () => undefined,
+                clearSessionResuming: () => undefined,
+            } as never),
             useSetting: () => null,
             useProjectForSession: () => (
                 projectPath
@@ -109,9 +119,8 @@ vi.mock('@/components/sessions/sourceControl/states', () => ({
     },
 }));
 
-vi.mock('@/components/sessions/model/sessionResumeRequests', () => ({
-    emitSessionResumeRequest: (sessionId: string) => emitSessionResumeRequestSpy(sessionId),
-}));
+// The network.
+vi.mock('@/sync/api/session/apiSocket', () => ({ apiSocket: { machineRPC } }));
 
 vi.mock('@/components/sessions/model/useSessionMachineReachability', () => ({
     useSessionMachineReachability: () => ({
@@ -147,38 +156,28 @@ describe('SessionRightPanelGitView (inactive session resume)', () => {
         loadCommitHistorySpy.mockReset();
     });
 
-    it('provides a resume action when session is inactive', async () => {
+    it('opens the stopped session again', async () => {
         capturedInactiveProps = null;
-        machineReachable = false;
-        sessionPath = null;
-        projectPath = null;
-        const onResumeSession = vi.fn(async () => true);
+        machineReachable = true;
 
         const { SessionRightPanelGitView } = await import('./SessionRightPanelGitView');
 
-        await renderScreen(<SessionResumeProvider onResumeSession={onResumeSession}>
-                    <SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />
-                </SessionResumeProvider>);
+        await renderScreen(<SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />);
+        capturedInactiveProps.onReopenSession();
 
-        expect(capturedInactiveProps).toBeTruthy();
-        expect(typeof capturedInactiveProps.onOpenSession).toBe('function');
+        await vi.waitFor(() => expect(machineRPC).toHaveBeenCalledWith('m1', 'spawn-happy-session', expect.objectContaining({
+            type: 'resume-session', sessionId: 's1',
+        }), expect.anything()));
     });
 
-    it('falls back to emitting a resume request when no resume provider is available', async () => {
+    it('offers nothing to press while the computer is offline', async () => {
         capturedInactiveProps = null;
-        machineReachable = false;
-        sessionPath = null;
-        projectPath = null;
-        emitSessionResumeRequestSpy.mockClear();
 
         const { SessionRightPanelGitView } = await import('./SessionRightPanelGitView');
 
         await renderScreen(<SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />);
 
-        expect(capturedInactiveProps).toBeTruthy();
-        expect(typeof capturedInactiveProps.onOpenSession).toBe('function');
-        (capturedInactiveProps.onOpenSession as any)();
-        expect(emitSessionResumeRequestSpy).toHaveBeenCalledWith('s1');
+        expect(capturedInactiveProps).toEqual({ onReopenSession: null });
     });
 
     it('keeps the inactive resume state when the machine is reachable but no RPC target is available', async () => {
@@ -190,7 +189,7 @@ describe('SessionRightPanelGitView (inactive session resume)', () => {
 
         const screen = await renderScreen(<SessionRightPanelGitView sessionId="s1" scopeId="session:s1" />);
 
-        expect(capturedInactiveProps).toMatchObject({ machineReachable: true });
+        expect(capturedInactiveProps).toEqual({ onReopenSession: expect.any(Function) });
         expect(screen.findAllByType('SourceControlUnavailableState').length).toBe(0);
     });
 

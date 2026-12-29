@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { inferLatestUserPermissionModeFromMessages } from './messages';
+import { inferLatestUserPermissionModeFromChangedMessages } from './messages';
 
-describe('inferLatestUserPermissionModeFromMessages', () => {
+describe('inferLatestUserPermissionModeFromChangedMessages', () => {
     it('maps legacy provider tokens to canonical intents', () => {
-        const res = inferLatestUserPermissionModeFromMessages([
+        const res = inferLatestUserPermissionModeFromChangedMessages([
             {
                 kind: 'user-text',
                 id: 'm2',
@@ -28,14 +28,14 @@ describe('inferLatestUserPermissionModeFromMessages', () => {
 
     it('returns null when no user message carries a parseable permissionMode', () => {
         expect(
-            inferLatestUserPermissionModeFromMessages([
+            inferLatestUserPermissionModeFromChangedMessages([
                 { kind: 'agent-text', id: 'a1', localId: null, createdAt: 10, text: 'ok' } as any,
             ]),
         ).toBeNull();
     });
 
     it('ignores recovered history while live messages still infer permission mode', () => {
-        expect(inferLatestUserPermissionModeFromMessages([
+        expect(inferLatestUserPermissionModeFromChangedMessages([
             {
                 kind: 'user-text',
                 id: 'live',

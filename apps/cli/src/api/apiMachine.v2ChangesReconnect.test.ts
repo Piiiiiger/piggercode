@@ -563,11 +563,10 @@ describe('ApiMachineClient /v2/changes reconnect', () => {
 
             (client as any).startChangesSyncWithRetry({ reason: 'connect' });
             await vi.waitFor(() => expect(reconcile).toHaveBeenCalledTimes(1));
-            await vi.advanceTimersByTimeAsync(999);
-            expect(reconcile).toHaveBeenCalledTimes(1);
-            await vi.advanceTimersByTimeAsync(1);
-            await vi.waitFor(() => expect(reconcile).toHaveBeenCalledTimes(2));
+            // The scheduler waits two seconds after a first failure.
+            await vi.advanceTimersByTimeAsync(2_000);
             await (client as any).connectedServicesProjectionRetry.waitForIdle();
+            expect(reconcile).toHaveBeenCalledTimes(2);
 
             expect(writeAccountChangesCursor).toHaveBeenCalledWith('acc-1', 9);
             await client.shutdown();

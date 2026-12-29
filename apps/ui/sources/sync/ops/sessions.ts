@@ -6,41 +6,29 @@ import { apiSocket } from '../api/session/apiSocket';
 import { isRpcMethodNotAvailableError, readRpcErrorCode as readSessionRpcErrorCode } from '../runtime/rpcErrors';
 import { buildResumeHappySessionRpcParams, type ResumeHappySessionRpcParams } from '../domains/session/resume/resumeSessionPayload';
 import { resolveTerminalSpawnOptions } from '../domains/settings/terminalSettings';
-import { readForkSessionRpcTimeoutMsFromEnv, readSpawnSessionRpcTimeoutMsFromEnv } from '../domains/session/spawn/spawnSessionRpcTimeout';
-import { randomUUID } from '@/platform/randomUUID';
+import { readSpawnSessionRpcTimeoutMsFromEnv } from '../domains/session/spawn/spawnSessionRpcTimeout';
 import { storage } from '../domains/state/storage';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { areServerProfileIdentifiersEquivalent } from '@/sync/domains/server/serverProfiles';
 import { resolveSessionArchiveServerId } from '@/sync/domains/session/listing/sessionArchiveState';
-import { machineStartsNativeTerminalSessions, readMachineDaemonCliVersionForServerScope } from '../domains/machines/readMachineDaemonCliVersionForServerScope';
+import { machineStartsNativeTerminalSessions } from '../domains/machines/readMachineDaemonCliVersionForServerScope';
 import { nowServerMs } from '../runtime/time';
 import type { PermissionMode } from '@/sync/domains/permissions/permissionTypes';
-import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
 import { resolvePreferredServerIdForSessionId } from '@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId';
 import { resolveServerScopedSessionContext } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerScopedSessionContext';
 import { sessionRpcWithPreferredSessionScope } from '@/sync/runtime/orchestration/serverScopedRpc/sessionRpcWithPreferredSessionScope';
-import { sessionRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedSessionRpc';
 import { runtimeFetchWithServerReachability } from '@/sync/runtime/connectivity/serverReachabilityRuntimeFetch';
 import type {
-    LlmTaskRunnerConfigV1,
     SessionAttachMetadataIdentityPolicy,
     SessionAuthoringValueV1,
-    SessionForkPoint,
-    SessionForkRpcResult,
-    SessionForkStrategy,
-    SessionRollbackRpcResult,
-    SessionRollbackTarget,
     SpawnSessionResult,
-    SendableAskUserQuestionAnswerPayload,
 } from '@piggercode/protocol';
 import { ConnectedServiceAuthSelectionUnsupportedError, machineRpcWithConnectedServiceAuthAdmission } from './connectedServiceAuthSupport';
 import {
-    SessionForkRpcResultSchema,
-    SessionRollbackRpcResultSchema,
     SessionAuthoringValueV1Schema,
     SPAWN_SESSION_ERROR_CODES,
 } from '@piggercode/protocol';
-import { RPC_ERROR_CODES, RPC_METHODS, SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
+import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import { prepareAccountSettingsForDaemonSpawnIfNeeded } from './accountSettingsDaemonSpawnPreparation';
 import { normalizeSpawnSessionResult } from './_shared';
 import { isAccountSettingsScopeChangedDuringSpawnPreparationError } from '@/sync/engine/settings/accountSettingsSpawnPreparationError';
@@ -57,11 +45,8 @@ import { t } from '@/text';
 import { stopSessionUsingCanonicalStrategy } from './sessionStopStrategy';
 import type { Metadata } from '../domains/state/storageTypes';
 import { getSyncSingleton } from '@/sync/runtime/getSyncSingleton';
-import { supportsSessionForkRequestId } from '@/utils/system/versionUtils';
 import { throwIfSessionArchiveAborted, withSessionArchiveDeadline, type SessionArchiveRequestOptions } from './sessionArchiveLifecycle';
 import { AsyncTimeoutError, delay } from '@/utils/timing/time';
-export { sessionRipgrep } from './sessionRipgrep';
-export type { SessionRipgrepResponse } from './sessionRipgrep';
 
 export {
     sessionScmBranchCheckout,
@@ -90,7 +75,6 @@ export {
     sessionScmRemoteSetUrl,
     sessionScmRepositoryInit,
     sessionScmStatusSnapshot,
-    sessionScmStashApply,
     sessionScmStashDrop,
     sessionScmStashList,
     sessionScmStashPop,
@@ -120,26 +104,6 @@ interface SessionPermissionRequest {
     answers?: Record<string, string>;
 }
 
-// Mode change operation types
-interface SessionModeChangeRequest {
-    to: 'remote' | 'local';
-}
-
-// Bash operation types
-interface SessionBashRequest {
-    command: string;
-    cwd?: string;
-    timeout?: number;
-}
-
-interface SessionBashResponse {
-    success: boolean;
-    stdout: string;
-    stderr: string;
-    exitCode: number;
-    error?: string;
-}
-
 // Response types for spawn session
 export type ResumeSessionResult = SpawnSessionResult;
 
@@ -162,7 +126,6 @@ export interface ResumeSessionOptions {
     connectedServicesUpdatedAt?: number;
     agyAccountAssignmentV1?: import('@piggercode/protocol').AgyAccountAssignmentV1;
     terminalAccountAssignmentV1?: import('@piggercode/protocol').TerminalAccountAssignmentV1;
-    transcriptStorage?: 'direct' | 'persisted';
     attachMetadataIdentityPolicy?: SessionAttachMetadataIdentityPolicy;
     /** Optional explicit server scope for resume spawn routing. */
     serverId?: string;
@@ -266,7 +229,6 @@ async function runResumeSession(
             connectedServicesUpdatedAt,
             agyAccountAssignmentV1,
             terminalAccountAssignmentV1,
-            transcriptStorage,
             attachMetadataIdentityPolicy,
             permissionMode,
             permissionModeUpdatedAt,
@@ -333,7 +295,6 @@ async function runResumeSession(
                 : {}),
             ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
             ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
-            ...(transcriptStorage ? { transcriptStorage } : {}),
             ...(attachMetadataIdentityPolicy ? { attachMetadataIdentityPolicy } : {}),
             ...(permissionMode ? { permissionMode } : {}),
             ...(typeof permissionModeUpdatedAt === 'number' ? { permissionModeUpdatedAt } : {}),
@@ -414,196 +375,6 @@ export async function resumeSession(options: ResumeSessionOptions): Promise<Resu
 }
 
 /**
- * Ask the daemon to prove that the durable Pending queue has a serviceable consumer.
- * The daemon may adopt an existing runner or spawn a replacement when the UI's active
- * snapshot is stale; an already-active snapshot must not be presented as a user resume.
- */
-export async function ensureSessionRuntimeForPendingInput(
-    options: ResumeSessionOptions,
-): Promise<ResumeSessionResult> {
-    return await runResumeSession(options, 'ensure_pending_consumer');
-}
-
-export type ForkSessionOptions = Readonly<{
-    machineId?: string | null;
-    serverId?: string | null;
-    parentSessionId: string;
-    forkPoint: SessionForkPoint;
-    strategy?: SessionForkStrategy;
-    replaySummaryRunner?: LlmTaskRunnerConfigV1;
-    replayMaxSeedChars?: number;
-    /**
-     * Idempotency key for one user-visible fork attempt. Callers that can retry
-     * the same attempt (the strategy modal) own it, so a retry coalesces onto
-     * the in-flight fork instead of committing a second provider-side one. Left
-     * unset, one is minted per call — correct only for a caller that cannot
-     * retry.
-     */
-    requestId?: string;
-}>;
-
-export async function forkSession(options: ForkSessionOptions): Promise<SessionForkRpcResult> {
-    const serverId = typeof options.serverId === 'string' ? options.serverId.trim() : null;
-    const parentTarget = readMachineControlTargetForSession(options.parentSessionId);
-    const explicitMachineId = typeof options.machineId === 'string' ? options.machineId.trim() : '';
-    const machineId = parentTarget?.machineId ?? explicitMachineId;
-    if (!machineId) {
-        return {
-            ok: false,
-            errorCode: 'machine_not_found',
-            errorMessage: 'No reachable machine target found for session fork',
-        };
-    }
-    const state = storage.getState();
-    const daemonCliVersion = readMachineDaemonCliVersionForServerScope({
-        state,
-        machineId,
-        serverId,
-        activeServerId: state.profileScope?.serverId,
-    });
-    try {
-        // Stable per-user-action idempotency key: transport-level retries inside
-        // machineRpcWithServerScope reuse it, so the daemon coalesces them onto
-        // the in-flight fork instead of committing a second provider-side fork.
-        // A caller that can reissue the same user attempt supplies its own key;
-        // minting one here per call would give that retry a fresh key and defeat
-        // the coalescing entirely.
-        const requestId = supportsSessionForkRequestId(daemonCliVersion)
-            ? options.requestId ?? randomUUID()
-            : null;
-        const raw = await machineRpcWithServerScope<unknown, unknown>({
-            machineId,
-            method: RPC_METHODS.SESSION_FORK,
-            payload: {
-                v: 1,
-                parentSessionId: options.parentSessionId,
-                forkPoint: options.forkPoint,
-                strategy: options.strategy,
-                replaySummaryRunner: options.replaySummaryRunner,
-                replayMaxSeedChars: options.replayMaxSeedChars,
-                ...(requestId ? { requestId } : {}),
-            },
-            serverId,
-            // Fork can block on the provider-side fork plus an accept-then-async
-            // spawn resolution; keep the outer acknowledgement budget above the
-            // canonical spawn budget so a slow-but-healthy fork does not trigger
-            // timeout-driven retries.
-            timeoutMs: readForkSessionRpcTimeoutMsFromEnv(),
-        });
-
-        const parsed = SessionForkRpcResultSchema.safeParse(raw);
-        if (!parsed.success) {
-            return { ok: false, errorCode: 'UNEXPECTED', errorMessage: 'Unsupported fork response from daemon' };
-        }
-        return parsed.data;
-    } catch (error) {
-        if (isRpcMethodNotAvailableError(error as any) || readSessionRpcErrorCode(error) === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
-            return {
-                ok: false,
-                errorCode: SPAWN_SESSION_ERROR_CODES.DAEMON_RPC_UNAVAILABLE,
-                errorMessage:
-                    `Daemon RPC is not available (RPC method not available). ` +
-                    `The daemon may be stopped, still starting, or not connected to the server.`,
-            };
-        }
-        return {
-            ok: false,
-            errorCode: 'UNEXPECTED',
-            errorMessage: error instanceof Error ? error.message : 'Failed to fork session',
-        };
-    }
-}
-
-export async function rollbackSessionConversation(options: Readonly<{
-    sessionId: string;
-    serverId?: string | null;
-    target?: SessionRollbackTarget;
-}>): Promise<SessionRollbackRpcResult> {
-    try {
-        const raw = await sessionRpcWithServerScope<unknown, unknown>({
-            sessionId: options.sessionId,
-            serverId: options.serverId,
-            method: SESSION_RPC_METHODS.SESSION_ROLLBACK,
-            payload: {
-                v: 1,
-                target: options.target ?? { type: 'latest_turn' },
-            },
-        });
-        const parsed = SessionRollbackRpcResultSchema.safeParse(raw);
-        if (!parsed.success) {
-            return { ok: false, errorCode: 'UNEXPECTED', errorMessage: 'Unsupported rollback response from session RPC' };
-        }
-        return parsed.data;
-    } catch (error) {
-        if (isRpcMethodNotAvailableError(error as any) || readSessionRpcErrorCode(error) === RPC_ERROR_CODES.METHOD_NOT_AVAILABLE) {
-            return {
-                ok: false,
-                errorCode: RPC_ERROR_CODES.METHOD_NOT_AVAILABLE,
-                errorMessage: 'Session rollback is not available for this session',
-            };
-        }
-        return {
-            ok: false,
-            errorCode: 'UNEXPECTED',
-            errorMessage: error instanceof Error ? error.message : 'Failed to roll back session conversation',
-        };
-    }
-}
-
-export async function sessionAbort(sessionId: string): Promise<void> {
-    try {
-        await sessionRpcWithPreferredSessionScope<void, { reason: string }>({
-            sessionId,
-            method: 'abort',
-            payload: {
-            reason: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.`
-            },
-        });
-    } catch (e) {
-        const errorCode = readSessionRpcErrorCode(e);
-        if (
-            e instanceof Error
-            && (
-                isRpcMethodNotAvailableError(e)
-            )
-        ) {
-            // Session RPCs are unavailable when no agent process is attached (inactive/resumable).
-            // Treat abort as a no-op in that case.
-            return;
-        }
-        if (
-            e instanceof Error
-            && (
-                errorCode === 'scoped_session_encryption_unavailable'
-                || errorCode === 'session_encryption_not_found'
-            )
-        ) {
-            // Scoped session RPC encryption can be unavailable when the provider is already detached.
-            // Abort is best-effort; do not block follow-up user actions (e.g. sending pending messages).
-        } else {
-            throw e;
-        }
-    }
-
-    // Best-effort local UX recovery: aborts should immediately return the session to non-thinking state
-    // even if lifecycle events arrive out of order or providers publish intermittent thinking=false.
-    const session = storage.getState().sessions[sessionId];
-    storage.getState().clearSessionOptimisticThinking(sessionId);
-    storage.getState().clearSessionThinkingGrace(sessionId);
-    if (!session || session.thinking !== true) {
-        return;
-    }
-
-    storage.getState().applySessions([
-        {
-            ...session,
-            thinking: false,
-            updatedAt: nowServerMs(),
-        },
-    ]);
-}
-
-/**
  * Allow a permission request
  */
 export async function sessionAllow(
@@ -625,64 +396,6 @@ export async function sessionAllow(
     await sessionRpcWithPreferredSessionScope<void, SessionPermissionRequest>({
         sessionId,
         method: 'permission',
-        payload: request,
-    });
-}
-
-/**
- * Allow a permission request and attach provider permission updates.
- *
- * Used when the backend exposes structured permission suggestions that can be applied in-runtime
- * (e.g. Claude Agent SDK `permission_suggestions`).
- */
-export async function sessionAllowWithPermissionUpdates(
-    sessionId: string,
-    id: string,
-    params: Readonly<{
-        mode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan';
-        allowedTools?: string[];
-        decision?: 'approved' | 'approved_for_session' | 'approved_execpolicy_amendment';
-        updatedPermissions: unknown;
-    }>,
-): Promise<void> {
-    const request: SessionPermissionRequest = {
-        id,
-        approved: true,
-        mode: params.mode,
-        allowedTools: params.allowedTools,
-        decision: params.decision,
-        updatedPermissions: params.updatedPermissions,
-    };
-    await sessionRpcWithPreferredSessionScope<void, SessionPermissionRequest>({
-        sessionId,
-        method: 'permission',
-        payload: request,
-    });
-}
-
-/**
- * Allow a permission request and attach structured answers (AskUserQuestion).
- *
- * Modern arrays use the receiver-enforced v1 method. The legacy method is used only for a payload
- * already proven to round-trip through the deployed comma parser; this function never downgrades.
- */
-export async function sessionAllowWithAnswers(
-    sessionId: string,
-    id: string,
-    payload: SendableAskUserQuestionAnswerPayload,
-): Promise<void> {
-    if (payload.protocol === 'structured-question-v1') {
-        await sessionRpcWithPreferredSessionScope<void, { id: string; structuredAnswersV1: typeof payload.structuredAnswersV1 }>({
-            sessionId,
-            method: SESSION_RPC_METHODS.SESSION_STRUCTURED_QUESTION_RESPOND_V1,
-            payload: { id, structuredAnswersV1: payload.structuredAnswersV1 },
-        });
-        return;
-    }
-    const request: SessionPermissionRequest = { id, approved: true, answers: { ...payload.answers } };
-    await sessionRpcWithPreferredSessionScope<void, SessionPermissionRequest>({
-        sessionId,
-        method: SESSION_RPC_METHODS.SESSION_PERMISSION_RESPOND_LEGACY,
         payload: request,
     });
 }
@@ -724,64 +437,16 @@ export async function sessionDeny(
 }
 
 /**
- * Request mode change for a session
- */
-export async function sessionSwitch(sessionId: string, to: 'remote' | 'local'): Promise<boolean> {
-    const request: SessionModeChangeRequest = { to };
-    const response = await sessionRpcWithPreferredSessionScope<boolean, SessionModeChangeRequest>({
-        sessionId,
-        method: 'switch',
-        payload: request,
-    });
-    return response;
-}
-
-/**
  * Push provider meta updates to the CLI session without sending a user message.
  *
  * Deprecated: provider meta updates should be driven by account settings sync instead of ad-hoc session RPCs.
  */
-
-/**
- * Execute a bash command in the session
- */
-export async function sessionBash(sessionId: string, request: SessionBashRequest): Promise<SessionBashResponse> {
-    try {
-        const response = await sessionRpcWithPreferredSessionScope<SessionBashResponse, SessionBashRequest>({
-            sessionId,
-            method: 'bash',
-            payload: request,
-        });
-        return response;
-    } catch (error) {
-        return {
-            success: false,
-            stdout: '',
-            stderr: error instanceof Error ? error.message : 'Unknown error',
-            exitCode: -1,
-            error: error instanceof Error ? error.message : 'Unknown error'
-        };
-    }
-}
 
 export interface SessionStopResponse {
     success: boolean;
     message?: string;
     code?: import('./sessionStopContract').SessionStopResponseCode;
     recovery?: import('./sessionStopContract').SessionStopRecovery;
-}
-
-/**
- * Stop a session.
- *
- * Primary behavior: stop through the supervising daemon when the hosting machine is reachable.
- * Compatibility fallback: ask the runner to terminate via session RPC.
- * If neither lifecycle owner is reachable, report unavailable control without changing reachability.
- */
-export async function sessionStop(sessionId: string): Promise<SessionStopResponse> {
-    return await sessionStopWithServerScope(sessionId, {
-        serverId: resolvePreferredServerIdForSessionId(sessionId),
-    });
 }
 
 export async function sessionStopWithServerScope(
@@ -957,17 +622,6 @@ export async function sessionUnarchiveWithServerScope(
     } catch (error) {
         return { success: false, message: error instanceof Error ? error.message : 'Unknown error' };
     }
-}
-
-/**
- * Permanently delete a session from the server
- * This will remove the session and all its associated data (messages, usage reports, access keys)
- * The session should be inactive before deletion
- */
-export async function sessionDelete(sessionId: string): Promise<{ success: boolean; message?: string }> {
-    return await sessionDeleteWithServerScope(sessionId, {
-        serverId: resolvePreferredServerIdForSessionId(sessionId) ?? null,
-    });
 }
 
 type ProviderCopyChange = 'trash' | 'restore' | 'delete';
@@ -1277,7 +931,5 @@ export async function sessionRename(
 
 // Export types for external use
 export type {
-    SessionBashRequest,
-    SessionBashResponse,
     SessionRenameResponse
 };

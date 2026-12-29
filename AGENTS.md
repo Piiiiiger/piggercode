@@ -37,7 +37,6 @@ Always make the smallest coherent systemic change at the correct canonical owner
    - UI: `apps/ui/AGENTS.md`
    - CLI: `apps/cli/AGENTS.md`
    - Server: `apps/server/AGENTS.md`
-   - Stack: `apps/stack/AGENTS.md`
    If the relevant instructions are not already present in active context, read them before changing that package. Do not reread instructions already present unless they changed during the task or context loss made their contents unavailable.
 2. Use repository skills when the requested task matches their purpose, not merely a keyword. Reuse unchanged instructions already active in context; after context loss, recover only the missing applicable instructions and task state. Do not reload a skill or its references at every lane, phase, or handoff. Use the existing routing:
    - `.agents/skills/happier-plan` only for an explicit request to create, replace, or materially refine a repository plan; complexity alone is not a trigger.

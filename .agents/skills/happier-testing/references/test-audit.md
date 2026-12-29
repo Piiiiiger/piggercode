@@ -19,13 +19,7 @@ For every `C` or `D`, name the detectable regression, non-test caller or test-on
 
 Prefer existing repository generators, migration scripts, fixture factories, and testkit codemods. Use an AST-aware codemod when syntax or imports vary; use bounded structured replacement only for uniform text/configuration.
 
-Extend the existing owners instead of adding a parallel audit toolchain:
-
-- `scripts/testing/lib/testPolicyRules.ts` owns repository test-policy findings;
-- `scripts/testing/migrations/lib/inventoryDuplicatePatterns.ts` owns duplicate-pattern inventory;
-- `scripts/testing/migrations/lib/rewriteImports.ts` and neighboring migration modules own mechanical rewrites.
-
-Add new detection or transformation there when it fits their contracts, with owner-level tests beside the module. Create another tool only when the existing owners cannot represent the required input or output without distorting their purpose.
+`scripts/testing/lib/testPolicyRules.ts` owns repository test-policy findings. Add new detection there, with owner-level tests beside the module, instead of adding a parallel audit toolchain.
 
 Good codemod targets include:
 
@@ -56,6 +50,6 @@ Use the strongest practical boundary as keeper: real owner behavior over source 
 
 ## Validation and measurement
 
-Use focused RED/GREEN while moving a contract, then the owner suite and affected package/lane. Run the full exact-SHA profile once after a coherent campaign batch, not after each deletion. Measure setup/install, test execution, critical-path time, runner-minutes, retries/flakes, and shard balance separately; do not report raw deleted LOC or test count as the success metric.
+Use focused RED/GREEN while moving a contract, then the owner suite and affected package/lane. Run every lane once after a coherent campaign batch, not after each deletion. Measure setup/install, test execution, critical-path time, runner-minutes, retries/flakes, and shard balance separately; do not report raw deleted LOC or test count as the success metric.
 
 The campaign is complete when every changed contract has one named keeper, obsolete seams and parallel helpers are removed, affected validation is terminal, and residual release-only or platform evidence is explicit.

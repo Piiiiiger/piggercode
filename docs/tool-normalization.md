@@ -50,16 +50,18 @@ or a tool id used again.
 
 ## Traces and fixtures
 
-A trace records the real tool calls of an agent as JSONL. `PIGGERCODE_STACK_TOOL_TRACE=1` switches it on;
-`PIGGERCODE_STACK_TOOL_TRACE_DIR` chooses the folder (default `$PIGGERCODE_HOME_DIR/tool-traces`) and
-`PIGGERCODE_STACK_TOOL_TRACE_FILE` one file. Code: `apps/cli/src/agent/tools/trace/toolTrace.ts`.
+A trace records the real tool calls of an agent as JSONL. `PIGGERCODE_TOOL_TRACE=1` switches it on;
+`PIGGERCODE_TOOL_TRACE_DIR` chooses the folder (default `$PIGGERCODE_HOME_DIR/tool-traces`) and
+`PIGGERCODE_TOOL_TRACE_FILE` one file. Code: `apps/cli/src/agent/tools/trace/toolTrace.ts`.
 
 Representative calls are kept in `apps/cli/src/agent/tools/normalization/__fixtures__/tool-trace-fixtures.v1.json`; which ones
 is decided by `apps/cli/scripts/tool-trace-fixtures.v1.allowlist.txt`. From `apps/cli`:
 
 ```bash
-yarn tool:trace:fixtures:v1 --stack <stack> --write
+yarn tool:trace:fixtures:v1 --write
 ```
+
+This reads every trace in the trace folder; `--in <file>` takes one file.
 
 The tests `fixtures.v1.*.test.ts` run the normalization over these calls and check the chosen name, `_happier`, and the
 important changes of shape (a command run by any agent becomes `Bash`, the error of a failed result is found). They are not a

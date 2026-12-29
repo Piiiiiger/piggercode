@@ -260,15 +260,11 @@ describe('startTestDaemon', () => {
     const sanitized = sanitizeDaemonEnvForSpawn({
       PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
       PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: undefined,
-      PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT: '/stack/cli/dist/index.mjs',
-      PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: '1111111111111111',
     });
 
     expect(sanitized).toMatchObject({
       PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '1',
     });
-    expect(sanitized.PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT).toBeUndefined();
-    expect(sanitized.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT).toBeUndefined();
   });
 
   it('defaults source-entrypoint daemon snapshots to copy-mode node_modules when unset', async () => {

@@ -19,7 +19,6 @@ const envKeys = [
 
 describe('runCliCommandBestEffort', () => {
   const tempDirs: string[] = [];
-  const systemPath = process.env.PATH;
   let envScope = createEnvKeyScope(envKeys);
 
   afterEach(async () => {
@@ -41,7 +40,7 @@ describe('runCliCommandBestEffort', () => {
     await chmod(scriptPath, 0o755);
 
     envScope.patch({ PATH: '' });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const result = await runCliCommandBestEffort({
       resolvedPath: scriptPath,
@@ -67,7 +66,7 @@ describe('runCliCommandBestEffort', () => {
     await chmod(scriptPath, 0o755);
 
     envScope.patch({ PATH: '' });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const result = await runCliCommandBestEffort({
       resolvedPath: scriptPath,
@@ -99,7 +98,7 @@ describe('runCliCommandBestEffort', () => {
         PIGGERCODE_MANAGED_NODE_BIN: undefined,
         PIGGERCODE_NODE_PATH: undefined,
       });
-      process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+      process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
       const result = await runCliCommandBestEffort({
         resolvedPath: scriptPath,

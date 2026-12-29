@@ -137,36 +137,3 @@ export function renderDaemonServiceStopOwnershipNote(params: Readonly<{
     ],
   };
 }
-
-export function renderDaemonServiceRepairOwnershipNote(params: Readonly<{
-  ownership: DaemonOwnerEvaluation;
-}>): Readonly<{ title: string; lines: readonly string[] }> | null {
-  if (params.ownership.kind === 'none') {
-    return null;
-  }
-
-  const owner = params.ownership.owner;
-  if (owner.serviceManaged === true) {
-    return null;
-  }
-
-  if (owner.serviceManaged === false) {
-    return {
-      title: 'Repairing automatic startup will not stop what is currently running.',
-      lines: [
-        ...buildOwnerDetails(owner),
-        'A manually started daemon is currently running on this computer.',
-        'Use `piggercode daemon stop` or `piggercode daemon restart` if you also need to switch the running daemon to this installation.',
-      ],
-    };
-  }
-
-  return {
-    title: 'Repairing automatic startup will not stop what is currently running.',
-    lines: [
-      ...buildOwnerDetails(owner),
-      'PiggerCode could not determine how the running daemon was started.',
-      'Stop the running daemon separately if you also need to switch this installation immediately.',
-    ],
-  };
-}

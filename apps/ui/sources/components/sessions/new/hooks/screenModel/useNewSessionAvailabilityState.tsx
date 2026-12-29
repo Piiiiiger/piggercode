@@ -1,11 +1,8 @@
 import * as React from 'react';
 
 import {
-    buildResumeCapabilityOptionsFromUiState,
-    canSelectAgentWithoutDetectedCli,
     getAgentCore,
-    getAgentResumeExperimentsFromSettings,
-    getNewSessionRelevantInstallableDepKeys,
+    getNewSessionInstallableDepKeys,
     type AgentId,
 } from '@/agents/catalog/catalog';
 import {
@@ -13,7 +10,6 @@ import {
     type ResolvedBackendCatalogEntry,
 } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 import { ensureAgentInstallablesBackground } from '@/capabilities/ensureAgentInstallablesBackground';
-import { getInstallablesRegistryEntries } from '@/capabilities/installablesRegistry';
 import { CAPABILITIES_REQUEST_NEW_SESSION } from '@/capabilities/requests';
 import { useCLIDetection } from '@/hooks/auth/useCLIDetection';
 import { useDaemonScopedMachineCapabilitiesCache } from '@/hooks/server/useDaemonScopedMachineCapabilitiesCache';
@@ -29,12 +25,9 @@ import { isAgentSelectableForNewSession, resolveProfileAvailabilityForNewSession
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { runAfterInteractionsWithFallback } from '@/utils/timing/runAfterInteractionsWithFallback';
-import { resolveTerminalHost } from '@/sync/domains/settings/terminalSettings';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import type { Settings } from '@/sync/domains/settings/settings';
-import { isAgentAuthProbeSafeForBackgroundChecks } from '@piggercode/agents';
-import type { BackendTargetRefV1 } from '@piggercode/protocol';
 import { resolveMachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
 
 import { useStableValueBySignature } from '@/hooks/ui/useStableValueBySignature';
@@ -61,51 +54,23 @@ export function useNewSessionAvailabilityState(params: Readonly<{
     capabilityServerId: string;
     settings: Settings;
     agentType: AgentId;
-    resumeSessionId: string | null;
-    enabledAgentIds: ReadonlyArray<AgentId>;
-    agentNewSessionOptionStateByAgentId: Readonly<Record<string, Record<string, unknown>>>;
     resolvedBackendEntries: readonly ResolvedBackendCatalogEntry[];
-    selectedBackendEntry: ResolvedBackendCatalogEntry | null;
-    setBackendTarget: React.Dispatch<React.SetStateAction<BackendTargetRefV1>>;
     machines: ReadonlyArray<Machine>;
     dismissedCliWarnings: DismissedCliWarnings | null | undefined;
     setDismissedCliWarnings: (next: DismissedCliWarnings) => void;
     allProfiles: ReadonlyArray<AIBackendProfile>;
 }>) {
-    const automaticLoginStatusAgentIds = React.useMemo(() => {
-        const out: AgentId[] = [];
-        for (const agentId of params.enabledAgentIds) {
-            if (!isAgentAuthProbeSafeForBackgroundChecks(agentId)) continue;
-            if (out.includes(agentId)) continue;
-            out.push(agentId);
-        }
-        return out;
-    }, [params.enabledAgentIds]);
-    const automaticLoginStatusAgentIdsKey = React.useMemo(
-        () => stableJsonStringify(automaticLoginStatusAgentIds),
-        [automaticLoginStatusAgentIds],
-    );
     const cliAvailability = useCLIDetection(params.selectedMachineId, {
         autoDetect: false,
-        includeLoginStatus: automaticLoginStatusAgentIds.length > 0,
-        includeLoginStatusForAgentIds: automaticLoginStatusAgentIds,
         serverId: params.capabilityServerId,
     });
     const cliAvailabilityAvailableSignature = React.useMemo(
         () => stableJsonStringify(cliAvailability.available),
         [cliAvailability.available],
     );
-    const cliAvailabilityAuthStatusSignature = React.useMemo(
-        () => stableJsonStringify(cliAvailability.authStatus),
-        [cliAvailability.authStatus],
-    );
     const stableCliAvailabilityAvailable = useStableValueBySignature(
         cliAvailability.available,
         cliAvailabilityAvailableSignature,
-    );
-    const stableCliAvailabilityAuthStatus = useStableValueBySignature(
-        cliAvailability.authStatus,
-        cliAvailabilityAuthStatusSignature,
     );
     const { state: selectedMachineCapabilities, refresh: refreshSelectedMachineCapabilities } = useDaemonScopedMachineCapabilitiesCache({
         machineId: params.selectedMachineId,
@@ -124,77 +89,14 @@ export function useNewSessionAvailabilityState(params: Readonly<{
                     : undefined;
     }, [selectedMachineCapabilities]);
 
-    const tmuxRequested = React.useMemo(() => {
-        return resolveTerminalHost({
-            settings: params.settings,
-            machineId: params.selectedMachineId,
-        }) === 'tmux';
-    }, [params.selectedMachineId, params.settings]);
-
-    const resumeCapabilityOptionsResolved = React.useMemo(() => {
-        return buildResumeCapabilityOptionsFromUiState({
-            settings: params.settings,
-            results: selectedMachineCapabilitiesSnapshot?.response.results,
-        });
-    }, [params.settings, selectedMachineCapabilitiesSnapshot]);
-
     const showResumePicker = React.useMemo(() => {
-        return canAgentResume(params.agentType, resumeCapabilityOptionsResolved);
-    }, [params.agentType, resumeCapabilityOptionsResolved]);
+        return canAgentResume(params.agentType, { accountSettings: params.settings });
+    }, [params.agentType, params.settings]);
 
-    const wizardInstallableDeps = React.useMemo(() => {
-        if (!params.selectedMachineId) return [];
-
-        const experiments = getAgentResumeExperimentsFromSettings(params.agentType, params.settings);
-        const relevantKeys = getNewSessionRelevantInstallableDepKeys({
-            agentId: params.agentType,
-            settings: params.settings,
-            experiments,
-            resumeSessionId: params.resumeSessionId ?? '',
-        });
-        if (relevantKeys.length === 0) return [];
-
-        const entries = getInstallablesRegistryEntries().filter((entry) => relevantKeys.includes(entry.key));
-        const results = selectedMachineCapabilitiesSnapshot?.response.results;
-        return entries.map((entry) => {
-            const depStatus = entry.getStatus(results);
-            const detectResult = entry.getDetectResult(results);
-            return { entry, depStatus, detectResult };
-        });
-    }, [
-        params.agentType,
-        params.resumeSessionId,
-        params.selectedMachineId,
-        params.settings,
-        selectedMachineCapabilitiesSnapshot,
-    ]);
-
-    const installableDepKeyCountByAgentId = React.useMemo(() => {
-        const out: Partial<Record<AgentId, number>> = {};
-        for (const id of params.enabledAgentIds) {
-            const experiments = getAgentResumeExperimentsFromSettings(id, params.settings);
-            const relevantKeys = getNewSessionRelevantInstallableDepKeys({
-                agentId: id,
-                settings: params.settings,
-                experiments,
-                resumeSessionId: params.resumeSessionId ?? '',
-            });
-            out[id] = relevantKeys.length;
-        }
-        return out;
-    }, [params.enabledAgentIds, params.resumeSessionId, params.settings]);
-
-    const selectableWithoutCliByAgentId = React.useMemo(() => {
-        const out: Partial<Record<AgentId, boolean>> = {};
-        for (const id of params.enabledAgentIds) {
-            out[id] = canSelectAgentWithoutDetectedCli({
-                agentId: id,
-                settings: params.settings,
-                agentOptionState: params.agentNewSessionOptionStateByAgentId[id] ?? null,
-            });
-        }
-        return out;
-    }, [params.agentNewSessionOptionStateByAgentId, params.enabledAgentIds, params.settings]);
+    const installsInBackground = React.useMemo(
+        () => getNewSessionInstallableDepKeys(params.agentType, params.settings).length > 0,
+        [params.agentType, params.settings],
+    );
     const cliDetectionSelectionTimestamp = cliAvailability.timestamp > 0 ? 1 : 0;
 
     const isAgentSelectable = React.useCallback((agentId: AgentId): boolean => {
@@ -202,11 +104,8 @@ export function useNewSessionAvailabilityState(params: Readonly<{
             agentId,
             detectionTimestamp: cliDetectionSelectionTimestamp,
             availabilityById: stableCliAvailabilityAvailable,
-            authStatusById: stableCliAvailabilityAuthStatus,
-            installableDepKeyCountByAgentId,
-            selectableWithoutCliByAgentId,
         });
-    }, [cliDetectionSelectionTimestamp, installableDepKeyCountByAgentId, selectableWithoutCliByAgentId, stableCliAvailabilityAuthStatus, stableCliAvailabilityAvailable]);
+    }, [cliDetectionSelectionTimestamp, stableCliAvailabilityAvailable]);
 
     const isBackendEntrySelectable = React.useCallback((entry: ResolvedBackendCatalogEntry): boolean => {
         return isAgentSelectable(entry.builtInAgentId ?? resolveProviderAgentIdForBackendTarget(entry.target));
@@ -260,8 +159,8 @@ export function useNewSessionAvailabilityState(params: Readonly<{
         const machineId = String(params.selectedMachineId ?? '').trim();
         if (!machineId) return null;
         const serverId = String(params.capabilityServerId ?? '').trim() || 'active';
-        return `${serverId}:${machineId}:${automaticLoginStatusAgentIdsKey}`;
-    }, [automaticLoginStatusAgentIdsKey, params.capabilityServerId, params.selectedMachineId]);
+        return `${serverId}:${machineId}`;
+    }, [params.capabilityServerId, params.selectedMachineId]);
 
     const initialRefreshHandledKeyRef = React.useRef<string | null>(null);
 
@@ -280,17 +179,14 @@ export function useNewSessionAvailabilityState(params: Readonly<{
 
         return runAfterInteractionsWithFallback(() => {
             // Bypass daemon-side probe caches so newly installed CLIs become selectable immediately.
-            cliAvailability.refresh({
-                bypassCache: true,
-                includeLoginStatusForAgentIds: automaticLoginStatusAgentIds,
-            });
+            cliAvailability.refresh({ bypassCache: true });
             refreshSelectedMachineCapabilities();
         });
-    }, [automaticLoginStatusAgentIds, cliAvailability.refresh, initialRefreshKey, refreshSelectedMachineCapabilities, selectedMachineOnline]);
+    }, [cliAvailability.refresh, initialRefreshKey, refreshSelectedMachineCapabilities, selectedMachineOnline]);
 
     React.useEffect(() => {
         if (!params.selectedMachineId) return;
-        if (wizardInstallableDeps.length === 0) return;
+        if (!installsInBackground) return;
 
         const selectedMachineId = params.selectedMachineId;
         const machine = params.machines.find((candidate) => candidate.id === params.selectedMachineId);
@@ -309,20 +205,18 @@ export function useNewSessionAvailabilityState(params: Readonly<{
                     machineId: selectedMachineId,
                     serverId: params.capabilityServerId,
                     settings: params.settings,
-                    resumeSessionId: params.resumeSessionId,
                 }),
                 { tag: `NewSessionScreenModel.installables.ensure.${params.agentType}` },
             );
         });
     }, [
+        installsInBackground,
         params.agentType,
         params.capabilityServerId,
         params.machines,
-        params.resumeSessionId,
         params.selectedMachineId,
         params.settings,
         selectedMachineCapabilities.status,
-        wizardInstallableDeps.length,
     ]);
 
     const [hiddenCliWarningKeys, setHiddenCliWarningKeys] = React.useState<Record<string, boolean>>(() => ({
@@ -366,11 +260,8 @@ export function useNewSessionAvailabilityState(params: Readonly<{
             candidateBackendEntries: getCompatibleProfileBackendEntries(profile),
             detectionTimestamp: cliDetectionSelectionTimestamp,
             availabilityById: stableCliAvailabilityAvailable,
-            authStatusById: stableCliAvailabilityAuthStatus,
-            installableDepKeyCountByAgentId,
-            selectableWithoutCliByAgentId,
         });
-    }, [cliDetectionSelectionTimestamp, getCompatibleProfileBackendEntries, installableDepKeyCountByAgentId, selectableWithoutCliByAgentId, stableCliAvailabilityAuthStatus, stableCliAvailabilityAvailable]);
+    }, [cliDetectionSelectionTimestamp, getCompatibleProfileBackendEntries, stableCliAvailabilityAvailable]);
 
     const profileAvailabilityById = React.useMemo(() => {
         const map = new Map<string, ProfileAvailability>();
@@ -380,35 +271,16 @@ export function useNewSessionAvailabilityState(params: Readonly<{
         return map;
     }, [isProfileAvailable, params.allProfiles]);
 
-    const selectedMachineIsWindows = params.selectedMachine?.metadata?.platform === 'win32';
-    const windowsTerminalAvailable = React.useMemo(() => {
-        if (!selectedMachineIsWindows) return false;
-        const result = selectedMachineCapabilitiesSnapshot?.response.results['tool.windowsTerminal'];
-        if (result?.ok !== true) {
-            return false;
-        }
-        const data = result.data;
-        const available = data && typeof data === 'object' && 'available' in data ? data.available : false;
-        return available === true;
-    }, [selectedMachineCapabilitiesSnapshot, selectedMachineIsWindows]);
-
     return {
         cliAvailability,
-        selectedMachineCapabilities,
         selectedMachineCapabilitiesSnapshot,
         selectedMachineSpawnReadiness,
-        tmuxRequested,
         showResumePicker,
-        wizardInstallableDeps,
-        installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId,
         isAgentSelectable,
         isBackendEntrySelectable,
         isCliBannerDismissed,
         dismissCliBanner,
         getCompatibleProfileBackendEntries,
         profileAvailabilityById,
-        selectedMachineIsWindows,
-        windowsTerminalAvailable,
     };
 }

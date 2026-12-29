@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import * as React from 'react';
 import renderer from 'react-test-renderer';
 
@@ -500,7 +501,7 @@ describe('useRelayDriftBanner', () => {
         expect((banner as RelayDriftBanner | null)?.actionHint).toBe('settings.systemTaskStartFailed');
     });
 
-    it('infers the active webapp url when repairing Happier Cloud relay drift', async () => {
+    it('takes the relay address for the web app too when no other is known', async () => {
         const { useRelayDriftBanner } = await import('./useRelayDriftBanner');
         const { createSystemTaskRunner } = await import('@/components/systemTasks/createSystemTaskRunner');
         const { SystemTaskSpecSchema } = await import('@piggercode/protocol');
@@ -522,8 +523,8 @@ describe('useRelayDriftBanner', () => {
             }),
         });
         state.activeServerSnapshot = {
-            serverId: 'cloud',
-            serverUrl: 'https://api.happier.dev',
+            serverId: 'relay',
+            serverUrl: 'https://relay.example.test',
             generation: 1,
         } as ActiveServerSnapshot;
         state.cachedDoctorSnapshot = {
@@ -531,14 +532,14 @@ describe('useRelayDriftBanner', () => {
             snapshot: {
                 capturedAt: '2026-03-29T00:00:00.000Z',
                 server: {
-                    activeServerId: 'cloud',
+                    activeServerId: 'relay',
                     serverUrl: '',
                     publicServerUrl: '',
                     webappUrl: '',
                 },
                 accountId: null,
                 settings: {
-                    activeServerId: 'cloud',
+                    activeServerId: 'relay',
                     servers: [],
                     knownAccountIds: [],
                 },
@@ -559,8 +560,8 @@ describe('useRelayDriftBanner', () => {
         });
 
         expect(startMock).toHaveBeenCalledWith(setupSpecMatcher({
-            activeRelayUrl: 'https://api.happier.dev',
-            activeWebappUrl: 'https://cloud.happier.dev',
+            activeRelayUrl: 'https://relay.example.test',
+            activeWebappUrl: 'https://relay.example.test',
             activeLocalRelayUrl: null,
         }));
     });

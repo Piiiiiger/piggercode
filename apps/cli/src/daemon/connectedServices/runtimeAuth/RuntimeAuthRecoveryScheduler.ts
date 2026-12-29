@@ -1836,13 +1836,6 @@ export class RuntimeAuthRecoveryScheduler {
     return await this.scheduler.cancelByKey(recoveryKey);
   }
 
-  async rearmAfterConfirmedEffectOwnerLossByKey(input: Readonly<{
-    recoveryKey: string;
-    authorization: 'fresh_user_action_after_owner_loss';
-  }>): Promise<RuntimeAuthRecoveryIntent | null> {
-    return await this.scheduler.rearmAfterConfirmedEffectOwnerLossByKey(input);
-  }
-
   async markTerminalByKey(input: Readonly<{
     recoveryKey: string;
     terminalReason: string;

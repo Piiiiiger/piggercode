@@ -3,9 +3,7 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 import { ACCOUNT_SETTING_ARTIFACTS } from '../settings/settings';
 import type { Settings } from '../settings/settings';
-import { voiceSettingsParse } from '../settings/voiceSettings';
 import { LocalSettings, localSettingsDefaults, localSettingsParse } from '../settings/localSettings';
-import { Purchases, purchasesDefaults, purchasesParse } from '../purchases/purchases';
 import { Profile, profileDefaults, profileParse } from '../profiles/profile';
 import {
     migrateThemeProfileLocalStateTokenIds,
@@ -30,13 +28,11 @@ import {
     AcpConfigOptionOverridesV1Schema,
     BackendTargetRefSchema,
     SessionMcpSelectionV1Schema,
-    WindowsRemoteSessionLaunchModeSchema,
     normalizeCodexBackendMode,
     type CodexBackendMode,
     type AcpConfigOptionOverridesV1,
     type BackendTargetRefV1,
     type SessionMcpSelectionV1,
-    type WindowsRemoteSessionLaunchMode,
 } from '@piggercode/protocol';
 import {
     serverAccountScopeKeySuffix,
@@ -188,7 +184,6 @@ export interface NewSessionDraft {
     sessionOnlySecretValueEncByProfileIdByEnvVarName?: Record<string, Record<string, SecretString | null | undefined>> | null;
     agentType: NewSessionAgentType;
     backendTarget?: BackendTargetRefV1 | null;
-    transcriptStorage?: 'persisted' | 'direct';
     permissionMode?: PermissionMode;
     modelMode: ModelMode;
     /**
@@ -206,10 +201,6 @@ export interface NewSessionDraft {
      */
     agentNewSessionOptionStateByAgentId?: Record<string, Record<string, unknown>> | null;
     targetServerId?: string | null;
-    windowsRemoteSessionLaunchModeOverride?: Readonly<{
-        machineId: string;
-        mode: WindowsRemoteSessionLaunchMode;
-    }> | null;
     automationDraft?: NewSessionAutomationDraft | null;
     updatedAt: number;
 }
@@ -330,21 +321,6 @@ function parseDraftNonEmptyString(value: unknown): string | null {
     return trimmed.length > 0 ? trimmed : null;
 }
 
-function parseDraftWindowsRemoteSessionLaunchModeOverride(
-    value: unknown,
-): NonNullable<NewSessionDraft['windowsRemoteSessionLaunchModeOverride']> | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const input = value as Record<string, unknown>;
-    const machineId = parseDraftNonEmptyString(input.machineId);
-    if (!machineId) return null;
-    const parsedMode = WindowsRemoteSessionLaunchModeSchema.safeParse(input.mode);
-    if (!parsedMode.success) return null;
-    return {
-        machineId,
-        mode: parsedMode.data,
-    };
-}
-
 export function loadSettings(): { settings: unknown; version: number | null } {
     const mmkv = getPersistenceStorage();
     const settings = mmkv.getString('settings');
@@ -396,15 +372,6 @@ export function parsePendingSettings(raw: unknown): Partial<Settings> {
         if (!key) continue;
         if (rawValue === undefined) continue;
         if (typeof rawValue === 'function') continue;
-
-        // Voice is parsed with a tolerant parser to avoid dropping the entire object due to a
-        // single invalid nested field. Pending settings must follow the same rule so we do not
-        // lose unsynced voice deltas (e.g. BYO API keys) on restart.
-        if (key === 'voice') {
-            const parsedVoice = voiceSettingsParse(rawValue);
-            if (parsedVoice) (out as any).voice = parsedVoice;
-            continue;
-        }
 
         const schema = pendingSettingsSchemaByKey[key];
         if (!schema) continue;
@@ -590,30 +557,6 @@ export function saveLocalPetSourcesBySourceKey(sources: Record<string, LocalPetS
         return;
     }
     mmkv.set(localPetSourcesKey(), JSON.stringify(safeSources));
-}
-
-export function loadThemePreference(): 'light' | 'dark' | 'adaptive' {
-    return loadThemeRuntimeLocalState().themePreference;
-}
-
-export function loadPurchases(): Purchases {
-    const mmkv = getPersistenceStorage();
-    const purchases = mmkv.getString('purchases');
-    if (purchases) {
-        try {
-            const parsed = JSON.parse(purchases);
-            return purchasesParse(parsed);
-        } catch (e) {
-            console.error('Failed to parse purchases', e);
-            return { ...purchasesDefaults };
-        }
-    }
-    return { ...purchasesDefaults };
-}
-
-export function savePurchases(purchases: Purchases) {
-    const mmkv = getPersistenceStorage();
-    mmkv.set('purchases', JSON.stringify(purchases));
 }
 
 export function loadSessionDrafts(scope?: ServerAccountScope | null): Record<string, string> {
@@ -811,12 +754,8 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
         const sessionConfigOptionOverrides = parsedSessionConfigOptionOverrides.success
             ? parsedSessionConfigOptionOverrides.data
             : null;
-        const transcriptStorage = (parsed as any).transcriptStorage === 'direct' ? 'direct' : (parsed as any).transcriptStorage === 'persisted' ? 'persisted' : undefined;
         const resumeSessionId = typeof parsed.resumeSessionId === 'string' ? parsed.resumeSessionId : undefined;
         const targetServerId = parseDraftNonEmptyString((parsed as any).targetServerId);
-        const windowsRemoteSessionLaunchModeOverride = parseDraftWindowsRemoteSessionLaunchModeOverride(
-            (parsed as any).windowsRemoteSessionLaunchModeOverride,
-        );
         const agentNewSessionOptionStateByAgentId = parseDraftAgentNewSessionOptionStateByAgentId(
             (parsed as any).agentNewSessionOptionStateByAgentId,
         );
@@ -843,7 +782,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
             sessionOnlySecretValueEncByProfileIdByEnvVarName,
             agentType,
             ...(backendTarget ? { backendTarget } : {}),
-            ...(transcriptStorage ? { transcriptStorage } : {}),
             permissionMode,
             modelMode,
             acpSessionModeId,
@@ -852,7 +790,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
             ...(mcpSelection ? { mcpSelection } : {}),
             ...(resumeSessionId ? { resumeSessionId } : {}),
             ...(targetServerId ? { targetServerId } : {}),
-            ...(windowsRemoteSessionLaunchModeOverride ? { windowsRemoteSessionLaunchModeOverride } : {}),
             ...(Object.keys(migratedAgentOptions).length > 0 ? { agentNewSessionOptionStateByAgentId: migratedAgentOptions } : {}),
             ...(automationDraft.enabled ? { automationDraft } : {}),
             updatedAt,
@@ -1371,11 +1308,6 @@ export function appendSyncReliabilityEvent(
     const mmkv = getPersistenceStorage();
     const next = [...loadSyncReliabilityEvents(), sanitized].slice(-maxEvents);
     mmkv.set(syncReliabilityEventsKey(), JSON.stringify(next));
-}
-
-export function clearSyncReliabilityEvents(): void {
-    const mmkv = getPersistenceStorage();
-    mmkv.delete(syncReliabilityEventsKey());
 }
 
 export type ChangesCursorScope =

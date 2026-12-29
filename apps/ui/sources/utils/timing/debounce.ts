@@ -4,59 +4,6 @@ export interface DebounceOptions<T> {
     reducer?: (previous: T, current: T) => T;
 }
 
-export function createCustomDebounce<T>(
-    fn: (args: T) => void,
-    options: DebounceOptions<T>
-): (args: T) => void {
-    const { delay, immediateCount = 2, reducer } = options;
-    
-    let callCount = 0;
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    let pendingArgs: T | null = null;
-    
-    return function debouncedFunction(args: T): void {
-        // First few calls execute immediately
-        if (callCount < immediateCount) {
-            callCount++;
-            fn(args);
-            return;
-        }
-        
-        // After immediate calls, apply debouncing
-        if (pendingArgs !== null && reducer) {
-            // Combine the pending args with new args using the reducer
-            pendingArgs = reducer(pendingArgs, args);
-        } else {
-            // Default behavior: use the latest args
-            pendingArgs = args;
-        }
-        
-        // Clear existing timeout
-        if (timeoutId) {
-            clearTimeout(timeoutId);
-        }
-
-        // `delay <= 0` is effectively "no debounce": execute immediately and avoid timers.
-        if (!(typeof delay === 'number') || delay <= 0) {
-            if (pendingArgs !== null) {
-                fn(pendingArgs);
-                pendingArgs = null;
-            }
-            timeoutId = null;
-            return;
-        }
-
-        // Set new timeout
-        timeoutId = setTimeout(() => {
-            if (pendingArgs !== null) {
-                fn(pendingArgs);
-                pendingArgs = null;
-            }
-            timeoutId = null;
-        }, delay);
-    };
-}
-
 export function createAdvancedDebounce<T>(
     fn: (args: T) => void,
     options: DebounceOptions<T>

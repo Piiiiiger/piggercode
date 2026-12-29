@@ -519,22 +519,6 @@ describe('sectioned composer suggestions (EU-3)', () => {
             expect(suggestions).toHaveLength(12);
         });
 
-        it('keeps every trigger under the mounted-row ceiling', async () => {
-            const { COMPOSER_SUGGESTION_TRIGGER_ROW_BUDGET, resolveComposerSuggestionKind } = await import('./composerSuggestionKinds');
-            const {
-                COMPOSER_SUGGESTION_KIND_IDS,
-                COMPOSER_SUGGESTION_TRIGGERS,
-                resolveComposerSuggestionTrigger,
-            } = await import('./composerSuggestionGrammar');
-
-            for (const trigger of COMPOSER_SUGGESTION_TRIGGERS) {
-                const total = COMPOSER_SUGGESTION_KIND_IDS
-                    .filter((id) => resolveComposerSuggestionTrigger(id) === trigger)
-                    .reduce((sum, id) => sum + resolveComposerSuggestionKind(id).limit, 0);
-                expect(total).toBeGreaterThan(0);
-                expect(total).toBeLessThanOrEqual(COMPOSER_SUGGESTION_TRIGGER_ROW_BUDGET);
-            }
-        });
     });
 
     describe('D-25 — a stalled kind cannot hide a healthy one', () => {

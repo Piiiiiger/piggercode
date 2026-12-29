@@ -30,7 +30,6 @@ vi.mock('@/sync/domains/server/serverProfiles', async (importOriginal) => {
 
 import type { ApiUpdateContainer } from '@/sync/api/types/apiTypes';
 import type { Session } from '@/sync/domains/state/storageTypes';
-import type { NormalizedMessage } from '@/sync/typesRaw';
 import { clearActiveViewingSessionsForServerScopeReset } from '@/sync/domains/session/activeViewingSession';
 import { markSessionVisible } from '@/sync/domains/session/activeViewingSession';
 import { storage } from '@/sync/domains/state/storage';
@@ -39,7 +38,6 @@ import {
     clearSessionRealtimeTranscriptSuppression,
     enableSessionRealtimeTranscriptSuppression,
 } from '@/sync/runtime/sessionRealtimeTranscriptSuppression';
-import { registerSessionRealtimeTranscriptConsumer } from '@/sync/runtime/sessionRealtimeTranscriptConsumers';
 import { handleUpdateContainer } from './socket';
 
 const initialStorageState = storage.getState();
@@ -125,7 +123,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         markSessionTranscriptDeferred: vi.fn(),
         markSessionTranscriptStale: vi.fn(),
         assumeUsers: vi.fn(async () => {}),
-        applyTodoSocketUpdates: vi.fn(async () => {}),
         invalidateMachines: vi.fn(),
         invalidateSessions: vi.fn(),
         invalidateArtifacts: vi.fn(),
@@ -133,7 +130,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         invalidateFriendRequests: vi.fn(),
         invalidateFeed: vi.fn(),
         invalidateAutomations: vi.fn(),
-        invalidateTodos: vi.fn(),
         log: { log: vi.fn() },
         ...overrides,
     };
@@ -170,91 +166,6 @@ describe('socket realtime explicit transcript consumers', () => {
         await handleUpdateContainer({
             ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
             updateData: buildPlainNewMessageUpdate(hiddenSessionId),
-        });
-
-        expect(applyMessages).not.toHaveBeenCalled();
-        expect(markSessionTranscriptDeferred).toHaveBeenCalledTimes(1);
-    });
-
-    it('materializes hidden durable messages while an explicit transcript consumer is mounted', async () => {
-        const hiddenSessionId = 'hidden-detail-producer';
-        storage.getState().applySessions([buildSession(hiddenSessionId)]);
-        unregisterConsumer = registerSessionRealtimeTranscriptConsumer(hiddenSessionId);
-
-        const applyMessages = vi.fn();
-        const markSessionTranscriptDeferred = vi.fn();
-
-        await handleUpdateContainer({
-            ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
-            updateData: buildPlainNewMessageUpdate(hiddenSessionId),
-        });
-
-        expect(markSessionTranscriptDeferred).not.toHaveBeenCalled();
-        expect(applyMessages).toHaveBeenCalledTimes(1);
-        const [appliedSessionId, messages] = applyMessages.mock.calls[0] as [string, NormalizedMessage[]];
-        expect(appliedSessionId).toBe(hiddenSessionId);
-        expect(messages[0]).toMatchObject({
-            id: 'message-transcript-consumer',
-            seq: 2,
-            role: 'agent',
-            content: [{ type: 'text', text: 'streaming detail pane output' }],
-        });
-    });
-
-    it('materializes explicit transcript consumers registered with an equivalent server alias', async () => {
-        const hiddenSessionId = 'hidden-detail-producer-alias';
-        storage.getState().applySessions([{ ...buildSession(hiddenSessionId), serverId: 'profile-a' }]);
-        unregisterConsumer = registerSessionRealtimeTranscriptConsumer(hiddenSessionId, 'profile-a');
-
-        const applyMessages = vi.fn();
-        const markSessionTranscriptDeferred = vi.fn();
-
-        await handleUpdateContainer({
-            ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
-            sourceServerId: 'identity-a',
-            updateData: buildPlainNewMessageUpdate(hiddenSessionId),
-        });
-
-        expect(markSessionTranscriptDeferred).not.toHaveBeenCalled();
-        expect(applyMessages).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not materialize when the explicit transcript consumer belongs to another server with the same session id', async () => {
-        const sharedSessionId = 'shared-session';
-        storage.getState().applySessions([{
-            ...buildSession(sharedSessionId),
-            serverId: 'server-b',
-        }]);
-        unregisterConsumer = registerSessionRealtimeTranscriptConsumer(sharedSessionId);
-
-        const applyMessages = vi.fn();
-        const markSessionTranscriptDeferred = vi.fn();
-
-        await handleUpdateContainer({
-            ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
-            sourceServerId: 'server-a',
-            updateData: buildPlainNewMessageUpdate(sharedSessionId),
-        });
-
-        expect(applyMessages).not.toHaveBeenCalled();
-        expect(markSessionTranscriptDeferred).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not materialize when a pre-hydration explicit consumer hydrates onto another server later', async () => {
-        const sharedSessionId = 'shared-session';
-        unregisterConsumer = registerSessionRealtimeTranscriptConsumer(sharedSessionId);
-        storage.getState().applySessions([{
-            ...buildSession(sharedSessionId),
-            serverId: 'server-b',
-        }]);
-
-        const applyMessages = vi.fn();
-        const markSessionTranscriptDeferred = vi.fn();
-
-        await handleUpdateContainer({
-            ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
-            sourceServerId: 'server-a',
-            updateData: buildPlainNewMessageUpdate(sharedSessionId),
         });
 
         expect(applyMessages).not.toHaveBeenCalled();
@@ -341,21 +252,4 @@ describe('socket realtime explicit transcript consumers', () => {
         }));
     });
 
-    it('stops materializing once the explicit transcript consumer unmounts', async () => {
-        const hiddenSessionId = 'hidden-detail-producer';
-        storage.getState().applySessions([buildSession(hiddenSessionId)]);
-        const unregister = registerSessionRealtimeTranscriptConsumer(hiddenSessionId);
-        unregister();
-
-        const applyMessages = vi.fn();
-        const markSessionTranscriptDeferred = vi.fn();
-
-        await handleUpdateContainer({
-            ...buildBaseParams({ applyMessages, markSessionTranscriptDeferred }),
-            updateData: buildPlainNewMessageUpdate(hiddenSessionId),
-        });
-
-        expect(applyMessages).not.toHaveBeenCalled();
-        expect(markSessionTranscriptDeferred).toHaveBeenCalledTimes(1);
-    });
 });

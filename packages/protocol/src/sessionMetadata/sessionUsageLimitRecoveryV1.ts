@@ -8,7 +8,6 @@ import {
   ConnectedServiceQuotaRecoveryCreditsV1Schema,
 } from '../connect/connectedServiceSchemas.js';
 
-export const SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID = 'runtime.usageLimitRecovery' as const;
 export const SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY = 'sessionUsageLimitRecoveryV1' as const;
 
 export const SessionUsageLimitRecoveryResumePromptModeV1Schema = z.enum(['standard', 'off', 'custom']);

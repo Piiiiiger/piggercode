@@ -150,7 +150,3 @@ export async function resolveEmbeddingsProvider(params: Readonly<{
 
 export { importTransformersModuleWithFallback };
 export { createFeatureExtractionPipelineWithFallback };
-
-export function resetEmbeddingsProviderCacheForTests(): void {
-  providerCache.clear();
-}

@@ -28,7 +28,6 @@ export const PetCompanionStoredPositionSchema = z.object({
     lastViewport: PetCompanionViewportMetricsSchema.nullable(),
 }).strip();
 
-export type PetCompanionSafeAreaInsets = z.infer<typeof PetCompanionSafeAreaInsetsSchema>;
 export type PetCompanionViewportMetrics = z.infer<typeof PetCompanionViewportMetricsSchema>;
 export type PetCompanionStoredPosition = z.infer<typeof PetCompanionStoredPositionSchema>;
 

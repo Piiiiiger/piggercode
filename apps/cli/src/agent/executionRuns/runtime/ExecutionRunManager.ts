@@ -870,26 +870,6 @@ export class ExecutionRunManager {
       : ensure();
   }
 
-  async ensureOrStart(params: Readonly<{
-    runId?: string | null;
-    start?: ExecutionRunManagerStartParams;
-    resume?: boolean;
-  }>): Promise<
-    | { ok: true; runId: string; created: boolean }
-    | { ok: false; errorCode?: string; error: string }
-  > {
-    const runId = typeof params.runId === 'string' ? params.runId.trim() : '';
-    if (runId) {
-      const ensured = await this.ensure(runId, { resume: params.resume });
-      if (!ensured.ok) return { ok: false, error: ensured.error ?? 'Ensure failed', ...(ensured.errorCode ? { errorCode: ensured.errorCode } : {}) };
-      return { ok: true, runId, created: false };
-    }
-
-    if (!params.start) return { ok: false, error: 'Missing start params', errorCode: 'execution_run_invalid_action_input' };
-    const started = await this.start(params.start);
-    return { ok: true, runId: started.runId, created: true };
-  }
-
   async startTurnStream(
     runId: string,
     params: Readonly<{

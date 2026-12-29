@@ -13,7 +13,6 @@ export function createResumeActionChip(params: Readonly<{
     showLabel: boolean;
     agentLabel: string;
     resumeSessionId: string | null | undefined;
-    resumeIsChecking?: boolean;
     tint: string;
     chipStyle: (pressed: boolean) => any;
     textStyle: any;
@@ -35,7 +34,6 @@ export function createResumeActionChip(params: Readonly<{
             }}
             showLabel={params.showLabel}
             resumeSessionId={params.resumeSessionId}
-            isChecking={params.resumeIsChecking === true}
             labelTitle={chipTitle}
             labelOptional={chipTitle}
             iconColor={params.tint}

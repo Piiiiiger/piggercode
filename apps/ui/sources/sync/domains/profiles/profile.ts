@@ -75,7 +75,3 @@ export function getLinkedProvider(profile: Profile, providerId: string) {
     const normalized = providerId.toString().trim().toLowerCase();
     return profile.linkedProviders.find((p) => p.id.toString().trim().toLowerCase() === normalized) ?? null;
 }
-
-export function hasLinkedProvider(profile: Profile, providerId: string): boolean {
-    return Boolean(getLinkedProvider(profile, providerId));
-}

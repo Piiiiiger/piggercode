@@ -10,7 +10,6 @@ import {
 } from '../jobs/workspaceReplicationJobStore';
 import {
   createWorkspaceReplicationPaths,
-  resolveWorkspaceReplicationJobPath,
   resolveWorkspaceReplicationJobStagingDirectory,
 } from './workspaceReplicationPaths';
 

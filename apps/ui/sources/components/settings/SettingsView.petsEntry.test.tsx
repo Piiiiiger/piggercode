@@ -30,7 +30,6 @@ installSettingsViewCommonModuleMocks({
             importOriginal,
             overrides: {
                 ...actual,
-                useEntitlement: () => false,
                 useLocalSetting,
                 useLocalSettingMutable: createUseLocalSettingMutableMock(useLocalSetting),
                 useSetting: (key: string) => {
@@ -107,14 +106,8 @@ vi.mock('@/auth/context/AuthContext', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'paywall unavailable' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 
 vi.mock('@/hooks/ui/useMultiClick', () => ({
@@ -127,10 +120,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (handler: () => unknown) => [false, handler],
-}));
-
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
 }));
 
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => {
@@ -168,11 +157,6 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 
 vi.mock('@/hooks/auth/useScannedAuthUrlProcessor', () => ({
     useScannedAuthUrlProcessor: () => ({ processAuthUrl: vi.fn() }),
-}));
-
-vi.mock('@/utils/system/requestReview', () => ({
-    canRequestReview: vi.fn(async () => false),
-    requestReview: vi.fn(),
 }));
 
 vi.mock('@/utils/platform/tauri', () => ({

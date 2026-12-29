@@ -115,23 +115,6 @@ export async function getUserProfile(
 }
 
 /**
- * Get multiple user profiles by IDs (fetches individually)
- */
-export async function getUserProfiles(
-    credentials: AuthCredentials,
-    userIds: string[]
-): Promise<UserProfile[]> {
-    if (userIds.length === 0) return [];
-
-    // Fetch profiles individually and filter out nulls
-    const profiles = await Promise.all(
-        userIds.map(id => getUserProfile(credentials, id))
-    );
-    
-    return profiles.filter((profile): profile is UserProfile => profile !== null);
-}
-
-/**
  * Add a friend (send request or accept existing request)
  */
 export async function sendFriendRequest(

@@ -2,7 +2,7 @@ export type ServerBuildDbProvider = 'postgres' | 'mysql' | 'sqlite';
 
 const ALL_SERVER_BUILD_DB_PROVIDERS: readonly ServerBuildDbProvider[] = ['postgres', 'mysql', 'sqlite'];
 
-export function resolveServerBuildDbProviders(rawInput: string | null | undefined): Set<ServerBuildDbProvider> {
+function parseRequestedDbProviders(rawInput: string | null | undefined): Set<ServerBuildDbProvider> {
   const raw = String(rawInput ?? '').trim();
   if (!raw) return new Set(ALL_SERVER_BUILD_DB_PROVIDERS);
 
@@ -27,10 +27,19 @@ export function resolveServerBuildDbProviders(rawInput: string | null | undefine
       `Unsupported PIGGERCODE_BUILD_DB_PROVIDERS token: ${token}. Supported: postgres|pglite|mysql|sqlite|all`,
     );
   }
-
-  // The server imports the default Postgres Prisma client in every runtime projection.
-  providers.add('postgres');
   return providers;
+}
+
+/** The Prisma clients a build generates and packages. */
+export function resolveServerBuildDbProviders(rawInput: string | null | undefined): Set<ServerBuildDbProvider> {
+  // The server imports the default Postgres Prisma client in every runtime projection.
+  return parseRequestedDbProviders(rawInput).add('postgres');
+}
+
+/** Whether a package needs the separate migration program: the server migrates SQLite itself. */
+export function doesServerBuildNeedMigrationProgram(rawInput: string | null | undefined): boolean {
+  const requested = parseRequestedDbProviders(rawInput);
+  return requested.has('postgres') || requested.has('mysql');
 }
 
 export function resolveServerBuildDbProvidersFromEnv(env: NodeJS.ProcessEnv): Set<ServerBuildDbProvider> {

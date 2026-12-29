@@ -55,9 +55,5 @@ export const ApiAutomationRunsResponseSchema = z.object({
     nextCursor: z.string().nullable(),
 }).strict();
 
-export const ApiAutomationRunNowResponseSchema = z.object({
-    run: ApiAutomationRunSchema,
-}).strict();
-
 export type ApiAutomation = z.infer<typeof ApiAutomationSchema>;
 export type ApiAutomationRun = z.infer<typeof ApiAutomationRunSchema>;

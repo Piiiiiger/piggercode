@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SessionSubagent } from '@/sync/domains/session/subagents/types';
-
 vi.mock('@/text', async () => {
     const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
     return createTextModuleMock({ translate: (key: string) => key });
@@ -22,27 +20,6 @@ const PHONE = { containerWidthPx: 390, deviceType: 'phone', multiPaneEnabled: tr
 const DESKTOP = { containerWidthPx: 1400, deviceType: 'tablet', multiPaneEnabled: true } as const;
 /** A wide window with panes switched off — a desktop that `deviceType === 'phone'` gets wrong. */
 const PANES_OFF = { containerWidthPx: 1400, deviceType: 'tablet', multiPaneEnabled: false } as const;
-
-function makeSubagent(overrides: Partial<SessionSubagent> = {}): SessionSubagent {
-    return {
-        id: 'sub_1',
-        kind: 'subagent_sidechain',
-        status: 'running',
-        display: { title: 'Reviewer' },
-        transcript: { toolMessageRouteId: 'msg_1', sidechainId: 'sc_1' },
-        recipient: null,
-        capabilities: {
-            canOpen: true,
-            canSend: false,
-            canStop: false,
-            canLaunchChild: false,
-            canDelete: false,
-            canOpenAdvancedRun: false,
-        },
-        timestamps: {},
-        ...overrides,
-    } satisfies SessionSubagent;
-}
 
 /**
  * ONE decision, asked by every session surface: is there room for a pane, or must this become a
@@ -99,9 +76,9 @@ describe('resolveSessionOpenPlacement', () => {
 });
 
 /**
- * The return direction. `/file` and `/commit` used to ask this with their own copies of the pane
- * minimums and a raw `useDeviceType()`, which is how a route could refuse to hand back to a pane the
- * host would have drawn. One set of numbers, one normalization, two directions.
+ * The return direction. `/file` used to ask this with its own copy of the pane minimums and a raw
+ * `useDeviceType()`, which is how a route could refuse to hand back to a pane the host would have
+ * drawn. One set of numbers, one normalization, two directions.
  */
 describe('canLayoutDockSessionPane', () => {
     it('hands back to a docked pane only where one actually fits beside the transcript', () => {

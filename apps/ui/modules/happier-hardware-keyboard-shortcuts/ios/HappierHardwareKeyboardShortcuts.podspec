@@ -7,9 +7,9 @@ Pod::Spec.new do |s|
   s.version        = package['version']
   s.summary        = 'Happier iOS hardware keyboard shortcut bridge'
   s.description    = package['description'] || s.summary
-  s.homepage       = 'https://happier.dev'
+  s.homepage       = 'https://github.com/Piiiiiger/piggercode'
   s.license        = { :type => 'MIT' }
-  s.authors        = { 'Happier' => 'dev@happier.dev' }
+  s.authors        = 'PiggerCode'
   s.platforms      = { :ios => '15.1' }
   s.swift_version  = '5.9'
   s.source         = { :path => '.' }

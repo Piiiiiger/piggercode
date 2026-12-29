@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
 
   onChangeText: vi.fn(),
   onSend: vi.fn(),
-  recordLargeTextInputDiagnostic: vi.fn(),
 }));
 
 const localSettingState = vi.hoisted(() => ({
@@ -79,7 +78,6 @@ installAgentInputCommonModuleMocks({
         if (key === 'agentInputEnterToSend') return true;
         if (key === 'agentInputActionBarLayout') return 'wrap';
         if (key === 'agentInputChipDensity') return 'labels';
-        if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
         if (key === 'agentInputHistoryScope') return localSettingState.values.agentInputHistoryScope;
         return null;
       },
@@ -92,24 +90,18 @@ installAgentInputCommonModuleMocks({
         agentInputEnterToSend: true,
         agentInputActionBarLayout: 'wrap',
         agentInputChipDensity: 'labels',
-        sessionPermissionModeApplyTiming: 'immediate',
         agentInputHistoryScope: localSettingState.values.agentInputHistoryScope,
       }),
       useSessionMessages: () => ({ messages: [], isLoaded: true }),
       useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
       useSessionMessagesById: () => ({}),
       useSessionMessagesVersion: () => 0,
-      useSessionMessagesReducerState: () => null,
     });
   },
 });
 
 vi.mock('@/sync/store/hooks', () => ({
     useLocalSetting: (key: keyof typeof localSettingState.values) => localSettingState.values[key] ?? 1,
-}));
-
-vi.mock('@/utils/system/userInteractionDiagnostics', () => ({
-  recordLargeTextInputDiagnostic: (...args: unknown[]) => mocks.recordLargeTextInputDiagnostic(...args),
 }));
 
 vi.mock('expo-image', () => ({
@@ -138,12 +130,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
   AGENT_IDS: ['codex', 'claude'],
   DEFAULT_AGENT_ID: 'codex',
   resolveAgentIdFromFlavor: () => null,
-  getAgentCore: () => ({ displayNameKey: 'agents.codex', toolRendering: { hideUnknownToolsByDefault: false } }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
+  getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
 }));
 
 vi.mock('@/sync/domains/models/modelOptions', () => ({
@@ -209,11 +196,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
   hapticsLight: () => {},
   hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-  Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-    React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -296,7 +278,6 @@ describe('AgentInput (history navigation)', () => {
           autocompleteSuggestions={async () => []}
           isSendDisabled={false}
           disabled={false}
-          showAbortButton={false}
         />);
 
     expect(mocks.historyHookArgs.at(-1)).toEqual({
@@ -319,7 +300,6 @@ describe('AgentInput (history navigation)', () => {
           autocompleteSuggestions={async () => []}
           isSendDisabled={false}
           disabled={false}
-          showAbortButton={false}
         />);
 
     expect(mocks.historyHookArgs.at(-1)).toEqual({
@@ -340,7 +320,6 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={false}
         canSendWithoutText={true}
       />
     );
@@ -357,45 +336,11 @@ describe('AgentInput (history navigation)', () => {
     expect(mocks.historyReset).toHaveBeenCalledTimes(1);
   });
 
-  it('records large-text send flush metadata before sending', async () => {
-    const { AgentInput } = await import('./AgentInput');
-    const largePrompt = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
-    const screen = await renderScreen(
-      <AgentInput
-        value={largePrompt}
-        onChangeText={mocks.onChangeText}
-        placeholder="p"
-        onSend={mocks.onSend}
-        autocompleteKinds={[]}
-        autocompleteSuggestions={async () => []}
-        isSendDisabled={false}
-        disabled={false}
-        showAbortButton={false}
-      />
-    );
-
-    const input = findMultiTextInput(screen);
-
-    await act(async () => {
-      input.props.onKeyPress?.({ key: 'Enter', shiftKey: false });
-    });
-
-    expect(mocks.recordLargeTextInputDiagnostic).toHaveBeenCalledWith({
-      phase: 'send-flush',
-      platform: 'web',
-      surface: 'agentInput',
-      textLength: largePrompt.length,
-      selection: { start: largePrompt.length, end: largePrompt.length },
-      valueLength: largePrompt.length,
-      liveTextLength: largePrompt.length,
-    });
-  });
-
   it('publishes oversized edits synchronously so the controlled value cannot replay an older draft', async () => {
     const { AgentInput } = await import('./AgentInput');
     const largePrompt = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
     const editedPrompt = `${largePrompt}y`;
-    const renderElement = (value: string, abortVisible: boolean) => (
+    const renderElement = (value: string) => (
       <AgentInput
         value={value}
         onChangeText={mocks.onChangeText}
@@ -405,10 +350,9 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={abortVisible}
       />
     );
-    const screen = await renderScreen(renderElement(largePrompt, false));
+    const screen = await renderScreen(renderElement(largePrompt));
     let input = findMultiTextInput(screen);
 
     await act(async () => {
@@ -423,7 +367,7 @@ describe('AgentInput (history navigation)', () => {
     expect(mocks.onChangeText).toHaveBeenCalledWith(editedPrompt);
 
     await act(async () => {
-      screen.tree.update(renderElement(editedPrompt, true));
+      screen.tree.update(renderElement(editedPrompt));
     });
 
     input = findMultiTextInput(screen);
@@ -441,7 +385,6 @@ describe('AgentInput (history navigation)', () => {
           autocompleteSuggestions={async () => []}
           isSendDisabled={true}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -469,7 +412,6 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={false}
       />
     );
 
@@ -488,7 +430,6 @@ describe('AgentInput (history navigation)', () => {
 
     expect(handled).toBe(true);
     expect(mocks.onSend).toHaveBeenCalledTimes(1);
-    expect(mocks.onSend).toHaveBeenCalledWith({ forceImmediate: true });
   });
 
   it('uses immediate-send bypass on Ctrl+Enter for non-Apple web platforms', async () => {
@@ -504,7 +445,6 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={false}
       />
     );
 
@@ -523,7 +463,6 @@ describe('AgentInput (history navigation)', () => {
 
     expect(handled).toBe(true);
     expect(mocks.onSend).toHaveBeenCalledTimes(1);
-    expect(mocks.onSend).toHaveBeenCalledWith({ forceImmediate: true });
   });
 
   it('uses the configured immediate-send shortcut instead of hardcoded Mod+Enter', async () => {
@@ -542,7 +481,6 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={false}
       />
     );
 
@@ -576,43 +514,6 @@ describe('AgentInput (history navigation)', () => {
 
     expect(handled).toBe(true);
     expect(mocks.onSend).toHaveBeenCalledTimes(1);
-    expect(mocks.onSend).toHaveBeenCalledWith({ forceImmediate: true });
-  });
-
-  it('sends to the pending queue intent with the configured pending-send shortcut', async () => {
-    const { AgentInput } = await import('./AgentInput');
-    const screen = await renderScreen(
-      <AgentInput
-        sessionId="s1"
-        value="draft"
-        onChangeText={mocks.onChangeText}
-        placeholder="p"
-        onSend={mocks.onSend}
-        autocompleteKinds={[]}
-        autocompleteSuggestions={async () => []}
-        isSendDisabled={false}
-        disabled={false}
-        showAbortButton={false}
-      />
-    );
-
-    const input = findMultiTextInput(screen);
-
-    let handled: any = null;
-    await act(async () => {
-      handled = input.props.onKeyPress?.({
-        key: 'Enter',
-        code: 'Enter',
-        shiftKey: true,
-        metaKey: true,
-        platformOS: 'web',
-        webPlatform: 'MacIntel',
-      });
-    });
-
-    expect(handled).toBe(true);
-    expect(mocks.onSend).toHaveBeenCalledTimes(1);
-    expect(mocks.onSend).toHaveBeenCalledWith({ deliveryIntent: 'server_pending' });
   });
 
   it('does not treat Ctrl+Enter as immediate-send on Apple web platforms', async () => {
@@ -628,7 +529,6 @@ describe('AgentInput (history navigation)', () => {
         autocompleteSuggestions={async () => []}
         isSendDisabled={false}
         disabled={false}
-        showAbortButton={false}
       />
     );
 
@@ -649,68 +549,6 @@ describe('AgentInput (history navigation)', () => {
     expect(mocks.onSend).not.toHaveBeenCalled();
   });
 
-  it('does not cycle permission mode when the mode cycle shortcut is disabled', async () => {
-    localSettingState.values.keyboardShortcutDisabledCommandIdsV1 = ['mode.cycle'];
-    const onPermissionModeChange = vi.fn();
-    const { AgentInput } = await import('./AgentInput');
-    const screen = await renderScreen(
-      <AgentInput
-        sessionId="s1"
-        value="draft"
-        onChangeText={mocks.onChangeText}
-        placeholder="p"
-        onSend={mocks.onSend}
-        autocompleteKinds={[]}
-        autocompleteSuggestions={async () => []}
-        isSendDisabled={false}
-        disabled={false}
-        showAbortButton={false}
-        onPermissionModeChange={onPermissionModeChange}
-      />
-    );
-
-    const input = findMultiTextInput(screen);
-
-    let handled: any = null;
-    await act(async () => {
-      handled = input.props.onKeyPress?.({ key: 'Tab', code: 'Tab', shiftKey: true });
-    });
-
-    expect(handled).toBe(false);
-    expect(onPermissionModeChange).not.toHaveBeenCalled();
-  });
-
-  it('does not cycle permission mode when keyboard shortcuts V2 is disabled', async () => {
-    localSettingState.values.keyboardShortcutsV2Enabled = false;
-    const onPermissionModeChange = vi.fn();
-    const { AgentInput } = await import('./AgentInput');
-    const screen = await renderScreen(
-      <AgentInput
-        sessionId="s1"
-        value="draft"
-        onChangeText={mocks.onChangeText}
-        placeholder="p"
-        onSend={mocks.onSend}
-        autocompleteKinds={[]}
-        autocompleteSuggestions={async () => []}
-        isSendDisabled={false}
-        disabled={false}
-        showAbortButton={false}
-        onPermissionModeChange={onPermissionModeChange}
-      />
-    );
-
-    const input = findMultiTextInput(screen);
-
-    let handled: any = null;
-    await act(async () => {
-      handled = input.props.onKeyPress?.({ key: 'Tab', code: 'Tab', shiftKey: true });
-    });
-
-    expect(handled).toBe(false);
-    expect(onPermissionModeChange).not.toHaveBeenCalled();
-  });
-
   it('intercepts ArrowUp at start-of-input on web and applies history text', async () => {
     mocks.historyMoveUp.mockReturnValue('previous message');
 
@@ -725,7 +563,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -758,7 +595,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -794,7 +630,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -830,7 +665,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     let input = findMultiTextInput(screen);
@@ -849,7 +683,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
     });
 
@@ -876,7 +709,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -899,7 +731,6 @@ describe('AgentInput (history navigation)', () => {
           autocompleteKinds={[]}
           autocompleteSuggestions={async () => []}
           disabled={false}
-          showAbortButton={false}
           inputPersistence={{
             initialScrollY: 44,
             initialSelection: { start: 1, end: 3 },
@@ -923,37 +754,6 @@ describe('AgentInput (history navigation)', () => {
     expect(onSelectionChangePersist).toHaveBeenCalledWith({ start: 2, end: 4 }, 5);
   });
 
-  it('records large-text selection restore metadata without prompt contents', async () => {
-    const { AgentInput } = await import('./AgentInput');
-    const largePrompt = 'x'.repeat(TEXT_INPUT_LARGE_TEXT_VALUE_LENGTH_LIMIT + 1);
-    await renderScreen(<AgentInput
-          value={largePrompt}
-          onChangeText={mocks.onChangeText}
-          placeholder="p"
-          onSend={mocks.onSend}
-          autocompleteKinds={[]}
-          autocompleteSuggestions={async () => []}
-          disabled={false}
-          showAbortButton={false}
-          inputPersistence={{
-            initialSelection: { start: 4, end: 4 },
-            restoreToken: 'session:s1:restore',
-            onScrollYChange: vi.fn(),
-            onSelectionChangePersist: vi.fn(),
-          }}
-        />);
-
-    expect(mocks.recordLargeTextInputDiagnostic).toHaveBeenCalledWith({
-      phase: 'selection-restore',
-      platform: 'web',
-      surface: 'agentInput',
-      textLength: largePrompt.length,
-      selection: { start: 4, end: 4 },
-      valueLength: largePrompt.length,
-    });
-    expect(JSON.stringify(mocks.recordLargeTextInputDiagnostic.mock.calls)).not.toContain(largePrompt);
-  });
-
   it('does not intercept ArrowUp when cursor is mid-text', async () => {
     mocks.historyMoveUp.mockReturnValue('previous message');
 
@@ -968,7 +768,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1001,7 +800,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1034,7 +832,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1066,7 +863,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1104,7 +900,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1140,7 +935,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);
@@ -1167,7 +961,6 @@ describe('AgentInput (history navigation)', () => {
           sessionId="s1"
           metadata={null}
           disabled={false}
-          showAbortButton={false}
         />);
 
     const input = findMultiTextInput(screen);

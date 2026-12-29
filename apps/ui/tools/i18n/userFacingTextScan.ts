@@ -35,17 +35,8 @@ const EXCLUDED_FILE_SUFFIXES = [
     '.integration.spec.tsx',
 ];
 
-// F10 — Narrow exclusion: only the dev-only SelectionList story surface and
-// its split preview modules are exempt. Production story surfaces such as
-// `OnboardingShowcaseStorySurface` and `ReleaseNotesStorySurface` MUST stay
-// scanned so any future hardcoded copy in them is caught.
-const EXCLUDED_FILE_NAMES = new Set<string>([
-    'SelectionListStorySurface.tsx',
-]);
-
 const EXCLUDED_FILE_PATH_PARTS = [
     `${path.sep}components${path.sep}devSettings${path.sep}`,
-    `${path.sep}components${path.sep}ui${path.sep}selectionList${path.sep}storySurface${path.sep}`,
 ];
 
 const JSX_ATTRIBUTE_USER_FACING_NAMES = new Set<string>([
@@ -104,7 +95,6 @@ function shouldExcludeFile(filePath: string): boolean {
         if (filePath.includes(part)) return true;
     }
     if (EXCLUDED_FILE_SUFFIXES.some((suffix) => filePath.endsWith(suffix))) return true;
-    if (EXCLUDED_FILE_NAMES.has(path.basename(filePath))) return true;
     if (EXCLUDED_FILE_PATH_PARTS.some((part) => filePath.includes(part))) return true;
     return false;
 }

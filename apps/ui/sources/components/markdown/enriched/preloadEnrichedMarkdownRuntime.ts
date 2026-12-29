@@ -85,10 +85,6 @@ export function preloadEnrichedMarkdownRuntime(): Promise<void> {
     return preloadPromise;
 }
 
-export function isEnrichedMarkdownRuntimePreloaded(): boolean {
-    return Platform.OS !== 'web' || preloadResolved;
-}
-
 export function useEnrichedMarkdownRuntimeStatus(): EnrichedMarkdownRuntimeStatus {
     const status = React.useSyncExternalStore(
         subscribeToRuntimeStatus,

@@ -25,7 +25,6 @@ import {
 import {
     RPC_ERROR_CODES,
     RPC_ERROR_MESSAGES,
-    isDelegatedSessionApprovalRpcMethod,
 } from '@piggercode/protocol/rpc';
 import { isPublicRpcHandlerError, readRpcErrorCode, toSocketRpcTargetFailureV1 } from '@piggercode/protocol/rpcErrors';
 
@@ -383,13 +382,6 @@ export class RpcHandlerManager {
         return replayedMethods;
     }
 
-    /**
-     * Get the number of registered handlers
-     */
-    getHandlerCount(): number {
-        return this.handlers.size;
-    }
-
     getInFlightRequestCount(): number {
         return this.inFlightRequestCount;
     }
@@ -418,15 +410,6 @@ export class RpcHandlerManager {
     hasHandler(method: string): boolean {
         const prefixedMethod = this.getPrefixedMethod(method);
         return this.handlers.has(prefixedMethod);
-    }
-
-    /**
-     * Clear all handlers
-     */
-    clearHandlers(): void {
-        this.handlers.clear();
-        this.acknowledgedRegistrationMethods.clear();
-        this.logger('Cleared all RPC handlers');
     }
 
     /**

@@ -175,7 +175,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     const reports: SessionRuntimeActivityContribution[] = [];
     const contributionHandle = {
       report: vi.fn(async (snapshot: SessionRuntimeActivityContribution) => { reports.push(snapshot); }),
-      markUnknown: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
     } satisfies SessionRuntimeActivityContributionHandle;
     let backendCount = 0;

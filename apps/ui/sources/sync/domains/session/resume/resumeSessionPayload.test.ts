@@ -97,22 +97,6 @@ describe('buildResumeHappySessionRpcParams', () => {
         });
     });
 
-    test('includes transcriptStorage when provided', () => {
-        expect(buildResumeHappySessionRpcParams({
-            sessionId: 's1',
-            directory: '/tmp',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            transcriptStorage: 'direct',
-        } as any)).toEqual({
-            type: 'resume-session',
-            nativeTerminal: true,
-            sessionId: 's1',
-            directory: '/tmp',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            transcriptStorage: 'direct',
-        });
-    });
-
     test('includes initial transcript catch-up cursor when provided', () => {
         expect(buildResumeHappySessionRpcParams({
             sessionId: 's1',

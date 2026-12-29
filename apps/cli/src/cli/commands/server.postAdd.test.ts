@@ -19,6 +19,7 @@ const envKeys = [
   'PIGGERCODE_DAEMON_SERVICE_USER_HOME_DIR',
   'PIGGERCODE_DAEMON_SERVICE_PIGGERCODE_HOME_DIR',
   'PIGGERCODE_ACTIVE_SERVER_ID',
+  'PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP',
 ] as const;
 
 let envScope = createEnvKeyScope(envKeys);
@@ -72,6 +73,32 @@ describe('piggercode server add', () => {
       expect(out).toContain('daemon start');
       expect(out).toContain('service install');
       expect(out).not.toContain('daemon service install');
+    } finally {
+      output.restore();
+      envScope.restore();
+      envScope = createEnvKeyScope(envKeys);
+      reloadConfiguration();
+      await removeTempDir(home);
+    }
+  });
+
+  it('leaves the next steps to `setup`, which takes them itself', async () => {
+    const home = await createTempDir('happier-server-add-in-setup-');
+    const output = captureConsoleLogAndMuteStdout();
+
+    try {
+      process.env.PIGGERCODE_HOME_DIR = home;
+      process.env.PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP = '1';
+      delete process.env.PIGGERCODE_ACTIVE_SERVER_ID;
+      delete process.env.PIGGERCODE_SERVER_URL;
+      delete process.env.PIGGERCODE_WEBAPP_URL;
+      reloadConfiguration();
+
+      await handleServerCommand(['add', '--yes', '--name', 'Company', '--server-url', 'https://company.example.test', '--use']);
+
+      const out = output.logs.join('\n');
+      expect(out).toContain('Saved relay profile: Company');
+      expect(out).not.toContain('Next steps');
     } finally {
       output.restore();
       envScope.restore();

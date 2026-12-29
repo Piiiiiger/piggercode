@@ -218,48 +218,6 @@ describe('createStreamedTranscriptWriter locally accepted live delivery', () => 
     expect(terminalSnapshots).toEqual(['final answer']);
   });
 
-  it('publishes the terminal live snapshot before committing its durable replacement', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(100));
-
-    const firstSend = createDeferred<{ accepted: true; epoch: number }>();
-    const publicationOrder: string[] = [];
-    let sendCount = 0;
-    const session: StreamedTranscriptWriterSession = {
-      getEphemeralStreamConnectionEpoch: () => 4,
-      sendAgentMessageEphemeral: (_provider, _body, opts) => {
-        sendCount += 1;
-        const segmentMeta = opts.meta?.happierStreamSegmentV1;
-        if (
-          segmentMeta
-          && typeof segmentMeta === 'object'
-          && (segmentMeta as Record<string, unknown>).segmentState === 'interrupted'
-        ) {
-          publicationOrder.push('terminal-live');
-        }
-        return sendCount === 1 ? firstSend.promise : { accepted: true, epoch: 4 };
-      },
-      enqueueAgentMessageCommitted: async () => {
-        publicationOrder.push('durable');
-        return { persisted: true, delivered: true };
-      },
-      sendAgentMessageCommitted: async () => {},
-    };
-    const writer = createWriter(session);
-
-    writer.setCommitProvenance({ kind: 'non_dependent', source: 'external' });
-    writer.appendAssistantDelta('partial answer');
-    const flushPromise = writer.flushAll({ reason: 'abort', interruptedReason: 'cancelled' });
-    await settleLivePublication();
-
-    expect(publicationOrder).toEqual([]);
-
-    firstSend.resolve({ accepted: true, epoch: 4 });
-    await flushPromise;
-
-    expect(publicationOrder).toEqual(['terminal-live', 'durable']);
-  });
-
   it('reports the final suppressed failure count when a segment settles without live acceptance', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(100));

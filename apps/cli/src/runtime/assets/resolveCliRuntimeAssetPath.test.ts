@@ -1,10 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import { withTempDir } from '@/testkit/fs/tempDir';
 
 import { resolveCliRuntimeAssetPathFromModuleUrl } from './resolveCliRuntimeAssetPath';
 
@@ -97,33 +94,6 @@ describe('resolveCliRuntimeAssetPath', () => {
 });
 
 describe('resolveCliRuntimeAssetPathFromModuleUrl', () => {
-  it('resolves launch sidecars from a snapshot module root', async () => {
-    await withTempDir('happier-runtime-assets-snapshot-', async (root) => {
-      const snapshotRoot = join(root, '.runner-snapshots', 'abc123def4567890');
-      const scriptsDir = join(snapshotRoot, 'scripts');
-      mkdirSync(scriptsDir, { recursive: true });
-      for (const scriptName of [
-        'terminal_launch_spec_runner.cjs',
-        'process_tree.cjs',
-        'env-wrapper.cjs',
-      ]) {
-        writeFileSync(join(scriptsDir, scriptName), 'module.exports = {};\n', 'utf8');
-      }
-
-      const moduleUrl = pathToFileURL(join(snapshotRoot, 'api-test.mjs')).href;
-
-      for (const scriptName of [
-        'terminal_launch_spec_runner.cjs',
-        'process_tree.cjs',
-        'env-wrapper.cjs',
-      ]) {
-        const resolved = resolveCliRuntimeAssetPathFromModuleUrl(moduleUrl, 'scripts', scriptName);
-        expect(resolved).toBe(join(snapshotRoot, 'scripts', scriptName));
-        expect(existsSync(resolved)).toBe(true);
-      }
-    });
-  });
-
   it('keeps source and normal dist launches anchored at the CLI package root', () => {
     const sourceResolved = resolveCliRuntimeAssetPathFromModuleUrl(
       pathToFileURL(join(process.cwd(), 'src', 'runtime', 'assets', 'resolveCliRuntimeAssetPath.ts')).href,

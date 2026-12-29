@@ -16,8 +16,8 @@ import {
  * The layout every session-pane decision is measured against, read exactly once.
  *
  * Both halves of the decision need the same three facts, and both used to gather them themselves:
- * the open side through `useOpenSessionTarget`, the return side (`/file`, `/commit` handing back to
- * a details pane) through raw `useDeviceType()` and a raw `uiMultiPanePanelsEnabled` read. Those two
+ * the open side through `useOpenSessionTarget`, the return side (`/file` handing back to a details
+ * pane) through raw `useDeviceType()` and a raw `uiMultiPanePanelsEnabled` read. Those two
  * readings disagreed on real viewports — a narrow browser window is `phone` to `useDeviceType` and
  * `tablet` to the pane host, and the multi-pane setting is `undefined` until the user has an
  * opinion, which a truthy read calls "off". So a route could refuse to hand back to a pane the host

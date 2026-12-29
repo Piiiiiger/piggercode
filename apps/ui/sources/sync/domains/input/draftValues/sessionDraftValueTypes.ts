@@ -183,9 +183,6 @@ export const SessionArmedAgentContinuationSubmissionCurrentnessSchema = z.object
     mentions: ComposerStructuredInputMentionsSchema,
     attachmentDraftIds: z.array(z.string().trim().min(1)).max(64),
 }).strict();
-export type SessionArmedAgentContinuationSubmissionCurrentness = Readonly<
-    z.infer<typeof SessionArmedAgentContinuationSubmissionCurrentnessSchema>
->;
 
 export const SessionArmedAgentContinuationSubmissionSchema = z.object({
     localId: z.string().trim().min(1),
@@ -199,9 +196,6 @@ export const SessionArmedAgentContinuationSubmissionSchema = z.object({
         message: 'The submitted input must carry the armed continuation localId.',
     });
 });
-export type SessionArmedAgentContinuationSubmission = Readonly<
-    z.infer<typeof SessionArmedAgentContinuationSubmissionSchema>
->;
 
 export const SessionArmedAgentContinuationSchema = z.object({
     backendTargetKey: z.string().trim().min(1),
@@ -238,13 +232,3 @@ export const SessionDraftValueFieldSchemas = {
 } satisfies {
     readonly [TFieldId in SessionDraftValueFieldId]: z.ZodType<SessionDraftValueByFieldId[TFieldId]>;
 };
-
-export type SessionDraftValueClearLifecycle = Readonly<{
-    send?: 'outboundHandoff';
-    composerClear?: boolean;
-    sessionDelete?: boolean;
-    abort?: boolean;
-    ttlDays?: number;
-}>;
-
-export type SessionDraftValueLifecycle = 'outboundHandoff' | 'composerCleared' | 'sessionDeleted' | 'abort';

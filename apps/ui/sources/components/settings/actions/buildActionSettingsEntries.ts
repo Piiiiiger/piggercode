@@ -5,10 +5,8 @@ import {
 } from '@piggercode/protocol';
 
 import {
-    getActionSettingsTargetContext,
     getActionSettingsTargetSelected,
     isMcpTarget,
-    isRunScopedPlacement,
     isVoiceTargetId,
     listActionSettingsTargetDefinitions,
     type ActionSettingsTargetCategory,
@@ -16,18 +14,13 @@ import {
     type ActionSettingsTargetId,
 } from './actionSettingsTargets';
 import type { TranslationKey } from '@/text';
-import { isExecutionRunsFeatureAction } from '@/sync/domains/actions/isExecutionRunsFeatureAction';
-import { isInventoryPrivacyAction } from '@/sync/domains/settings/actionSettingsPolicy';
 import { actionTextKeys } from '@/sync/domains/settings/actionTexts';
-import { isActionSettingsTargetSupportedInUiApp } from './actionSettingsTargetSupport';
 
 export type ActionSettingsAvailability = Readonly<{
-    executionRunsEnabled: boolean;
     memorySearchEnabled: boolean;
     voiceEnabled: boolean;
     sessionHandoffEnabled: boolean;
     mcpServersEnabled: boolean;
-    voiceShareDeviceInventory: boolean;
 }>;
 
 export type ActionSettingsTargetState = 'on' | 'off' | 'unavailable';
@@ -98,9 +91,6 @@ function getActionAvailabilityReasonKey(
     actionId: ActionId,
     availability: ActionSettingsAvailability,
 ): ActionSettingsReasonKey | null {
-    if (!availability.executionRunsEnabled && isExecutionRunsFeatureAction(actionId)) {
-        return 'settingsActions.reasons.executionRunsFeature';
-    }
     if (!availability.memorySearchEnabled && actionId === 'memory.search') {
         return 'settingsActions.reasons.memorySearchFeature';
     }
@@ -110,33 +100,16 @@ function getActionAvailabilityReasonKey(
     return null;
 }
 
-function getUiClientTargetAvailabilityReasonKey(targetId: ActionSettingsTargetId): ActionSettingsReasonKey | null {
-    if (!isActionSettingsTargetSupportedInUiApp(targetId)) {
-        return 'settingsActions.reasons.notAvailableInThisApp';
-    }
-    return null;
-}
-
 function getTargetAvailabilityReasonKey(params: Readonly<{
-    actionId: ActionId;
     targetId: ActionSettingsTargetId;
     availability: ActionSettingsAvailability;
 }>): ActionSettingsReasonKey | null {
-    if (isVoiceTargetId(params.targetId)) {
-        if (!params.availability.voiceEnabled) {
-            return 'settingsActions.reasons.voiceFeature';
-        }
-        if (!params.availability.voiceShareDeviceInventory && isInventoryPrivacyAction(params.actionId)) {
-            return 'settingsActions.reasons.voiceInventoryPrivacy';
-        }
+    if (isVoiceTargetId(params.targetId) && !params.availability.voiceEnabled) {
+        return 'settingsActions.reasons.voiceFeature';
     }
 
     if (isMcpTarget(params.targetId) && !params.availability.mcpServersEnabled) {
         return 'settingsActions.reasons.mcpFeature';
-    }
-
-    if (isRunScopedPlacement(params.targetId) && !params.availability.executionRunsEnabled) {
-        return 'settingsActions.reasons.executionRunsFeature';
     }
 
     return null;
@@ -157,12 +130,10 @@ function buildTargetEntries(params: Readonly<{
                 targetId: target.id,
             });
             const targetLevelReasonKey = getTargetAvailabilityReasonKey({
-                actionId: params.actionId,
                 targetId: target.id,
                 availability: params.availability,
             });
-            const uiClientReasonKey = getUiClientTargetAvailabilityReasonKey(target.id);
-            const reasonKey = actionLevelReasonKey ?? uiClientReasonKey ?? targetLevelReasonKey ?? undefined;
+            const reasonKey = actionLevelReasonKey ?? targetLevelReasonKey ?? undefined;
 
             return {
                 id: target.id,
@@ -206,34 +177,7 @@ export function buildActionSettingsEntries(params: BuildActionSettingsEntriesPar
                 }),
             };
         })
-        .filter((entry) => matchesSearchText(entry.searchText, normalizedQuery))
+        .filter((entry) => entry.targets.length > 0 && matchesSearchText(entry.searchText, normalizedQuery))
         .sort((left, right) => left.title.localeCompare(right.title))
         .map(({ searchText: _searchText, ...entry }) => entry);
-}
-
-export function resolveActionSettingsTargetSelections(targets: readonly ActionSettingsTargetEntry[]): Record<ActionSettingsTargetCategory, ActionSettingsTargetId[]> {
-    return targets.reduce<Record<ActionSettingsTargetCategory, ActionSettingsTargetId[]>>(
-        (accumulator, target) => {
-            if (target.selected) {
-                accumulator[target.category].push(target.id);
-            }
-            return accumulator;
-        },
-        {
-            app: [],
-            voice: [],
-            integrations: [],
-        },
-    );
-}
-
-export function resolveActionSettingsTargetContext(actionId: ActionId, targetId: ActionSettingsTargetId) {
-    const target = listActionSettingsTargetDefinitions(listActionSpecs().find((spec) => spec.id === actionId)!)
-        .find((entry) => entry.id === targetId);
-
-    if (!target) {
-        throw new Error(`Unsupported action settings target context: ${actionId}:${targetId}`);
-    }
-
-    return getActionSettingsTargetContext(target);
 }

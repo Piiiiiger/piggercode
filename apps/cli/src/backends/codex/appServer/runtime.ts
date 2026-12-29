@@ -13,13 +13,10 @@ import { SESSION_CONNECTION_STATE_EVENT } from '@/api/session/connection/session
 import type { ACPMessageData } from '@/api/session/sessionMessageTypes';
 import type { AgentState, Metadata, PermissionMode } from '@/api/types';
 import { normalizePermissionModeToIntent } from '@/agent/runtime/permission/permissionModeCanonical';
-import { getSessionNotificationTitle } from '@/agent/runtime/readyNotificationContext';
 import { createKeyedStreamedTranscriptBridge } from '@/api/session/createKeyedStreamedTranscriptBridge';
 import type { StreamedTranscriptWriterSession } from '@/api/session/streamedTranscriptWriter';
 import { configuration } from '@/configuration';
 import {
-    type SessionRollbackRpcParams,
-    type SessionRollbackRpcResult,
     SESSION_MEDIA_MESSAGE_MAX_ENTRIES_V1,
     SESSION_MEDIA_MESSAGE_META_KIND_V1,
     SESSION_TOOL_ANSWER_DELIVERY_KIND,
@@ -47,7 +44,6 @@ import { emitCanonicalTurnDiffTool } from '@/agent/runtime/emitCanonicalTurnDiff
 import { logger } from '@/ui/logger';
 import { delay } from '@/utils/time';
 import { createSerializedWorkQueueDiagnostics, type SerializedWorkDiagnosticContext } from '@/utils/serializedWorkQueueDiagnostics';
-import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers';
 import type {
     ActiveTurnPendingPumpOptions,
     DrainPendingOptions,
@@ -122,16 +118,10 @@ import { isCodexAppServerFastServiceTier } from './speedEligibility';
 import { createCodexSyntheticSubagentTracker } from '../collaboration/createCodexSyntheticSubagentTracker';
 import { resolveCodexSubagentOccurrenceId } from '@/backends/codex/collaboration/buildCodexSyntheticSubagentToolMessages';
 import {
-    captureCompletedTurnSeqRange,
-    publishRollbackRangeMetadata,
-    publishLatestTurnRollbackRangeMetadata,
-} from './rollbackMetadata';
-import {
     isCodexAppServerInvalidRequestForMethodError,
     isCodexAppServerInvalidRequestMapExpectedStringError,
     isCodexAppServerInvalidParamsForFieldError,
     isCodexAppServerInvalidParamsError,
-    isCodexAppServerDefinitiveMethodNotFoundError,
     isCodexAppServerMethodNotFoundError,
     isCodexAppServerNoActiveTurnToSteerError,
     isCodexAppServerManagedGranularApprovalRejection,
@@ -142,6 +132,7 @@ import {
     buildCodexAppServerPermissionsParams,
     readCodexAppServerActivePermissionProfile,
 } from './permissionProfile';
+import { requestReadOnlyThread } from './readOnlyThread';
 import { buildCodexAppServerTurnInput, type CodexAppServerTurnInputItem } from './turnInput';
 import {
     listCodexAppServerSkills,
@@ -170,7 +161,6 @@ import {
 } from '../connectedServices/classifyCodexConnectedServiceAuthFailure';
 import {
     readCodexLiveAccountIdentityFromClient,
-    readCodexLiveAccountIdentity,
     type CodexLiveAccountIdentity,
 } from '../connectedServices/codexLiveAccountIdentity';
 import type { CodexChatGptAuthTokensRefreshResponse } from '../connectedServices/codexChatGptAuthTokensRefreshBridgeContract';
@@ -407,34 +397,14 @@ type CodexAppServerPromptOptions = Readonly<{
     localIds?: readonly string[] | null;
     trustedLocalImagePaths?: ReadonlySet<string>;
     userMessageSeq?: number | null;
-    appliedModelId?: string | null;
     onProviderPromptAccepted?: () => void;
 }>;
 
-type CodexAppServerPromptAcceptedCallback = (input: Readonly<{
-    localIds?: readonly string[] | null;
-    userMessageSeq: number | null;
-    providerTurnId: string;
-    appliedModelId?: string;
-}>) => void;
-
-type CodexAppServerUndeliverablePrompt = Readonly<{
-    localIds?: readonly string[] | null;
-    text: string;
-    userMessageSeq: number | null;
-    /** Why it was not delivered; omitted means Codex rejected it before accepting it. */
-    reason?: 'provider_unavailable_before_acceptance';
-}>;
-
-type CodexAppServerPendingProviderPrompt = CodexAppServerUndeliverablePrompt & {
+type CodexAppServerPendingProviderPrompt = {
+    readonly localIds?: readonly string[] | null;
+    readonly userMessageSeq: number | null;
     accepted: boolean;
-    providerAcceptanceNotified: boolean;
-    appliedModelId?: string;
 };
-
-type CodexAppServerUndeliverablePromptsCallback = (
-    prompts: ReadonlyArray<CodexAppServerUndeliverablePrompt>,
-) => void;
 
 function normalizeCodexAppServerPromptLocalIds(options: CodexAppServerPromptOptions | undefined): string[] {
     const values = [
@@ -598,11 +568,6 @@ function createCodexUsageLimitRecoveryIntentStore(session: RuntimeSession): Usag
             return committed;
         },
     };
-}
-
-function readFiniteNumber(value: unknown): number | null {
-    const numeric = typeof value === 'number' ? value : Number(value);
-    return Number.isFinite(numeric) ? numeric : null;
 }
 
 type CodexUsageLimitGroupRecoveryOutcome = ConnectedServiceRuntimeAuthFailureDaemonReport;
@@ -835,17 +800,6 @@ function didHappierTitleToolSucceed(output: unknown, depth = 0): boolean {
     if (record.success === true || record.ok === true) return true;
     if (record.isError === true) return false;
     return readMcpContentTextPayloads(record).some((payload) => didHappierTitleToolSucceed(payload, depth + 1));
-}
-
-function readRollbackUnsupportedErrorMessage(error: unknown): string | null {
-    if (!(error instanceof Error)) return null;
-    const message = error.message.trim();
-    if (message.length === 0) return null;
-    const normalized = message.toLowerCase();
-    if (normalized.includes('method not found') || normalized.includes('invalid params')) {
-        return message;
-    }
-    return null;
 }
 
 function isNoActiveTurnToInterruptError(error: unknown): boolean {
@@ -1267,6 +1221,8 @@ export function createCodexAppServerRuntime(params: Readonly<{
     permissionHandler?: PermissionHandlerSubset | null;
     getPermissionMode?: (() => PermissionMode) | null;
     permissionMode?: PermissionMode;
+    /** Only for a run that may only look: its turns get no tools either. */
+    withoutTools?: boolean;
     pendingQueue?: Readonly<{
         drainPending: (opts?: DrainPendingOptions) => Promise<DrainPendingResult>;
         pumpPendingWhileActive?: (opts: ActiveTurnPendingPumpOptions) => Promise<void>;
@@ -1301,10 +1257,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
     terminateAppServer?: (() => Promise<void>) | null;
 }>): Readonly<{
     getSessionId: () => string | null;
-    getPublishedSessionId: () => string | null;
-    prepareThreadForCliAttach: () => Promise<string>;
-    supportsInFlightSteer: () => boolean;
-    supportsInFlightConfigApply: () => boolean;
     canSteerPrompt: () => boolean;
     isTurnInFlight: () => boolean;
     hasActiveProviderTurn: () => boolean;
@@ -1318,8 +1270,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
     steerPrompt: (_prompt: string, _options?: CodexAppServerPromptOptions) => Promise<void>;
     compactContext: (_command: string) => Promise<void>;
     sendPrompt: (_prompt: string, _options?: CodexAppServerPromptOptions) => Promise<void>;
-    setOnPromptAcceptedByProvider: (_callback: CodexAppServerPromptAcceptedCallback | null) => void;
-    setOnUndeliverablePrompts: (_callback: CodexAppServerUndeliverablePromptsCallback | null) => void;
     startReview: (_request: CodexAppServerReviewStartRequest) => Promise<void | UnsupportedSessionRuntimeMethodResult>;
     startInlineReview: (_input: unknown) => Promise<Readonly<{ ok: true; reviewTurnId: string | null }> | UnsupportedSessionRuntimeMethodResult | Readonly<{ ok: false; errorCode: 'invalid_parameters' | 'inline_review_not_supported'; error: string }>>;
     handleUserMessage: (_request: Readonly<{
@@ -1358,7 +1308,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
     }>) => Promise<Readonly<{ ok: true; status: string }> | UnsupportedSessionRuntimeMethodResult>;
     listVendorPlugins: (_options?: Readonly<{ cwd?: string }>) => ReturnType<typeof listCodexVendorPlugins>;
     listSkills: (_options?: Readonly<{ cwd?: string }>) => ReturnType<typeof listCodexAppServerSkills>;
-    rollbackConversation: (request: SessionRollbackRpcParams) => Promise<SessionRollbackRpcResult>;
 }> {
     const runtimeEnv = params.processEnv ?? process.env;
     const turnStartStallTimeoutMs = readCodexAppServerTurnStartStallTimeoutMs(runtimeEnv);
@@ -1435,8 +1384,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
     let pendingTurnStartSeqInclusive: number | null = null;
     let permissionSupport: CodexAppServerPermissionSupport = 'unknown';
     let lastRateLimitSnapshot: unknown = null;
-    let onPromptAcceptedByProvider: CodexAppServerPromptAcceptedCallback | null = null;
-    let onUndeliverablePrompts: CodexAppServerUndeliverablePromptsCallback | null = null;
     const pendingProviderPrompts = new Set<CodexAppServerPendingProviderPrompt>();
     const turnBoundaryTracker = createCodexAppServerSessionTurnTracker({
         session: params.session,
@@ -1686,18 +1633,12 @@ export function createCodexAppServerRuntime(params: Readonly<{
     };
 
     const trackPendingProviderPrompt = (
-        text: string,
         options?: CodexAppServerPromptOptions,
     ): CodexAppServerPendingProviderPrompt => {
         const pending: CodexAppServerPendingProviderPrompt = {
             ...codexAppServerPromptLocalIdPayload(normalizeCodexAppServerPromptLocalIds(options)),
-            text,
             userMessageSeq: typeof options?.userMessageSeq === 'number' ? options.userMessageSeq : null,
             accepted: false,
-            providerAcceptanceNotified: false,
-            ...(readNonBlankOpaqueIdentifier(options?.appliedModelId)
-                ? { appliedModelId: readNonBlankOpaqueIdentifier(options?.appliedModelId)! }
-                : {}),
         };
         pendingProviderPrompts.add(pending);
         return pending;
@@ -1711,20 +1652,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
         ) ?? null;
     };
 
-    const notifyProviderPromptAccepted = (
-        pending: CodexAppServerPendingProviderPrompt,
-        providerTurnId: string,
-    ): void => {
-        if (pending.providerAcceptanceNotified || !codexAppServerPromptHasDeliveryIdentity(pending)) return;
-        pending.providerAcceptanceNotified = true;
-        onPromptAcceptedByProvider?.({
-            ...codexAppServerPromptLocalIdPayload(pending.localIds),
-            userMessageSeq: pending.userMessageSeq,
-            providerTurnId,
-            ...(pending.appliedModelId ? { appliedModelId: pending.appliedModelId } : {}),
-        });
-    };
-
     const markPendingProviderPromptAccepted = (
         pending: CodexAppServerPendingProviderPrompt | null | undefined,
         rawProviderTurnId: string | null | undefined,
@@ -1734,25 +1661,16 @@ export function createCodexAppServerRuntime(params: Readonly<{
     ): void => {
         if (!pending || !pendingProviderPrompts.has(pending)) return;
         pending.accepted = true;
-        const providerTurnId = trimSessionId(rawProviderTurnId);
-        if (!providerTurnId) return;
-        if (options?.retainUntilProviderUserMessageProjection) {
-            notifyProviderPromptAccepted(pending, providerTurnId);
-            return;
-        }
+        if (options?.retainUntilProviderUserMessageProjection || !trimSessionId(rawProviderTurnId)) return;
         pendingProviderPrompts.delete(pending);
-        notifyProviderPromptAccepted(pending, providerTurnId);
     };
 
     const retireAcceptedProviderPrompt = (
         pending: CodexAppServerPendingProviderPrompt | null | undefined,
         rawProviderTurnId: string | null | undefined,
     ): void => {
-        if (!pending || !pending.accepted || !pendingProviderPrompts.has(pending)) return;
-        const providerTurnId = trimSessionId(rawProviderTurnId);
-        if (!providerTurnId) return;
+        if (!pending?.accepted || !trimSessionId(rawProviderTurnId)) return;
         pendingProviderPrompts.delete(pending);
-        notifyProviderPromptAccepted(pending, providerTurnId);
     };
 
     const markCorrelatedProviderUserMessageAccepted = (
@@ -1776,32 +1694,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
         pendingProviderPrompts.delete(pending);
     };
 
-    const reportProviderPromptNotDelivered = (
-        pending: CodexAppServerPendingProviderPrompt,
-        reason: NonNullable<CodexAppServerUndeliverablePrompt['reason']>,
-    ): void => {
-        onUndeliverablePrompts?.([{
-            ...codexAppServerPromptLocalIdPayload(pending.localIds),
-            text: pending.text,
-            userMessageSeq: pending.userMessageSeq,
-            reason,
-        }]);
-    };
-
-    const emitAllPendingProviderPromptsAsUndeliverable = (): void => {
-        const prompts = Array.from(pendingProviderPrompts);
-        pendingProviderPrompts.clear();
-        const undeliverable = prompts
-            .filter((pending) => !pending.accepted)
-            .map((pending) => ({
-                ...codexAppServerPromptLocalIdPayload(pending.localIds),
-                text: pending.text,
-                userMessageSeq: pending.userMessageSeq,
-            }));
-        if (undeliverable.length > 0) {
-            onUndeliverablePrompts?.(undeliverable);
-        }
-    };
     const normalizedAssistantFinalItemKeys = new Set<string>();
     const handledAsyncQuestionItemKeys = new Set<string>();
     const nativeReviewCompletionTextByStreamScope = new Map<string, string>();
@@ -2059,6 +1951,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
     });
 
     const getCurrentPermissionMode = (): PermissionMode => params.getPermissionMode?.() ?? params.permissionMode ?? 'default';
+    const mayOnlyLook = (): boolean => normalizePermissionModeToIntent(getCurrentPermissionMode()) === 'read-only';
 
     const buildCurrentLegacyPermissionParams = (target: 'thread' | 'turn'): Record<string, unknown> => {
         const permissionMode = getCurrentPermissionMode();
@@ -2072,20 +1965,36 @@ export function createCodexAppServerRuntime(params: Readonly<{
 
     const buildCurrentPermissionParams = (target: 'thread' | 'turn'): Record<string, unknown> => {
         const permissionMode = getCurrentPermissionMode();
-        if (permissionMode === 'default') return {};
+        // A run that may only look gets its permissions with its thread and keeps them in its turns.
+        if (permissionMode === 'default' || mayOnlyLook()) return {};
         if (permissionSupport === 'legacy' || permissionSupport === 'legacy-managed-scalar') {
             return buildCurrentLegacyPermissionParams(target);
         }
         return buildCodexAppServerPermissionsParams({ permissionMode });
     };
 
-    const requestWithManagedPermissionFallback = (
+    const requestWithPermissions = (
         client: DisposableCodexAppServerClient,
         method: 'thread/start' | 'thread/resume' | 'turn/start',
         target: 'thread' | 'turn',
         requestParams: Record<string, unknown>,
         options?: CodexAppServerRequestOptions,
     ): Promise<unknown> => {
+        if (mayOnlyLook()) {
+            const withoutTools = params.withoutTools === true;
+            return method === 'turn/start'
+                // Without a place to work in, a turn can neither read files nor run commands.
+                ? client.request(method, { ...requestParams, ...(withoutTools ? { environments: [] } : {}) }, options)
+                : requestReadOnlyThread({
+                    client,
+                    method,
+                    params: requestParams,
+                    options,
+                    directory: params.directory,
+                    processEnv: runtimeEnv,
+                    withoutTools,
+                });
+        }
         const approvalPolicy = requestParams.approvalPolicy;
         if (permissionSupport !== 'legacy'
             || normalizePermissionModeToIntent(getCurrentPermissionMode()) !== 'safe-yolo'
@@ -3443,7 +3352,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
 
     const finishPendingTurn = async (options?: Readonly<{
         error?: Error;
-        emitUndeliverablePrompt?: boolean;
         failureIssue?: SessionRuntimeIssueV1 | null;
         onFailureTurn?: (failure: Readonly<{ turnId: string; issue: SessionRuntimeIssueV1 }>) => void;
         flushReason?: 'turn-end' | 'abort' | 'failure';
@@ -3554,11 +3462,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
         latestPendingTurnId = null;
         setThinking(false);
         if (!activeTurn) return;
-        if (options?.error && options.emitUndeliverablePrompt === false) {
-            pendingProviderPrompts.clear();
-        } else {
-            emitAllPendingProviderPromptsAsUndeliverable();
-        }
+        pendingProviderPrompts.clear();
         if (options?.error) {
             activeTurn.reject(options.error);
             return;
@@ -4617,22 +4521,18 @@ export function createCodexAppServerRuntime(params: Readonly<{
     };
 
     const disposeClient = async (options?: Readonly<{
-        emitUndeliverablePrompts?: boolean;
         pendingTurnError?: Error;
     }>): Promise<void> => {
         clientLifecycleGeneration += 1;
         sessionAttachmentGeneration += 1;
         sessionControlsProjectionGeneration += 1;
-        if (options?.emitUndeliverablePrompts !== false) {
-            emitAllPendingProviderPromptsAsUndeliverable();
-        }
+        pendingProviderPrompts.clear();
         const activeClientPromise = clientPromise;
         clientPromise = null;
         if (!activeClientPromise) {
             await finishPendingTurn(options?.pendingTurnError
                 ? {
                     error: options.pendingTurnError,
-                    emitUndeliverablePrompt: options.emitUndeliverablePrompts,
                     flushReason: 'abort',
                 }
                 : undefined);
@@ -4646,7 +4546,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
         } finally {
             await finishPendingTurn({
                 ...(options?.pendingTurnError ? { error: options.pendingTurnError } : {}),
-                emitUndeliverablePrompt: options?.emitUndeliverablePrompts,
                 flushReason: 'abort',
             });
         }
@@ -4717,7 +4616,8 @@ export function createCodexAppServerRuntime(params: Readonly<{
             }
         };
         const recoverOversizedResumeResponse = async (error: unknown): Promise<unknown | null> => {
-            if (!options.allowOversizedResponseRecovery || !isCodexAppServerJsonLineTooLargeError(error)) {
+            // The history does not say which permissions the thread has now, and a run that may only look has to know.
+            if (!options.allowOversizedResponseRecovery || mayOnlyLook() || !isCodexAppServerJsonLineTooLargeError(error)) {
                 return null;
             }
             logger.debug('[codex-app-server] thread/resume response exceeded JSON line limit; reading authoritative thread history after resume side effect', {
@@ -4738,7 +4638,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
         };
         let response: unknown;
         try {
-            response = await requestWithManagedPermissionFallback(client, 'thread/resume', 'thread', requestParams, resumeRequestOptions);
+            response = await requestWithPermissions(client, 'thread/resume', 'thread', requestParams, resumeRequestOptions);
             if (Object.prototype.hasOwnProperty.call(requestParams, 'permissions')) {
                 permissionSupport = 'supported';
             }
@@ -4755,7 +4655,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                 }
                 permissionSupport = 'legacy';
                 try {
-                    response = await requestWithManagedPermissionFallback(client, 'thread/resume', 'thread', {
+                    response = await requestWithPermissions(client, 'thread/resume', 'thread', {
                         threadId: requestedThreadId,
                         cwd: params.directory,
                         ...(currentModelId ? { model: currentModelId } : {}),
@@ -4904,7 +4804,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                     };
                     let response: unknown;
                     try {
-                        response = await requestWithManagedPermissionFallback(client, 'thread/start', 'thread', requestParams);
+                        response = await requestWithPermissions(client, 'thread/start', 'thread', requestParams);
                         if (Object.prototype.hasOwnProperty.call(requestParams, 'permissions')) {
                             permissionSupport = 'supported';
                         }
@@ -4913,7 +4813,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                             throw error;
                         }
                         permissionSupport = 'legacy';
-                        response = await requestWithManagedPermissionFallback(client, 'thread/start', 'thread', {
+                        response = await requestWithPermissions(client, 'thread/start', 'thread', {
                             cwd: params.directory,
                             ...(currentModelId ? { model: currentModelId } : {}),
                             ...buildThreadServiceTierParams(currentServiceTier, hasServiceTierOverride),
@@ -4973,26 +4873,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
             params.session.on(SESSION_CONNECTION_STATE_EVENT, onAsyncQuestionSessionConnectionState);
             asyncQuestionReconnectSubscribed = true;
         }
-    };
-
-    const prepareThreadForCliAttach = async (): Promise<string> => {
-        const attachedThreadId = threadId;
-        if (!attachedThreadId) throw new Error('Codex native attachment requires an initialized thread');
-        if (nativeReadyThreadId !== attachedThreadId) {
-            const client = await ensureClient();
-            const name = getSessionNotificationTitle(() => params.session.getMetadataSnapshot())
-                ?? `PiggerCode session ${params.session.sessionId}`;
-            await client.request('thread/name/set', { threadId: attachedThreadId, name });
-            // Codex paginated history is not resumable after thread/start alone.
-            // A truthful name plus a full read persists the zero-turn rollout.
-            const snapshot = await client.request('thread/read', { threadId: attachedThreadId, includeTurns: true });
-            if (readThreadId(snapshot) !== attachedThreadId || threadId !== attachedThreadId) {
-                throw new Error('Codex native attachment materialized a different thread');
-            }
-            nativeReadyThreadId = attachedThreadId;
-        }
-        publishThreadId();
-        return attachedThreadId;
     };
 
     const compactActiveThread = async (activeThreadId: string): Promise<void> => {
@@ -5254,13 +5134,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
 
     return {
         getSessionId: () => threadId,
-        prepareThreadForCliAttach,
-        getPublishedSessionId: () => lastPublishedThreadId.value,
-        // Codex app-server exposes `turn/steer`, which appends user input to the active in-flight
-        // turn without interrupting it. This may not affect a currently-running tool until that
-        // tool finishes, but it should still be handled within the same turn.
-        supportsInFlightSteer: () => true,
-        supportsInFlightConfigApply: () => true,
         canSteerPrompt,
         isTurnInFlight: () => turnInFlight || nativeTurnHandoffBarrier !== null,
         hasActiveProviderTurn: () => pendingTurn !== null || nativeTurnHandoffBarrier !== null,
@@ -5270,14 +5143,13 @@ export function createCodexAppServerRuntime(params: Readonly<{
         cancel: async () => {
             await waitForNativeTurnHandoff();
             const activeTurn = pendingTurn;
+            pendingProviderPrompts.clear();
             if (!activeTurn) {
-                emitAllPendingProviderPromptsAsUndeliverable();
                 turnInFlight = false;
                 clearActiveTurnSteerability();
                 setThinking(false);
                 return;
             }
-            emitAllPendingProviderPromptsAsUndeliverable();
             markActiveTurnNonSteerable();
             const client = await ensureClient();
             const interruptTurnId = (activeTurn.turnId ?? latestPendingTurnId) ?? (await waitForActiveTurnId(
@@ -5435,7 +5307,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
             if (pendingTurn?.promise !== activeTurn.promise || !canSteerPrompt()) {
                 throw new Error('Codex app-server active turn is not steerable');
             }
-            const pendingProviderPrompt = trackPendingProviderPrompt(prompt, options);
+            const pendingProviderPrompt = trackPendingProviderPrompt(options);
             const clientUserMessageId = pendingProviderPrompt.localIds?.length === 1
                 ? pendingProviderPrompt.localIds[0]
                 : null;
@@ -5505,7 +5377,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                 }
                 assertConnectedServiceAuthGroupAvailable();
                 const client = await ensureClient();
-                const pendingProviderPrompt = trackPendingProviderPrompt(promptForAttempt, optionsForAttempt);
+                const pendingProviderPrompt = trackPendingProviderPrompt(optionsForAttempt);
                 const clientUserMessageId = pendingProviderPrompt.localIds?.length === 1
                     ? pendingProviderPrompt.localIds[0]
                     : null;
@@ -5547,7 +5419,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                         || pendingTurnHasProviderAttributedActivity
                         || pendingTurn?.promise !== activeTurn.promise;
                     const requestTurnStart = (requestParams: Record<string, unknown>): Promise<unknown> => {
-                        const request = requestWithManagedPermissionFallback(client, 'turn/start', 'turn', requestParams);
+                        const request = requestWithPermissions(client, 'turn/start', 'turn', requestParams);
                         if (!canStopUnresponsiveAppServer) return request;
                         return awaitCodexTurnStartAdmission({
                             work: request,
@@ -5604,10 +5476,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                     const failure = error instanceof Error ? error : new Error(String(error));
                     if (isCodexAppServerTurnStartStalledError(failure)) {
                         // Codex never acknowledged this prompt. Stop its app-server so it cannot
-                        // accept the prompt later, and hand the prompt back to the queue as not
-                        // delivered: the user retries it (later queued prompts wait behind it).
-                        // A cancel() meanwhile has already reported it.
-                        const alreadyReported = !pendingProviderPrompts.has(pendingProviderPrompt);
+                        // accept the prompt later, and tell the caller it was not delivered.
                         clearPendingProviderPrompt(pendingProviderPrompt);
                         const appServerStopped = await stopUnresponsiveAppServer(failure);
                         logger.warn('[codex-app-server] Codex did not answer turn/start; stopped its app-server and returned the prompt as not delivered', {
@@ -5616,12 +5485,8 @@ export function createCodexAppServerRuntime(params: Readonly<{
                             appServerStopped,
                         });
                         const shown = new Error(describeCodexTurnStartStall(failure.stalledAfterMs, appServerStopped));
-                        // Unconfirmed stop: the runner blocks the prompt as an uncertain delivery.
+                        // Unconfirmed stop: Codex may still run the prompt, so this is no clean rejection.
                         if (!appServerStopped) throw shown;
-                        if (!alreadyReported) {
-                            reportProviderPromptNotDelivered(pendingProviderPrompt, 'provider_unavailable_before_acceptance');
-                        }
-                        // Carries the same reason, so the runner's own block agrees with the report.
                         throw new ProviderPromptSubmissionRejectedBeforeEffectError('provider_unavailable_before_acceptance', shown);
                     }
                     const failedTurnHadMeaningfulActivity = activeTurnHasMeaningfulContextWindowRecoveryActivity;
@@ -5687,12 +5552,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
                     throw failure;
                 }
             }
-        },
-        setOnPromptAcceptedByProvider: (callback) => {
-            onPromptAcceptedByProvider = callback;
-        },
-        setOnUndeliverablePrompts: (callback) => {
-            onUndeliverablePrompts = callback;
         },
         flushTurn: async () => {
             await finishPendingTurn({ flushReason: 'turn-end' });
@@ -6175,76 +6034,6 @@ export function createCodexAppServerRuntime(params: Readonly<{
                 client,
                 cwd: trimStringValue(options?.cwd) ?? params.directory,
             });
-        },
-        rollbackConversation: async (request: SessionRollbackRpcParams) => {
-            const activeThreadId = threadId;
-            if (!activeThreadId) {
-                return { ok: false, errorCode: 'thread_not_started', errorMessage: 'Codex app-server rollback requires an active thread' };
-            }
-            if (pendingTurn || nativeTurnHandoffBarrier) {
-                return { ok: false, errorCode: 'turn_in_flight', errorMessage: 'Cannot roll back while a turn is still in flight' };
-            }
-
-            const target = request.target;
-            const rollbackPlan = turnBoundaryTracker.resolveRollbackPlan(
-                target,
-                params.session.getLastObservedMessageSeq?.(),
-            );
-            if (!rollbackPlan) {
-                return { ok: false, errorCode: 'invalid_parameters', errorMessage: 'Rollback target is not available in the active conversation' };
-            }
-
-            const client = await ensureClient();
-            try {
-                if (rollbackPlan.beforeTurnId) {
-                    try {
-                        await client.request('thread/revert', {
-                            threadId: activeThreadId,
-                            beforeTurnId: rollbackPlan.beforeTurnId,
-                        });
-                    } catch (error) {
-                        if (!isCodexAppServerDefinitiveMethodNotFoundError(error, 'thread/revert')) throw error;
-                        await client.request('thread/rollback', {
-                            threadId: activeThreadId,
-                            numTurns: rollbackPlan.numTurns,
-                        });
-                    }
-                } else {
-                    await client.request('thread/rollback', {
-                        threadId: activeThreadId,
-                        numTurns: rollbackPlan.numTurns,
-                    });
-                }
-            } catch (error) {
-                const unsupportedMessage = readRollbackUnsupportedErrorMessage(error);
-                if (unsupportedMessage) {
-                    return { ok: false, errorCode: 'unsupported_action', errorMessage: unsupportedMessage };
-                }
-                throw error;
-            }
-            await finishPendingTurn({ flushReason: 'abort' });
-
-            await turnBoundaryTracker.markRolledBack(rollbackPlan);
-            const range = captureCompletedTurnSeqRange({
-                userMessageSeq: rollbackPlan.targetUserMessageSeq,
-                startSeqInclusive: rollbackPlan.range.startSeqInclusive,
-                endSeqInclusive: rollbackPlan.range.endSeqInclusive,
-            });
-            if (range) {
-                await (target.type === 'latest_turn'
-                    ? publishLatestTurnRollbackRangeMetadata({
-                        session: params.session,
-                        range,
-                    })
-                    : publishRollbackRangeMetadata({
-                        session: params.session,
-                        target,
-                        range,
-                    })).catch((error) => {
-                        logger.debug('[codex-app-server] Failed to publish rollback range metadata (non-fatal)', error);
-                    });
-            }
-            return { ok: true, target: request.target, threadId: activeThreadId };
         },
     };
 }

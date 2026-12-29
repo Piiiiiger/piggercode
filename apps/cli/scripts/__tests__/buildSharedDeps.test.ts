@@ -137,7 +137,6 @@ describe('buildSharedDeps', () => {
           && options.force === true;
       }),
     ).toBe(true);
-    expect(copyCalls.some((call) => Array.isArray(call) && String(call[1]).includes('/apps/stack/'))).toBe(false);
   });
 
   it('syncs bundled workspace package.json exports for local bundled hosts', () => {
@@ -145,8 +144,7 @@ describe('buildSharedDeps', () => {
     const existsSync = vi.fn((p: any) =>
       String(p).endsWith('/apps/cli/package.json') ||
       String(p).endsWith('/packages/protocol/package.json') ||
-      String(p).includes('/apps/cli/node_modules/@piggercode/protocol/dist') ||
-      String(p).includes('/apps/stack/node_modules/@piggercode/protocol/dist'),
+      String(p).includes('/apps/cli/node_modules/@piggercode/protocol/dist'),
     );
     const readFileSync = vi.fn((p: any) => {
       const text = String(p);

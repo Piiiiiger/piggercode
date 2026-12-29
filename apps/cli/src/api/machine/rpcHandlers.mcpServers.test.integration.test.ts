@@ -1,25 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { accountSettingsParse } from '@piggercode/protocol';
 
 import { registerMachineMcpServersRpcHandlers } from './rpcHandlers.mcpServers';
 
+/** The fixture lies outside the repository, where Node finds no installed packages by their names. */
+const installed = (name: string): string => JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve(name)).href);
+
 describe('rpcHandlers.mcpServers (test)', () => {
   it('lists tools for a draft stdio server on a machine', async () => {
-    const baseDir = join(process.cwd(), '.project', 'tmp');
-    await mkdir(baseDir, { recursive: true });
-    const root = await mkdtemp(join(baseDir, 'happier-mcp-test-rpc-'));
+    const root = await mkdtemp(join(tmpdir(), 'happier-mcp-test-rpc-'));
     try {
       const serverPath = join(root, 'fixture.mjs');
       await writeFile(
         serverPath,
         [
-          "import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';",
-          "import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';",
-          "import { z } from 'zod';",
+          `import { McpServer } from ${installed('@modelcontextprotocol/sdk/server/mcp.js')};`,
+          `import { StdioServerTransport } from ${installed('@modelcontextprotocol/sdk/server/stdio.js')};`,
+          `import { z } from ${installed('zod')};`,
           '',
           "const server = new McpServer({ name: 'Fixture', version: '1.0.0' });",
           "server.registerTool('echo', { title: 'Echo', inputSchema: z.object({ text: z.string() }) }, async (args) => {",

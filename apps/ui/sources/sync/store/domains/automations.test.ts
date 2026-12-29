@@ -70,39 +70,6 @@ describe('createAutomationsDomain', () => {
         expect(Object.keys(harness.get().automations).sort()).toEqual(['a3']);
     });
 
-    it('upserts and removes automations', () => {
-        const harness = createHarness();
-        harness.get().upsertAutomation(automation({ id: 'a1', name: 'Nightly' }) as any);
-        expect(harness.get().automations.a1?.name).toBe('Nightly');
-
-        harness.get().upsertAutomation(automation({ id: 'a1', name: 'Hourly', updatedAt: 2 }) as any);
-        expect(harness.get().automations.a1?.name).toBe('Hourly');
-
-        harness.get().removeAutomation('a1');
-        expect(harness.get().automations.a1).toBeUndefined();
-    });
-
-    it('tracks runs per automation and keeps newest first', () => {
-        const harness = createHarness();
-        harness.get().setAutomationRuns('a1', [
-            run({ id: 'r1', automationId: 'a1', scheduledAt: 10 }),
-            run({ id: 'r2', automationId: 'a1', scheduledAt: 20 }),
-        ] as any);
-
-        expect(harness.get().automationRunsByAutomationId.a1?.map((entry) => entry.id)).toEqual(['r2', 'r1']);
-
-        harness.get().upsertAutomationRun(
-            run({ id: 'r3', automationId: 'a1', scheduledAt: 30, state: 'running' }) as any,
-        );
-        expect(harness.get().automationRunsByAutomationId.a1?.map((entry) => entry.id)).toEqual(['r3', 'r2', 'r1']);
-
-        harness.get().upsertAutomationRun(
-            run({ id: 'r2', automationId: 'a1', scheduledAt: 40, state: 'succeeded' }) as any,
-        );
-        expect(harness.get().automationRunsByAutomationId.a1?.map((entry) => entry.id)).toEqual(['r2', 'r3', 'r1']);
-        expect(harness.get().automationRunsByAutomationId.a1?.[0]?.state).toBe('succeeded');
-    });
-
     it('retains only the newest configured runs per automation', () => {
         const cap = (loadSyncTuning() as { automationRunsRetentionMaxPerAutomation?: number }).automationRunsRetentionMaxPerAutomation ?? 200;
         const harness = createHarness();
@@ -119,12 +86,4 @@ describe('createAutomationsDomain', () => {
         expect(harness.get().automationRunsByAutomationId.a1?.at(-1)?.id).toBe('r3');
     });
 
-    it('removes run cache when automation is removed', () => {
-        const harness = createHarness();
-        harness.get().upsertAutomation(automation({ id: 'a1' }) as any);
-        harness.get().setAutomationRuns('a1', [run({ id: 'r1', automationId: 'a1' })] as any);
-
-        harness.get().removeAutomation('a1');
-        expect(harness.get().automationRunsByAutomationId.a1).toBeUndefined();
-    });
 });

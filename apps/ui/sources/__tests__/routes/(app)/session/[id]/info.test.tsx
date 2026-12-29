@@ -2,14 +2,14 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 
-import { flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
+import { renderScreen, standardCleanup } from '@/dev/testkit';
 import { createExpoRouterMock } from '@/dev/testkit/mocks/router';
 import { createStorageModuleStub, createStorageStoreProxy } from '@/dev/testkit/mocks/storage';
 import { setActiveServerId, upsertServerProfile } from '@/sync/domains/server/serverProfiles';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
 import { settingsDefaults } from '@/sync/domains/settings/settings';
 import { ActionsSettingsV1Schema } from '@piggercode/protocol';
-import { clearTempData, peekTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
+import { peekTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
 import { installSessionRouteCommonModuleMocks } from './sessionRouteTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,7 +49,6 @@ const modalPromptSpy = vi.fn(async () => 'urgent, review');
 const setPinnedSessionKeysV1Spy = vi.fn();
 const setSessionTagsV1Spy = vi.fn();
 const openMoveSheetSpy = vi.fn(async () => null as any);
-const setSessionFolderAssignmentSpy = vi.fn(async () => undefined);
 const sessionOrganizationOps = vi.hoisted(() => ({
     setSessionPin: vi.fn(async () => undefined),
     setSessionTagAssignments: vi.fn(async () => undefined),
@@ -297,9 +296,6 @@ vi.mock('@/auth/storage/tokenStorage', () => ({
         getCredentialsForServerUrl: vi.fn(async () => ({ token: 'token' })),
     },
 }));
-vi.mock('@/sync/ops/sessionFolders', () => ({
-    setSessionFolderAssignment: setSessionFolderAssignmentSpy,
-}));
 vi.mock('@/sync/ops/sessionOrganization', () => ({
     setSessionPin: sessionOrganizationOps.setSessionPin,
     setSessionTagLabels: sessionOrganizationOps.setSessionTagAssignments,
@@ -345,7 +341,6 @@ vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', (
 vi.mock('@/sync/domains/features/featureDecisionRuntime', () => ({
     useServerFeaturesSnapshotForServerId: () => serverFeaturesSnapshot,
 }));
-vi.mock('@/sync/domains/settings/actionsSettings', () => ({ isActionEnabledInState: () => true }));
 vi.mock('@piggercode/agents', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@piggercode/agents')>();
     return {
@@ -423,7 +418,6 @@ describe('/session/[id]/info', () => {
         setSessionTagsV1Spy.mockClear();
         openMoveSheetSpy.mockClear();
         openMoveSheetSpy.mockResolvedValue(null);
-        setSessionFolderAssignmentSpy.mockClear();
         sessionListAttentionPromotionMode = null;
         sessionOrganizationOps.sessionSetAttentionStandingWithServerScope.mockClear();
         sessionOrganizationOps.setSessionPin.mockClear();
@@ -483,7 +477,6 @@ describe('/session/[id]/info', () => {
         useSessionSpy.mockClear();
         mockResolveAgentIdFromFlavor.mockReset();
         mockResolveAgentIdFromFlavor.mockReturnValue('claude');
-        clearTempData();
         vi.clearAllMocks();
         useHappyActionMock.mockReset();
         useHappyActionMock.mockImplementation((fn: any) => [false, fn] as const);
@@ -491,7 +484,6 @@ describe('/session/[id]/info', () => {
 
     afterEach(() => {
         cliVersionState.supported = true;
-        clearTempData();
         standardCleanup();
     });
 
@@ -840,7 +832,6 @@ describe('/session/[id]/info', () => {
                 host: 'source.local',
                 flavor: 'codex',
                 profileId: 'profile-1',
-                transcriptStorage: 'direct',
                 codexBackendMode: 'appServer',
                 sessionModeOverrideV1: {
                     v: 1,
@@ -877,7 +868,6 @@ describe('/session/[id]/info', () => {
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
             selectedProfileId: 'profile-1',
-            transcriptStorage: 'direct',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',
@@ -1208,7 +1198,6 @@ describe('/session/[id]/info', () => {
                 expect.objectContaining({ id: 'session-info-move-folder:folder-1', label: 'Planning' }),
             ]),
         }));
-        expect(setSessionFolderAssignmentSpy).not.toHaveBeenCalled();
         expect(sessionOrganizationOps.setSessionFolderAssignment).toHaveBeenCalledWith(expect.objectContaining({
             credentials: { token: 'token' },
             serverId: 'server-1',

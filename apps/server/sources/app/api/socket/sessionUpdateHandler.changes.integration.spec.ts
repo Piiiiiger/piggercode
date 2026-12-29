@@ -46,19 +46,11 @@ vi.mock("@/app/changes/markAccountChanged", () => ({ markAccountChanged }));
 const socketMessageAckInc = vi.fn();
 
 vi.mock("@/app/monitoring/metrics2", () => ({
-    sessionAliveEventsCounter: { inc: vi.fn() },
     websocketEventsCounter: { inc: vi.fn() },
     socketMessageAckCounter: { inc: socketMessageAckInc },
 }));
 
 vi.mock("@/utils/logging/log", () => ({ log: vi.fn() }));
-
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: {
-        isSessionValid: vi.fn(async () => true),
-        queueSessionUpdate: vi.fn(),
-    },
-}));
 
 vi.mock("@/app/activity/refreshAccountActivityBadgePushes", () => ({
     refreshSessionParticipantBadgePushes: vi.fn(async () => {}),
@@ -79,20 +71,6 @@ const txDbMocks = createDbMocks({
 installDbModuleMock(() => ({
     db,
 }));
-
-type TestSessionMessageContent =
-    | { t: "encrypted"; c: string }
-    | { t: "plain"; v: unknown };
-
-type TestSessionMessageRow = Readonly<{
-    id: string;
-    seq: number;
-    localId: string | null;
-    sidechainId: string | null;
-    content: TestSessionMessageContent;
-    createdAt: Date;
-    updatedAt: Date;
-}>;
 
 vi.mock("@/storage/inTx", () => {
     const afterTx = (tx: any, callback: () => void) => {

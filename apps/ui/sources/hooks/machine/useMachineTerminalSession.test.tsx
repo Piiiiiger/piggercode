@@ -14,7 +14,6 @@ const machineTerminalEnsureMock = vi.hoisted(() => vi.fn());
 const machineTerminalRestartMock = vi.hoisted(() => vi.fn());
 const machineTerminalRepaintMock = vi.hoisted(() => vi.fn());
 const machineTerminalStreamReadMock = vi.hoisted(() => vi.fn());
-const machineTerminalCloseMock = vi.hoisted(() => vi.fn());
 const clearTerminalOutputMock = vi.hoisted(() => vi.fn());
 const surfaceClearNonceRef = vi.hoisted(() => ({ current: null as null | { current: number } }));
 const hydrateTerminalRendererIfNeededMock = vi.hoisted(() => vi.fn());
@@ -115,7 +114,6 @@ vi.mock('@/sync/ops/machineTerminal', () => ({
     machineTerminalRestart: (...args: unknown[]) => machineTerminalRestartMock(...args),
     machineTerminalRepaint: (...args: unknown[]) => machineTerminalRepaintMock(...args),
     machineTerminalStreamRead: (...args: unknown[]) => machineTerminalStreamReadMock(...args),
-    machineTerminalClose: (...args: unknown[]) => machineTerminalCloseMock(...args),
 }));
 
 vi.mock('@/components/sessions/terminal/terminalReaderLeaseRegistry', () => {
@@ -229,7 +227,6 @@ describe('useMachineTerminalSession', () => {
         machineTerminalRestartMock.mockReset();
         machineTerminalRepaintMock.mockReset();
         machineTerminalStreamReadMock.mockReset();
-        machineTerminalCloseMock.mockReset();
         terminalReaderLeaseState.ownerByKey.clear();
         terminalReaderLeaseState.confirmedByKey.clear();
         terminalReaderLeaseState.confirmedListenersByKey.clear();
@@ -1225,14 +1222,12 @@ describe('useMachineTerminalSession', () => {
             await machineTimedOut.unmount();
         }
 
-        // Timed-out restart does not run destructive restart a second time on retry; unmount close swallows rejections
+        // Timed-out restart does not run destructive restart a second time on retry
         machineTerminalEnsureMock.mockReset();
         machineTerminalRestartMock.mockReset();
-        machineTerminalCloseMock.mockReset();
         machineTerminalEnsureMock.mockResolvedValue({ ok: true, terminalId: 'terminal-1', reused: false });
         machineTerminalStreamReadMock.mockImplementation(() => new Promise(() => {}));
         machineTerminalRestartMock.mockRejectedValueOnce(machineTimeoutErr);
-        machineTerminalCloseMock.mockRejectedValueOnce(machineTimeoutErr);
 
         const restartable = await renderHook(() => useMachineTerminalSession({
             machineId: 'machine-1',
@@ -1241,7 +1236,6 @@ describe('useMachineTerminalSession', () => {
             machineRpcTargetAvailable: true,
             terminalKey: 'restart-timeout-once',
             terminalRef,
-            closeOnUnmount: true,
         }));
         await flushHookEffects();
         expect(machineTerminalEnsureMock).toHaveBeenCalledTimes(1);
@@ -1255,8 +1249,6 @@ describe('useMachineTerminalSession', () => {
         expect(machineTerminalRestartMock).toHaveBeenCalledTimes(1);
 
         await restartable.unmount();
-        await flushHookEffects();
-        expect(machineTerminalCloseMock).toHaveBeenCalledTimes(1);
     });
 
     it('gates second-view connection on lease-owner confirmation, routes second-view repaint restart through the lease owner, and keeps a fenced PTY in error until replaced', async () => {

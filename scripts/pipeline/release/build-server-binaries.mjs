@@ -53,9 +53,10 @@ async function main() {
   await rm(tempDir, { recursive: true, force: true });
   await mkdir(tempDir, { recursive: true });
   await mkdir(outDir, { recursive: true });
+  // The light relay is the one people install: SQLite only, without the migration program other databases need.
   const buildDbProviders = String(
-    process.env.PIGGERCODE_BUILD_DB_PROVIDERS ?? process.env.HAPPY_BUILD_DB_PROVIDERS ?? 'all',
-  ).trim() || 'all';
+    process.env.PIGGERCODE_BUILD_DB_PROVIDERS ?? process.env.HAPPY_BUILD_DB_PROVIDERS ?? '',
+  ).trim() || (serverComponent === 'happier-server-light' ? 'sqlite' : 'all');
 
   const artifacts = [];
   for (const target of targets) {

@@ -63,22 +63,6 @@ describe('ScmDiffCache', () => {
         expect(cache.get(key({ path: 'c.ts' }))?.diff).toBe('c');
     });
 
-    it('invalidates all entries for a session and specific paths', () => {
-        const cache = new ScmDiffCache({ maxEntries: 10, maxTotalBytes: 10_000, now: () => 1_000 });
-        cache.set(key({ sessionId: 's1', path: 'a.ts' }), 'a');
-        cache.set(key({ sessionId: 's1', path: 'b.ts' }), 'b');
-        cache.set(key({ sessionId: 's2', path: 'a.ts' }), 'a2');
-
-        cache.invalidatePaths({ sessionId: 's1', paths: new Set(['a.ts']) });
-        expect(cache.get(key({ sessionId: 's1', path: 'a.ts' }))).toBeNull();
-        expect(cache.get(key({ sessionId: 's1', path: 'b.ts' }))?.diff).toBe('b');
-        expect(cache.get(key({ sessionId: 's2', path: 'a.ts' }))?.diff).toBe('a2');
-
-        cache.invalidateSession('s1');
-        expect(cache.get(key({ sessionId: 's1', path: 'b.ts' }))).toBeNull();
-        expect(cache.get(key({ sessionId: 's2', path: 'a.ts' }))?.diff).toBe('a2');
-    });
-
     it('evicts entries when limits are lowered after storing', () => {
         const cache = new ScmDiffCache({ maxEntries: 10, maxTotalBytes: 10_000, now: () => 1_000 });
         cache.set(key({ path: 'a.ts' }), 'a');

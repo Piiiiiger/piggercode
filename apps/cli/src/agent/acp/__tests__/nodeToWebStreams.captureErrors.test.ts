@@ -36,7 +36,7 @@ describe('nodeToWebStreams (capture stream errors)', () => {
     });
     envScope.patch({
       PIGGERCODE_ACP_CAPTURE_IO: '1',
-      PIGGERCODE_STACK_TOOL_TRACE_FILE: '/tmp/happier-nodeToWebStreams-capture-errors.trace',
+      PIGGERCODE_TOOL_TRACE_FILE: '/tmp/happier-nodeToWebStreams-capture-errors.trace',
     });
   });
 

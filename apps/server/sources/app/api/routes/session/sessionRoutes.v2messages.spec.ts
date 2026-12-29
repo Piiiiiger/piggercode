@@ -8,8 +8,6 @@ import {
     createSessionMessage,
     emitUpdate,
     createSessionRouteTestBuilder,
-    getSessionParticipantUserIds,
-    markAccountChanged,
     resetSessionRouteMocks,
 } from "./sessionRoutes.testkit";
 

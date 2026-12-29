@@ -131,7 +131,7 @@ export function isConnectedServiceProfileOptionSelectable(
     return isConnectedServiceProfileStatusSelectable(option.status);
 }
 
-export function isConnectedServiceProfileKindSupportedForAgent(params: Readonly<{
+function isConnectedServiceProfileKindSupportedForAgent(params: Readonly<{
     agentCore: ConnectedServicesSessionAgentCore | null;
     serviceId: ConnectedServiceId;
     kind: ConnectedServiceKind | null;
@@ -142,18 +142,6 @@ export function isConnectedServiceProfileKindSupportedForAgent(params: Readonly<
 
     const allowed = new Set<ConnectedServiceKind>(allowedKinds);
     return allowed.has(params.kind);
-}
-
-export function filterConnectedServiceV2ProfilesForAgent(params: Readonly<{
-    agentCore: ConnectedServicesSessionAgentCore | null;
-    serviceId: ConnectedServiceId;
-    profiles: ReadonlyArray<ConnectedServiceProfileFilterProjection>;
-}>): ReadonlyArray<ConnectedServiceProfileFilterProjection> {
-    return params.profiles.filter((profile) => isConnectedServiceProfileKindSupportedForAgent({
-        agentCore: params.agentCore,
-        serviceId: params.serviceId,
-        kind: profile.kind ?? null,
-    }));
 }
 
 export function resolveAgentSupportedConnectedServiceIds(params: Readonly<{

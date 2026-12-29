@@ -46,6 +46,11 @@ type TerminalPtyEnsureInput = Readonly<{
    * a tmux client does (`repaint`).
    */
   repaintable?: boolean;
+  /**
+   * Whether the launched program takes the keyboard over only when it draws, as a tmux client does. What is typed
+   * before that waits for it: the terminal itself would echo it, turn Enter into a line feed and Ctrl+C into a kill.
+   */
+  readsOnceItDraws?: boolean;
 }>;
 
 export type TerminalPtySessionManager = Readonly<{
@@ -62,10 +67,6 @@ export type TerminalPtySessionManager = Readonly<{
 
 function okDisabled(errorCode: DaemonTerminalErrorCode): ErrorResult {
   return { ok: false, errorCode, error: errorCode };
-}
-
-function isTerminalResizeUnavailableError(error: unknown): boolean {
-  return error instanceof Error && error.message === 'terminal_resize_unavailable';
 }
 
 type EventBuffer = {
@@ -157,12 +158,24 @@ type PtySession = {
   /** Reads waiting for output; called and cleared when output arrives or the terminal ends or closes. */
   outputWaiters: Set<() => void>;
   repaintable: boolean;
+  /** What was typed before the program took the keyboard over; null once it has, and for one that reads at once. */
+  heldInput: string | null;
 };
 
 function wakeOutputWaiters(session: PtySession): void {
   const waiters = [...session.outputWaiters];
   session.outputWaiters.clear();
   for (const wake of waiters) wake();
+}
+
+/** False when the program takes no more input: it can have ended although its exit was not reported yet. */
+function writeToProgram(session: PtySession, data: string): boolean {
+  try {
+    session.pty.write(data);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function splitByApproxBytesUtf8(input: string, maxBytes: number): string[] {
@@ -374,6 +387,7 @@ export function createTerminalPtySessionManager(params: Readonly<{
       urlDetector,
       outputWaiters: new Set(),
       repaintable: input.repaintable === true,
+      heldInput: input.readsOnceItDraws === true ? '' : null,
     };
 
     session.disposables.push(
@@ -390,6 +404,9 @@ export function createTerminalPtySessionManager(params: Readonly<{
             pushEvent(session.buffer, { t: 'url', ...url }, config);
           }
           wakeOutputWaiters(session);
+          const typedBefore = session.heldInput;
+          session.heldInput = null;
+          if (typedBefore) writeToProgram(session, typedBefore);
         }
       }),
     );
@@ -398,6 +415,7 @@ export function createTerminalPtySessionManager(params: Readonly<{
       pty.onExit((e) => {
         session.lastActivityAtMs = now();
         session.ended = true;
+        session.heldInput = null;
         pushEvent(session.buffer, { t: 'exit', exitCode: e.exitCode ?? null, signal: typeof e.signal === 'number' ? e.signal : null }, config);
         wakeOutputWaiters(session);
       }),
@@ -432,6 +450,7 @@ export function createTerminalPtySessionManager(params: Readonly<{
       initialCommand: input.initialCommand,
       launch: input.launch,
       repaintable: input.repaintable,
+      readsOnceItDraws: input.readsOnceItDraws,
     });
   };
 
@@ -477,12 +496,12 @@ export function createTerminalPtySessionManager(params: Readonly<{
     if (!session) return okDisabled('terminal_not_found');
     if (session.ended) return okDisabled('terminal_not_found');
     session.lastActivityAtMs = now();
-    try {
-      session.pty.write(String(input.data ?? ''));
-    } catch {
-      return okDisabled('terminal_not_found');
+    const data = String(input.data ?? '');
+    if (session.heldInput !== null) {
+      session.heldInput += data;
+      return { ok: true };
     }
-    return { ok: true };
+    return writeToProgram(session, data) ? { ok: true } : okDisabled('terminal_not_found');
   };
 
   const resize = (input: Readonly<{ terminalId: string; cols: number; rows: number }>): SimpleOk | ErrorResult => {
@@ -496,8 +515,8 @@ export function createTerminalPtySessionManager(params: Readonly<{
       session.cols = input.cols;
       session.rows = input.rows;
       return { ok: true };
-    } catch (error) {
-      return okDisabled(isTerminalResizeUnavailableError(error) ? 'terminal_resize_unavailable' : 'terminal_not_found');
+    } catch {
+      return okDisabled('terminal_not_found');
     }
   };
 
@@ -505,19 +524,22 @@ export function createTerminalPtySessionManager(params: Readonly<{
 
   // The window-change signal goes to the terminal's process group, as the kernel sends it on a real resize: the
   // launched program and the tmux client it runs both get it, and the client redraws in full (a same-size resize
-  // sends no signal at all). Windows terminals have no process groups.
+  // sends no signal at all). A helper process that owns the terminal sends it itself. Windows terminals have no
+  // process groups.
   const repaint = (input: Readonly<{ terminalId: string }>): Readonly<{ ok: true; cursor: number }> | ErrorResult => {
     reapIdle();
     const session = sessionsById.get(input.terminalId);
     if (!session || session.ended) return okDisabled('terminal_not_found');
-    const pid = session.pty.pid;
-    if (!session.repaintable || platform === 'win32' || typeof pid !== 'number' || pid <= 0) {
+    const { pid, redraw } = session.pty;
+    const signalWindowChange = redraw
+      ?? (typeof pid === 'number' && pid > 0 ? () => signalProcessGroup(pid, 'SIGWINCH') : null);
+    if (!session.repaintable || platform === 'win32' || signalWindowChange === null) {
       return okDisabled('terminal_repaint_unsupported');
     }
     session.lastActivityAtMs = now();
     const cursor = session.buffer.baseCursor + session.buffer.events.length;
     try {
-      signalProcessGroup(pid, 'SIGWINCH');
+      signalWindowChange();
     } catch {
       return okDisabled('terminal_not_found');
     }

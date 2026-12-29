@@ -1,3 +1,3 @@
 # `@piggercode/connection-supervisor`
 
-Shared connection supervision primitives for Happier realtime clients.
+Shared connection supervision primitives for PiggerCode realtime clients.

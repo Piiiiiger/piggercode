@@ -139,13 +139,6 @@ export class PushableAsyncIterable<T> implements AsyncIterableIterator<T> {
     }
 
     /**
-     * Check if the iterable has an error
-     */
-    get hasError(): boolean {
-        return this.error !== null
-    }
-
-    /**
      * Get the current queue size
      */
     get queueSize(): number {

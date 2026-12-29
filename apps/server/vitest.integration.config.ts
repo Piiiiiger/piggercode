@@ -25,6 +25,9 @@ export default defineConfig({
     exclude: [...resolveVitestFeatureTestExcludeGlobs()],
     isolate: true,
     env: {
+      // SQLite holds a thread of the database engine while it waits for a lock. The engine has one thread for each
+      // processor core, so on a single core two connections of a test would wait for each other.
+      TOKIO_WORKER_THREADS: '4',
       PIGGERCODE_FEATURE_POLICY_ENV: '',
       S3_HOST: 'localhost',
       S3_PORT: '9000',

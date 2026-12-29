@@ -53,7 +53,7 @@ export const PENDING_GIT_WORKTREE_OPTION_ID = 'pending_git_worktree';
  *
  * Branch rows expose `<StatusPill variant="info" />` when a worktree already
  * exists for the branch (the "reuse" signal). Existing worktree rows expose
- * `<RelativeTimeText />` + `<StatusPill />` accessories when SCM provided
+ * `<WorktreeRelativeTimeText />` + `<StatusPill />` accessories when SCM provided
  * `lastActivityAt`/`changeCount`.
  */
 

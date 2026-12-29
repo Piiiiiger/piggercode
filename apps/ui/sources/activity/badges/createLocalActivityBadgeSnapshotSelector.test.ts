@@ -163,7 +163,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -204,7 +203,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -238,7 +236,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -301,7 +298,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -357,7 +353,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -396,7 +391,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -448,7 +442,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -497,7 +490,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -539,7 +531,7 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
         expect(second).toBe(first);
     });
 
-    it('invalidates the badge when queued input changes without a renderable delta', () => {
+    it('invalidates the badge when a blocked delivery appears without a renderable delta', () => {
         const params = {
             badgesEnabled: true,
             friendRequestCount: 0,
@@ -547,19 +539,18 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: false,
                 showPendingUserActionRequests: false,
-                showQueuedUserInput: true,
                 showUnread: false,
             },
         };
         const selector = createLocalActivityBadgeSnapshotSelector(params);
         const first = selector(createStorageState({
             sessions: {
-                session1: createSession({ id: 'session1', pendingCount: 0 }),
+                session1: createSession({ id: 'session1', pendingBlockedCount: 0 }),
             },
         }));
         const second = selector(createStorageState({
             sessions: {
-                session1: createSession({ id: 'session1', pendingCount: 1 }),
+                session1: createSession({ id: 'session1', pendingBlockedCount: 1 }),
             },
         }));
 
@@ -569,12 +560,12 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
         const renderableSelector = createLocalActivityBadgeSnapshotSelector(params);
         const firstRenderable = renderableSelector(createStorageState({
             sessionListRenderables: {
-                session1: createRenderable({ id: 'session1', pendingCount: 0 }),
+                session1: createRenderable({ id: 'session1', pendingBlockedCount: 0 }),
             },
         }));
         const secondRenderable = renderableSelector(createStorageState({
             sessionListRenderables: {
-                session1: createRenderable({ id: 'session1', pendingCount: 1 }),
+                session1: createRenderable({ id: 'session1', pendingBlockedCount: 1 }),
             },
         }));
 
@@ -592,7 +583,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -637,7 +627,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -680,7 +669,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -737,7 +725,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -782,7 +769,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -822,7 +808,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
             sessionOptions: {
                 showPendingPermissionRequests: true,
                 showPendingUserActionRequests: true,
-                showQueuedUserInput: true,
                 showUnread: true,
             },
         });
@@ -845,7 +830,6 @@ describe('createLocalActivityBadgeSnapshotSelector', () => {
         expect(deriveActivityAttentionFlags(renderable, {
             showPendingPermissionRequests: true,
             showPendingUserActionRequests: true,
-            showQueuedUserInput: true,
             showUnread: true,
             sessionMessagesById: {},
             nowMs: 1_000_000,

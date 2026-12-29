@@ -11,6 +11,7 @@ import { getMachineDisplayName } from '@/utils/sessions/machineUtils';
 
 import {
     evaluateManagingMachineChange,
+    findOnlyManagingMachineCandidate,
     listMachinesWithoutManagementSupport,
     type ManagingMachineChangeVerdict,
 } from './connectedServicesManagementRules';
@@ -80,6 +81,22 @@ export async function changeManagingMachine(nextMachineId: string | null): Promi
         });
         if (!verdict.ok) throw new ManagementChangeRefused(verdict);
         return { ...management, managingMachineId: nextMachineId };
+    });
+}
+
+/**
+ * No session can use a subscription login before the account names the machine that renews it. With one
+ * machine that runs agents there is nothing to choose, so it is taken; with several the page asks.
+ */
+export async function chooseOnlyManagingMachine(): Promise<ConnectedServicesManagementCommandVerdict> {
+    return await updateManagement(async (management) => {
+        if (management.managingMachineId !== null) return undefined;
+        const machines = await getSyncSingleton().readMachinesOrThrow();
+        const only = findOnlyManagingMachineCandidate(machines);
+        if (!only) return undefined;
+        const refusal = incompatibleMachinesRefusal(machines);
+        if (refusal) throw refusal;
+        return { ...management, managingMachineId: only.id };
     });
 }
 

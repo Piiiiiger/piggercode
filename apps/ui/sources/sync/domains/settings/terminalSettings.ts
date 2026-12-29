@@ -1,5 +1,6 @@
 import type { Settings } from './settings';
 
+/** The tmux a session opens in. Without one, its machine opens it in the tmux server PiggerCode manages. */
 export type TerminalSpawnOptions = {
     mode: 'tmux';
     tmux: {
@@ -7,36 +8,33 @@ export type TerminalSpawnOptions = {
         isolated: boolean;
         tmpDir: string | null;
     };
-} | { mode: 'zellij' } | { mode: 'herdr'; herdr: { sessionName: string } };
+};
 
-export type TerminalHost = 'none' | 'tmux' | 'zellij' | 'herdr';
-
-type TerminalHostSettings = Pick<Settings, 'sessionTerminalHost' | 'sessionUseTmux' | 'sessionTmuxByMachineId' | 'sessionTerminalHostByMachineId'>;
-
-export function resolveTerminalHost(params: { settings: TerminalHostSettings; machineId: string | null }): TerminalHost {
+/**
+ * Whether new sessions open in the tmux the settings name, not in the one PiggerCode manages. A machine's own choice
+ * decides before the account's.
+ */
+export function usesCustomTmux(params: {
+    settings: Pick<Settings, 'sessionTerminalHost' | 'sessionUseTmux' | 'sessionTmuxByMachineId'>;
+    machineId: string | null;
+}): boolean {
     const { settings, machineId } = params;
     const override = machineId ? settings.sessionTmuxByMachineId?.[machineId] : undefined;
-    // Released UIs can still select tmux on this machine. A false projection
-    // also accompanies a non-tmux host, so it must not erase that additive choice.
-    if (override?.useTmux) return 'tmux';
-    const host = machineId ? settings.sessionTerminalHostByMachineId?.[machineId] : undefined;
-    if (host) return host;
-    if (override) return 'none';
+    if (override) return override.useTmux;
     return settings.sessionTerminalHost === 'legacy'
-        ? (settings.sessionUseTmux ? 'tmux' : 'none')
-        : settings.sessionTerminalHost ?? 'none';
+        ? settings.sessionUseTmux
+        : settings.sessionTerminalHost === 'tmux';
 }
 
+/** Stores a machine's own choice; `null` returns the machine to the account's. */
 export function buildMachineTerminalSettingsPatch(params: {
     settings: Settings;
     machineId: string;
-    host: TerminalHost | null;
-}): Pick<Settings, 'sessionTmuxByMachineId' | 'sessionTerminalHostByMachineId'> {
-    const { settings, machineId, host } = params;
+    customTmux: boolean | null;
+}): Pick<Settings, 'sessionTmuxByMachineId'> {
+    const { settings, machineId, customTmux } = params;
     const tmuxByMachineId = { ...settings.sessionTmuxByMachineId };
-    const hostByMachineId = { ...settings.sessionTerminalHostByMachineId };
-    delete hostByMachineId[machineId];
-    if (host === null) {
+    if (customTmux === null) {
         delete tmuxByMachineId[machineId];
     } else {
         tmuxByMachineId[machineId] = {
@@ -45,11 +43,10 @@ export function buildMachineTerminalSettingsPatch(params: {
                 isolated: settings.sessionTmuxIsolated,
                 tmpDir: settings.sessionTmuxTmpDir,
             }),
-            useTmux: host === 'tmux',
+            useTmux: customTmux,
         };
-        if (host === 'herdr' || host === 'zellij') hostByMachineId[machineId] = host;
     }
-    return { sessionTmuxByMachineId: tmuxByMachineId, sessionTerminalHostByMachineId: hostByMachineId };
+    return { sessionTmuxByMachineId: tmuxByMachineId };
 }
 
 function normalizeTmuxSessionName(value: unknown): string | null {
@@ -68,13 +65,9 @@ export function resolveTerminalSpawnOptions(params: {
     machineId: string | null;
 }): TerminalSpawnOptions | null {
     const { settings, machineId } = params;
+    if (!usesCustomTmux(params)) return null;
 
     const override = machineId ? settings.sessionTmuxByMachineId?.[machineId] : undefined;
-
-    const selectedHost = resolveTerminalHost(params);
-    if (selectedHost === 'none') return null;
-    if (selectedHost === 'zellij') return { mode: 'zellij' };
-    if (selectedHost === 'herdr') return { mode: 'herdr', herdr: { sessionName: 'default' } };
 
     // NOTE: empty string means "use current/most recent tmux session".
     const sessionName = (override ? normalizeTmuxSessionName(override.sessionName) : null)

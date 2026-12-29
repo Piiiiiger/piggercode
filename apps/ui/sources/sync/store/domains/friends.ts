@@ -8,10 +8,7 @@ export type FriendsDomain = {
   friendsLoaded: boolean;
   applyFriends: (friends: UserProfile[]) => void;
   applyRelationshipUpdate: (event: RelationshipUpdatedEvent) => void;
-  getFriend: (userId: string) => UserProfile | undefined;
-  getAcceptedFriends: () => UserProfile[];
   applyUsers: (users: Record<string, UserProfile | null>) => void;
-  getUser: (userId: string) => UserProfile | null | undefined;
   assumeUsers: (userIds: string[]) => Promise<void>;
 };
 
@@ -59,17 +56,11 @@ export function createFriendsDomain<
           friends: updatedFriends,
         };
       }),
-    getFriend: (userId) => get().friends[userId],
-    getAcceptedFriends: () => {
-      const friends = get().friends;
-      return Object.values(friends).filter((friend) => friend.status === 'friend');
-    },
     applyUsers: (users) =>
       set((state) => ({
         ...state,
         users: { ...state.users, ...users },
       })),
-    getUser: (userId) => get().users[userId], // Returns UserProfile | null | undefined
     assumeUsers: async (userIds) => {
       return getSyncSingleton().assumeUsers(userIds);
     },

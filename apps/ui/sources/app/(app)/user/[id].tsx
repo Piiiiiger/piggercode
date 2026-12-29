@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View, Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -16,11 +16,11 @@ import { layout } from '@/components/ui/layout/layout';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
 import { Modal } from '@/modal';
 import { t } from '@/text';
-import { trackFriendsConnect } from '@/track';
 import { useAllSessions } from '@/sync/domains/state/storage';
 import { useSessionSharingSupport } from '@/hooks/session/useSessionSharingSupport';
 import { HappyError } from '@/utils/errors/errors';
 import { getAuthProvider } from '@/auth/providers/registry';
+import { getSessionName } from '@/utils/sessions/sessionUtils';
 import { isSafeBadgeUrl } from '@/utils/url/urlSafety';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -70,7 +70,6 @@ export default function UserProfileScreen() {
         try {
             const updatedProfile = await sendFriendRequest(credentials, userProfile.id);
             if (updatedProfile) {
-                trackFriendsConnect();
                 setUserProfile(updatedProfile);
             } else {
                 await Modal.alert(t('friends.userNotFound'));
@@ -246,7 +245,7 @@ export default function UserProfileScreen() {
                         sharedSessions.map((session) => (
                             <Item
                                 key={session.id}
-                                title={session.metadata?.name || session.metadata?.path || t('sessionHistory.title')}
+                                title={getSessionName(session)}
                                 subtitle={t('session.sharing.viewOnly')}
                                 icon={<Icon name="chat-circle-dots" size={29} color={theme.colors.accent.blue} />}
                                 onPress={() => { void navigateToSession(session.id); }}
@@ -295,30 +294,6 @@ export default function UserProfileScreen() {
                     })}
                 </ItemGroup>
             ) : null}
-
-            {/* Profile Details */}
-            {/* <ItemGroup>
-                <Item
-                    title={t('profile.firstName')}
-                    detail={userProfile.firstName || '-'}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('profile.lastName')}
-                    detail={userProfile.lastName || '-'}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('profile.username')}
-                    detail={`@${userProfile.username}`}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('profile.status')}
-                    detail={t(`friends.status.${userProfile.status}`)}
-                    showChevron={false}
-                />
-            </ItemGroup> */}
         </ItemList>
     );
 }

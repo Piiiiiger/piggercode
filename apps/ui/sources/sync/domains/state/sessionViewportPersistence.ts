@@ -18,8 +18,6 @@ import type { ServerAccountScope } from '@/sync/domains/scope/serverAccountScope
  * "live-tail beats stale anchor" survives app restarts).
  */
 
-export const MAX_PERSISTED_SESSION_VIEWPORTS = 100;
-
 export type PersistedSessionViewportAnchorKind = 'message' | 'toolGroup' | 'item';
 
 export type PersistedSessionViewportAnchorV1 = Readonly<{
@@ -103,13 +101,6 @@ function sanitizeViewports(input: unknown): PersistedSessionViewportsBySessionId
         }
     }
     return output;
-}
-
-function capByRecency(viewports: PersistedSessionViewportsBySessionId): PersistedSessionViewportsBySessionId {
-    const entries = Object.entries(viewports);
-    if (entries.length <= MAX_PERSISTED_SESSION_VIEWPORTS) return viewports;
-    entries.sort((a, b) => b[1].lastUpdatedAt - a[1].lastUpdatedAt);
-    return Object.fromEntries(entries.slice(0, MAX_PERSISTED_SESSION_VIEWPORTS));
 }
 
 type StoredSessionViewportRecord =
@@ -216,70 +207,6 @@ function retireLegacyMapIfFullyShadowed(scope?: ServerAccountScope | null): void
     }
 }
 
-function prunePersistedSessionViewportsByRecency(scope?: ServerAccountScope | null): void {
-    const viewports = loadPersistedSessionViewports(scope);
-    const retained = capByRecency(viewports);
-    if (Object.keys(retained).length === Object.keys(viewports).length) return;
-
-    const storage = getPersistenceStorage();
-    const legacy = loadLegacyPersistedSessionViewports(scope);
-    for (const [sessionId, candidate] of Object.entries(viewports)) {
-        if (sessionId in retained) continue;
-        const key = sessionViewportRecordStorageKey(sessionId, scope);
-        const candidateRaw = storage.getString(key);
-        const candidateRecord = parseStoredSessionViewportRecord(candidateRaw);
-        if (
-            candidateRecord?.kind === 'viewport' &&
-            candidateRecord.viewport.lastUpdatedAt !== candidate.lastUpdatedAt
-        ) {
-            continue;
-        }
-        // Best-effort stale-recency guard: do not delete a record another tab
-        // refreshed after this cleanup computed its candidate set.
-        if (storage.getString(key) !== candidateRaw) continue;
-        if (sessionId in legacy) {
-            storage.set(key, DELETED_SESSION_VIEWPORT_RECORD);
-        } else {
-            storage.delete(key);
-        }
-    }
-    retireLegacyMapIfFullyShadowed(scope);
-}
-
-export function readPersistedSessionViewport(
-    sessionId: string,
-    scope?: ServerAccountScope | null,
-): PersistedSessionViewportV1 | null {
-    if (!sessionId.trim()) return null;
-    const record = parseStoredSessionViewportRecord(
-        getPersistenceStorage().getString(sessionViewportRecordStorageKey(sessionId, scope)),
-    );
-    if (record?.kind === 'deleted') return null;
-    if (record?.kind === 'viewport') return record.viewport;
-    return loadLegacyPersistedSessionViewports(scope)[sessionId] ?? null;
-}
-
-export function upsertPersistedSessionViewport(
-    sessionId: string,
-    viewport: PersistedSessionViewportV1,
-    scope?: ServerAccountScope | null,
-): void {
-    if (!sessionId.trim()) return;
-    const sanitized = sanitizeViewport(viewport);
-    if (!sanitized) return;
-    const storage = getPersistenceStorage();
-    const key = sessionViewportRecordStorageKey(sessionId, scope);
-    const refreshesExistingRecord =
-        parseStoredSessionViewportRecord(storage.getString(key))?.kind === 'viewport';
-    storage.set(key, JSON.stringify(sanitized));
-    // Scroll observations refresh the active session at frame cadence. The
-    // record count cannot grow on that path, so global enumeration/sorting is
-    // reserved for the first canonical write of a session.
-    if (refreshesExistingRecord) return;
-    prunePersistedSessionViewportsByRecency(scope);
-    retireLegacyMapIfFullyShadowed(scope);
-}
-
 export function deletePersistedSessionViewport(
     sessionId: string,
     scope?: ServerAccountScope | null,
@@ -294,13 +221,4 @@ export function deletePersistedSessionViewport(
         storage.delete(key);
     }
     retireLegacyMapIfFullyShadowed(scope);
-}
-
-export function clearPersistedSessionViewports(scope?: ServerAccountScope | null): void {
-    const storage = getPersistenceStorage();
-    storage.delete(sessionViewportStorageKey(scope));
-    const prefix = sessionViewportRecordStoragePrefix(scope);
-    for (const key of storage.getAllKeys()) {
-        if (key.startsWith(prefix)) storage.delete(key);
-    }
 }

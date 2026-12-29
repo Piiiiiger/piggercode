@@ -287,25 +287,6 @@ export class PermissionRequestCoordinator<TResult> {
         return await this.completeResponseWithAdmission({ ...params, requireAck: true });
     }
 
-    async completeCancellationResponse(params: Readonly<{
-        context: PermissionRequestCoordinatorContext;
-        result: TResult;
-        reason: string;
-    }>): Promise<boolean> {
-        const entry = this.pendingRequests.get(params.context.requestId);
-        try {
-            return await this.completeResponseWithAdmission({
-                context: params.context,
-                completion: { result: params.result, completedRequest: { status: 'canceled', reason: params.reason } },
-            });
-        } catch (error) {
-            if (entry && this.pendingRequests.get(params.context.requestId) === entry) {
-                this.detachCanceledWaiters(entry, params.reason);
-            }
-            throw error;
-        }
-    }
-
     private async completeResponseWithAdmission(params: Readonly<{
         context: PermissionRequestCoordinatorContext;
         completion: PermissionRequestCoordinatorCompletion<TResult>;

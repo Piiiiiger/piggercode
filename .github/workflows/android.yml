@@ -37,7 +37,6 @@ jobs:
       # the emulator of the smoke job cannot run arm64 code; it is stripped from the shipped APK below.
       PIGGERCODE_ANDROID_BUILD_ARCHS: arm64-v8a,x86_64
       PIGGERCODE_ANDROID_GRADLE_JVMARGS: -Xmx4g -XX:MaxMetaspaceSize=1g
-      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
       EXPO_NO_TELEMETRY: '1'
     steps:
       - uses: actions/checkout@v4

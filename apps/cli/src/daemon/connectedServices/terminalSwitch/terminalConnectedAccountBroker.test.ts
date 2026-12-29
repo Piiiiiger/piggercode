@@ -3,7 +3,7 @@ import {
   type ConnectedServiceId,
   type ConnectedServiceQuotaSnapshotV1,
 } from '@piggercode/protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   createTerminalConnectedAccountBroker,
@@ -41,6 +41,8 @@ function quota(
   } as unknown as ConnectedServiceQuotaSnapshotV1;
 }
 
+const CONTINUE = { continuationPrompt: 'Continue.' };
+
 describe('createTerminalConnectedAccountBroker', () => {
   it('chooses launch selection across auto, assigned profile, <5% fallback, and never the machine login', async () => {
     let profiles: TerminalConnectedProfileSummary[] = [
@@ -65,6 +67,7 @@ describe('createTerminalConnectedAccountBroker', () => {
         materializationIdentity: null,
       }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => NOW,
     });
@@ -126,6 +129,41 @@ describe('createTerminalConnectedAccountBroker', () => {
     })).toEqual({ kind: 'none', reason: 'no_usable_account' });
   });
 
+  it.each([
+    { what: 'a first account', known: [], explicitBindings: null },
+    {
+      what: 'one more account that the start names',
+      known: [{ profileId: 'p-a', status: 'connected' as const, createdAtMs: 1 }],
+      explicitBindings: {
+        v: 1 as const,
+        bindingsByServiceId: { 'claude-subscription': { source: 'connected' as const, selection: 'profile' as const, profileId: 'p-new' } },
+      },
+    },
+  ])('starts with $what that was added after the list was last read', async ({ known, explicitBindings }) => {
+    // The daemon reads the list every few seconds and keeps it in between.
+    const kept: TerminalConnectedProfileSummary[] = [...known];
+    const atRelay: TerminalConnectedProfileSummary[] = [...known, { profileId: 'p-new', status: 'connected', createdAtMs: 2 }];
+    let list = kept;
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async (_serviceId, options) => {
+        if (options?.fresh) list = atRelay;
+        return list;
+      },
+      readQuotaSnapshot: () => null,
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+
+    expect(await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1', explicitBindings })).toMatchObject({
+      kind: 'profile',
+      profileId: 'p-new',
+    });
+  });
+
   it('executes 2-phase prepare_switch + commit_switch for forward switches and target_failed rollbacks, and refuses unauthorized native fallback on profile deletion', async () => {
     let clock = NOW;
     let profiles: TerminalConnectedProfileSummary[] = [
@@ -167,6 +205,7 @@ describe('createTerminalConnectedAccountBroker', () => {
         staged.releaseHold?.();
         return { ok: true };
       },
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => clock,
     });
@@ -329,6 +368,7 @@ describe('createTerminalConnectedAccountBroker', () => {
         materializationIdentity: null,
       }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => NOW,
     });
@@ -383,13 +423,17 @@ describe('createTerminalConnectedAccountBroker', () => {
 
   it('previews the account of an automatic launch without claiming it or reading quotas again', async () => {
     let quotaReads = 0;
+    let freshLists = 0;
     let profiles: TerminalConnectedProfileSummary[] = [
       { profileId: 'p-a', status: 'connected', priority: 0, createdAtMs: 1 },
       { profileId: 'p-b', status: 'connected', priority: 0, createdAtMs: 2 },
     ];
     let allowed = true;
     const makeBroker = () => createTerminalConnectedAccountBroker({
-      listProfiles: async () => profiles,
+      listProfiles: async (_serviceId, options) => {
+        if (options?.fresh) freshLists += 1;
+        return profiles;
+      },
       // Old readings: a launch reads them again first, a preview does not. `p-a` has 7 % left: one claim (5 %) would send the next launch to `p-b`.
       readQuotaSnapshot: (s, p) => quota(s, p, p === 'p-a' ? 93 : 50, NOW + (p === 'p-a' ? 1 : 4) * H, NOW - H),
       probeProfileQuotas: async () => { quotaReads += 1; },
@@ -398,15 +442,17 @@ describe('createTerminalConnectedAccountBroker', () => {
         : { allowed: false, reason: 'not_managing_machine', managingMachineId: 'machine-vm' }),
       prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => NOW,
     });
     const chosenAfter = async (previews: number): Promise<unknown> => {
       const broker = makeBroker();
       for (let index = 0; index < previews; index += 1) await broker.previewLaunchSelection('codex');
-      expect(quotaReads).toBe(0);
+      expect({ quotaReads, freshLists }).toEqual({ quotaReads: 0, freshLists: 0 });
       const choice = await broker.chooseLaunchSelection({ agentId: 'codex', sessionKey: 'launch' });
       quotaReads = 0;
+      freshLists = 0;
       return choice;
     };
 
@@ -418,8 +464,13 @@ describe('createTerminalConnectedAccountBroker', () => {
     // It is refused as the launch would be, never answered with the machine's own login.
     allowed = false;
     expect(await makeBroker().previewLaunchSelection('codex')).toMatchObject({ kind: 'management_denied', serviceId: 'openai-codex' });
-    allowed = true;
+    // An account that has to sign in again is still one that only the managing machine may use.
+    profiles = [{ profileId: 'p-a', status: 'needs_reauth', priority: 0, createdAtMs: 1 }];
+    expect(await makeBroker().previewLaunchSelection('codex')).toMatchObject({ kind: 'management_denied', serviceId: 'openai-codex' });
+    // Without any account, that is what is missing, whichever machine may use one.
     profiles = [];
+    expect(await makeBroker().previewLaunchSelection('codex')).toEqual({ kind: 'none', reason: 'no_usable_account' });
+    allowed = true;
     expect(await makeBroker().previewLaunchSelection('codex')).toEqual({ kind: 'none', reason: 'no_usable_account' });
   });
 
@@ -435,6 +486,7 @@ describe('createTerminalConnectedAccountBroker', () => {
       probeProfileQuotas: async () => {},
       prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => NOW,
     });
@@ -509,6 +561,7 @@ describe('createTerminalConnectedAccountBroker', () => {
         materializationIdentity: null,
       }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => NOW,
     });
@@ -559,6 +612,152 @@ describe('createTerminalConnectedAccountBroker', () => {
     });
   });
 
+  describe('while the relay cannot be asked', () => {
+    const UNCONFIRMED = { allowed: false, reason: 'settings_unconfirmed', managingMachineId: null } as const;
+    const UNREADABLE = { ok: false, errorCode: 'accounts_unreadable' };
+    /** What the relay fails to answer: which accounts there are, or whether this machine may use them. */
+    type Outage = 'accounts' | 'settings' | 'settings, once the switch is being prepared' | 'accounts and settings';
+
+    const setUp = () => {
+      let outage: Outage | null = null;
+      const quotas = new Map<string, ConnectedServiceQuotaSnapshotV1>([
+        ['claude-subscription:p-a', quota('claude-subscription', 'p-a', 20)],
+        ['claude-subscription:p-b', quota('claude-subscription', 'p-b', 30)],
+      ]);
+      const broker = createTerminalConnectedAccountBroker({
+        listProfiles: async () => {
+          if (outage?.startsWith('accounts')) throw new Error('connect ECONNREFUSED');
+          return [
+            { profileId: 'p-a', status: 'connected', createdAtMs: 1 },
+            { profileId: 'p-b', status: 'connected', createdAtMs: 2 },
+          ];
+        },
+        decideLaunch: async () => (outage?.endsWith('settings') ? UNCONFIRMED : { allowed: true }),
+        readQuotaSnapshot: (s, p) => quotas.get(`${s}:${p}`) ?? null,
+        probeProfileQuotas: async () => {},
+        prepareTargetSwitch: async () => (outage
+          ? { ok: false, errorCode: UNCONFIRMED.reason }
+          : { ok: true, preparedEnv: {}, releaseHold: null, cleanupOnFailure: null, cleanupOnExit: null, materializationIdentity: null }),
+        commitTargetSwitch: async () => ({ ok: true }),
+        continuation: () => CONTINUE,
+        quotaFreshnessMs: 300_000,
+        now: () => NOW,
+      });
+      const signal = async (assignedProfileId?: string) => await broker.handleSession({
+        kind: 'signals',
+        sessionId: 'sess-1',
+        runnerPid: 1001,
+        agentId: 'claude',
+        childEpoch: 1,
+        currentSelection: { kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-a' },
+        conversationId: 'conv-1',
+        transcriptExists: true,
+        limitHit: false,
+        ...(assignedProfileId
+          ? { assignment: { v: 1, mode: 'profile', serviceId: 'claude-subscription', profileId: assignedProfileId, assignedAtMs: 100 } }
+          : {}),
+      });
+      return { broker, quotas, signal, setOutage: (next: Outage | null) => { outage = next; } };
+    };
+
+    it.each<Outage>(['accounts', 'settings'])('does not call every account used up when it cannot read the %s', async (outage) => {
+      const { quotas, signal, setOutage } = setUp();
+      quotas.set('claude-subscription:p-a', quota('claude-subscription', 'p-a', 100));
+
+      setOutage(outage);
+      expect(await signal()).toEqual(UNREADABLE);
+      setOutage(null);
+      expect(await signal()).toMatchObject({
+        ok: true,
+        decision: { action: 'switch', request: { toSelection: { profileId: 'p-b' }, reason: 'exhausted' } },
+      });
+    });
+
+    it.each<Outage>(['accounts', 'settings', 'settings, once the switch is being prepared'])(
+      'keeps the account a person chose for later when it cannot read the %s',
+      async (outage) => {
+        const { broker, signal, setOutage } = setUp();
+        const chosen = await signal('p-b');
+        expect(chosen).toMatchObject({ ok: true, decision: { action: 'switch', request: { toSelection: { profileId: 'p-b' }, reason: 'manual' } } });
+        const requestId = chosen.ok ? chosen.decision!.request!.requestId : '';
+        const prepare = async () => await broker.handleSession({
+          kind: 'prepare_switch',
+          sessionId: 'sess-1',
+          runnerPid: 1001,
+          agentId: 'claude',
+          requestId,
+          conversationId: 'conv-1',
+          transcriptExists: true,
+          cwd: '/workspace',
+        });
+
+        setOutage(outage);
+        expect(await prepare()).toEqual(UNREADABLE);
+        setOutage(null);
+        expect(await signal('p-b')).toEqual(chosen);
+        expect(await prepare()).toMatchObject({ ok: true, targetSelection: { profileId: 'p-b' } });
+      },
+    );
+
+    it('names no account to go back to when the chosen one does not start and it cannot read the accounts', async () => {
+      const { broker, signal, setOutage } = setUp();
+      const chosen = await signal('p-b');
+      const requestId = chosen.ok ? chosen.decision!.request!.requestId : '';
+
+      setOutage('accounts');
+      expect(await broker.handleSession({
+        kind: 'result',
+        sessionId: 'sess-1',
+        runnerPid: 1001,
+        requestId,
+        outcome: 'target_failed',
+      })).toEqual(UNREADABLE);
+    });
+
+    it('starts no session when it cannot read the accounts', async () => {
+      const { broker, setOutage } = setUp();
+      setOutage('accounts');
+      expect(await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1' })).toEqual({
+        kind: 'none',
+        reason: 'no_usable_account',
+      });
+      // Then nothing says that there is no account; what is missing is the relay's word.
+      setOutage('accounts and settings');
+      expect(await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1' })).toMatchObject({
+        kind: 'management_denied',
+        decision: UNCONFIRMED,
+      });
+    });
+  });
+
+  it('starts on a subscription account when the API-key account the start names cannot be looked up', async () => {
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async (serviceId) => {
+        if (serviceId === 'anthropic') throw new Error('timeout of 60000ms exceeded');
+        return [{ profileId: 'p-a', status: 'connected', createdAtMs: 1 }];
+      },
+      readQuotaSnapshot: () => null,
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+
+    const onSubscription = { kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-a' };
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'claude',
+      sessionKey: 's1',
+      assignment: { v: 1, mode: 'profile', serviceId: 'anthropic', profileId: 'key-1', assignedAtMs: 10 },
+    })).toMatchObject(onSubscription);
+    expect(await broker.chooseLaunchSelection({
+      agentId: 'claude',
+      sessionKey: 's2',
+      explicitBindings: { v: 1, bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key-1' } } },
+    })).toMatchObject(onSubscription);
+  });
+
   it('strictly prefers higher-priority profiles even under 5% until exhausted, and switches back with reason priority once a higher-priority profile resets', async () => {
     let clock = NOW;
     const profiles: TerminalConnectedProfileSummary[] = [
@@ -590,6 +789,7 @@ describe('createTerminalConnectedAccountBroker', () => {
         materializationIdentity: null,
       }),
       commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
       quotaFreshnessMs: 300_000,
       now: () => clock,
     });
@@ -686,5 +886,55 @@ describe('createTerminalConnectedAccountBroker', () => {
       },
     });
     expect((backResp as Extract<typeof backResp, { ok: true }>).decision?.continuationPrompt).toBeUndefined();
+  });
+
+  it('goes on with what the account wants at that moment, which may be nothing', async () => {
+    let clock = NOW;
+    let chosen: Readonly<{ continuationPrompt?: string }> = { continuationPrompt: 'Go on with the tests.' };
+    const quotas = new Map<string, ConnectedServiceQuotaSnapshotV1>([
+      ['p-a', quota('openai-codex', 'p-a', 100, NOW + 1 * H)],
+      ['p-b', quota('openai-codex', 'p-b', 20, NOW + 4 * H)],
+    ]);
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async () => [...quotas.keys()].map((profileId, index) => ({
+        profileId, status: 'connected' as const, priority: 0, createdAtMs: index,
+      })),
+      readQuotaSnapshot: (_serviceId, profileId) => quotas.get(profileId) ?? null,
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'unused' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => chosen,
+      quotaFreshnessMs: 300_000,
+      now: () => clock,
+    });
+    const decide = async () => {
+      const response = await broker.handleSession({
+        kind: 'signals',
+        sessionId: 'sess-continue',
+        runnerPid: 4040,
+        agentId: 'codex',
+        childEpoch: 1,
+        currentSelection: { kind: 'profile', serviceId: 'openai-codex', profileId: 'p-a' },
+        conversationId: 'thread-1',
+        transcriptExists: true,
+        limitHit: false,
+      });
+      if (!response.ok) throw new Error(response.errorCode);
+      return response.decision!;
+    };
+    expect(await decide()).toMatchObject({ action: 'switch', continuationPrompt: 'Go on with the tests.' });
+    chosen = {};
+    const byHand = await decide();
+    expect(byHand).toMatchObject({ action: 'switch', request: { reason: 'exhausted' } });
+    expect(byHand).not.toHaveProperty('continuationPrompt');
+
+    // No other account is left; then this one has quota again.
+    quotas.set('p-b', quota('openai-codex', 'p-b', 100, NOW + 4 * H));
+    expect(await decide()).toMatchObject({ action: 'all_exhausted' });
+    clock = NOW + 1 * H + 31_000;
+    quotas.set('p-a', quota('openai-codex', 'p-a', 0, clock + 5 * H, clock));
+    const recovered = await decide();
+    expect(recovered).toMatchObject({ action: 'recovered' });
+    expect(recovered).not.toHaveProperty('continuationPrompt');
   });
 });

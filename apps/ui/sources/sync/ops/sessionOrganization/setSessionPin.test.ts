@@ -25,7 +25,7 @@ describe('setSessionPin op', () => {
         apiMocks.fetchAccountEncryptionMode.mockResolvedValue({ mode: 'plain', updatedAt: 0 });
         apiMocks.setSessionPin.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('rolls back a rejected pin and turns the server limit code into recovery guidance', async () => {

@@ -42,20 +42,20 @@ describe('syncSettings without account encryption material', () => {
     }
 
     it('refreshes plain settings and secrets without requesting a content key', async () => {
-        serve({ t: 'plain', v: { analyticsOptOut: true, secrets: [secret] } });
+        serve({ t: 'plain', v: { useMachinePickerSearch: true, secrets: [secret] } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
 
         await syncSettings({ credentials, encryption, pendingSettings: {}, clearPendingSettings: vi.fn() });
 
-        expect(storage.getState().settings).toMatchObject({ analyticsOptOut: true, secrets: [secret] });
+        expect(storage.getState().settings).toMatchObject({ useMachinePickerSearch: true, secrets: [secret] });
         expect(storage.getState().settingsVersion).toBe(4);
         expect(boundary.serverFetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     });
 
     it('writes pending plain settings and preserves plain secrets through local projection', async () => {
-        serve({ t: 'plain', v: { analyticsOptOut: false, secrets: [secret] } });
+        serve({ t: 'plain', v: { useMachinePickerSearch: false, secrets: [secret] } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
-        const pendingSettings: Partial<Settings> = { analyticsOptOut: true };
+        const pendingSettings: Partial<Settings> = { useMachinePickerSearch: true };
         savePendingSettings(pendingSettings);
         const clearPendingSettings = vi.fn(savePendingSettings);
 
@@ -63,10 +63,10 @@ describe('syncSettings without account encryption material', () => {
 
         const post = boundary.serverFetch.mock.calls.find(([, init]) => init?.method === 'POST');
         expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-            content: { t: 'plain', v: { analyticsOptOut: true, secrets: [secret] } },
+            content: { t: 'plain', v: { useMachinePickerSearch: true, secrets: [secret] } },
             expectedVersion: 4,
         });
-        expect(storage.getState().settings).toMatchObject({ analyticsOptOut: true, secrets: [secret] });
+        expect(storage.getState().settings).toMatchObject({ useMachinePickerSearch: true, secrets: [secret] });
         expect(storage.getState().settingsVersion).toBe(5);
         expect(clearPendingSettings).toHaveBeenCalledWith({});
     });

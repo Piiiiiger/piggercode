@@ -46,6 +46,7 @@ import {
 import http from 'node:http';
 import { stat } from 'node:fs/promises';
 import { writeStartupReceiptFromEnvironment } from '@/app/runtime/startupReceipt';
+import { assertServerPackageSupportsDatabase } from '@piggercode/cli-common/firstPartyRuntime';
 import { Server as SocketIOServer } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-streams-adapter';
 import { getRedisClient } from '@/storage/redis/redis';
@@ -58,7 +59,6 @@ import { startRetentionWorker } from '@/app/retention/runtime/startRetentionWork
 import { startSessionTrashWorker } from '@/app/retention/runtime/startSessionTrashWorker';
 import { expandHomeDirPath } from '@/utils/path/expandHomeDirPath';
 import { initializeServerIdentityCache } from '@/app/serverIdentity/serverIdentity';
-import { isServerFeatureEnabledForRequest } from '@/app/features/catalog/serverFeatureGate';
 
 export type ServerFlavor = 'full' | 'light';
 export type ServerRole = 'all' | 'api' | 'worker';
@@ -131,6 +131,7 @@ export async function startServer(flavor: ServerFlavor): Promise<void> {
     const role = getServerRoleFromEnv(process.env);
     const shouldEnableRedisAdapter = shouldEnableRedisAdapterFromEnv(process.env, flavor);
     const dbProvider = getDbProviderFromEnv(process.env, flavor === 'light' ? 'sqlite' : 'postgres');
+    assertServerPackageSupportsDatabase({ serverBinaryPath: process.execPath, provider: dbProvider });
     process.env.HAPPY_DB_PROVIDER = dbProvider;
     process.env.PIGGERCODE_DB_PROVIDER = dbProvider;
 
@@ -327,7 +328,7 @@ export async function startServer(flavor: ServerFlavor): Promise<void> {
         }
     }
 
-    // Expose health + metrics in all roles (metrics server can be disabled via METRICS_ENABLED=false).
+    // Health + metrics on a port of their own, in every role, when METRICS_ENABLED=true.
     const metricsServerStarted = await startMetricsServer();
 
     if (role === 'all' || role === 'api') {

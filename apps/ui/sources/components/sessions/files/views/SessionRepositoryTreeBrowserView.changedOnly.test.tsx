@@ -93,10 +93,6 @@ vi.mock('@/components/sessions/files/content/RepositoryTreeList', () => ({
     RepositoryTreeList: () => React.createElement('View', { testID: 'repository-tree-list' }),
 }));
 
-vi.mock('@/components/sessions/files/content/ChangedFilesTreeList', () => ({
-    ChangedFilesTreeList: () => React.createElement('View', { testID: 'changed-files-tree-list' }),
-}));
-
 vi.mock('@/components/sessions/files/views/repositoryTreeBrowser/RepositoryTreeChangedFilesPane', () => ({
     RepositoryTreeChangedFilesPane: () => React.createElement('View', { testID: 'repository-tree-changed-files-pane' }),
 }));

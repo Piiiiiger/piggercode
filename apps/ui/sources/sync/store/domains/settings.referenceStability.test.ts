@@ -142,9 +142,9 @@ describe('createSettingsDomain settings projection reference stability', () => {
         getState().activateSettingsScope(scope);
         getState().applySettingsForScope(scope, buildServerEchoSettings(), 1);
 
-        getState().applySettingsForScope(scope, buildServerEchoSettings({ analyticsOptOut: true }), 2);
+        getState().applySettingsForScope(scope, buildServerEchoSettings({ useMachinePickerSearch: true }), 2);
 
-        expect(getState().settings.analyticsOptOut).toBe(true);
+        expect(getState().settings.useMachinePickerSearch).toBe(true);
         expect(getState().settingsVersion).toBe(2);
     });
 

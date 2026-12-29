@@ -212,3 +212,19 @@ export function buildLocalVoiceAgentSystemPrompt(params?: Readonly<{
     }),
   }));
 }
+
+let actionsInLocalPrompt: ReadonlySet<string> | undefined;
+
+/**
+ * Whether a local voice conversation is told anything about this action, so that turning it off there changes something.
+ * Read from the prompt itself: which actions it names is decided in several places.
+ */
+export function isActionInLocalVoiceAgentPrompt(actionId: string): boolean {
+  if (!actionsInLocalPrompt) {
+    const complete = buildLocalVoiceAgentSystemPrompt();
+    actionsInLocalPrompt = new Set(listVoiceActionBlockSpecs()
+      .map((spec) => spec.id)
+      .filter((id) => buildLocalVoiceAgentSystemPrompt({ disabledActionIds: [id] }) !== complete));
+  }
+  return actionsInLocalPrompt.has(actionId);
+}

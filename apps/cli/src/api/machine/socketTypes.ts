@@ -23,7 +23,6 @@ export interface ServerToDaemonEvents {
 
 export interface DaemonToServerEvents {
   'machine-alive': (data: { machineId: string; time: number }) => void;
-  'session-end': (data: { sid: string; time: number; exit?: any }) => void;
   'direct-session-transcript-delta': (data: DirectSessionTranscriptDeltaEphemeral) => void;
   'action-operation-updated': (data: ActionOperationRevisionEphemeralV1) => void;
 

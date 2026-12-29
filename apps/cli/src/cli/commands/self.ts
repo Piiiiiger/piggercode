@@ -30,6 +30,7 @@ import {
   normalizePublicReleaseRingId,
   type PublicReleaseRingId,
 } from '@piggercode/release-runtime/releaseRings';
+import { printJsonEnvelope } from '@/cli/output/jsonEnvelope';
 import { handleSelfMigrateCommand } from './self/handleSelfMigrateCommand';
 import { maybeRunVersionGatedRuntimeMigration } from './self/maybeRunVersionGatedRuntimeMigration';
 import { maybeRunDoctorRepair } from './self/maybeRunDoctorRepair';
@@ -49,35 +50,23 @@ type SelfChannel = PublicReleaseRingId;
 
 function usage(): string {
   return [
-    `${chalk.bold('piggercode self')} - Self update + update checks`,
+    `${chalk.bold('piggercode self')} - Update PiggerCode on this computer`,
     '',
     `${chalk.bold('Usage:')}`,
-    `  piggercode self check [--preview|--dev|--channel=<preview|dev>] [--quiet]`,
-    `  piggercode self update [--preview|--dev|--channel=<preview|dev>] [--to <versionOrTag>]`,
-    `  piggercode self migrate [--yes] [--json]`,
-    `  piggercode self-update [--check] [--preview|--dev|--channel=<preview|dev>] [--to <versionOrTag>]`,
-    '',
-    `${chalk.bold('Channels:')}`,
-    `  stable  → npm dist-tag ${cmd('latest')}`,
-    `  preview → npm dist-tag ${cmd('next')}`,
-    `  dev     → npm dist-tag ${cmd('next')} (${chalk.gray('dev rolling binaries')})`,
+    `  piggercode self check                    Look for a newer version`,
+    `  piggercode self update                   Install the newest version and restart the background service on it; running sessions go on`,
+    `  piggercode self migrate [--yes] [--json] Same as piggercode doctor repair`,
     '',
     `${chalk.bold('Environment:')}`,
-    `  PIGGERCODE_CLI_UPDATE_CHECK=0                 Disable update notice + background check`,
-    `  PIGGERCODE_CLI_UPDATE_PACKAGE_NAME=@scope/pkg Override the npm package name checked/installed`,
-    `  PIGGERCODE_GITHUB_REPO=Piiiiiger/piggercode   Override GitHub repo for binary updates`,
-    `  PIGGERCODE_GITHUB_TOKEN=...                   GitHub token for release API (optional)`,
+    `  PIGGERCODE_CLI_UPDATE_CHECK=0                Look for newer versions only when asked`,
+    `  PIGGERCODE_GITHUB_REPO=Piiiiiger/piggercode  The GitHub repository whose releases are installed`,
+    `  PIGGERCODE_GITHUB_TOKEN=...                  GitHub token for looking up releases (optional)`,
     '',
   ].join('\n');
 }
 
 function isSafeNpmNameSegment(value: string): boolean {
   return /^[A-Za-z0-9._-]+$/.test(value);
-}
-
-function isSafeUpdateTarget(value: string): boolean {
-  // Accept npm dist-tags and exact semver-like versions only.
-  return /^(?:latest|next|[A-Za-z0-9][A-Za-z0-9._-]*|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/.test(value);
 }
 
 export function packageJsonPathForNodeModules({ rootDir, packageName }: { rootDir: string; packageName: string }): string | null {
@@ -127,22 +116,6 @@ function resolveSelfReleaseChannel(params: Readonly<{
     invokedPath: params.invokedPath ?? process.argv[1] ?? '',
     processEnv: process.env,
   });
-}
-
-export function parseSelfChannel(args: string[], invokedPath = process.argv[1] ?? ''): SelfChannel {
-  return resolveSelfReleaseChannel({ args, invokedPath }).ringId;
-}
-
-export function computeSelfUpdateSpec(params: Readonly<{ packageName: string; channel: SelfChannel; to: string }>): string {
-  const pkg = String(params.packageName ?? '').trim();
-  const to = String(params.to ?? '').trim();
-  if (to) {
-    if (!isSafeUpdateTarget(to)) {
-      throw new Error(`Invalid --to value: ${to}`);
-    }
-    return `${pkg}@${to}`;
-  }
-  return `${pkg}@${resolveSelfNpmDistTag(params.channel)}`;
 }
 
 export function detectInstallSource(path: string): 'npm' | 'binary' {
@@ -516,6 +489,18 @@ async function cmdInternalInstallPayload(argv: string[], rawArgv: readonly strin
   }
 }
 
+/**
+ * For the desktop app, which updates the command line itself and cannot see this: which of the given versions a
+ * running program or a setting still points to, so that it leaves their folders where they are.
+ */
+async function cmdInternalVersionsInUse(argv: string[], rawArgv: readonly string[]): Promise<void> {
+  const versions = await resolveActiveCliPayloadVersionIds({
+    channel: resolveSelfReleaseChannel({ args: argv, rawArgv }).ringId,
+    orderedVersionIdsNewestFirst: argv.filter((arg) => !arg.startsWith('-')),
+  });
+  await printJsonEnvelope({ ok: true, kind: 'self_versions_in_use', data: { versions } });
+}
+
 export async function handleSelfCliCommand(context: CommandContext): Promise<void> {
   try {
     const argv = context.args.slice(1);
@@ -538,6 +523,10 @@ export async function handleSelfCliCommand(context: CommandContext): Promise<voi
     }
     if (sub === '__install-payload') {
       await cmdInternalInstallPayload(argv.slice(1), context.rawArgv);
+      return;
+    }
+    if (sub === '__versions-in-use') {
+      await cmdInternalVersionsInUse(argv.slice(1), context.rawArgv);
       return;
     }
     console.error(fail(`Unknown self subcommand: ${sub}`));

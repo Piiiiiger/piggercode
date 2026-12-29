@@ -11,11 +11,13 @@ import { Metadata } from '@/api/types';
 import { projectPath } from '@/projectPath';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { configuration } from '@/configuration';
-import { inspectDaemonPublicationPresence, probeDaemonAuthenticatedControl, type DaemonPublicationPresenceInspection } from './controlLiveness';
+import {
+  askDaemonForRelayConnection, inspectDaemonPublicationPresence, probeDaemonAuthenticatedControl, type DaemonPublicationPresenceInspection,
+} from './controlLiveness';
+import type { RelayConnection } from './relayConnection';
 import type { SpawnDaemonSessionRequest } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { DEFAULT_SESSION_WEBHOOK_TIMEOUT_MS } from '@/daemon/spawn/waitForSessionWebhook';
 import {
-  type CodexChatGptAuthTokensRefreshResponse,
   type CodexChatGptAuthTokensRefreshSelection,
 } from '@/backends/codex/connectedServices/codexChatGptAuthTokensRefreshBridgeContract';
 import {
@@ -96,7 +98,6 @@ const DAEMON_STOP_WAIT_FOR_DEATH_TIMEOUT_ENV_KEY = 'PIGGERCODE_DAEMON_STOP_WAIT_
 const DAEMON_SHUTDOWN_SPAWN_DRAIN_GRACE_ENV_KEY = 'PIGGERCODE_DAEMON_SHUTDOWN_SPAWN_DRAIN_GRACE_MS';
 
 export type OpenAiCodexDaemonRefreshSelection = CodexChatGptAuthTokensRefreshSelection;
-export type OpenAiCodexChatGptAuthTokensRefreshResult = CodexChatGptAuthTokensRefreshResponse;
 export type DaemonSessionRunnerRestartMode = SessionRunnerRestartModeV1;
 export type RestartAllDaemonSessionRunnersRequest = RestartAllSessionRunnersRequestV1;
 export type RestartAllDaemonSessionRunnersResult = RestartAllSessionRunnersResultV1;
@@ -371,9 +372,24 @@ export async function inspectDaemonRunningStateAndCleanupStaleState(): Promise<D
   }
 }
 
+/** Whether the service that runs for this relay is connected to it; null when none runs or it does not say. */
+export async function readDaemonRelayConnection(): Promise<RelayConnection | null> {
+  return await readServiceRelayConnection(await readDaemonState());
+}
+
+/** The same for a service whose published state is known, such as that of another relay. */
+export async function readServiceRelayConnection(
+  state: Readonly<{ httpPort?: number; controlToken?: string }> | null,
+): Promise<RelayConnection | null> {
+  if (!state?.controlToken || !state.httpPort) return null;
+  return await askDaemonForRelayConnection({
+    httpPort: state.httpPort, controlToken: state.controlToken, timeoutMs: resolveDaemonPingTimeoutMs(),
+  });
+}
+
 /** What someone reads whose command needs the service on this computer. */
 export const SERVICE_NOT_RUNNING_MESSAGE =
-  'The PiggerCode service is not running on this computer. Start it with: piggercode daemon start';
+  'The PiggerCode service is not running on this computer. Start it with: piggercode service start';
 
 async function daemonPost(path: string, body?: any, options: DaemonPostOptions = {}): Promise<{ error?: string } | any> {
   const state = await readDaemonState();
@@ -888,22 +904,6 @@ export async function stopDaemonHttp(params: { stopSessions?: boolean } = {}): P
   if (result?.error) {
     throw new Error(result.error);
   }
-}
-
-export async function restartDaemonHttp(): Promise<{ status: 'restarting' | 'already_restarting' }> {
-  const result = await daemonPost('/restart', {});
-  if (result?.error) {
-    throw new Error(String(result.error));
-  }
-  if (
-    result &&
-    typeof result === 'object' &&
-    ((result as { status?: unknown }).status === 'restarting'
-      || (result as { status?: unknown }).status === 'already_restarting')
-  ) {
-    return { status: (result as { status: 'restarting' | 'already_restarting' }).status };
-  }
-  throw new Error('Invalid daemon restart response');
 }
 
 /**

@@ -13,8 +13,10 @@ import { PUBLIC_RELEASE_RING_IDS, type PublicReleaseRingId } from '@piggercode/r
 import { resolveRunningCliPackageManagerOrigin, resolveThisCliNpmPackageName } from '@/cli/runtime/update/cliUpdateFacts';
 import { buildMissingJavaScriptRuntimeMessage } from '@/runtime/js/buildMissingJavaScriptRuntimeMessage';
 import { ensureJavaScriptRuntimeExecutable } from '@/runtime/js/ensureJavaScriptRuntimeExecutable';
+import { resolveExistingManagedJavaScriptRuntimeCommand } from '@/runtime/js/managedJavaScriptRuntime';
 
-import type { DaemonServiceTargetMode } from './plan';
+import type { DaemonServicePlatform, DaemonServiceTargetMode } from './plan';
+import { readDaemonServiceDefinitionLauncher } from './readDaemonServiceDefinitionLauncher';
 import { resolveDaemonServiceRuntimeTarget } from './runtimeTarget';
 
 async function resolveManagedReleaseChannelShimPath(params: Readonly<{
@@ -71,6 +73,30 @@ export async function resolveManagedDaemonServiceShimPath(params: Readonly<{
   return params.channel
     ? await resolveManagedReleaseChannelShimPath({ channel: params.channel, processEnv: params.processEnv })
     : null;
+}
+
+/**
+ * The managed CLI of a target's channel run as a script by PiggerCode's own Node, beside the shim above (same channel,
+ * same "Keep my own"). It is read from the install layout and never from the process that asks: `self update` ends in
+ * the version it has just replaced. `null` when the script or that Node is not installed.
+ */
+async function resolveManagedDaemonServiceScript(params: Readonly<{
+  targetMode: DaemonServiceTargetMode;
+  channel: PublicReleaseRingId;
+  processEnv: NodeJS.ProcessEnv;
+}>): Promise<Readonly<{ nodePath: string; entryPath: string }> | null> {
+  if (readHappierCliChoiceSync({ processEnv: params.processEnv })?.mode === 'own') {
+    return null;
+  }
+  const entryPath = resolveInstalledFirstPartyComponentPaths({
+    componentId: 'happier-daemon',
+    channel: params.targetMode === 'default-following'
+      ? await readDefaultManagedReleaseChannel({ processEnv: params.processEnv })
+      : params.channel,
+    processEnv: params.processEnv,
+  }).resolvedNodeEntrypointPath;
+  const nodePath = resolveExistingManagedJavaScriptRuntimeCommand(params.processEnv);
+  return nodePath && entryPath && existsSync(entryPath) ? { nodePath, entryPath } : null;
 }
 
 /**
@@ -194,4 +220,46 @@ export async function resolveDaemonServiceInstallRuntimeTarget(options: Readonly
     explicitNodePath,
     explicitEntryPath,
   });
+}
+
+/**
+ * The program an installed service's definition should launch today: the one it launches already, in its present
+ * version. `service list`/`status` compare the definition with it and `service start`/`restart` write it, so a service
+ * is reported as outdated exactly when starting it would change its definition. The program itself changes only through
+ * `service install`: a single program (the managed shim, a Homebrew link) keeps a path that outlives versions, and a
+ * script run by Node follows the installed version.
+ */
+export async function resolveDaemonServiceRefreshRuntimeTarget(params: Readonly<{
+  platform: DaemonServicePlatform;
+  installedContents: string | null;
+  targetMode: DaemonServiceTargetMode;
+  channel: PublicReleaseRingId;
+  /** The CLI that asks: its script serves the services the managed layout does not own. */
+  runtime: Readonly<{ nodePath: string; entryPath: string; happierHomeDir: string }>;
+  processEnv: NodeJS.ProcessEnv;
+}>): Promise<Readonly<{ nodePath: string; entryPath: string }>> {
+  const { platform, targetMode, channel, runtime } = params;
+  const processEnv = { ...params.processEnv, PIGGERCODE_HOME_DIR: runtime.happierHomeDir };
+  const askingCli = { nodePath: runtime.nodePath, entryPath: runtime.entryPath };
+
+  const launcher = params.installedContents === null
+    ? null
+    : readDaemonServiceDefinitionLauncher({ platform, contents: params.installedContents });
+  if (launcher !== null && launcher.length > 1) {
+    if (!isManagedCliDaemonServiceLauncher(launcher, processEnv)) {
+      return askingCli;
+    }
+    const managedScript = await resolveManagedDaemonServiceScript({ targetMode, channel, processEnv });
+    if (managedScript) {
+      return managedScript;
+    }
+  }
+
+  return await resolveDaemonServiceInstallRuntimeTarget({
+    allowBootstrap: false,
+    currentExecPath: runtime.nodePath,
+    targetMode,
+    channel,
+    processEnv,
+  }).catch(() => askingCli);
 }

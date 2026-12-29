@@ -1,7 +1,5 @@
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
 
-import { decodeUTF8, encodeUTF8 } from './text';
-
 const IV_LENGTH_BYTES = 12;
 
 async function importAesGcmKeyFromBase64(keyB64: string): Promise<CryptoKey> {
@@ -48,14 +46,4 @@ export async function decryptAESGCMString(data: string, key64: string): Promise<
     } catch {
         return null;
     }
-}
-
-export async function encryptAESGCM(data: Uint8Array, key64: string): Promise<Uint8Array> {
-    const encrypted = (await encryptAESGCMString(decodeUTF8(data), key64)).trim();
-    return decodeBase64(encrypted, 'base64');
-}
-
-export async function decryptAESGCM(data: Uint8Array, key64: string): Promise<Uint8Array | null> {
-    const raw = await decryptAESGCMString(encodeBase64(data, 'base64'), key64);
-    return raw ? encodeUTF8(raw) : null;
 }

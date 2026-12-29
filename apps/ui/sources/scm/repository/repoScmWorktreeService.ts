@@ -1,69 +1,14 @@
 import {
     SCM_OPERATION_ERROR_CODES,
-    type ScmWorktree,
     type ScmWorktreeCreateResponse,
     type ScmWorktreePruneResponse,
     type ScmWorktreeRemoveResponse,
 } from '@piggercode/protocol';
 
-import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
-import { normalizeFileSystemPath } from '@/sync/domains/fileSystem/normalizeFileSystemPath';
 import { machineScmWorktreeCreate, machineScmWorktreePrune, machineScmWorktreeRemove } from '@/sync/ops/scm/machineScm';
 import { generateWorktreeName } from '@/utils/worktree/generateWorktreeName';
 import { resolveRepoScmMachinePathRequest } from './resolveRepoScmMachinePathRequest';
 import { t } from '@/text';
-
-function normalizePath(value: unknown): string | null {
-    return normalizeFileSystemPath(value);
-}
-
-function isPathAtOrWithinWorktree(path: string | null, worktreePath: string | null): boolean {
-    if (!path || !worktreePath) {
-        return false;
-    }
-
-    if (path === worktreePath) {
-        return true;
-    }
-
-    return path.startsWith(`${worktreePath}/`);
-}
-
-function resolveSelectedBranchName(params: Readonly<{
-    selectedBaseRef: string | null;
-    currentBranch: string | null;
-}>): string | null {
-    return params.selectedBaseRef?.trim() || params.currentBranch?.trim() || null;
-}
-
-export function findReusableRepoWorktreeForBranch(params: Readonly<{
-    snapshot: ScmWorkingSnapshot | null;
-    selectedBaseRef: string | null;
-    currentBranch: string | null;
-    currentPath: string | null;
-}>): ScmWorktree | null {
-    const selectedBranchName = resolveSelectedBranchName(params);
-    if (!selectedBranchName) {
-        return null;
-    }
-
-    const currentPath = normalizePath(params.currentPath);
-    for (const worktree of params.snapshot?.repo.worktrees ?? []) {
-        const worktreePath = normalizePath(worktree.path);
-        if (!worktreePath) {
-            continue;
-        }
-        if (worktree.branch !== selectedBranchName) {
-            continue;
-        }
-        if (isPathAtOrWithinWorktree(currentPath, worktreePath)) {
-            continue;
-        }
-        return worktree;
-    }
-
-    return null;
-}
 
 export class RepoScmWorktreeService {
     async createWorktreeForMachinePath(input: Readonly<{

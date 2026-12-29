@@ -81,7 +81,6 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
     retainKeyboardLift?: () => () => void;
 }>): Readonly<{
     activeSelectionOverlay: AgentInputSelectionOverlayState | null;
-    isSelectionOverlayOpen: (id: AgentInputSelectionOverlayId) => boolean;
     openSelectionOverlay: (
         id: AgentInputSelectionOverlayId,
         anchor: AgentInputPopoverAnchor,
@@ -94,7 +93,6 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
     ) => void;
     closeSelectionOverlay: (id?: AgentInputSelectionOverlayId) => void;
     resetSelectionOverlays: () => void;
-    closeAllSelectionOverlays: () => void;
     activeExtraCollapsedPopoverChip: AgentInputExtraActionChip | null;
 }> {
     const [activeSelectionOverlay, setActiveSelectionOverlay] = React.useState<AgentInputSelectionOverlayState | null>(null);
@@ -149,10 +147,6 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
     }, [activeSelectionOverlay, releaseKeyboardLift, retainKeyboardLift]);
 
     React.useEffect(() => releaseKeyboardLift, [releaseKeyboardLift]);
-
-    const isSelectionOverlayOpen = React.useCallback((id: AgentInputSelectionOverlayId) => {
-        return activeSelectionOverlay?.id === id;
-    }, [activeSelectionOverlay]);
 
     const openSelectionOverlay = React.useCallback((
         id: AgentInputSelectionOverlayId,
@@ -212,12 +206,10 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
 
     return {
         activeSelectionOverlay,
-        isSelectionOverlayOpen,
         openSelectionOverlay,
         toggleSelectionOverlay,
         closeSelectionOverlay,
         resetSelectionOverlays,
-        closeAllSelectionOverlays: resetSelectionOverlays,
         activeExtraCollapsedPopoverChip,
     };
 }

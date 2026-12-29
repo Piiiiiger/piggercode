@@ -1,4 +1,3 @@
-import React from 'react';
 import type { SecretRequirementModalProps } from './SecretRequirementModal';
 import { SecretRequirementModal } from './SecretRequirementModal';
 

@@ -6,9 +6,10 @@ import { parse, type TomlTable, type TomlValue } from 'smol-toml';
 
 import { withConnectedServiceStateSharingLocks } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingLock';
 import { readConnectedServiceStateSharingManifest } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingManifest';
-import { inspectGitCheckoutIdentity } from '@/scm/backends/git/checkoutIdentity';
+import { findCheckoutRoot, findMainCheckoutOfWorktree, inspectGitCheckoutIdentity } from '@/scm/backends/git/checkoutIdentity';
 import { logger } from '@/ui/logger';
 import { writeFileAtomicPreservingSymlink } from '@/utils/fs/writeFileAtomicPreservingSymlink';
+import { resolveConfiguredCodexConfigTomlPath } from '../utils/resolveConfiguredCodexHome';
 
 /**
  * Codex asks once whether to trust a folder and keeps the answer in its home's config.toml. An account's home gets that
@@ -51,6 +52,26 @@ export async function watchCodexFolderTrust(params: Readonly<{
       logger.infoFile('[codex-terminal] Could not keep the answer about trusting the folder: Codex will ask again', error);
     });
   };
+}
+
+/**
+ * Whether the user has told Codex that they trust this folder; the answers given in sessions on an account are in the
+ * user's own config too (above). Codex goes by where a folder really is. The answer about the folder itself decides,
+ * then the one about its Git checkout, then in a linked worktree the one about the repository. No other folder around
+ * it counts: the home folder is easily trusted.
+ */
+export async function isFolderTrustedInCodex(directory: string): Promise<boolean> {
+  try {
+    const folder = await realpath(directory);
+    const checkoutRoot = await findCheckoutRoot(folder);
+    const repository = checkoutRoot && await findMainCheckoutOfWorktree(checkoutRoot);
+    const { config } = await readConfig(resolveConfiguredCodexConfigTomlPath(process.env));
+    const answers = readTrustLevels(config);
+    return [folder, checkoutRoot, repository].map((asked) => asked && answers.get(asked)).find(Boolean) === 'trusted';
+  } catch {
+    // No answer that can be read, or no such folder: not trusted.
+    return false;
+  }
 }
 
 async function addTrustLevel(configPath: string, folder: string, trustLevel: string): Promise<void> {

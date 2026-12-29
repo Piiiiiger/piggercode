@@ -68,7 +68,6 @@ const SETTINGS: SessionListRowPresentationSettings = {
     hideInactiveSessions: false,
     showServerBadge: false,
     showPinnedServerBadge: false,
-    agentActivityCountEnabled: false,
     tagsEnabled: true,
     sessionTagsByKey: {},
     allKnownTags: [],
@@ -91,7 +90,7 @@ async function renderRow(
 ) {
     // Imported after the mocks, so the model and the row read the same texts.
     const { SessionItem } = await import('./SessionItem');
-    const { toSessionOverviewRow } = await import('./overview/sessionOverviewGroups');
+    const { toSessionOverviewRow } = await import('./overview/sessionOverviewRanking');
     const { buildSessionListRowModel } = await import('./row/buildSessionListRowModel');
     const renderable = overviewTestSession(SESSION_ID, NOW, {
         meaningfulActivityAt: NOW - 4 * MINUTE,

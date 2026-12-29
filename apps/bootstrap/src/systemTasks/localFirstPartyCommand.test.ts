@@ -25,49 +25,13 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
                 releaseRing: 'stable',
                 processEnv: {
                     PIGGERCODE_HOME_DIR: join(rootDir, 'home'),
-                    PIGGERCODE_STACK_REPO_DIR: join(rootDir, 'elsewhere'),
+                    PIGGERCODE_BOOTSTRAP_REPO_DIR: join(rootDir, 'elsewhere'),
                     PATH: '',
                 },
             }, {
                 preparePayload,
                 installPayload: vi.fn(),
             })).rejects.toMatchObject({ code: 'first_party_component_install_failed' });
-        } finally {
-            rmSync(rootDir, { recursive: true, force: true });
-        }
-    });
-
-    it('prefers the repo-local hstack command before attempting a payload download', async () => {
-        const rootDir = mkdtempSync(join(tmpdir(), 'hsetup-repo-local-hstack-'));
-        const repoRoot = join(rootDir, 'repo');
-        const hstackPath = join(repoRoot, 'apps', 'stack', 'bin', 'hstack.mjs');
-        const preparePayload = vi.fn(async () => {
-            throw new Error('preparePayload should not have been called');
-        });
-        const installPayload = vi.fn(async () => {
-            throw new Error('installPayload should not have been called');
-        });
-
-        try {
-            mkdirSync(dirname(hstackPath), { recursive: true });
-            writeFileSync(hstackPath, '#!/usr/bin/env node\n', 'utf8');
-            chmodSync(hstackPath, 0o755);
-
-            await expect(ensureLocalFirstPartyComponentCommand({
-                componentId: 'hstack',
-                releaseRing: 'stable',
-                processEnv: {
-                    PIGGERCODE_HOME_DIR: join(rootDir, 'home'),
-                    PIGGERCODE_STACK_REPO_DIR: repoRoot,
-                    PATH: '',
-                },
-            }, {
-                preparePayload,
-                installPayload,
-            })).resolves.toEqual({ command: hstackPath, provenance: 'override' });
-
-            expect(preparePayload).not.toHaveBeenCalled();
-            expect(installPayload).not.toHaveBeenCalled();
         } finally {
             rmSync(rootDir, { recursive: true, force: true });
         }
@@ -94,7 +58,7 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
                 releaseRing: 'stable',
                 processEnv: {
                     PIGGERCODE_HOME_DIR: join(rootDir, 'home'),
-                    PIGGERCODE_STACK_REPO_DIR: repoRoot,
+                    PIGGERCODE_BOOTSTRAP_REPO_DIR: repoRoot,
                     PATH: '',
                 },
             }, {
@@ -125,7 +89,7 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
             expect(resolveExplicitOrInstalledLocalFirstPartyCommand({
                 componentId: 'happier-cli',
                 releaseRing: 'stable',
-                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: join(rootDir, 'elsewhere') },
+                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: join(rootDir, 'elsewhere') },
             })).toEqual({ command: plantedPath, provenance: 'override' });
         } finally {
             rmSync(rootDir, { recursive: true, force: true });
@@ -165,14 +129,14 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
                 componentId: 'happier-cli',
                 releaseRing: 'stable',
                 envVarNames: ['PIGGERCODE_BOOTSTRAP_CLI_PATH'],
-                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: repoRoot, PIGGERCODE_BOOTSTRAP_CLI_PATH: envPath },
+                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: repoRoot, PIGGERCODE_BOOTSTRAP_CLI_PATH: envPath },
             })).toEqual({ command: envPath, provenance: 'override' });
 
             expect(resolveExplicitOrInstalledLocalFirstPartyCommand({
                 componentId: 'happier-cli',
                 releaseRing: 'stable',
                 envVarNames: ['PIGGERCODE_BOOTSTRAP_CLI_PATH'],
-                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: repoRoot },
+                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: repoRoot },
             })).toEqual({ command: managedPath, provenance: 'managed' });
 
             rmSync(join(happyHomeDir, 'cli', 'versions'), { recursive: true, force: true });
@@ -180,13 +144,13 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
             expect(resolveExplicitOrInstalledLocalFirstPartyCommand({
                 componentId: 'happier-cli',
                 releaseRing: 'stable',
-                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: repoRoot },
+                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: repoRoot },
             })).toEqual({ command: repoPath, provenance: 'override' });
 
             expect(resolveExplicitOrInstalledLocalFirstPartyCommand({
                 componentId: 'happier-cli',
                 releaseRing: 'preview',
-                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: join(rootDir, 'elsewhere') },
+                processEnv: { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: join(rootDir, 'elsewhere') },
             })).toBeNull();
         } finally {
             rmSync(rootDir, { recursive: true, force: true });
@@ -200,7 +164,7 @@ describe('ensureLocalFirstPartyComponentCommand', () => {
         const npmHappier = join(npmBin, 'piggercode');
         const managedPath = join(happyHomeDir, 'cli', 'current', 'piggercode');
         const stagedPayloadRoot = join(rootDir, 'staged');
-        const processEnv = { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_STACK_REPO_DIR: join(rootDir, 'elsewhere'), PATH: npmBin };
+        const processEnv = { PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_REPO_DIR: join(rootDir, 'elsewhere'), PATH: npmBin };
         const resolve = () => resolveExplicitOrInstalledLocalFirstPartyCommand({ componentId: 'happier-cli', releaseRing: 'stable', processEnv });
 
         try {

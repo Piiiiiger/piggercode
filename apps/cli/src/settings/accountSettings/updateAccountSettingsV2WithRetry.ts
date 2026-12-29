@@ -5,7 +5,6 @@ import { requireEncryptionCredentials, type Credentials } from '@/persistence';
 
 import axios from 'axios';
 
-import { configuration } from '@/configuration';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import { logger } from '@/ui/logger';
 import { decryptAccountSettingsCiphertext } from '@/settings/accountSettingsClient';

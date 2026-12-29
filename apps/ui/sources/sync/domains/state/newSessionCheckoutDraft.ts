@@ -77,7 +77,3 @@ export function resolveNewSessionCheckoutSelection(
         explicitMode: null,
     };
 }
-
-export function readPersistedNewSessionCheckoutDraft(draft: unknown): NewSessionCheckoutDraft {
-    return parseNewSessionCheckoutDraft(draft);
-}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, it } from 'vitest';
 
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -17,7 +17,7 @@ describe('nodeToWebStreams (ACP IO capture)', () => {
       const envScope = createAcpSubprocessEnvScope();
       envScope.patch({
         PIGGERCODE_ACP_CAPTURE_IO: '1',
-        PIGGERCODE_STACK_TOOL_TRACE_FILE: traceFile,
+        PIGGERCODE_TOOL_TRACE_FILE: traceFile,
       });
 
       try {

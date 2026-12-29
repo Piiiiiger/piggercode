@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import { applyPlannedChangeActions } from './changesApplier';
 import type { PlannedChangeActions } from './changesPlanner';
 import type { ApiChangeEntry } from '@/sync/api/types/apiTypes';
-
-const credentials: AuthCredentials = { token: 't', secret: 's' };
 
 function buildPlanned(partial: {
     changes?: ApiChangeEntry[];
@@ -12,7 +9,6 @@ function buildPlanned(partial: {
     sessionTranscriptRepairs?: PlannedChangeActions['sessionTranscriptRepairs'];
     unsupportedChanges?: PlannedChangeActions['unsupportedChanges'];
     invalidate?: Partial<PlannedChangeActions['invalidate']>;
-    kv?: PlannedChangeActions['kv'];
     sessionDraftAddresses?: PlannedChangeActions['sessionDraftAddresses'];
 }): PlannedChangeActions {
     return {
@@ -32,7 +28,6 @@ function buildPlanned(partial: {
             pets: false,
             ...(partial.invalidate ?? {}),
         },
-        kv: partial.kv ?? { type: 'none' },
         sessionDraftAddresses: partial.sessionDraftAddresses ?? [],
         sessionFolderAssignments: { mode: 'none' },
         sessionOrganization: { mode: 'none' },
@@ -61,7 +56,6 @@ describe('changesApplier', () => {
 
         await applyPlannedChangeActions({
             planned: buildPlanned({ invalidate: { friends: true } }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {
                 friends: invalidateFriends,
@@ -69,8 +63,6 @@ describe('changesApplier', () => {
             },
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(invalidateFriends).toHaveBeenCalledTimes(1);
@@ -82,15 +74,12 @@ describe('changesApplier', () => {
 
         await applyPlannedChangeActions({
             planned: buildPlanned({ invalidate: { pets: true } }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {
                 pets: invalidatePets,
             },
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(invalidatePets).toHaveBeenCalledTimes(1);
@@ -117,13 +106,10 @@ describe('changesApplier', () => {
                     folderIds: ['folder-a'],
                 },
             } as PlannedChangeActions,
-            credentials,
             isSessionMessagesLoaded: () => true,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             refreshSessionFolderAssignments,
         } as Parameters<typeof applyPlannedChangeActions>[0]);
 
@@ -164,13 +150,10 @@ describe('changesApplier', () => {
                     includeLabels: false,
                 },
             } as PlannedChangeActions,
-            credentials,
             isSessionMessagesLoaded: () => true,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             refreshSessionFolderAssignments: async () => {},
             refreshSessionOrganization: async () => {
                 throw new Error('refresh failed');
@@ -212,13 +195,10 @@ describe('changesApplier', () => {
                 }),
                 sessionOrganization: plan,
             } as PlannedChangeActions,
-            credentials,
             isSessionMessagesLoaded: () => true,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             refreshSessionOrganization,
         } as Parameters<typeof applyPlannedChangeActions>[0]);
 
@@ -250,13 +230,10 @@ describe('changesApplier', () => {
                     includeLabels: false,
                 },
             } as PlannedChangeActions,
-            credentials,
             isSessionMessagesLoaded: () => true,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             refreshSessionOrganization: async () => {
                 throw new Error('refresh failed');
             },
@@ -294,13 +271,10 @@ describe('changesApplier', () => {
                     includeLabels: false,
                 },
             } as PlannedChangeActions,
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             refreshSessionOrganization: async () => {
                 throw new Error('refresh failed');
             },
@@ -320,13 +294,10 @@ describe('changesApplier', () => {
 
         await applyPlannedChangeActions({
             planned: buildPlanned({ sessionIdsToCatchUp: ['s1', 's2'] }),
-            credentials,
             isSessionMessagesLoaded: (sessionId) => sessionId === 's1',
             invalidate: {},
             invalidateMessagesForSession,
             invalidateScmStatusForSession,
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(invalidateMessagesForSession).toHaveBeenCalledTimes(1);
@@ -344,15 +315,12 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['loaded', 'unloaded'],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: (sessionId) => sessionId === 'loaded',
             invalidate: {
                 sessions: invalidateSessions,
             },
             invalidateMessagesForSession,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(invalidateSessions).toHaveBeenCalledWith({
@@ -372,7 +340,6 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['unloaded'],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {
                 sessions: async () => {
@@ -381,8 +348,6 @@ describe('changesApplier', () => {
             },
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -411,7 +376,6 @@ describe('changesApplier', () => {
 
         const p = applyPlannedChangeActions({
             planned: buildPlanned({ invalidate: { settings: true, profile: true } }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {
                 settings: invalidateSettings,
@@ -419,8 +383,6 @@ describe('changesApplier', () => {
             },
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             concurrencyLimit: 1,
         });
 
@@ -454,15 +416,12 @@ describe('changesApplier', () => {
 
         const p = applyPlannedChangeActions({
             planned: buildPlanned({ sessionIdsToCatchUp: ['s1'], invalidate: { sessions: true } }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             invalidate: {
                 sessions: invalidateSessions,
             },
             invalidateMessagesForSession,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             concurrencyLimit: 2,
         });
 
@@ -492,7 +451,6 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['s1'],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             isSessionMessagesDeferred: () => true,
             invalidate: {
@@ -500,8 +458,6 @@ describe('changesApplier', () => {
             },
             invalidateMessagesForSession,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -511,64 +467,6 @@ describe('changesApplier', () => {
             blockedReason: 'partial-materialization',
         });
         expect(invalidateMessagesForSession).not.toHaveBeenCalled();
-    });
-
-    it('applies todo KV updates when all requested keys are present', async () => {
-        const applyTodoSocketUpdates = vi.fn(async () => {});
-        const invalidateTodos = vi.fn(async () => {});
-        const kvBulkGet = vi.fn(async (_credentials: AuthCredentials, keys: string[]) => ({
-            values: keys.map((key) => ({ key, value: 'v', version: 1 })),
-        }));
-
-        await applyPlannedChangeActions({
-            planned: buildPlanned({
-                kv: { type: 'bulk-keys', feature: 'todos', keys: ['todo.a', 'other.b', 'todo.c'] },
-            }),
-            credentials,
-            isSessionMessagesLoaded: () => false,
-            invalidate: {
-                todos: invalidateTodos,
-            },
-            invalidateMessagesForSession: async () => {},
-            invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates,
-            kvBulkGet,
-        });
-
-        expect(kvBulkGet).toHaveBeenCalledTimes(1);
-        expect(kvBulkGet).toHaveBeenCalledWith(credentials, ['todo.a', 'todo.c']);
-        expect(applyTodoSocketUpdates).toHaveBeenCalledTimes(1);
-        expect(applyTodoSocketUpdates).toHaveBeenCalledWith([
-            { key: 'todo.a', value: 'v', version: 1 },
-            { key: 'todo.c', value: 'v', version: 1 },
-        ]);
-        expect(invalidateTodos).not.toHaveBeenCalled();
-    });
-
-    it('falls back to todos invalidation when bulk KV results are incomplete', async () => {
-        const applyTodoSocketUpdates = vi.fn(async () => {});
-        const invalidateTodos = vi.fn(async () => {});
-        const kvBulkGet = vi.fn(async (_credentials: AuthCredentials, keys: string[]) => ({
-            values: keys.slice(0, 1).map((key) => ({ key, value: 'v', version: 1 })),
-        }));
-
-        await applyPlannedChangeActions({
-            planned: buildPlanned({
-                kv: { type: 'bulk-keys', feature: 'todos', keys: ['todo.a', 'todo.c'] },
-            }),
-            credentials,
-            isSessionMessagesLoaded: () => false,
-            invalidate: {
-                todos: invalidateTodos,
-            },
-            invalidateMessagesForSession: async () => {},
-            invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates,
-            kvBulkGet,
-        });
-
-        expect(applyTodoSocketUpdates).not.toHaveBeenCalled();
-        expect(invalidateTodos).toHaveBeenCalledTimes(1);
     });
 
     it('runs all planned invalidations and catches up only loaded sessions', async () => {
@@ -595,7 +493,6 @@ describe('changesApplier', () => {
                     sessions: true,
                 },
             }),
-            credentials,
             isSessionMessagesLoaded: (sessionId) => sessionId === 's2',
             invalidate: {
                 settings: invalidateSettings,
@@ -608,8 +505,6 @@ describe('changesApplier', () => {
             },
             invalidateMessagesForSession,
             invalidateScmStatusForSession,
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(invalidateSettings).toHaveBeenCalledTimes(1);
@@ -625,73 +520,6 @@ describe('changesApplier', () => {
         expect(invalidateScmStatusForSession).toHaveBeenCalledWith('s2');
     });
 
-    it('invalidates todos for refresh-feature KV plan', async () => {
-        const invalidateTodos = vi.fn(async () => {});
-        const kvBulkGet = vi.fn(async () => ({ values: [] as Array<{ key: string; value: string | null; version: number }> }));
-
-        await applyPlannedChangeActions({
-            planned: buildPlanned({
-                kv: { type: 'refresh-feature', feature: 'todos' },
-            }),
-            credentials,
-            isSessionMessagesLoaded: () => false,
-            invalidate: { todos: invalidateTodos },
-            invalidateMessagesForSession: async () => {},
-            invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet,
-        });
-
-        expect(invalidateTodos).toHaveBeenCalledTimes(1);
-        expect(kvBulkGet).not.toHaveBeenCalled();
-    });
-
-    it('skips KV calls when bulk-keys plan has no todo-prefixed keys', async () => {
-        const invalidateTodos = vi.fn(async () => {});
-        const kvBulkGet = vi.fn(async () => ({ values: [] as Array<{ key: string; value: string | null; version: number }> }));
-
-        await applyPlannedChangeActions({
-            planned: buildPlanned({
-                kv: { type: 'bulk-keys', feature: 'todos', keys: ['settings.a', 'profile.b'] },
-            }),
-            credentials,
-            isSessionMessagesLoaded: () => false,
-            invalidate: { todos: invalidateTodos },
-            invalidateMessagesForSession: async () => {},
-            invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet,
-        });
-
-        expect(kvBulkGet).not.toHaveBeenCalled();
-        expect(invalidateTodos).not.toHaveBeenCalled();
-    });
-
-    it('falls back to todos invalidation when bulk KV request throws', async () => {
-        const applyTodoSocketUpdates = vi.fn(async () => {});
-        const invalidateTodos = vi.fn(async () => {});
-        const kvBulkGet = vi.fn(async () => {
-            throw new Error('network down');
-        });
-
-        await applyPlannedChangeActions({
-            planned: buildPlanned({
-                kv: { type: 'bulk-keys', feature: 'todos', keys: ['todo.a'] },
-            }),
-            credentials,
-            isSessionMessagesLoaded: () => false,
-            invalidate: { todos: invalidateTodos },
-            invalidateMessagesForSession: async () => {},
-            invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates,
-            kvBulkGet,
-        });
-
-        expect(kvBulkGet).toHaveBeenCalledTimes(1);
-        expect(applyTodoSocketUpdates).not.toHaveBeenCalled();
-        expect(invalidateTodos).toHaveBeenCalledTimes(1);
-    });
-
     it('does not advance through an unsupported change cursor so later resumes can recover it', async () => {
         const result = await applyPlannedChangeActions({
             planned: buildPlanned({
@@ -702,13 +530,10 @@ describe('changesApplier', () => {
                 ],
                 unsupportedChanges: [{ cursor: '2', kind: 'new-kind', entityId: 'x' }],
             }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -728,13 +553,10 @@ describe('changesApplier', () => {
                 ],
                 unsupportedChanges: [{ cursor: '1', kind: 'new-kind', entityId: 'x' }],
             }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -759,14 +581,11 @@ describe('changesApplier', () => {
                 ],
                 sessionIdsToCatchUp: ['s1', 's2', 's3'],
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             isSessionMessagesDeferred: () => true,
             invalidate: {},
             invalidateMessagesForSession,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -785,14 +604,11 @@ describe('changesApplier', () => {
                 ],
                 sessionIdsToCatchUp: ['s1'],
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             getSessionMaterializedMaxSeq: () => 119,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -811,7 +627,6 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['s1'],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             shouldCatchUpSessionMessages: () => true,
             getSessionMaterializedMaxSeq: () => 100,
@@ -819,8 +634,6 @@ describe('changesApplier', () => {
             invalidate: { sessions: async () => {} },
             invalidateMessagesForSession: async () => { deferred = true; },
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({ status: 'complete', safeAdvanceCursor: '1', blockedChanges: 0 });
@@ -836,15 +649,12 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['s1'],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             shouldCatchUpSessionMessages: () => false,
             getSessionMaterializedMaxSeq: () => 119,
             invalidate: { sessions: async () => {} },
             invalidateMessagesForSession,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         } as Parameters<typeof applyPlannedChangeActions>[0]);
 
         expect(result).toEqual({
@@ -873,7 +683,6 @@ describe('changesApplier', () => {
                 sessionTranscriptRepairs: [{ sessionId: 's1', minSeq: 15, messageIds: ['m15'] }],
                 invalidate: { sessions: true },
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             shouldCatchUpSessionMessages: () => false,
             getSessionMaterializedMaxSeq: () => 15,
@@ -881,8 +690,6 @@ describe('changesApplier', () => {
             invalidateMessagesForSession,
             repairSessionTranscriptRevision,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         } as Parameters<typeof applyPlannedChangeActions>[0]);
 
         expect(result).toMatchObject({ status: 'complete', safeAdvanceCursor: '1' });
@@ -902,14 +709,11 @@ describe('changesApplier', () => {
                 ],
                 sessionIdsToCatchUp: ['s1'],
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             getSessionMaterializedMaxSeq: () => 120,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toEqual({
@@ -935,15 +739,12 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['s1'],
                 sessionTranscriptRepairs: [{ sessionId: 's1', minSeq: 15, messageIds: ['m15'] }],
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             getSessionMaterializedMaxSeq: () => 15,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             repairSessionTranscriptRevision,
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(repairSessionTranscriptRevision).toHaveBeenCalledWith({
@@ -968,7 +769,6 @@ describe('changesApplier', () => {
                 sessionIdsToCatchUp: ['s1'],
                 sessionTranscriptRepairs: [{ sessionId: 's1', minSeq: 15, messageIds: ['m15'] }],
             }),
-            credentials,
             isSessionMessagesLoaded: () => true,
             isSessionMessagesDeferred: () => true,
             getSessionMaterializedMaxSeq: () => 15,
@@ -978,8 +778,6 @@ describe('changesApplier', () => {
                 throw new Error('revision fetch failed');
             },
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
         });
 
         expect(result).toMatchObject({
@@ -1002,13 +800,10 @@ describe('changesApplier', () => {
                     }),
                 ],
             }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             convergePendingForSession: async () => {
                 throw new Error('auth failed');
             },
@@ -1033,13 +828,10 @@ describe('changesApplier', () => {
         const materializeSessionDraft = vi.fn(async () => {});
         const result = await applyPlannedChangeActions({
             planned: buildPlanned({ changes: [change], sessionDraftAddresses: [address] }),
-            credentials,
             isSessionMessagesLoaded: () => false,
             invalidate: {},
             invalidateMessagesForSession: async () => {},
             invalidateScmStatusForSession: () => {},
-            applyTodoSocketUpdates: async () => {},
-            kvBulkGet: async () => ({ values: [] }),
             materializeSessionDraft,
         });
 

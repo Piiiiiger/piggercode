@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { createSystemTasksRunner } from '../interactiveTaskKinds.js';
-import { createRemoteSshBootstrapMachineTaskKind } from './remoteSshBootstrapMachineKind.js';
+import {
+  createRemoteSshBootstrapMachineTaskKind,
+  redactRemoteBootstrapPayload,
+} from './remoteSshBootstrapMachineKind.js';
 
 async function waitForPendingPrompt(
   runner: ReturnType<typeof createSystemTasksRunner>,
@@ -32,6 +35,22 @@ async function waitForResult(
   }
   throw new Error(`Expected final result for ${params.taskId}: ${JSON.stringify(latest)}`);
 }
+
+describe('redactRemoteBootstrapPayload', () => {
+  it('removes auth secrets and state file paths before any prompt/event payload is surfaced', () => {
+    expect(redactRemoteBootstrapPayload({
+      publicKey: 'pub-key',
+      claimSecret: 'top-secret',
+      stateFile: '/tmp/happier/state.json',
+      webappUrl: 'https://relay.example.test',
+      supportsV2: true,
+    })).toEqual({
+      publicKey: 'pub-key',
+      webappUrl: 'https://relay.example.test',
+      supportsV2: true,
+    });
+  });
+});
 
 describe('createRemoteSshBootstrapMachineTaskKind', () => {
   it('prompts for host trust, redacts auth secrets, and completes the canonical bootstrap flow in order', async () => {

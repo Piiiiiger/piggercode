@@ -13,12 +13,12 @@ describe('localOnlyAccountSettings', () => {
             lastNewSessionAgentPickerViewV1: { kind: 'favoriteModels' },
             clientEncryptionRequirementLocalV1: 'require_e2ee',
             clientEncryptionRequirementV1: 'require_e2ee',
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
         } as any);
 
         expect(stripped).toEqual({
             clientEncryptionRequirementV1: 'require_e2ee',
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
         });
     });
 

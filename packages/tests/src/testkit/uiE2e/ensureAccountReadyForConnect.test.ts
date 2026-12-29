@@ -336,19 +336,7 @@ describe('ensureAccountReadyForConnect', () => {
     );
   });
 
-  it('advances onboarding story cards until a ready signal appears', async () => {
-    const page = createFakePage({
-      testIdCounts: {
-        'onboarding-showcase-primary': [1, 1, 1, 0],
-        'session-getting-started-kind-connect_machine': [0, 0, 1],
-      },
-    });
-
-    await expect(ensureAccountReadyForConnect({ page, timeoutMs: 400 })).resolves.toBeUndefined();
-    expect(page.clickCalls['onboarding-showcase-primary'] ?? 0).toBeGreaterThan(0);
-  });
-
-  it('advances onboarding with role-based next buttons when story testIDs are absent', async () => {
+  it('advances onboarding steps by their buttons', async () => {
     const page = createFakePage({
       roleCounts: {
         Next: [1, 1, 0],

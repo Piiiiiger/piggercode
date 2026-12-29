@@ -14,10 +14,6 @@ export function useSessionScreenTestIdsEnabled(): boolean {
     return React.useContext(SessionScreenTestIdsEnabledContext);
 }
 
-export function useOptionalSessionScreenTestId(id: string): string | undefined {
-    return useSessionScreenTestIdsEnabled() ? id : undefined;
-}
-
 export function resolveOptionalSessionScreenTestId(enabled: boolean, id: string): string | undefined {
     return enabled ? id : undefined;
 }

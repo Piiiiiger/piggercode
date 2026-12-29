@@ -13,7 +13,7 @@
  */
 
 import { tmpdir } from 'node:os';
-import { basename, join, resolve as resolvePath } from 'node:path';
+import { basename, resolve as resolvePath } from 'node:path';
 import { realpathSync } from 'node:fs';
 
 import type { McpServerConfig } from '@/agent';

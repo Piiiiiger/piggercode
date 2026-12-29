@@ -9,6 +9,7 @@ import { AcpBackend, type AcpBackendOptions, type AcpPermissionHandler } from '@
 import type { AgentBackend, AgentFactoryOptions, McpServerConfig } from '@/agent/core';
 import { resolveCodexAcpSpawn, type SpawnSpec } from '@/backends/codex/acp/resolveCommand';
 import { resolveCodexApiKeyAuthMethodId } from '@/backends/codex/cli/auth/readCodexEnvironmentAuthState';
+import { isolateCodexRuntimeAuthEnv, withoutCodexLogin } from '@/backends/codex/connectedServices/isolateCodexRuntimeAuthEnv';
 import type { PermissionMode } from '@/api/types';
 import { CodexAcpTransport } from './transport';
 import { readPositiveIntEnv } from '@/utils/readPositiveIntEnv';
@@ -42,23 +43,18 @@ function resolveCodexAcpPreToolIdleTimeoutMs(): number {
 }
 
 export function createCodexAcpBackend(options: CodexAcpBackendOptions): CodexAcpBackendResult {
-  const mergedEnv = {
-    ...process.env,
-    ...options.env,
-  };
-  const spawn = resolveCodexAcpSpawn({
-    permissionMode: options.permissionMode,
-    env: mergedEnv,
-  });
+  // Only what this start brings may log it in: the login in the daemon's own environment is no part of a start.
+  const env = options.env ? isolateCodexRuntimeAuthEnv(options.env) : withoutCodexLogin(process.env);
+  const spawn = resolveCodexAcpSpawn({ permissionMode: options.permissionMode, env });
 
-  const authMethodId = resolveCodexApiKeyAuthMethodId(mergedEnv);
+  const authMethodId = resolveCodexApiKeyAuthMethodId(env);
 
   const backendOptions: AcpBackendOptions = {
     agentName: 'codex',
     cwd: options.cwd,
     command: spawn.command,
     args: spawn.args,
-    env: options.env,
+    env,
     withProcessStartup: async (initialize, signal) => await withCodexNativeStartupLock(
       resolveCodexAcpInitTimeoutMs(spawn), initialize, signal,
     ),

@@ -127,10 +127,6 @@ vi.mock('@/components/sessions/attachments/useAttachmentsUploadConfig', () => ({
     useAttachmentsUploadConfig: () => ({ maxFileBytes: 1 }),
 }));
 
-vi.mock('@/components/machines/InstallableDepInstaller', () => ({
-    InstallableDepInstaller: () => null,
-}));
-
 vi.mock('@/components/profiles/ProfilesList', () => ({
     ProfilesList: () => null,
 }));
@@ -148,7 +144,7 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 }));
 
 vi.mock('@/sync/sync', () => ({
-    sync: { sendMessage: vi.fn() },
+    sync: { },
 }));
 
 describe('NewSessionWizard keyboard scaffold integration', () => {
@@ -291,7 +287,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
             openProfileEdit: () => {},
             handleDuplicateProfile: () => {},
             handleDeleteProfile: () => {},
-            suppressNextSecretAutoPromptKeyRef: { current: null },
             openSecretRequirementModal: () => {},
             profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
             getSecretOverrideReady: () => false,
@@ -300,7 +295,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
         },
         agent: {
             cliAvailability: buildCliAvailability(),
-            tmuxRequested: false,
             enabledAgentIds: ['codex'],
             isAgentSelectable: () => true,
             agentType: 'codex',
@@ -328,7 +322,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
             setFavoriteMachines: () => {},
             selectedPath: '/Users/alice/repo',
             recentPaths: [],
-            usePathPickerSearch: false,
             favoriteDirectories: [],
             setFavoriteDirectories: () => {},
         },
@@ -349,8 +342,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
 function buildCliAvailability(): CLIAvailability {
     return {
         available: buildAgentRecord<boolean | null>(true),
-        login: buildAgentRecord<boolean | null>(null),
-        authStatus: buildAgentRecord(null),
         resolvedPath: buildAgentRecord<string | null>(null),
         resolutionSource: buildAgentRecord<CLIAvailability['resolutionSource'][AgentId]>(null),
         tmux: null,

@@ -46,6 +46,7 @@ import {
   ConnectedServiceBridgeRefreshFailureResponseSchema,
   buildConnectedServiceBridgeRefreshFailureResponse,
 } from './connectedServices/refresh/bridgeRefreshFailureContract';
+import type { RelayConnection } from './relayConnection';
 import { TrackedSession } from './types';
 import {
   StopSessionResultSchema,
@@ -53,7 +54,6 @@ import {
 } from './sessions/stopSessionContract';
 import {
   SPAWN_SESSION_ERROR_CODES,
-  type SpawnSessionErrorDetail,
   SpawnSessionOptions,
   SpawnSessionResult,
 } from '@/rpc/handlers/registerSessionHandlers';
@@ -135,12 +135,6 @@ import { buildRuntimeAuthRecoveryAttemptTransitionLocalId } from './connectedSer
 
 const DEFAULT_DAEMON_CONTROL_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
 const DAEMON_CONTROL_BODY_LIMIT_BYTES_ENV_KEY = 'PIGGERCODE_DAEMON_CONTROL_BODY_LIMIT_BYTES';
-const DAEMON_DIST_CLOSURE_FINGERPRINT_PATTERN = /^[a-f0-9]{16}$/;
-const DaemonDistClosureFingerprintSchema = z.string().regex(DAEMON_DIST_CLOSURE_FINGERPRINT_PATTERN);
-
-type DaemonSelfRestartRequest = Readonly<{
-  successorDistClosureFingerprint?: string;
-}>;
 const DAEMON_CONTROL_ERROR_MESSAGE_MAX_LENGTH = 500;
 
 const brokerBridgeAuthzDeniedSchema = z.object({
@@ -348,6 +342,7 @@ export function createDaemonControlApp({
   getChildren,
   machineId,
   runtimeId = '',
+  readRelayConnection,
   stopSession,
   prepareStopSession,
   spawnSession,
@@ -384,6 +379,7 @@ export function createDaemonControlApp({
   getChildren: () => TrackedSession[];
   machineId: string;
   runtimeId?: string;
+  readRelayConnection?: () => RelayConnection;
   stopSession: (sessionId: string) => Promise<StopSessionResult>;
   prepareStopSession?: (child: TrackedSession) => Promise<void> | void;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
@@ -483,7 +479,7 @@ export function createDaemonControlApp({
     forceRefresh: boolean;
     failingAccessTokenFingerprint?: string | null;
   }>) => Promise<ClaudeSubscriptionAuthTokensRefreshResponse>;
-  requestSelfRestart?: (request?: DaemonSelfRestartRequest) => Promise<unknown>;
+  requestSelfRestart?: () => Promise<unknown>;
 }): FastifyInstance {
   void machineId;
   const normalizedRuntimeId = runtimeId.trim();
@@ -627,20 +623,18 @@ export function createDaemonControlApp({
         200: z.object({
           status: z.literal('ok'),
           runtimeId: z.string().min(1).optional(),
-          distClosureFingerprint: DaemonDistClosureFingerprintSchema.optional(),
+          relay: z.object({ connected: z.boolean(), problem: z.string().optional() }).optional(),
         }),
         401: authSchema401,
       }
     },
     preHandler: requireAuth,
   }, async () => {
-    const distClosureFingerprint = String(
-      process.env.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT ?? '',
-    ).trim();
+    const relay = readRelayConnection?.();
     return {
       status: 'ok' as const,
       ...(normalizedRuntimeId ? { runtimeId: normalizedRuntimeId } : {}),
-      ...(DAEMON_DIST_CLOSURE_FINGERPRINT_PATTERN.test(distClosureFingerprint) ? { distClosureFingerprint } : {}),
+      ...(relay ? { relay: { connected: relay.connected, ...(relay.problem ? { problem: relay.problem } : {}) } } : {}),
     };
   });
 
@@ -1992,7 +1986,6 @@ export function createDaemonControlApp({
         .object({
           stopSessions: z.boolean().optional(),
           restartSessionRunners: z.boolean().optional(),
-          successorDistClosureFingerprint: DaemonDistClosureFingerprintSchema.optional(),
         })
         .strict()
         .nullish(),
@@ -2046,10 +2039,7 @@ export function createDaemonControlApp({
     setTimeout(() => {
       void (async () => {
         try {
-          const successorDistClosureFingerprint = request.body?.successorDistClosureFingerprint;
-          await requestSelfRestart(
-            successorDistClosureFingerprint ? { successorDistClosureFingerprint } : undefined,
-          );
+          await requestSelfRestart();
         } catch (error) {
           logger.debug('[CONTROL SERVER] Daemon self-restart request failed; keeping current daemon alive', error);
         } finally {
@@ -2137,6 +2127,7 @@ export function startDaemonControlServer({
   getChildren,
   machineId,
   runtimeId = '',
+  readRelayConnection,
   stopSession,
   prepareStopSession,
   spawnSession,
@@ -2173,6 +2164,7 @@ export function startDaemonControlServer({
   getChildren: () => TrackedSession[];
   machineId: string;
   runtimeId?: string;
+  readRelayConnection?: () => RelayConnection;
   stopSession: (sessionId: string) => Promise<StopSessionResult>;
   prepareStopSession?: (child: TrackedSession) => Promise<void> | void;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
@@ -2266,13 +2258,14 @@ export function startDaemonControlServer({
     forceRefresh: boolean;
     failingAccessTokenFingerprint?: string | null;
   }>) => Promise<ClaudeSubscriptionAuthTokensRefreshResponse>;
-  requestSelfRestart?: (request?: DaemonSelfRestartRequest) => Promise<unknown>;
+  requestSelfRestart?: () => Promise<unknown>;
 }): Promise<{ port: number; stop: () => Promise<void> }> {
   return new Promise((resolve) => {
     const app = createDaemonControlApp({
       getChildren,
       machineId,
       runtimeId,
+      readRelayConnection,
       stopSession,
       prepareStopSession,
       spawnSession,

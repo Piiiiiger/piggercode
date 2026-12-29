@@ -1,5 +1,7 @@
-import { parseBooleanEnv, parseIntEnv } from "@/config/env";
+import { parseBooleanEnv, parseIntEnv, parseOptionalBooleanEnv } from "@/config/env";
 import { resolveAuthProviderInstancesFromEnv } from "@/app/auth/providers/oidc/oidcProviderConfig";
+import { db, type TransactionClient } from "@/storage/db";
+import { log } from "@/utils/logging/log";
 
 export type AuthOffboardingMode = "per-request-cache";
 
@@ -61,8 +63,34 @@ function hasAnyOffboardingRestrictionsConfigured(env: NodeJS.ProcessEnv): boolea
     return hasAnyGitHubOrgAllowlistConfigured(env) || hasAnyOidcAllowlistsConfigured(env);
 }
 
+/**
+ * Whether a new account may be made without an outside login. `AUTH_ANONYMOUS_SIGNUP_ENABLED` left unset means: until
+ * the relay has its first account. Whoever makes the account asks in the same transaction, or two who come at the same
+ * moment both find a relay without one.
+ */
+export async function isAnonymousSignupOpen(env: NodeJS.ProcessEnv, client: Pick<TransactionClient, "account">): Promise<boolean> {
+    return parseOptionalBooleanEnv(env.AUTH_ANONYMOUS_SIGNUP_ENABLED)
+        ?? (await client.account.findFirst({ select: { id: true } })) === null;
+}
+
+/**
+ * `env` with `AUTH_ANONYMOUS_SIGNUP_ENABLED` spelled out for this moment, for what the relay says about itself. The
+ * answer changes with the first account, so it is asked again each time.
+ */
+export async function withResolvedAnonymousSignup(env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+    if (parseOptionalBooleanEnv(env.AUTH_ANONYMOUS_SIGNUP_ENABLED) !== null) return env;
+    let open = false;
+    try {
+        open = await isAnonymousSignupOpen(env, db);
+    } catch (error) {
+        log({ module: "auth", level: "warn" }, `Sign-up stays closed: could not check whether the relay has an account: ${error}`);
+    }
+    return { ...env, AUTH_ANONYMOUS_SIGNUP_ENABLED: open ? "true" : "false" };
+}
+
 export function resolveAuthPolicyFromEnv(env: NodeJS.ProcessEnv): AuthPolicy {
-    const anonymousSignupEnabled = parseBooleanEnv(env.AUTH_ANONYMOUS_SIGNUP_ENABLED, true);
+    // Unset is for `withResolvedAnonymousSignup` to answer; without its answer nobody new is let in.
+    const anonymousSignupEnabled = parseBooleanEnv(env.AUTH_ANONYMOUS_SIGNUP_ENABLED, false);
     const signupProviders = Object.freeze(parseProvidersList(env.AUTH_SIGNUP_PROVIDERS));
     const requiredLoginProviders = Object.freeze(parseProvidersList(env.AUTH_REQUIRED_LOGIN_PROVIDERS));
 

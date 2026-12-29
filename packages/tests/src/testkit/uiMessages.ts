@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { encryptLegacyBase64 } from './messageCrypto';
 import { fetchJson } from './http';
 
-type EncryptedUiTextMessageParams = {
+export async function postEncryptedUiTextMessage(params: Readonly<{
   baseUrl: string;
   token: string;
   sessionId: string;
@@ -11,31 +11,20 @@ type EncryptedUiTextMessageParams = {
   text: string;
   metaExtras?: Record<string, unknown>;
   timeoutMs?: number;
-};
-
-async function sendEncryptedUiTextMessage(
-  params: EncryptedUiTextMessageParams,
-  endpoint: string,
-  requestedAction?: { v: 1; kind: 'enqueue' },
-): Promise<void> {
+}>): Promise<void> {
+  const endpoint = `${params.baseUrl}/v2/sessions/${params.sessionId}/messages`;
   const localId = randomUUID();
-  const msg = {
+  const ciphertext = encryptLegacyBase64({
     role: 'user',
     content: { type: 'text', text: params.text },
     localId,
     meta: { source: 'ui', sentFrom: 'e2e', ...(params.metaExtras ?? {}) },
-  };
-  const ciphertext = encryptLegacyBase64(msg, params.secret);
+  }, params.secret);
   try {
     const res = await fetchJson<unknown>(endpoint, {
       method: 'POST',
       headers: { Authorization: `Bearer ${params.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ciphertext,
-        localId,
-        messageRole: 'user',
-        ...(requestedAction ? { requestedAction } : {}),
-      }),
+      body: JSON.stringify({ ciphertext, localId, messageRole: 'user' }),
       timeoutMs: params.timeoutMs ?? 20_000,
     });
     if (res.status < 200 || res.status >= 300) {
@@ -48,19 +37,4 @@ async function sendEncryptedUiTextMessage(
     }
     throw error;
   }
-}
-
-export async function postEncryptedUiTextMessage(params: EncryptedUiTextMessageParams): Promise<void> {
-  await sendEncryptedUiTextMessage(
-    params,
-    `${params.baseUrl}/v2/sessions/${params.sessionId}/messages`,
-  );
-}
-
-export async function enqueueEncryptedUiTextMessage(params: EncryptedUiTextMessageParams): Promise<void> {
-  await sendEncryptedUiTextMessage(
-    params,
-    `${params.baseUrl}/v2/sessions/${params.sessionId}/pending`,
-    { v: 1, kind: 'enqueue' },
-  );
 }

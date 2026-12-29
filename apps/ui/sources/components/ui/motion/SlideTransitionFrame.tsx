@@ -1,9 +1,8 @@
 /**
  * Low-level multi-layer renderer for the unified slide transition primitives.
  *
- * Stateless. Caller drives `progress: SharedValue<number>` in -1..1; adapters
- * (`SlideTransitionSwitch`, `StoryDeckSlideTransition`) own that signal and pass it
- * down. Renders up to three layers:
+ * Stateless. Caller drives `progress: SharedValue<number>` in -1..1; the adapter
+ * (`SlideTransitionSwitch`) owns that signal and passes it down. Renders up to three layers:
  *   - `current` (always)
  *   - `previous?` (when supplied)
  *   - `next?` (when supplied)

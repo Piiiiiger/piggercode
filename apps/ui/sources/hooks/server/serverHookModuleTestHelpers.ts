@@ -1,6 +1,5 @@
 import { vi } from 'vitest';
 
-type ServerHookModuleFactory = () => unknown | Promise<unknown>;
 type ServerHookImportOriginal = <T = unknown>() => Promise<T>;
 type ServerHookStorageModuleFactory = (
     importOriginal: ServerHookImportOriginal,

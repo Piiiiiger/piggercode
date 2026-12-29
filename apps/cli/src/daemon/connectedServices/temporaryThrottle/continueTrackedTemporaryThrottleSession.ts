@@ -13,13 +13,6 @@ import {
 import type { TemporaryThrottleResumeSource } from './resolveInactiveTemporaryThrottleResumeSource';
 import type { TemporaryThrottleContinuationIntent } from './TemporaryThrottleRecoveryScheduler';
 
-type ResolveRespawnOptions = (input: Readonly<{
-  sessionId: string;
-  spawnOptions: SpawnSessionOptions;
-  vendorResumeId: string;
-  defaultOptions: SpawnSessionOptions;
-}>) => SpawnSessionOptions | Promise<SpawnSessionOptions>;
-
 export type TemporaryThrottleContinuationResult =
   | Readonly<{ status: 'continued' }>
   | Readonly<{ status: 'superseded'; reason: 'newer_user_input' }>
@@ -37,9 +30,7 @@ export async function continueTrackedTemporaryThrottleSession(input: Readonly<{
   tracked: TemporaryThrottleResumeSource;
   sessionId: string;
   credentials: Credentials;
-  readCredentials: () => Promise<Credentials | null>;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
-  resolveRespawnOptions?: ResolveRespawnOptions;
   sendMessage?: typeof sendSessionMessage;
   attemptId: string;
   continuation: TemporaryThrottleContinuationIntent;
@@ -47,10 +38,7 @@ export async function continueTrackedTemporaryThrottleSession(input: Readonly<{
   const runtimeResult = await resumeTrackedTemporaryThrottleSession({
     tracked: input.tracked,
     sessionId: input.sessionId,
-    credentials: input.credentials,
-    readCredentials: input.readCredentials,
     spawnSession: input.spawnSession,
-    resolveRespawnOptions: input.resolveRespawnOptions,
   });
   if (runtimeResult.status !== 'resumed') {
     return { status: 'runtime_unavailable', runtimeResult };

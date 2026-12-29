@@ -26,11 +26,6 @@ export function readMachineForServerScope(params: MachineServerScopeParams): Mac
             : undefined;
 }
 
-export function readMachineDaemonCliVersionForServerScope(params: MachineServerScopeParams): string | null {
-    const version = readMachineForServerScope(params)?.daemonState?.startedWithCliVersion;
-    return typeof version === 'string' && version.trim().length > 0 ? version.trim() : null;
-}
-
 /**
  * Whether the machine's daemon starts 「终端」 sessions (it publishes `daemonNativeTerminalSessionsSupported`).
  * An older daemon would drop the request's `nativeTerminal`, or the session's, and run a chat instead,

@@ -24,7 +24,6 @@ function createRuntimeActivityContributionHarness() {
       report: vi.fn(async (snapshot: SessionRuntimeActivityContribution) => {
         reports.push(snapshot);
       }),
-      markUnknown: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
     } satisfies SessionRuntimeActivityContributionHandle,
   };
@@ -219,7 +218,6 @@ describe('ExecutionRunManager start request idempotency', () => {
           reportCount += 1;
           if (reportCount > 1) await new Promise<void>(() => {});
         }),
-        markUnknown: vi.fn(async () => {}),
         dispose: vi.fn(async () => {}),
       },
     });
@@ -261,7 +259,6 @@ describe('ExecutionRunManager start request idempotency', () => {
           reportCount += 1;
           if (reportCount > 1) throw new Error('projection unavailable');
         }),
-        markUnknown: vi.fn(async () => {}),
         dispose: vi.fn(async () => {}),
       },
     });

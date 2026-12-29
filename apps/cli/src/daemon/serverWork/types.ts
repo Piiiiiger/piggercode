@@ -1,5 +1,3 @@
-import type { ManagedConnectionState } from '@piggercode/connection-supervisor';
-
 export type DaemonServerWorkPurpose =
   | 'connectedServiceQuotaPersistence'
   | 'pendingMaterialization'
@@ -108,8 +106,4 @@ export type DaemonServerWorkScheduler = Readonly<{
   }>) => void;
   getSnapshot: () => DaemonServerWorkSnapshot;
   flushAll: (timeoutMs: number) => Promise<Readonly<{ timedOut: boolean }>>;
-}>;
-
-export type DaemonServerWorkSupervisorLike = Readonly<{
-  getState: () => ManagedConnectionState;
 }>;

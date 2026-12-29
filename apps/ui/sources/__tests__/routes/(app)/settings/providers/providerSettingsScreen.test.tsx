@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CliAuthStatusData } from '@/sync/api/capabilities/capabilitiesProtocol';
 import type { ActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { profileDefaults, type Profile } from '@/sync/domains/profiles/profile';
 import type { ProviderSettingsPlugin } from '@/agents/providers/shared/providerSettingsPlugin';
@@ -22,7 +21,6 @@ import { installSessionSettingsEntryModuleMocks } from '../sessionSettingsEntryT
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let mockProviderId: string | null = 'codex';
-let shouldThrowOnAppPaneScope = false;
 const routerPushSpy = vi.fn();
 const modalShowSpy = vi.fn();
 const mockProviderSettingsPlugin = vi.hoisted(
@@ -38,33 +36,12 @@ const applySettingsMock = vi.fn();
 const tauriDesktopState = vi.hoisted(() => ({ value: true }));
 const cliDetectionState = {
     available: { codex: false } as Record<string, boolean | null>,
-    login: { codex: null } as Record<string, boolean | null>,
-    authStatus: { codex: null } as Record<string, CliAuthStatusData | null>,
     resolvedPath: { codex: null } as Record<string, string | null>,
     resolutionSource: { codex: null } as Record<string, 'override' | 'system' | 'managed' | null>,
     tmux: null,
     isDetecting: false,
     timestamp: 1,
     refresh: vi.fn(),
-};
-const paneApi = {
-    scopeId: 'settings:provider:codex',
-    scopeState: null as any,
-    openRight: vi.fn(),
-    closeRight: vi.fn(),
-    setRightTab: vi.fn(),
-    setRightTabState: vi.fn(),
-    openBottom: vi.fn(),
-    closeBottom: vi.fn(),
-    setBottomTab: vi.fn(),
-    setBottomTabState: vi.fn(),
-    openDetailsTab: vi.fn(),
-    setDetailsTabState: vi.fn(),
-    pinDetailsTab: vi.fn(),
-    unpinDetailsTab: vi.fn(),
-    closeDetails: vi.fn(),
-    closeDetailsTab: vi.fn(),
-    setActiveDetailsTab: vi.fn(),
 };
 const useCLIDetectionMock = vi.fn();
 const useCapabilityInstallabilityMock = vi.fn();
@@ -321,7 +298,7 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
                 displayNameKey: 'Claude',
                 subtitleKey: 'subtitle',
                 availability: { experimental: false },
-                resume: { supportsVendorResume: false, experimental: false },
+                resume: {},
                 sessionModes: { kind: 'none' },
                 model: {
                     supportsSelection: true,
@@ -335,13 +312,11 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
                 },
                 cli: {
                     detectKey: agentId,
-                    installBanner: { installKind: 'installer', installCommand: null, guideUrl: null },
                 },
                 uiConnectedService: { serviceId: null, label: 'cloud', connectRoute: null },
                 connectedServices: {
                     supportedServiceIds: ['anthropic'],
                 },
-                localControl: { supported: false },
                 ui: { agentPickerIconName: 'code-slash' },
             };
         }
@@ -351,7 +326,7 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
             displayNameKey: 'Codex',
             subtitleKey: 'subtitle',
             availability: { experimental: false },
-            resume: { supportsVendorResume: false, experimental: false },
+            resume: {},
             sessionModes: { kind: 'none' },
             model: {
                 supportsSelection: true,
@@ -365,7 +340,6 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
             },
             cli: {
                 detectKey: agentId,
-                installBanner: { installKind: 'installer', installCommand: null, guideUrl: null },
             },
             uiConnectedService: {
                 serviceId: null,
@@ -375,7 +349,6 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
             connectedServices: {
                 supportedServiceIds: ['openai-codex'],
             },
-            localControl: { supported: false },
             ui: { agentPickerIconName: 'code-slash' },
         };
     };
@@ -391,15 +364,6 @@ vi.mock('@/agents/providers/registry/providerSettingsRegistry', () => ({
     getProviderSettingsPlugin: (providerId: string) => mockProviderSettingsPlugin(providerId),
 }));
 
-vi.mock('@/agents/providers/registry/providerLocalAuthRegistry', () => ({
-    getProviderLocalAuthPlugin: () => ({
-        providerId: 'codex',
-        support: 'login_terminal',
-        docsUrl: 'https://example.com/codex',
-        buildAuthLaunches: () => [{ kind: 'primary', initialCommand: 'codex login' }],
-    }),
-}));
-
 vi.mock('@/sync/domains/permissions/permissionModeOptions', () => ({
     getPermissionModeLabelForAgentType: () => 'Ask',
     getPermissionModeOptionsForAgentType: () => [
@@ -412,7 +376,6 @@ vi.mock('@piggercode/agents', async (importOriginal) => {
     const actual: any = await importOriginal();
     return {
         ...actual,
-        getAgentAdvancedModeCapabilities: () => ({ supportsRuntimeModeSwitch: false }),
         getProviderCliRuntimeSpec: () => ({
             id: 'codex',
             binaryName: 'codex',
@@ -432,53 +395,12 @@ vi.mock('@/components/settings/providers/ProviderCliInstallItem', () => passThro
 
 vi.mock('@/components/contextBar/ContextBar', () => passThrough('ContextBar'));
 
-vi.mock('@/components/ui/layout/BadgeGrid', () => passThrough('BadgeGrid'));
-
-vi.mock(
-    '@/components/settings/providers/authentication/ProviderAuthenticationTerminalPane',
-    () => passThrough('ProviderAuthenticationTerminalPane'),
-);
-
-vi.mock('@/components/appShell/panes/AppPaneScopeHost', () => ({
-    AppPaneScopeHost: (props: any) => React.createElement('AppPaneScopeHost', props, props.main),
-}));
-
-vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
-    useAppPaneScope: () => {
-        if (shouldThrowOnAppPaneScope) {
-            throw new Error('useAppPaneScope called unexpectedly');
-        }
-        return paneApi;
-    },
-}));
-
-vi.mock('@/components/settings/providers/authentication/useProviderAuthenticationState', () => ({
-    useProviderAuthenticationState: (params: any) => {
-        const providerId = params.providerId;
-        const authStatus = cliDetectionState.authStatus?.[providerId] ?? null;
-        // A terminal login, as the real hook reports one: shown only in the desktop app.
-        return {
-            canLaunchAuth: true,
-            machineId: null,
-            machineHomeDir: null,
-            authLaunches: [{ kind: 'primary', initialCommand: 'codex login' }],
-            primaryLaunchSurface: params.desktopControls ? 'terminal' : null,
-            deviceCodeLaunchSurface: null,
-            showActions: params.desktopControls,
-            authStatus,
-            canCheckNow: true,
-            loginActionKind: authStatus?.state === 'logged_in' ? 'reauthenticate' : 'login',
-            docsUrl: null,
-        };
-    },
-}));
-
 async function renderProviderSettingsScreen() {
     const Screen = (await import('@/app/(app)/settings/providers/[providerId]')).default;
     return renderScreen(React.createElement(Screen));
 }
 
-function createClaudeUnifiedTerminalSettingsPlugin(): ProviderSettingsPlugin {
+function createClaudeSettingsPlugin(): ProviderSettingsPlugin {
     return {
         providerId: 'claude',
         title: { key: 'settingsProviders.plugins.claude.title' },
@@ -486,29 +408,26 @@ function createClaudeUnifiedTerminalSettingsPlugin(): ProviderSettingsPlugin {
         settings: {},
         uiSections: [
             {
-                id: 'claudeUnifiedTerminal',
-                featureId: 'providers.claude.unifiedTerminal',
-                title: { key: 'settingsProviders.plugins.claude.sections.claudeUnifiedTerminal.title' },
+                id: 'options',
+                title: { key: 'settingsProviders.plugins.claude.sections.options.title' },
                 fields: [
                     {
-                        key: 'claudeUnifiedTerminalEnabled',
+                        key: 'switchedOn',
                         kind: 'boolean',
-                        title: { key: 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalEnabled.title' },
+                        title: { key: 'settingsProviders.enabledTitle' },
                     },
                     {
-                        key: 'claudeUnifiedTerminalHost',
+                        key: 'chosen',
                         kind: 'enum',
-                        title: { key: 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.title' },
+                        title: { key: 'settingsProviders.cliConnection' },
                         enumOptions: [
-                            { id: 'auto', title: { key: 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.auto.title' } },
-                            { id: 'tmux', title: { key: 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.tmux.title' } },
-                            { id: 'zellij', title: { key: 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalHost.options.zellij.title' } },
+                            { id: 'first', title: { key: 'common.save' } },
+                            { id: 'second', title: { key: 'common.cancel' } },
                         ],
                     },
                 ],
             },
         ],
-        buildOutgoingMessageMetaExtras: () => ({}),
     };
 }
 
@@ -519,12 +438,9 @@ describe('ProviderSettingsScreen', () => {
 
     beforeEach(() => {
         mockProviderId = 'codex';
-        shouldThrowOnAppPaneScope = false;
         tauriDesktopState.value = true;
         applySettingsMock.mockReset();
         cliDetectionState.available = { codex: false };
-        cliDetectionState.login = { codex: null };
-        cliDetectionState.authStatus = { codex: null };
         cliDetectionState.resolvedPath = { codex: null };
         cliDetectionState.resolutionSource = { codex: null };
         cliDetectionState.tmux = null;
@@ -536,22 +452,6 @@ describe('ProviderSettingsScreen', () => {
             id: 'profile-1',
             connectedServicesV2: [createCodexConnectedService()],
         };
-        paneApi.scopeState = null;
-        paneApi.openRight.mockReset();
-        paneApi.closeRight.mockReset();
-        paneApi.setRightTab.mockReset();
-        paneApi.setRightTabState.mockReset();
-        paneApi.openBottom.mockReset();
-        paneApi.closeBottom.mockReset();
-        paneApi.setBottomTab.mockReset();
-        paneApi.setBottomTabState.mockReset();
-        paneApi.openDetailsTab.mockReset();
-        paneApi.setDetailsTabState.mockReset();
-        paneApi.pinDetailsTab.mockReset();
-        paneApi.unpinDetailsTab.mockReset();
-        paneApi.closeDetails.mockReset();
-        paneApi.closeDetailsTab.mockReset();
-        paneApi.setActiveDetailsTab.mockReset();
         settingsState.backendEnabledByTargetKey = {};
         settingsState.sessionDefaultPermissionModeByTargetKey = {};
         settingsState.backendCliSourcePreferenceById = {};
@@ -604,16 +504,27 @@ describe('ProviderSettingsScreen', () => {
         expect(installer.props.installability).toMatchObject({ kind: 'installable' });
     });
 
-    it('keeps provider CLI install available on web while hiding desktop-only auth actions', async () => {
+    it('offers the CLI install in the browser too', async () => {
         tauriDesktopState.value = false;
 
         const screen = await renderProviderSettingsScreen();
 
         expect(screen.findAllByType('ProviderCliInstallItem' as any)).toHaveLength(1);
-        expect(screen.findAllByType('ProviderAuthenticationTerminalPane' as any)).toHaveLength(0);
-        expect(screen.findByTestId('settings-provider-auth-status')).toBeTruthy();
-        expect(screen.findByTestId('settings-provider-auth-check-now')).toBeNull();
-        expect(screen.findByTestId('settings-provider-auth-login')).toBeNull();
+    });
+
+    it('leads to the accounts and neither shows nor asks for a login of the machine\'s own CLI', async () => {
+        const screen = await renderProviderSettingsScreen();
+
+        const shownIds = screen.findAllByType('Item' as any).map((node: any) => String(node.props.testID ?? ''));
+        expect(shownIds.filter((testId) => testId.startsWith('settings-provider-auth-'))).toEqual([]);
+        expect(useCLIDetectionMock).toHaveBeenLastCalledWith('m1', {
+            autoDetect: true,
+            agentIds: ['codex'],
+            serverId: 'server1',
+        });
+
+        await screen.pressByTestIdAsync('settings-provider-account');
+        expect(routerPushSpy).toHaveBeenCalledWith('/settings/connected-services');
     });
 
     it('renders a machine-only context bar scoped to the active server machines', async () => {
@@ -684,7 +595,6 @@ describe('ProviderSettingsScreen', () => {
 
         expect(useCLIDetectionMock).toHaveBeenLastCalledWith('m1', expect.objectContaining({
             autoDetect: true,
-            includeLoginStatus: true,
             serverId: 'server1',
         }));
         expect(useCapabilityInstallabilityMock).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -709,7 +619,6 @@ describe('ProviderSettingsScreen', () => {
 
         expect(useCLIDetectionMock).toHaveBeenLastCalledWith('m3', expect.objectContaining({
             autoDetect: true,
-            includeLoginStatus: true,
             serverId: 'server2',
         }));
         expect(useCapabilityInstallabilityMock).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -763,185 +672,25 @@ describe('ProviderSettingsScreen', () => {
         expect(defaultModelItem?.props?.subtitle).toBe('Sonnet 4.6');
     });
 
-    it('hides feature-gated provider setting sections when the feature is disabled', async () => {
+    it('shows the settings of the agent and stores what is changed', async () => {
         mockProviderId = 'claude';
-        mockProviderSettingsPlugin.mockReturnValue(createClaudeUnifiedTerminalSettingsPlugin());
-        featureEnabledById.set('providers.claude.unifiedTerminal', false);
+        mockProviderSettingsPlugin.mockReturnValue(createClaudeSettingsPlugin());
 
         const screen = await renderProviderSettingsScreen();
 
-        expect(screen.findAllByType('Item' as any).some((item: any) => item.props?.title === 'settingsProviders.plugins.claude.fields.claudeUnifiedTerminalEnabled.title')).toBe(false);
-    });
-
-    it('renders and writes Claude unified terminal settings when the feature is enabled', async () => {
-        mockProviderId = 'claude';
-        mockProviderSettingsPlugin.mockReturnValue(createClaudeUnifiedTerminalSettingsPlugin());
-        featureEnabledById.set('providers.claude.unifiedTerminal', true);
-
-        const screen = await renderProviderSettingsScreen();
-
-        expect(screen.findByTestId('settings-provider-field-claudeUnifiedTerminalEnabled')).toBeTruthy();
-        expect(screen.findByTestId('settings-provider-field-claudeUnifiedTerminalHost')).toBeTruthy();
-
-        await screen.pressByTestIdAsync('settings-provider-field-claudeUnifiedTerminalEnabled');
+        await screen.pressByTestIdAsync('settings-provider-field-switchedOn');
         await flushHookEffects();
 
-        expect(applySettingsMock).toHaveBeenCalledWith({
-            claudeUnifiedTerminalEnabled: true,
-        });
+        expect(applySettingsMock).toHaveBeenCalledWith({ switchedOn: true });
 
-        const hostMenu = screen.findAllByType('DropdownMenu' as any)
-            .find((node: any) => Array.isArray(node.props?.items) && node.props.items.some((item: any) => item.id === 'zellij'));
-
-        expect(hostMenu).toBeTruthy();
+        const menu = screen.findAllByType('DropdownMenu' as any)
+            .find((node: any) => Array.isArray(node.props?.items) && node.props.items.some((item: any) => item.id === 'second'));
         await act(async () => {
-            hostMenu?.props.onSelect('zellij');
+            menu?.props.onSelect('second');
         });
         await flushHookEffects();
 
-        expect(applySettingsMock).toHaveBeenCalledWith({
-            claudeUnifiedTerminalHost: 'zellij',
-        });
-    });
-
-    it('renders an authentication section when local CLI auth details are available', async () => {
-        cliDetectionState.available = { codex: true };
-        cliDetectionState.login = { codex: true };
-        cliDetectionState.authStatus = {
-            codex: {
-                state: 'logged_in',
-                accountLabel: 'alice@example.com',
-                method: 'oauth_cli',
-                source: 'command',
-                checkedAt: 123,
-            },
-        };
-        cliDetectionState.timestamp = 123;
-
-        const screen = await renderProviderSettingsScreen();
-        expect(screen.findByTestId('settings-provider-auth-status')).toBeTruthy();
-        expect(screen.findByTestId('settings-provider-auth-account')).toBeTruthy();
-    });
-
-    it('renders a login action when local auth is supported but logged out', async () => {
-        cliDetectionState.available = { codex: true };
-        cliDetectionState.login = { codex: false };
-        cliDetectionState.authStatus = {
-            codex: {
-                state: 'logged_out',
-                reason: 'missing_credentials',
-                checkedAt: 123,
-            },
-        };
-        cliDetectionState.timestamp = 123;
-
-        const screen = await renderProviderSettingsScreen();
-        expect(screen.findByTestId('settings-provider-auth-login')).toBeTruthy();
-    });
-
-    it('uses the shared pane scope host for the provider auth terminal', async () => {
-        cliDetectionState.available = { codex: true };
-        cliDetectionState.login = { codex: false };
-        cliDetectionState.authStatus = {
-            codex: {
-                state: 'logged_out',
-                reason: 'missing_credentials',
-                checkedAt: 123,
-            },
-        };
-        cliDetectionState.timestamp = 123;
-
-        const screen = await renderProviderSettingsScreen();
-        const hostBefore = screen.findByType('AppPaneScopeHost' as any);
-        expect(hostBefore.props.bottomPane).toBeNull();
-        expect(hostBefore.props.scopeId).toBe('settings:provider:codex');
-
-        await screen.pressByTestIdAsync('settings-provider-auth-login');
-        await flushHookEffects();
-
-        expect(paneApi.openBottom).toHaveBeenCalledWith({ tabId: 'provider-auth-terminal' });
-
-        await act(async () => {
-            paneApi.scopeState = {
-                bottom: {
-                    isOpen: true,
-                    activeTabId: 'provider-auth-terminal',
-                },
-            };
-        });
-        const rerenderedScreen = await renderProviderSettingsScreen();
-
-        const hostAfter = rerenderedScreen.findByType('AppPaneScopeHost' as any);
-        expect(hostAfter.props.bottomPane).toBeTruthy();
-        expect(hostAfter.props.bottomPane.props.providerId).toBe('codex');
-    });
-
-    it('refreshes provider auth detection when the auth terminal pane closes', async () => {
-        cliDetectionState.available = { codex: true };
-        cliDetectionState.login = { codex: false };
-        cliDetectionState.authStatus = {
-            codex: {
-                state: 'logged_out',
-                reason: 'missing_credentials',
-                checkedAt: 123,
-            },
-        };
-        cliDetectionState.timestamp = 123;
-        paneApi.scopeState = {
-            bottom: {
-                isOpen: true,
-                activeTabId: 'provider-auth-terminal',
-            },
-        };
-
-        const screen = await renderProviderSettingsScreen();
-        const host = screen.findByType('AppPaneScopeHost' as any);
-        expect(host.props.bottomPane).toBeTruthy();
-
-        await act(async () => {
-            host.props.bottomPane.props.onRequestClose();
-        });
-        await flushHookEffects();
-
-        expect(paneApi.closeBottom).toHaveBeenCalledTimes(1);
-        expect(cliDetectionState.refresh).toHaveBeenCalledWith({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['codex'],
-        });
-    });
-
-    it('closes the auth terminal and refreshes provider auth detection when the auth terminal exits', async () => {
-        cliDetectionState.available = { codex: true };
-        cliDetectionState.login = { codex: false };
-        cliDetectionState.authStatus = {
-            codex: {
-                state: 'logged_out',
-                reason: 'missing_credentials',
-                checkedAt: 123,
-            },
-        };
-        cliDetectionState.timestamp = 123;
-        paneApi.scopeState = {
-            bottom: {
-                isOpen: true,
-                activeTabId: 'provider-auth-terminal',
-            },
-        };
-
-        const screen = await renderProviderSettingsScreen();
-        const host = screen.findByType('AppPaneScopeHost' as any);
-        expect(host.props.bottomPane).toBeTruthy();
-
-        await act(async () => {
-            host.props.bottomPane.props.onTerminalExit();
-        });
-        await flushHookEffects();
-
-        expect(paneApi.closeBottom).toHaveBeenCalledTimes(1);
-        expect(cliDetectionState.refresh).toHaveBeenCalledWith({
-            bypassCache: true,
-            includeLoginStatusForAgentIds: ['codex'],
-        });
+        expect(applySettingsMock).toHaveBeenCalledWith({ chosen: 'second' });
     });
 
     it('renders and updates the backend CLI source preference when a managed install exists', async () => {
@@ -964,53 +713,8 @@ describe('ProviderSettingsScreen', () => {
         });
     });
 
-    it('reflects configured runtime-kind capability overrides in the badges', async () => {
-        mockProviderId = 'codex';
-        (settingsState as any).codexBackendMode = 'mcp';
-        const screen = await renderProviderSettingsScreen();
-        const badgeGrid = screen.findByType('BadgeGrid' as any);
-        const localControlItem = badgeGrid.props.items.find((item: any) => item.id === 'localControl');
-        expect(localControlItem).toMatchObject({
-            status: 'negative',
-            detail: 'settingsProviders.notSupported',
-        });
-
-        delete (settingsState as any).codexBackendMode;
-    });
-
-    it('renders translated number placeholders for provider settings fields', async () => {
-        mockProviderId = 'codex';
-        mockProviderSettingsPlugin.mockReturnValue({
-            providerId: 'codex',
-            title: { key: 'settingsProviders.plugins.codex.title' },
-            icon: { ionName: 'code-slash-outline', color: '#5AC8FA' },
-            settings: {},
-            uiSections: [
-                {
-                    id: 'limits',
-                    title: { key: 'settingsProviders.cliConnection' },
-                    fields: [{
-                        key: 'thinkingBudget',
-                        kind: 'number',
-                        title: { key: 'settingsProviders.targetMachineTitle' },
-                        numberSpec: {
-                            placeholder: { key: 'common.default' },
-                        },
-                    }],
-                },
-            ],
-            buildOutgoingMessageMetaExtras: () => ({}),
-        });
-
-        const screen = await renderProviderSettingsScreen();
-        const textInputs = screen.findAllByType('TextInput' as any);
-        expect(textInputs).toHaveLength(1);
-        expect(textInputs[0]?.props.placeholder).toBe('common.default');
-    });
-
-    it('renders the not found screen without requiring pane context', async () => {
+    it('says so when there is no such provider', async () => {
         mockProviderId = 'unknown';
-        shouldThrowOnAppPaneScope = true;
         const screen = await renderProviderSettingsScreen();
         const groups = screen.findAllByType('ItemGroup' as any);
         expect(groups.length).toBeGreaterThan(0);

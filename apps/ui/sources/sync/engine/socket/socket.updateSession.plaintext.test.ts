@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiUpdateContainer } from '@/sync/api/types/apiTypes';
@@ -63,7 +64,6 @@ function buildBaseParams(overrides: Partial<HandleUpdateContainerBaseParams> = {
         markSessionMaterializedMaxSeq: vi.fn(),
         onMessageGapDetected: vi.fn(),
         assumeUsers: vi.fn(async () => {}),
-        applyTodoSocketUpdates: vi.fn(async () => {}),
         invalidateMachines: vi.fn(),
         invalidateSessions: vi.fn(),
         invalidateArtifacts: vi.fn(),
@@ -71,7 +71,6 @@ function buildBaseParams(overrides: Partial<HandleUpdateContainerBaseParams> = {
         invalidateFriendRequests: vi.fn(),
         invalidateFeed: vi.fn(),
         invalidateAutomations: vi.fn(),
-        invalidateTodos: vi.fn(),
         onTaskLifecycleEvent: vi.fn(),
         log: { log: vi.fn() },
         ...overrides,
@@ -1900,101 +1899,6 @@ describe('socket update handling: plaintext update-session', () => {
             pendingVersion: 5,
         }));
         expect(params.invalidateSessions).not.toHaveBeenCalled();
-    });
-
-    it('prunes cached server-owned pending rows when pending-changed sends zero queued rows', async () => {
-        const sessionId = 's_hydrated_pending_detail_clear';
-        storage.getState().applySessions([{ ...buildSession(sessionId), pendingCount: 1, pendingVersion: 1 }]);
-        storage.getState().applyPendingMessages(sessionId, [
-            {
-                id: 'server-pending-1',
-                localId: 'server-pending-1',
-                createdAt: 1,
-                updatedAt: 1,
-                source: 'server_pending',
-                text: 'sent to provider',
-                rawRecord: {},
-            },
-            {
-                id: 'local-outbound-1',
-                localId: 'local-outbound-1',
-                createdAt: 2,
-                updatedAt: 2,
-                source: 'local_outbound',
-                deliveryStatus: 'queued',
-                text: 'saving locally',
-                rawRecord: {},
-            },
-            {
-                id: 'local-accepted-1',
-                localId: 'local-accepted-1',
-                createdAt: 3,
-                updatedAt: 3,
-                source: 'local_outbound',
-                deliveryStatus: 'accepted',
-                pendingDeliveryStatus: 'server_delivering',
-                text: 'already handed to the server',
-                rawRecord: {},
-            },
-            {
-                id: 'local-external-1',
-                localId: 'local-external-1',
-                createdAt: 4,
-                updatedAt: 4,
-                source: 'local_outbound',
-                deliveryStatus: 'accepted',
-                pendingDeliveryStatus: 'external_handoff',
-                text: 'external custody remains visible',
-                rawRecord: {},
-            },
-            {
-                id: 'local-blocked-1',
-                localId: 'local-blocked-1',
-                createdAt: 5,
-                updatedAt: 5,
-                source: 'local_outbound',
-                deliveryStatus: 'accepted',
-                pendingDeliveryStatus: 'blocked',
-                text: 'blocked custody remains visible',
-                rawRecord: {},
-            },
-            {
-                id: 'local-cancel-1',
-                localId: 'local-cancel-1',
-                createdAt: 6,
-                updatedAt: 6,
-                source: 'local_outbound',
-                deliveryStatus: 'accepted',
-                pendingDeliveryStatus: 'server_delivering',
-                pendingOutboxOperation: 'cancel',
-                text: 'cancel custody remains visible',
-                rawRecord: {},
-            },
-        ]);
-        const params = buildBaseParams();
-
-        await handleUpdateContainer({
-            ...params,
-            updateData: {
-                id: 'u_hydrated_pending_detail_clear',
-                seq: 13,
-                createdAt: 1237,
-                body: {
-                    t: 'pending-changed',
-                    sid: sessionId,
-                    pendingCount: 0,
-                    pendingBlockedCount: 0,
-                    pendingVersion: 5,
-                },
-            } as ApiUpdateContainer,
-        });
-
-        expect(storage.getState().sessionPending[sessionId]?.messages.map((message) => message.id)).toEqual([
-            'local-outbound-1',
-            'local-external-1',
-            'local-blocked-1',
-            'local-cancel-1',
-        ]);
     });
 
     it('uses targeted session hydration for unpatchable cache-only update-session payloads when available', async () => {

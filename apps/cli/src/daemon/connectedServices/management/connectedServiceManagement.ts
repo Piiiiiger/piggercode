@@ -135,9 +135,9 @@ export function resetProcessConnectedServiceManagementForTests(): void {
 
 const DENIAL_MESSAGES: Readonly<Record<ConnectedServiceManagementDenialReason, string>> = {
   settings_unconfirmed: 'This computer has not read the account settings from the relay yet. Check its connection, or try again in a moment.',
-  no_managing_machine: 'Choose the machine that manages subscription accounts in Settings > Connected services first.',
+  no_managing_machine: 'Choose the machine that manages subscription accounts in Settings > Accounts & usage first.',
   not_managing_machine: 'Subscription accounts are managed by another machine; start this session there.',
-  pools_paused: 'Account pools are paused in Settings > Connected services.',
+  pools_paused: 'Account pools are paused in Settings > Accounts & usage.',
   requires_daemon: 'Subscription accounts are only used through the PiggerCode daemon; start this session from the app or with the daemon running.',
   outdated_machines: 'Another machine of this account runs an older PiggerCode CLI that would also use subscription accounts; update it or remove it first.',
   relay_without_revisions: 'This relay cannot protect subscription accounts from conflicting writes; update the relay first.',

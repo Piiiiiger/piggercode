@@ -30,10 +30,6 @@ describe('useNewSessionAgentInputExtraActionChips', () => {
                 showServerPickerChip: true,
                 targetServerId: 'server-a',
                 targetServerName: 'Server A',
-                selectedMachineIsWindows: false,
-                windowsRemoteSessionLaunchMode: null,
-                windowsTerminalAvailable: false,
-                onWindowsRemoteSessionLaunchModeChange: vi.fn(),
             });
             return null;
         }

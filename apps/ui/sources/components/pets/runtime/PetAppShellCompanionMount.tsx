@@ -8,8 +8,6 @@ import { useUnistyles } from 'react-native-unistyles';
 
 import {
     closeAppShellPetCompanion,
-    openDesktopPetOverlayTrayItem,
-    sendDesktopPetOverlayQuickReply,
 } from '@/components/pets/desktop/actions/desktopPetOverlayActions';
 import { DesktopPetOverlayContextActions } from '@/components/pets/desktop/actions/DesktopPetOverlayContextActions';
 import {
@@ -40,11 +38,12 @@ import { ContextMenu, type ContextMenuItem } from '@/components/ui/forms/dropdow
 import { Icon } from '@/components/ui/icons/Icon';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
 import { useRuntimeActive } from '@/hooks/runtime/useRuntimeActive';
+import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 import { useLocalSetting } from '@/sync/domains/state/storage';
-import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
 import { useApplyLocalSettings } from '@/sync/store/settingsWriters';
 import { t } from '@/text';
 import { isTauriDesktop } from '@/utils/platform/tauri';
+import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const APP_SHELL_PET_MARGIN = 24;
 const APP_SHELL_DEFAULT_METRICS = resolvePetCompanionOverlayMetrics(1);
@@ -174,7 +173,7 @@ function PetAppShellCompanionRuntime(props: Readonly<{
     const [mascotContextMenuOpen, setMascotContextMenuOpen] = React.useState(false);
     const trayItemCount = activity.trayItems.length;
     const applyLocalSettings = useApplyLocalSettings();
-    const actionExecutor = React.useMemo(() => createDefaultActionExecutor(), []);
+    const navigateToSession = useNavigateToSession();
     React.useEffect(() => {
         setTrayOpen((current) => {
             if (trayItemCount === 0) return false;
@@ -182,16 +181,9 @@ function PetAppShellCompanionRuntime(props: Readonly<{
         });
     }, [trayItemCount]);
     const hasTrayItems = activity.trayItems.length > 0;
-    const handleOpenTrayItem = React.useCallback(async (item: PetCompanionTrayItem) => {
-        await openDesktopPetOverlayTrayItem({
-            item,
-            executor: actionExecutor,
-            showMainWindow: async () => undefined,
-        });
-    }, [actionExecutor]);
-    const handleQuickReply = React.useCallback(async (item: PetCompanionTrayItem, message: string) => {
-        await sendDesktopPetOverlayQuickReply({ item, message, executor: actionExecutor });
-    }, [actionExecutor]);
+    const handleOpenTrayItem = React.useCallback((item: PetCompanionTrayItem) => {
+        fireAndForget(navigateToSession(item.sessionId), { tag: 'PetAppShellCompanionMount.openTrayItem' });
+    }, [navigateToSession]);
     const handleTuck = React.useCallback(() => {
         closeAppShellPetCompanion({ applyLocalSettings });
     }, [applyLocalSettings]);
@@ -277,7 +269,6 @@ function PetAppShellCompanionRuntime(props: Readonly<{
                     open={trayOpen}
                     onOpenItem={handleOpenTrayItem}
                     onDismissItem={dismissTrayItem}
-                    onQuickReply={handleQuickReply}
                     style={[
                         styles.tray,
                         { bottom: geometry.windowHeight + 18 },

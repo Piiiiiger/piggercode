@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { TabBadge } from './TabBadge';
 import { resolveGitTabBadge, type GitTabBadge, type TabBarGitBadgeMode } from './tabBadgeModel';
 import type { ScmStatus } from '@/sync/domains/state/storageTypes';

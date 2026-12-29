@@ -12,11 +12,6 @@ export type ProviderCliInstallResult = Readonly<{
     failureReason: 'not-supported' | 'error' | 'invoke-error' | null;
 }>;
 
-export type ProviderCliInstallQueueSummary = Readonly<{
-    installedProviderIds: AgentId[];
-    failedProviderIds: AgentId[];
-}>;
-
 export type ProviderCliInstallQueueState = Readonly<{
     isRunning: boolean;
     hasStarted: boolean;
@@ -77,31 +72,15 @@ export function useProviderCliInstallQueue(params: Readonly<{
         return override ?? { status: 'idle', logPath: null, failureReason: null };
     }, [params.installedByProviderId, statusByProviderId]);
 
-    const start = React.useCallback(async (providerIds: readonly AgentId[] = params.providerIds): Promise<ProviderCliInstallQueueSummary> => {
-        if (runningRef.current) {
-            return {
-                installedProviderIds: providerIds.filter((id) => resolveStatus(id).status === 'installed'),
-                failedProviderIds: providerIds.filter((id) => resolveStatus(id).status === 'failed'),
-            };
-        }
+    const start = React.useCallback(async (providerIds: readonly AgentId[] = params.providerIds): Promise<void> => {
+        if (runningRef.current) return;
 
         setHasStarted(true);
         abortRef.current.aborted = false;
         runningRef.current = true;
         setIsRunning(true);
 
-        const installedProviderIds: AgentId[] = [];
-        const failedProviderIds: AgentId[] = [];
-
-        const installTargets: AgentId[] = [];
-        for (const providerId of providerIds) {
-            if (resolveStatus(providerId).status === 'installed') {
-                installedProviderIds.push(providerId);
-                continue;
-            }
-            installTargets.push(providerId);
-        }
-
+        const installTargets = providerIds.filter((providerId) => resolveStatus(providerId).status !== 'installed');
         for (const providerId of installTargets) {
             setStatus(providerId, { status: 'queued', logPath: null, failureReason: null });
         }
@@ -111,7 +90,6 @@ export function useProviderCliInstallQueue(params: Readonly<{
             const detectKey = params.providerDetectKeys[providerId];
             if (!params.machineId || !detectKey) {
                 setStatus(providerId, { status: 'failed', logPath: null, failureReason: 'error' });
-                failedProviderIds.push(providerId);
                 continue;
             }
 
@@ -142,29 +120,24 @@ export function useProviderCliInstallQueue(params: Readonly<{
 
             if (!result.ok) {
                 setStatus(providerId, { status: 'failed', logPath: null, failureReason: result.reason });
-                failedProviderIds.push(providerId);
                 continue;
             }
 
             if (!result.response.ok) {
                 setStatus(providerId, { status: 'failed', logPath: result.response.logPath ?? null, failureReason: 'invoke-error' });
-                failedProviderIds.push(providerId);
                 continue;
             }
 
             setStatus(providerId, { status: 'installed', logPath: null, failureReason: null });
-            installedProviderIds.push(providerId);
         }
 
         if (mountedRef.current) {
             setIsRunning(false);
         }
         runningRef.current = false;
-
-        return { installedProviderIds, failedProviderIds };
     }, [params.machineId, params.providerDetectKeys, params.providerIds, params.serverId, resolveStatus, setStatus]);
 
-    const retry = React.useCallback(async (providerId: AgentId): Promise<ProviderCliInstallQueueSummary> => {
+    const retry = React.useCallback(async (providerId: AgentId): Promise<void> => {
         setStatus(providerId, { status: 'queued', logPath: null, failureReason: null });
         return start([providerId]);
     }, [setStatus, start]);

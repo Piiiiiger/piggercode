@@ -224,29 +224,6 @@ export function appendSegment(
     return joined;
 }
 
-/**
- * Last non-empty segment of `path`. Used to title a project from its path.
- *
- * Derives the separator set purely from string shape — no `targetPlatform`
- * parameter (the caller typically does not know the source machine when
- * inferring a project title from a previously-saved absolute path).
- */
-export function inferProjectTitleFromPath(path: string): string {
-    if (path.length === 0) return '';
-    // Use both separator chars if the string contains any backslash; else unix only.
-    const separators = path.includes('\\') ? ['\\', '/'] : ['/'];
-    const segments = path.split(new RegExp(`[${separators.map(escapeForRegex).join('')}]+`));
-    for (let i = segments.length - 1; i >= 0; i -= 1) {
-        const seg = segments[i]!;
-        if (seg.length === 0) continue;
-        // Skip drive letter / UNC server segments at the head of the path
-        // when they are the only thing left.
-        if (i === 0 && /^[a-zA-Z]:$/.test(seg)) return '';
-        return seg;
-    }
-    return '';
-}
-
 /** Preferred separator: `'\\'` for Windows-shaped input/target, `'/'` otherwise. */
 export function preferredSeparatorFor(
     input: string,
@@ -309,8 +286,4 @@ function canonicaliseSeparators(
         }
     }
     return out;
-}
-
-function escapeForRegex(ch: string): string {
-    return ch.replace(/[\\\]\-]/g, '\\$&');
 }

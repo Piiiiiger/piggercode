@@ -1,86 +1,32 @@
-import type { WorkspaceAnchorResolutionV1 } from '@piggercode/protocol';
-
 import type { ReviewCommentAnchor, ReviewCommentDraft, ReviewCommentSnapshot } from './reviewCommentTypes';
-import {
-    formatReviewCommentDraftAnchorLabel,
-    getReviewCommentDraftAnchorPrimaryLine,
-} from './anchors/reviewCommentDraftAnchor';
 
-export function isReviewCommentDraftIncludedInPrompt(draft: ReviewCommentDraft): boolean {
-    return draft.includeInPrompt !== false;
+function firstLine(anchor: ReviewCommentAnchor): number | null {
+    if (anchor.kind === 'line') return anchor.line;
+    if (anchor.kind === 'diffLine') return anchor.side === 'after' ? anchor.newLine : anchor.oldLine;
+    return anchor.startLine;
 }
 
-export function filterReviewCommentDraftsIncludedInPrompt(drafts: readonly ReviewCommentDraft[]): ReviewCommentDraft[] {
-    return drafts.filter(isReviewCommentDraftIncludedInPrompt);
+function formatAnchor(anchor: ReviewCommentAnchor): string {
+    const side = anchor.kind !== 'fileLine' && anchor.side ? `${anchor.side} ` : '';
+    const end = anchor.kind === 'range' ? `-L${anchor.endLine}` : '';
+    return `${side}L${firstLine(anchor) ?? '?'}${end}`;
 }
 
-function formatAnchor(draft: ReviewCommentDraft): string {
-    return formatReviewCommentDraftAnchorLabel(draft.anchor);
+function formatSnapshot(snapshot: ReviewCommentSnapshot): string[] {
+    const lines = [...snapshot.beforeContext, ...snapshot.selectedLines, ...snapshot.afterContext];
+    return lines.length > 0 ? ['   - snippet:', ...lines.map((line) => `     ${line}`)] : [];
 }
 
-function formatResolvedAnchor(anchor: WorkspaceAnchorResolutionV1['resolvedAnchor']): string | null {
-    if (!anchor) return null;
-    return formatReviewCommentDraftAnchorLabel(anchor as ReviewCommentAnchor);
-}
-
-function formatSnapshot(snapshot: ReviewCommentSnapshot): string {
-    const snapshotLines = [
-        ...snapshot.beforeContext,
-        ...snapshot.selectedLines,
-        ...snapshot.afterContext,
-    ];
-    return snapshotLines.length > 0
-        ? `   - snippet:\n${snapshotLines.map((l) => `     ${l}`).join('\n')}\n`
-        : '';
-}
-
-function formatResolution(resolution: WorkspaceAnchorResolutionV1 | undefined): string {
-    if (!resolution) return '';
-    const resolvedAnchor = formatResolvedAnchor(resolution.resolvedAnchor);
-    const statusLine = resolvedAnchor
-        ? `   - resolved: ${resolution.status} ${resolvedAnchor}`
-        : `   - resolved: ${resolution.status}`;
-    const details = [
-        statusLine,
-        `   - confidence: ${resolution.confidence}`,
-        resolution.reason ? `   - reason: ${resolution.reason}` : '',
-        resolution.preview ? formatSnapshot(resolution.preview).trimEnd() : '',
-    ].filter(Boolean);
-    return details.length > 0 ? details.join('\n') : '';
-}
-
-export function buildReviewCommentsPromptText(params: {
-    sessionId: string;
-    drafts: readonly ReviewCommentDraft[];
-    additionalMessage: string;
-}): string {
-    const drafts = filterReviewCommentDraftsIncludedInPrompt(params.drafts).sort((a, b) => {
-        if (a.filePath !== b.filePath) return a.filePath.localeCompare(b.filePath);
-        const aLine = getReviewCommentDraftAnchorPrimaryLine(a.anchor) ?? 0;
-        const bLine = getReviewCommentDraftAnchorPrimaryLine(b.anchor) ?? 0;
-        if (aLine !== bLine) return aLine - bLine;
-        return a.createdAt - b.createdAt;
-    });
-
-    const header = 'Review comments:\n';
-    const blocks = drafts.map((draft, index) => {
-        const snapshot = formatSnapshot(draft.snapshot);
-        return [
-            `${index + 1}) ${draft.filePath} (${formatAnchor(draft)})`,
-            formatResolution(draft.anchorResolution),
-            snapshot.trimEnd(),
-            `   - comment: ${draft.body}`,
-        ].filter(Boolean).join('\n');
-    });
-
-    const message = params.additionalMessage.trim();
-    const messageBlock = message.length > 0 ? `\n\nAdditional message:\n${message}` : '';
-
-    return `${header}\n${blocks.join('\n\n')}${messageBlock}`.trimEnd() + '\n';
-}
-
-export function buildReviewCommentsDisplayText(params: { drafts: readonly ReviewCommentDraft[] }): string {
-    const count = params.drafts.length;
-    if (count === 0) return 'Review comments';
-    return `Review comments (${count})`;
+/** The comments as one text for the agent. It ends without a line break, which could send it. */
+export function buildReviewCommentsText(comments: readonly ReviewCommentDraft[]): string {
+    const ordered = [...comments].sort((a, b) =>
+        a.filePath.localeCompare(b.filePath)
+        || (firstLine(a.anchor) ?? 0) - (firstLine(b.anchor) ?? 0)
+        || a.createdAt - b.createdAt);
+    const blocks = ordered.map((comment, index) => [
+        `${index + 1}) ${comment.filePath} (${formatAnchor(comment.anchor)})`,
+        ...formatSnapshot(comment.snapshot),
+        `   - comment: ${comment.body.split('\n').join('\n     ')}`,
+    ].join('\n'));
+    return ['Review comments:', ...blocks].join('\n\n');
 }

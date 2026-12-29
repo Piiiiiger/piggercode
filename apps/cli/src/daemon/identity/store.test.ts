@@ -267,44 +267,6 @@ describe('installation identity store', () => {
     }
   });
 
-  it('sync creation reads the published winner when another process wins final publish', async () => {
-    const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-installation-identity-sync-publish-'));
-    process.env.PIGGERCODE_HOME_DIR = homeDir;
-
-    try {
-      vi.resetModules();
-      const { configuration } = await import('@/configuration');
-      const identityPath = configuration.installationIdentityFile;
-      const winner = createTestIdentity({
-        installationId: 'sync-published-winner',
-        createdAt: 789,
-      });
-
-      vi.doMock('node:fs', async () => {
-        const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
-        return {
-          ...actual,
-          linkSync: (
-            existingPath: Parameters<typeof actual.linkSync>[0],
-            newPath: Parameters<typeof actual.linkSync>[1],
-          ) => {
-            if (String(newPath) === identityPath && !actual.existsSync(newPath)) {
-              actual.writeFileSync(newPath, serializeIdentity(winner), { encoding: 'utf8', mode: 0o600 });
-            }
-            return actual.linkSync(existingPath, newPath);
-          },
-        };
-      });
-
-      const { readOrCreateInstallationIdentitySync } = await import('./store');
-
-      expect(readOrCreateInstallationIdentitySync(identityPath)).toEqual(winner);
-      expect(JSON.parse(readFileSync(identityPath, 'utf8'))).toEqual(winner);
-    } finally {
-      rmSync(homeDir, { recursive: true, force: true });
-    }
-  });
-
   it('survives credential and machine-id clearing', async () => {
     const homeDir = mkdtempSync(join(tmpdir(), 'happier-cli-installation-identity-clear-'));
     process.env.PIGGERCODE_HOME_DIR = homeDir;

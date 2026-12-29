@@ -1,35 +1,8 @@
 import { normalizePublicReleaseRingId, type PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
-import { expandHomeDirPath } from '../path/expandHomeDirPath.js';
 
 type RelayRuntimeMode = 'user' | 'system';
 
 type RelayRuntimePlatform = NodeJS.Platform;
-
-type RelayRuntimeBackend =
-  | 'systemd-user'
-  | 'systemd-system'
-  | 'launchd-user'
-  | 'launchd-system'
-  | 'schtasks-user'
-  | 'schtasks-system';
-
-type RelayRuntimeServiceRaw =
-  | Readonly<{
-      unitFileState?: string | null;
-      activeState?: string | null;
-      subState?: string | null;
-    }>
-  | Readonly<{
-      exists?: boolean | null;
-      enabled?: boolean | null;
-      active?: boolean | null;
-      stateLabel?: string | null;
-    }>
-  | Readonly<{
-      loaded?: boolean | null;
-      pid?: number | null;
-      lastExitStatus?: number | null;
-    }>;
 
 export type RelayRuntimeDefaults = Readonly<{
   channel: PublicReleaseRingId;
@@ -45,33 +18,7 @@ export type RelayRuntimeDefaults = Readonly<{
   healthPath: string;
 }>;
 
-export type RelayRuntimeConfiguredPaths = Readonly<{
-  installRoot: string;
-  binDir: string;
-  configDir: string;
-  dataDir: string;
-  logDir: string;
-}>;
-
-export type RelayRuntimeNormalizedStatus = Readonly<{
-  installed: boolean;
-  version: string | null;
-  service: Readonly<{
-    backend: RelayRuntimeBackend;
-    installed: boolean;
-    enabled: boolean;
-    active: boolean;
-    stateLabel: string;
-  }>;
-  health: Readonly<{
-    reachable: boolean;
-    portOpen: boolean;
-    pingOk: boolean;
-    url: string;
-  }>;
-}>;
-
-export type RelayRuntimeHealthResult = Readonly<{
+type RelayRuntimeHealthResult = Readonly<{
   reachable: boolean;
   portOpen: boolean;
   pingOk: boolean;
@@ -102,30 +49,6 @@ function normalizeChannel(raw: unknown): PublicReleaseRingId {
     : 'stable';
 }
 
-function readExpandedOverride(env: NodeJS.ProcessEnv, key: string): string {
-  const raw = typeof env[key] === 'string' ? env[key].trim() : '';
-  return expandHomeDirPath(raw, env);
-}
-
-export function resolveConfiguredRelayRuntimePaths(params: Readonly<{
-  defaults: RelayRuntimeConfiguredPaths;
-  env?: NodeJS.ProcessEnv;
-}>): RelayRuntimeConfiguredPaths {
-  const env = params.env ?? process.env;
-
-  return {
-    installRoot: readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_INSTALL_ROOT') || params.defaults.installRoot,
-    binDir: readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_BIN_DIR') || params.defaults.binDir,
-    configDir: readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_CONFIG_DIR') || params.defaults.configDir,
-    dataDir: readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_DATA_DIR') || params.defaults.dataDir,
-    logDir: readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_LOG_DIR') || params.defaults.logDir,
-  };
-}
-
-export function resolveConfiguredRelayRuntimeBinaryOverride(env: NodeJS.ProcessEnv = process.env): string {
-  return readExpandedOverride(env, 'PIGGERCODE_SELF_HOST_SERVER_BINARY');
-}
-
 function buildRelayRuntimeUrl(params: Readonly<{
   host: string;
   port: number;
@@ -133,53 +56,6 @@ function buildRelayRuntimeUrl(params: Readonly<{
 }>): string {
   const path = String(params.path ?? '').trim() || '/v1/version';
   return `http://${params.host}:${params.port}${path.startsWith('/') ? path : `/${path}`}`;
-}
-
-function normalizeSystemdStatus(raw: RelayRuntimeServiceRaw): RelayRuntimeNormalizedStatus['service'] {
-  const unitFileState = String((raw as { unitFileState?: unknown }).unitFileState ?? '').trim().toLowerCase();
-  const activeState = String((raw as { activeState?: unknown }).activeState ?? '').trim().toLowerCase();
-  const subState = String((raw as { subState?: unknown }).subState ?? '').trim().toLowerCase();
-  const installed = unitFileState.length > 0 || activeState.length > 0 || subState.length > 0;
-  const enabled = unitFileState === 'enabled';
-  const active = activeState === 'active';
-  return {
-    backend: 'systemd-user',
-    installed,
-    enabled,
-    active,
-    stateLabel: subState || activeState || (installed ? 'configured' : 'not_installed'),
-  };
-}
-
-function normalizeLaunchdStatus(raw: RelayRuntimeServiceRaw): RelayRuntimeNormalizedStatus['service'] {
-  const loaded = (raw as { loaded?: unknown }).loaded === true;
-  const pidRaw = (raw as { pid?: unknown }).pid;
-  const lastExitStatusRaw = (raw as { lastExitStatus?: unknown }).lastExitStatus;
-  const pid = typeof pidRaw === 'number' && Number.isFinite(pidRaw) ? pidRaw : null;
-  const lastExitStatus = typeof lastExitStatusRaw === 'number' && Number.isFinite(lastExitStatusRaw) ? lastExitStatusRaw : null;
-  const active = loaded && (pid ?? 0) > 0;
-  const stateLabel = active ? 'running' : loaded ? 'loaded' : lastExitStatus === 0 ? 'stopped' : 'not_loaded';
-  return {
-    backend: 'launchd-user',
-    installed: loaded || lastExitStatus !== null,
-    enabled: loaded,
-    active,
-    stateLabel,
-  };
-}
-
-function normalizeSchtasksStatus(raw: RelayRuntimeServiceRaw): RelayRuntimeNormalizedStatus['service'] {
-  const exists = (raw as { exists?: unknown }).exists === true;
-  const enabled = (raw as { enabled?: unknown }).enabled === true;
-  const active = (raw as { active?: unknown }).active === true;
-  const stateLabel = String((raw as { stateLabel?: unknown }).stateLabel ?? '').trim() || (exists ? (active ? 'running' : 'ready') : 'not_installed');
-  return {
-    backend: 'schtasks-user',
-    installed: exists,
-    enabled: exists && enabled,
-    active: exists && active,
-    stateLabel,
-  };
 }
 
 export function resolveRelayRuntimeDefaults(params: Readonly<{
@@ -229,45 +105,6 @@ export function resolveRelayRuntimeDefaults(params: Readonly<{
     serverHost: '127.0.0.1',
     serverPort: 3005,
     healthPath: '/v1/version',
-  };
-}
-
-export function normalizeRelayRuntimeStatus(params: Readonly<{
-  platform?: RelayRuntimePlatform;
-  installVersion: string | null;
-  service: Readonly<{
-    backend: RelayRuntimeBackend;
-    raw: RelayRuntimeServiceRaw;
-  }>;
-  health: Readonly<{
-    portOpen: boolean;
-    pingOk: boolean;
-    url: string;
-  }>;
-}>): RelayRuntimeNormalizedStatus {
-  const backend = params.service.backend;
-  const normalizedService =
-    backend.startsWith('systemd')
-      ? normalizeSystemdStatus(params.service.raw)
-      : backend.startsWith('launchd')
-        ? normalizeLaunchdStatus(params.service.raw)
-        : normalizeSchtasksStatus(params.service.raw);
-
-  return {
-    installed: typeof params.installVersion === 'string' && params.installVersion.trim().length > 0,
-    version: typeof params.installVersion === 'string' && params.installVersion.trim().length > 0
-      ? params.installVersion.trim()
-      : null,
-    service: {
-      ...normalizedService,
-      backend,
-    },
-    health: {
-      reachable: params.health.portOpen === true && params.health.pingOk === true,
-      portOpen: params.health.portOpen === true,
-      pingOk: params.health.pingOk === true,
-      url: params.health.url,
-    },
   };
 }
 

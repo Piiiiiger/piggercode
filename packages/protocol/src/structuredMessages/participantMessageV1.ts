@@ -33,8 +33,3 @@ export const ParticipantMessageV1Schema = z.object({
 }).passthrough();
 export type ParticipantMessageV1 = z.infer<typeof ParticipantMessageV1Schema>;
 
-export function parseParticipantMessageV1(input: unknown): ParticipantMessageV1 | null {
-  const parsed = ParticipantMessageV1Schema.safeParse(input);
-  return parsed.success ? parsed.data : null;
-}
-

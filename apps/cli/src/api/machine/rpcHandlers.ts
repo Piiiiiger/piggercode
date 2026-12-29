@@ -1,7 +1,6 @@
 import { realpath, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { z } from 'zod';
 import { logger } from '@/ui/logger';
 import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers';
 import { readBugReportLogTail } from '@/diagnostics/bugReportMachineDiagnostics';
@@ -32,7 +31,6 @@ import {
   getActionSpec,
   type ConnectedServiceBindingsV1,
   type SessionForkRpcResult,
-  type SessionHandoffStartRequest,
 } from '@piggercode/protocol';
 import { isPermissionMode } from '@/api/types';
 import { CATALOG_AGENT_IDS } from '@/backends/types';
@@ -85,6 +83,7 @@ import {
 import { registerMachineSessionGoalRpcHandlers } from './rpcHandlers.sessionGoals';
 import { registerMachineServerWorkRpcHandlers } from './rpcHandlers.serverWork';
 import type { DaemonServerWorkScheduler } from '@/daemon/serverWork';
+import type { FindConversationHolder } from '@/daemon/sessions/findConversationHolder';
 import type {
   CancelConnectedServiceRuntimeAuthRecovery,
   CancelInactiveSessionUsageLimitRecoveryCheck,
@@ -107,7 +106,6 @@ import type {
   DirectSessionTranscriptDeltaEphemeral,
   MachineTransferReceiveEnvelope,
   MachineTransferSendEnvelope,
-  TransferEndpointCandidate,
 } from '@piggercode/protocol';
 import { inferAgentIdFromSessionMetadata, resolveVendorResumeIdFromSessionMetadata } from '@piggercode/agents';
 import { getAcpForkContinuationHandler } from '@/backends/catalog';
@@ -227,6 +225,7 @@ export type MachineRpcHandlers = {
   >;
   stopSession: (sessionId: string) => Promise<MachineStopSessionHandlerResult>;
   isSessionActive?: (sessionId: string) => Promise<boolean>;
+  findConversationHolder?: FindConversationHolder;
   loadLocalSessionMetadata?: (sessionId: string) => Promise<SessionHandoffLocalMetadataSource | null>;
   resolveExistingStateEnvironment?: NonNullable<Parameters<typeof registerMachineSessionHandoffRpcHandlers>[0]['resolveExistingStateEnvironment']>;
   requestShutdown: () => void;
@@ -916,6 +915,7 @@ export function registerMachineRpcHandlers(params: Readonly<{
     rpcHandlerManager,
     spawnSession,
     stopSession: stopSessionConfirmed,
+    findConversationHolder: params.handlers.findConversationHolder,
     ...(params.deps?.connectedAccountToken ? { connectedAccountToken: params.deps.connectedAccountToken } : {}),
     emitDirectSessionTranscriptUpdate: params.deps?.emitDirectSessionTranscriptUpdate,
     ...(actionOperationRuntime ? { actionOperations: actionOperationRuntime } : {}),
@@ -1684,14 +1684,10 @@ export function registerMachineRpcHandlers(params: Readonly<{
       };
     }
 
-    const allowedRoots = [
-      resolve(canonicalHappyHomeDir, 'logs'),
-      resolve(canonicalHappyHomeDir, 'stacks'),
-    ];
-    if (!allowedRoots.some((dir) => isPathInside(canonicalRequestedPath, dir))) {
+    if (!isPathInside(canonicalRequestedPath, resolve(canonicalHappyHomeDir, 'logs'))) {
       return {
         success: false,
-        error: 'Requested log path is outside allowed PiggerCode directories',
+        error: 'Requested log path is outside the PiggerCode log directory',
       };
     }
 
@@ -1729,11 +1725,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     for (const entry of diagnostics.daemonLogs) {
       if (typeof entry.path === 'string' && entry.path.trim().length > 0) {
         allowedPaths.add(entry.path.trim());
-      }
-    }
-    for (const entry of diagnostics.stackContext?.logCandidates ?? []) {
-      if (typeof entry === 'string' && entry.trim().length > 0) {
-        allowedPaths.add(entry.trim());
       }
     }
 

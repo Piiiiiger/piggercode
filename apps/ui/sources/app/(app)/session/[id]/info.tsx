@@ -908,7 +908,7 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
     }, [performArchive]);
 
     // Use HappyAction for deletion - it handles errors automatically
-    const [deletingSession, performDelete] = useHappyAction(async () => {
+    const [, performDelete] = useHappyAction(async () => {
         await executeSessionAction({
             actionId: SESSION_ACTION_DELETE_ID,
             target: sessionActionTarget,

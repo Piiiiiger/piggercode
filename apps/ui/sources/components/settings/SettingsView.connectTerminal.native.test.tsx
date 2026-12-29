@@ -1,19 +1,14 @@
 import * as React from 'react';
 import { act, ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import { createDeferred, flushHookEffects, pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
+import { flushHookEffects, pressTestInstanceAsync, renderScreen } from '@/dev/testkit';
 import { installSettingsViewCommonModuleMocks } from './settingsViewTestHelpers';
-
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const connectTerminalSpy = vi.fn();
 const processAuthUrlSpy = vi.fn(async (_url: string) => true);
 const promptSpy = vi.fn(async (..._args: unknown[]) => null as string | null);
-const requestReviewMockState = vi.hoisted(() => ({
-    canRequestReview: vi.fn(async () => false),
-    requestReview: vi.fn(async () => {}),
-}));
 const interactionManagerMockState = vi.hoisted(() => ({
     runAfterInteractions: vi.fn((fn: () => void) => {
         fn();
@@ -66,7 +61,6 @@ installSettingsViewCommonModuleMocks({
     storage: async (importOriginal) => {
         const { createPartialStorageModuleMock } = await import('@/dev/testkit/mocks/storage');
         return createPartialStorageModuleMock(importOriginal, {
-            useEntitlement: () => false,
             useLocalSettingMutable: () => [false, vi.fn()],
             useSetting: () => null,
             useAllMachines: () => [],
@@ -132,14 +126,8 @@ vi.mock('@/auth/context/AuthContext', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'nope' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 
 vi.mock('@/hooks/ui/useMultiClick', () => ({
@@ -158,10 +146,6 @@ vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (fn: any) => [false, fn],
 }));
 
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
-}));
-
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sync/domains/profiles/profile')>();
     return {
@@ -174,11 +158,6 @@ vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => {
 
 vi.mock('@/components/ui/avatar/Avatar', () => ({
     Avatar: 'Avatar',
-}));
-
-vi.mock('@/utils/system/requestReview', () => ({
-    canRequestReview: requestReviewMockState.canRequestReview,
-    requestReview: requestReviewMockState.requestReview,
 }));
 
 vi.mock('@/components/sessions/new/components/MachineCliGlyphs', () => ({
@@ -224,13 +203,6 @@ async function flushDeferredSettingsDelay(delayMs = 0): Promise<void> {
         await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
     });
     await flushHookEffects({ cycles: 1 });
-}
-
-async function flushAllDeferredSettingsSections(): Promise<void> {
-    await flushDeferredSettingsDelay();
-    await flushDeferredSettingsDelay(20);
-    await flushDeferredSettingsDelay(20);
-    await flushDeferredSettingsDelay(20);
 }
 
 describe('SettingsView (native connect terminal)', () => {
@@ -349,44 +321,6 @@ describe('SettingsView (native connect terminal)', () => {
             expect(findItemByTitle(screen.tree, 'common.version')).toBeTruthy();
         } finally {
             vi.useRealTimers();
-        }
-    });
-
-    it('keeps unaffected settings row props stable when rate-us availability updates', async () => {
-        const rateUsAvailability = createDeferred<boolean>();
-        requestReviewMockState.canRequestReview.mockReset();
-        requestReviewMockState.canRequestReview.mockReturnValue(rateUsAvailability.promise);
-
-        vi.resetModules();
-        const { SettingsView } = await import('./SettingsView');
-
-        const screen = await renderScreen(<SettingsView />, { flushOptions: { cycles: 0 } });
-        await flushAllDeferredSettingsSections();
-
-        const stableRowTitles = [
-            'settings.account',
-            'settings.appearance',
-            'settingsProviders.title',
-            'settings.sessions',
-            'settings.servers',
-        ];
-        const iconsBefore = new Map<string, unknown>();
-        for (const title of stableRowTitles) {
-            const item = findItemByTitle(screen.tree, title);
-            expect(item).toBeTruthy();
-            iconsBefore.set(title, item!.props.icon);
-        }
-
-        await act(async () => {
-            rateUsAvailability.resolve(true);
-        });
-        await flushHookEffects();
-
-        expect(findItemByTitle(screen.tree, 'settings.rateUs')).toBeTruthy();
-        for (const title of stableRowTitles) {
-            const item = findItemByTitle(screen.tree, title);
-            expect(item).toBeTruthy();
-            expect(item!.props.icon).toBe(iconsBefore.get(title));
         }
     });
 });

@@ -23,9 +23,6 @@ export const ExecutionRunConnectedServiceMaterializeRequestSchema = z.object({
   sessionId: z.string().min(1).optional(),
 });
 
-export type ExecutionRunConnectedServiceMaterializeRequestWire =
-  z.infer<typeof ExecutionRunConnectedServiceMaterializeRequestSchema>;
-
 export const ExecutionRunConnectedServiceMaterializationProofV1Schema = z.object({
   v: z.literal(1),
   agentId: z.string().min(1),
@@ -104,12 +101,6 @@ export const ExecutionRunConnectedServiceReleaseRequestSchema = z.object({
   materializationKey: z.string().min(1),
 });
 
-export type ExecutionRunConnectedServiceReleaseRequestWire =
-  z.infer<typeof ExecutionRunConnectedServiceReleaseRequestSchema>;
-
 export const ExecutionRunConnectedServiceReleaseResponseSchema = z.object({
   released: z.boolean(),
 });
-
-export type ExecutionRunConnectedServiceReleaseResponseWire =
-  z.infer<typeof ExecutionRunConnectedServiceReleaseResponseSchema>;

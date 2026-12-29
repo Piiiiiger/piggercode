@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { SessionListIndexItem } from './sessionListIndex';
 import {
     applySessionListIndexPresentation,
-    resolveSessionListSourceIndex,
-    resolveVisibleSessionListIndexSummary,
 } from './sessionListIndexPresentation';
 
 function makeHeader(
@@ -32,45 +30,6 @@ function makeSession(
         ...(partial ?? {}),
     };
 }
-
-describe('resolveSessionListSourceIndex', () => {
-    it('keeps resolved server index visible when selected servers are still loading', () => {
-        const activeIndex: SessionListIndexItem[] = [
-            makeSession('s1', 'server-a', 'Server A'),
-        ];
-
-        const result = resolveSessionListSourceIndex({
-            enabled: true,
-            activeServerId: 'server-a',
-            activeIndex,
-            byServerId: {
-                'server-a': activeIndex,
-                'server-b': null,
-            },
-            selectedServerIds: ['server-a', 'server-b'],
-        });
-
-        expect(result).toBe(activeIndex);
-    });
-});
-
-describe('resolveVisibleSessionListIndexSummary', () => {
-    it('counts sessions with the direct-vs-persisted storage filter', () => {
-        const index: SessionListIndexItem[] = [
-            makeSession('direct-1', 'server-a', 'Server A', { storageKind: 'direct' }),
-            makeSession('persisted-1', 'server-a', 'Server A', { storageKind: 'persisted' }),
-        ];
-
-        expect(resolveVisibleSessionListIndexSummary({
-            enabled: false,
-            activeServerId: 'server-a',
-            activeIndex: index,
-        }, 'direct')).toEqual({
-            sessionsReady: true,
-            sessionCount: 1,
-        });
-    });
-});
 
 describe('applySessionListIndexPresentation', () => {
     it('groups by server when concurrent grouped presentation is enabled', () => {

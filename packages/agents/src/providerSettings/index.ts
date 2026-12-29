@@ -1,6 +1,5 @@
 export type {
   ProviderSettingsDefinition,
-  ProviderSettingsBuildMessageMetaExtras,
   ProviderSettingsResolveSpawnExtras,
 } from './types.js';
 
@@ -16,28 +15,8 @@ export {
   CODEX_PROVIDER_SETTINGS_DEFINITION,
   CODEX_PROVIDER_FIELDS,
   CODEX_PROVIDER_SETTINGS_DEFAULTS,
-  buildCodexProviderSettingsShape,
   normalizeCodexBackendMode,
   resolveCodexSpawnExtrasFromSettings,
 } from './definitions/codex.js';
 
-
-
-
-export {
-  type ClaudeUnifiedTerminalHost,
-  type ClaudeUnifiedTerminalResumeChoice,
-  type ClaudeUnifiedTerminalWorkspaceTrust,
-  type ClaudeUnifiedTerminalWorkspaceTrustPolicy,
-  CLAUDE_REMOTE_PROVIDER_SETTINGS_DEFINITION,
-  CLAUDE_REMOTE_PROVIDER_FIELDS,
-  CLAUDE_REMOTE_PROVIDER_SETTINGS_DEFAULTS,
-  CLAUDE_UNIFIED_TERMINAL_HOSTS,
-  CLAUDE_UNIFIED_TERMINAL_RESUME_CHOICES,
-  CLAUDE_UNIFIED_TERMINAL_WORKSPACE_TRUST_POLICIES,
-  MAX_CLAUDE_REMOTE_ADVANCED_OPTIONS_JSON_CHARS,
-  buildClaudeRemoteOutgoingMessageMetaExtras,
-  buildClaudeRemoteProviderSettingsShape,
-  isValidClaudeRemoteAdvancedOptionsJson,
-  normalizeClaudeRemoteAdvancedOptionsJson,
-} from './definitions/claudeRemote.js';
+export { CLAUDE_REMOTE_PROVIDER_FIELDS } from './definitions/claudeRemote.js';

@@ -51,7 +51,6 @@ type SessionDraftValuesPersistenceModule = Readonly<{
         values: PersistedSessionDraftValuesBySessionId,
         scope?: ServerAccountScope | null,
     ) => void;
-    clearPersistedSessionDraftValues: (scope?: ServerAccountScope | null) => void;
 }>;
 
 const scopeA: ServerAccountScope = { serverId: 'server-a', accountId: 'account-a' };
@@ -144,21 +143,11 @@ describe('session draft-values persistence', () => {
         });
     });
 
-    it('returns an empty map for malformed JSON and clears only the scoped key requested', async () => {
+    it('returns an empty map for malformed JSON', async () => {
         const keys = await importSessionLocalStateKeys();
         const persistence = await importSessionDraftValuesPersistence();
         store.set(keys.sessionDraftValuesStorageKey(scopeA), '{bad');
-        store.set(keys.sessionDraftValuesStorageKey(scopeB), JSON.stringify({
-            sessionB: {
-                'routing.executionRunDelivery': { v: 1, lastEditedAt: 300, value: 'prompt' },
-            },
-        }));
 
         expect(persistence.loadPersistedSessionDraftValues(scopeA)).toEqual({});
-
-        persistence.clearPersistedSessionDraftValues(scopeB);
-
-        expect(store.has(keys.sessionDraftValuesStorageKey(scopeA))).toBe(true);
-        expect(store.has(keys.sessionDraftValuesStorageKey(scopeB))).toBe(false);
     });
 });

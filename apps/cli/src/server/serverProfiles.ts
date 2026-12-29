@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveHappyHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
-import { BUILTIN_RELAY } from './builtinRelay';
+import { BUILTIN_RELAY, isUnsetRelayUrl } from './builtinRelay';
 
 function normalizeServerUrlForEnvId(url: string): string {
   return String(url ?? '').trim().replace(/\/+$/, '');
@@ -265,13 +265,13 @@ function findProfileIdByLocalUrlAndWebapp(
   return webappMatch ?? localMatches[0] ?? null;
 }
 
+/** The relays this computer knows; the stand-in for a relay it has not got yet is not one. */
 export async function listServerProfiles(): Promise<ServerProfile[]> {
   const settings: any = await readSettings();
   const servers = settings?.servers && typeof settings.servers === 'object' ? settings.servers : {};
-  const list = Object.values(servers)
+  return Object.values(servers)
     .map((s) => coerceProfile(s))
-    .filter(Boolean) as ServerProfile[];
-  return list;
+    .filter((profile): profile is ServerProfile => profile !== null && !isUnsetRelayUrl(profile.serverUrl));
 }
 
 export async function getServerProfile(identifierRaw: string): Promise<ServerProfile> {
@@ -554,7 +554,7 @@ export async function removeServerProfile(
   }
 
   if (resolvedId === activeServerId && !force) {
-    throw new Error(`Cannot remove the active server profile (${resolvedId}). Use --force to switch back to cloud and remove it.`);
+    throw new Error(`Cannot remove the active server profile (${resolvedId}). Use --force to remove it anyway.`);
   }
 
   await updateSettings((current: any) => {

@@ -8,14 +8,17 @@ import { dirname, join, win32 as win32Path } from 'node:path';
 import {
     applyServicePlan,
     buildServiceDefinition,
+    keepUserServicesAfterLogout,
     planServiceAction,
     resolveServiceBackend,
     type ServiceBackend,
+    type ServiceDefinition,
     type ServiceSpec,
+    type ServicesAfterLogout,
 } from '../service/index.js';
 import { runCommandCapture } from '../process/runCommandStreaming.js';
 
-import { checkRelayRuntimeHealth, resolveRelayRuntimeDefaults } from './relayRuntime.js';
+import { checkRelayRuntimeHealth, resolveRelayRuntimeDefaults, type RelayRuntimeDefaults } from './relayRuntime.js';
 import { removeRuntimePayloadPath } from './copyRuntimePayloadTree.js';
 import { resolveNonCollidingRelayPort } from './resolveNonCollidingRelayPort.js';
 import { computeUiDeploymentDigest, resolveUiDeploymentIdentity } from './uiDeploymentIdentity.js';
@@ -44,18 +47,24 @@ const RELAY_RUNTIME_STARTUP_RECEIPT_POLL_MS = 100;
 const SERVER_STARTUP_RECEIPT_PATH_ENV = 'PIGGERCODE_SERVER_STARTUP_RECEIPT_PATH';
 const SERVER_STARTUP_RECEIPT_NONCE_ENV = 'PIGGERCODE_SERVER_STARTUP_RECEIPT_NONCE';
 
+/** An installed service and its files as they are on disk, which is what it runs with. */
+type InstalledRelayService = Readonly<{
+    backend: ServiceBackend;
+    label: string;
+    definition: ServiceDefinition;
+    contents: string;
+    mode: number;
+    envFile?: NonNullable<ServiceDefinition['envFile']>;
+}>;
+
 type LegacyRelayRuntimeInstallRootMigration = Readonly<{
     platform: NodeJS.Platform;
-    backend: ServiceBackend;
-    homeDir: string;
     migratedInstallRoot: string;
     originalInstallRoot: string;
-    runServiceCommands: boolean;
     serverBinaryName: string;
-    serviceName: string;
+    /** The service that was removed together with the old folder. */
+    removedService: InstalledRelayService | null;
     shimPath: string;
-    stdoutPath: string;
-    stderrPath: string;
 }>;
 
 function tryParseJsonObject(text: string): Record<string, unknown> | null {
@@ -147,39 +156,36 @@ async function migrateLegacyUnsuffixedRelayRuntimeInstallRootIfNeeded(params: Re
         homeDir: params.homeDir,
     });
     const legacyInstallRoot = String(params.legacyInstallRoot ?? '').trim() || legacyDefaults.installRoot;
+    const serverBinaryName = params.platform === 'win32' ? 'happier-server.exe' : 'happier-server';
+    const backend: ServiceBackend = resolveServiceBackend({
+        platform: params.platform,
+        mode: params.mode,
+    });
+    const serviceOfLegacyRoot = (label: string) => ({
+        backend,
+        label,
+        definition: buildServiceDefinition({
+            backend,
+            homeDir: params.homeDir,
+            spec: buildRelayRuntimeServiceSpec({
+                serviceName: label,
+                installRoot: legacyInstallRoot,
+                serverBinaryPath: join(legacyInstallRoot, 'bin', serverBinaryName),
+                env: {},
+                stdoutPath: join(legacyInstallRoot, 'logs', 'server.out.log'),
+                stderrPath: join(legacyInstallRoot, 'logs', 'server.err.log'),
+            }),
+        }),
+    });
+    const legacyService = serviceOfLegacyRoot(legacyDefaults.serviceName);
+    const removedService = params.runServiceCommands ? await readInstalledRelayService(legacyService) : null;
 
     if (params.runServiceCommands) {
-        const backend: ServiceBackend = resolveServiceBackend({
-            platform: params.platform,
-            mode: params.mode,
-        });
-        const serverBinaryPath = join(
-            legacyInstallRoot,
-            'bin',
-            params.platform === 'win32' ? 'happier-server.exe' : 'happier-server',
-        );
-        const stdoutPath = join(legacyInstallRoot, 'logs', 'server.out.log');
-        const stderrPath = join(legacyInstallRoot, 'logs', 'server.err.log');
-
-        const serviceNamesToStop = new Set([legacyDefaults.serviceName, defaults.serviceName]);
-        for (const serviceName of serviceNamesToStop) {
-            const spec = buildRelayRuntimeServiceSpec({
-                serviceName,
-                installRoot: legacyInstallRoot,
-                serverBinaryPath,
-                env: {},
-                stdoutPath,
-                stderrPath,
-            });
-            const definition = buildServiceDefinition({
-                backend,
-                homeDir: params.homeDir,
-                spec,
-            });
+        for (const { label, definition } of [legacyService, serviceOfLegacyRoot(defaults.serviceName)]) {
             const stopPlan = planServiceAction({
                 backend,
                 action: 'stop',
-                label: spec.label,
+                label,
                 definitionPath: definition.path,
                 persistent: true,
             });
@@ -190,54 +196,23 @@ async function migrateLegacyUnsuffixedRelayRuntimeInstallRootIfNeeded(params: Re
     await mkdir(dirname(defaults.installRoot), { recursive: true });
     await rename(legacyInstallRoot, defaults.installRoot);
     if (params.runServiceCommands) {
-        const backend: ServiceBackend = resolveServiceBackend({
-            platform: params.platform,
-            mode: params.mode,
-        });
-        const serverBinaryPath = join(
-            legacyInstallRoot,
-            'bin',
-            params.platform === 'win32' ? 'happier-server.exe' : 'happier-server',
-        );
-        const legacyServiceSpec = buildRelayRuntimeServiceSpec({
-            serviceName: legacyDefaults.serviceName,
-            installRoot: legacyInstallRoot,
-            serverBinaryPath,
-            env: {},
-            stdoutPath: join(legacyInstallRoot, 'logs', 'server.out.log'),
-            stderrPath: join(legacyInstallRoot, 'logs', 'server.err.log'),
-        });
-        const legacyServiceDefinition = buildServiceDefinition({
-            backend,
-            homeDir: params.homeDir,
-            spec: legacyServiceSpec,
-        });
-        const uninstallLegacyPlan = planServiceAction({
+        const uninstallPlan = planServiceAction({
             backend,
             action: 'uninstall',
-            label: legacyServiceSpec.label,
-            definitionPath: legacyServiceDefinition.path,
+            label: legacyService.label,
+            definitionPath: legacyService.definition.path,
             persistent: true,
         });
-        await applyServicePlan(uninstallLegacyPlan, { runCommands: true }).catch(() => undefined);
-        await rm(legacyServiceDefinition.path, { force: true }).catch(() => undefined);
+        await applyServicePlan(uninstallPlan, { runCommands: true }).catch(() => undefined);
+        await removeServiceDefinitionFiles(legacyService.definition).catch(() => undefined);
     }
-    const serverBinaryName = params.platform === 'win32' ? 'happier-server.exe' : 'happier-server';
     return {
         platform: params.platform,
         migratedInstallRoot: defaults.installRoot,
-        backend: resolveServiceBackend({
-            platform: params.platform,
-            mode: params.mode,
-        }),
-        homeDir: params.homeDir,
         originalInstallRoot: legacyInstallRoot,
-        runServiceCommands: params.runServiceCommands !== false,
         serverBinaryName,
-        serviceName: legacyDefaults.serviceName,
+        removedService,
         shimPath: join(defaults.binDir, serverBinaryName),
-        stdoutPath: join(legacyInstallRoot, 'logs', 'server.out.log'),
-        stderrPath: join(legacyInstallRoot, 'logs', 'server.err.log'),
     };
 }
 
@@ -259,30 +234,63 @@ async function rollbackLegacyUnsuffixedRelayRuntimeInstallRootMigration(
         });
     }
 
-    if (migration.runServiceCommands) {
-        const restoreServiceSpec = buildRelayRuntimeServiceSpec({
-            serviceName: migration.serviceName,
-            installRoot: migration.originalInstallRoot,
-            serverBinaryPath: restoredServerBinaryPath,
-            env: {},
-            stdoutPath: migration.stdoutPath,
-            stderrPath: migration.stderrPath,
-        });
-        const restoreServiceDefinition = buildServiceDefinition({
-            backend: migration.backend,
-            homeDir: migration.homeDir,
-            spec: restoreServiceSpec,
-        });
-        const restoreServicePlan = planServiceAction({
-            backend: migration.backend,
-            action: 'install',
-            label: restoreServiceSpec.label,
-            definitionPath: restoreServiceDefinition.path,
-            definitionContents: restoreServiceDefinition.contents,
-            persistent: true,
-        });
-        await applyServicePlan(restoreServicePlan, { runCommands: true }).catch(() => undefined);
+    if (migration.removedService) {
+        await restoreInstalledRelayService(migration.removedService, { runCommands: true }).catch(() => undefined);
     }
+}
+
+async function readInstalledRelayService(
+    service: Pick<InstalledRelayService, 'backend' | 'label' | 'definition'>,
+): Promise<InstalledRelayService | null> {
+    const { path, envFile } = service.definition;
+    if (!existsSync(path)) return null;
+    return {
+        ...service,
+        contents: await readFile(path, 'utf8'),
+        mode: (await stat(path)).mode & 0o777,
+        ...(envFile && existsSync(envFile.path)
+            ? { envFile: { path: envFile.path, contents: await readFile(envFile.path, 'utf8') } }
+            : {}),
+    };
+}
+
+/**
+ * Puts a service back as its last installation left it. `server.env` is no source for that: it may
+ * hold changes that only the next installation takes over.
+ */
+async function restoreInstalledRelayService(
+    service: InstalledRelayService,
+    options: Readonly<{ runCommands: boolean }>,
+): Promise<void> {
+    if (service.definition.envFile && !service.envFile) await rm(service.definition.envFile.path, { force: true });
+    await applyServicePlan(planServiceAction({
+        backend: service.backend,
+        action: 'install',
+        label: service.label,
+        definitionPath: service.definition.path,
+        definitionContents: service.contents,
+        definitionMode: service.mode,
+        envFile: service.envFile,
+        persistent: true,
+    }), options);
+}
+
+async function removeServiceDefinitionFiles(definition: ServiceDefinition): Promise<void> {
+    await rm(definition.path, { force: true });
+    if (definition.envFile) await rm(definition.envFile.path, { force: true });
+}
+
+/** The settings can hold secrets such as a GitHub client secret or a database password. */
+async function writeServerEnvFile(path: string, text: string): Promise<void> {
+    await ensurePrivateDirectory(dirname(path));
+    await writeFile(path, text, { encoding: 'utf8', mode: 0o600 });
+    await chmod(path, 0o600);
+}
+
+/** Only the user the relay runs as gets in, also when an older version or a restored backup left the folder open. */
+async function ensurePrivateDirectory(path: string): Promise<void> {
+    await mkdir(path, { recursive: true });
+    await chmod(path, 0o700);
 }
 
 async function copyDirectoryContents(params: Readonly<{
@@ -342,9 +350,10 @@ function isProcessAlive(pid: number): boolean {
     }
 }
 
+/** Without a `nonce` every living relay that left its mark there counts, so the mark of an earlier one has to be gone. */
 async function waitForRelayRuntimeStartupReceipt(params: Readonly<{
     path: string;
-    nonce: string;
+    nonce?: string;
 }>): Promise<Readonly<{ nonce: string; pid: number }>> {
     const deadline = Date.now() + RELAY_RUNTIME_STARTUP_RECEIPT_WAIT_MS;
     while (Date.now() <= deadline) {
@@ -355,7 +364,7 @@ async function waitForRelayRuntimeStartupReceipt(params: Readonly<{
         const pid = typeof receipt?.pid === 'number' && Number.isSafeInteger(receipt.pid)
             ? receipt.pid
             : 0;
-        if (nonce === params.nonce && pid > 0 && isProcessAlive(pid)) {
+        if ((params.nonce === undefined || nonce === params.nonce) && pid > 0 && isProcessAlive(pid)) {
             return { nonce, pid };
         }
         await new Promise<void>((resolve) => setTimeout(resolve, RELAY_RUNTIME_STARTUP_RECEIPT_POLL_MS));
@@ -650,8 +659,7 @@ async function restoreRelayRuntimeInstallState(params: Readonly<{
         });
     }
     if (typeof params.previousEnvText === 'string') {
-        await mkdir(dirname(params.envPath), { recursive: true });
-        await writeFile(params.envPath, params.previousEnvText, 'utf8');
+        await writeServerEnvFile(params.envPath, params.previousEnvText);
     } else {
         await rm(params.envPath, { force: true });
     }
@@ -663,7 +671,26 @@ async function restoreRelayRuntimeInstallState(params: Readonly<{
     await rm(params.statePath, { force: true });
 }
 
-function buildRelayRuntimeServiceSpec(params: Readonly<{
+/**
+ * Where an installed relay answers. Its service runs with the settings as they were at the last
+ * installation, so that installation's record decides: `server.env` may already hold changes that
+ * only the next one takes over. Installations from before the record named the address have nothing
+ * but `server.env`.
+ */
+export function resolveInstalledRelayBaseUrl(params: Readonly<{
+    state: Readonly<Record<string, unknown>> | null;
+    envText: string;
+    defaults: Readonly<Pick<RelayRuntimeDefaults, 'serverHost' | 'serverPort'>>;
+}>): string {
+    if (typeof params.state?.baseUrl === 'string' && params.state.baseUrl) return params.state.baseUrl;
+    return resolveConfiguredSelfHostBaseUrl({
+        fallbackBaseUrl: `http://${params.defaults.serverHost}:${params.defaults.serverPort}`,
+        envText: params.envText,
+    });
+}
+
+/** The service of a relay on this computer, the same for whoever installs, stops or removes it. */
+export function buildRelayRuntimeServiceSpec(params: Readonly<{
     serviceName: string;
     installRoot: string;
     serverBinaryPath: string;
@@ -677,6 +704,7 @@ function buildRelayRuntimeServiceSpec(params: Readonly<{
         programArgs: [params.serverBinaryPath],
         workingDirectory: params.installRoot,
         env: params.env,
+        privateEnv: true,
         stdoutPath: params.stdoutPath,
         stderrPath: params.stderrPath,
     };
@@ -701,7 +729,7 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
         cwd: string;
         env: Record<string, string>;
     }>) => Promise<void>;
-}>): Promise<Readonly<{ baseUrl: string; version: string | null }>> {
+}>): Promise<Readonly<{ baseUrl: string; version: string | null; afterLogout?: ServicesAfterLogout }>> {
     const platform = (String(params.platform ?? '').trim() || process.platform) as NodeJS.Platform;
     const homeDir = String(params.homeDir ?? '').trim() || homedir();
     const arch = String(params.arch ?? '').trim() || process.arch;
@@ -744,7 +772,11 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
         homeDir,
         spec: previousServiceSpec,
     });
-    const previousServiceDefinitionExisted = existsSync(previousServiceDefinition.path);
+    const previousService = await readInstalledRelayService({
+        backend,
+        label: previousServiceSpec.label,
+        definition: previousServiceDefinition,
+    });
 
     if (!existsSync(params.serverBinaryPath)) {
         throw new Error('[relay-runtime] server binary not found');
@@ -771,8 +803,7 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
         });
 
         await mkdir(defaults.installRoot, { recursive: true });
-        await mkdir(defaults.configDir, { recursive: true });
-        await mkdir(defaults.dataDir, { recursive: true });
+        await ensurePrivateDirectory(defaults.dataDir);
         await mkdir(filesDir, { recursive: true });
         await mkdir(dbDir, { recursive: true });
         await mkdir(defaults.logDir, { recursive: true });
@@ -887,7 +918,7 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
             existingEnvText,
             overrides: params.env,
         });
-        await writeFile(configEnvPath, envText, 'utf8');
+        await writeServerEnvFile(configEnvPath, envText);
         const env = parseEnvText(envText);
         const migrationPlan = resolveSelfHostServerMigrationPlan({
             serverBinaryPath: installServerBinaryPath,
@@ -950,6 +981,8 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
             label: serviceSpec.label,
             definitionPath: definition.path,
             definitionContents: definition.contents,
+            definitionMode: definition.mode,
+            envFile: definition.envFile,
             persistent: true,
         });
         candidateServiceActivationAttempted = params.runServiceCommands !== false;
@@ -957,20 +990,23 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
             runCommands: params.runServiceCommands !== false,
         });
 
+        const baseUrl = resolveConfiguredSelfHostBaseUrl({
+            fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
+            envText,
+        });
         const state = {
             channel: params.channel,
             mode,
             version: typeof params.version === 'string' && params.version.trim() ? params.version.trim() : null,
+            // Where the service answers until the next installation, whatever becomes of `server.env`. Users who
+            // may not read the settings, such as everybody but root with a system-wide relay, have only this.
+            baseUrl,
             updatedAt: new Date().toISOString(),
             ...(uiDeployment ? {
                 uiDeploymentDigest: uiDeployment.digest,
                 uiDeploymentId: uiDeployment.deploymentId,
             } : {}),
         };
-        const baseUrl = resolveConfiguredSelfHostBaseUrl({
-            fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
-            envText,
-        });
         if (params.skipHealthCheck !== true && params.runServiceCommands !== false) {
             const baseUrlObject = new URL(baseUrl);
             const result = await checkRelayRuntimeHealth({
@@ -991,9 +1027,11 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
 
         await writeJsonFile(statePath, state);
 
+        const afterLogout = params.runServiceCommands === false ? null : keepUserServicesAfterLogout(backend);
         return {
             baseUrl,
             version: state.version,
+            ...(afterLogout ? { afterLogout } : {}),
         };
     } catch (error) {
         await rm(startupReceiptPath, { force: true }).catch(() => undefined);
@@ -1035,41 +1073,18 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
                 previousStateText: previousInstallState.previousStateText,
             });
 
-            const canRestoreServiceDefinition = previousServiceDefinitionExisted
-                && previousInstallState.payloadBackupDir
+            const previousRuntimeCanRun = previousInstallState.payloadBackupDir
                 && existsSync(join(previousInstallState.payloadBackupDir, 'bin', serverBinaryName));
-            if (canRestoreServiceDefinition) {
-                const restoreEnv = parseEnvText(previousInstallState.previousEnvText ?? '');
-                const restoreSpec = buildRelayRuntimeServiceSpec({
-                    serviceName,
-                    installRoot: defaults.installRoot,
-                    serverBinaryPath: installServerBinaryPath,
-                    env: restoreEnv,
-                    stdoutPath,
-                    stderrPath,
-                });
-                const restoreDefinition = buildServiceDefinition({
-                    backend,
-                    homeDir,
-                    spec: restoreSpec,
-                });
-                const restorePlan = planServiceAction({
-                    backend,
-                    action: 'install',
-                    label: restoreSpec.label,
-                    definitionPath: restoreDefinition.path,
-                    definitionContents: restoreDefinition.contents,
-                    persistent: true,
-                });
-                await applyServicePlan(restorePlan, {
+            if (previousService && previousRuntimeCanRun) {
+                await restoreInstalledRelayService(previousService, {
                     runCommands: params.runServiceCommands !== false,
                 });
                 if (params.runServiceCommands !== false && params.skipHealthCheck !== true) {
-                    const rollbackBaseUrl = resolveConfiguredSelfHostBaseUrl({
-                        fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
+                    const rollbackBaseUrlObject = new URL(resolveInstalledRelayBaseUrl({
+                        state: tryParseJsonObject(previousInstallState.previousStateText ?? ''),
                         envText: previousInstallState.previousEnvText ?? '',
-                    });
-                    const rollbackBaseUrlObject = new URL(rollbackBaseUrl);
+                        defaults,
+                    }));
                     const rollbackHealth = await checkRelayRuntimeHealth({
                         host: rollbackBaseUrlObject.hostname,
                         port: Number.parseInt(rollbackBaseUrlObject.port, 10),
@@ -1082,6 +1097,10 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
                             cause: error,
                         });
                     }
+                    // Another program can have taken the address meanwhile, and it answers too. No mark was left above.
+                    const runsAgain = await waitForRelayRuntimeStartupReceipt({ path: startupReceiptPath }).then(() => true, () => false);
+                    const outcome = runsAgain ? 'The previous version runs again.' : 'The previous version was put back, but nothing shows that it runs.';
+                    if (error instanceof Error) error.message = `${error.message.replace(/\.$/, '')}. ${outcome}`;
                 }
             } else if (params.runServiceCommands !== false) {
                 const rollbackSpec = buildRelayRuntimeServiceSpec({
@@ -1104,11 +1123,15 @@ export async function installOrUpdateRelayRuntimeLocal(params: Readonly<{
                     definitionPath: rollbackDefinition.path,
                     persistent: true,
                 });
-                await applyServicePlan(rollbackPlan, {
-                    runCommands: true,
-                });
-                if (!previousServiceDefinitionExisted) {
-                    await rm(rollbackDefinition.path, { force: true }).catch(() => undefined);
+                try {
+                    await applyServicePlan(rollbackPlan, {
+                        runCommands: true,
+                    });
+                } finally {
+                    // A service manager that refused the installation refuses this too.
+                    if (!previousService) {
+                        await removeServiceDefinitionFiles(rollbackDefinition).catch(() => undefined);
+                    }
                 }
             }
         }

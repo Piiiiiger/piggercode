@@ -14,7 +14,6 @@
 
 import type { AgentId as CatalogAgentId } from '@piggercode/agents';
 import type { AgentMessageHandler, SessionId } from './AgentMessage';
-import type { AgentPromptPayload } from './AgentPromptPayload';
 
 export type { AgentMessage, AgentMessageHandler, SessionId, ToolCallId } from './AgentMessage';
 
@@ -25,44 +24,8 @@ export interface McpServerConfig {
   env?: Record<string, string>;
 }
 
-/** Transport type for agent communication */
-export type AgentTransport = 'native-claude' | 'mcp-codex' | 'acp';
-
 /** Agent identifier */
 export type AgentId = CatalogAgentId;
-
-/**
- * Configuration for creating an agent backend
- */
-export interface AgentBackendConfig {
-  /** Working directory for the agent */
-  cwd: string;
-  
-  /** Name of the agent */
-  agentName: AgentId;
-  
-  /** Transport protocol to use */
-  transport: AgentTransport;
-  
-  /** Environment variables to pass to the agent */
-  env?: Record<string, string>;
-  
-  /** MCP servers to make available to the agent */
-  mcpServers?: Record<string, McpServerConfig>;
-}
-
-/**
- * Configuration specific to ACP-based agents
- */
-export interface AcpAgentConfig extends AgentBackendConfig {
-  transport: 'acp';
-  
-  /** Command to spawn the ACP agent */
-  command: string;
-  
-  /** Arguments for the agent command */
-  args?: string[];
-}
 
 /**
  * Result of starting a session
@@ -125,14 +88,6 @@ export interface AgentBackend {
   sendPrompt(sessionId: SessionId, prompt: string): Promise<void>;
 
   /**
-   * Send a structured prompt payload to an existing session.
-   *
-   * Providers without structured input support can omit this method; shared callers
-   * must fall back to sendPrompt(payload.text).
-   */
-  sendPromptPayload?(sessionId: SessionId, payload: AgentPromptPayload): Promise<void>;
-
-  /**
    * Trigger provider-native context compaction when supported.
    *
    * Backends that expose a native control command should implement this instead of relying
@@ -150,11 +105,6 @@ export interface AgentBackend {
    */
   sendSteerPrompt?(sessionId: SessionId, prompt: string): Promise<void>;
 
-  /**
-   * Send structured steering input into an already in-flight turn, when supported.
-   */
-  sendSteerPromptPayload?(sessionId: SessionId, payload: AgentPromptPayload): Promise<void>;
-  
   /**
    * Cancel the current operation in a session.
    * 

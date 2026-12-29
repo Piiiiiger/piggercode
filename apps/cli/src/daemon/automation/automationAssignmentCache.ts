@@ -1,7 +1,5 @@
 import type { AutomationDaemonAssignmentsResponse } from './automationTypes';
 
-export type AutomationAssignmentCache = ReturnType<typeof createAutomationAssignmentCache>;
-
 export function createAutomationAssignmentCache() {
   let assignments: AutomationDaemonAssignmentsResponse['assignments'] = [];
   let updatedAt = 0;

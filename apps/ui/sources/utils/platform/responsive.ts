@@ -7,17 +7,6 @@ import { isRunningOnMac } from './platform';
 // Re-export calculation functions for use in other components
 export { calculateDeviceDimensions, determineDeviceType, calculateHeaderHeight };
 
-// Get header height based on platform, device type, and orientation (wrapper for backward compatibility)
-export function getHeaderHeight(isLandscape: boolean, deviceType: 'phone' | 'tablet'): number {
-    return calculateHeaderHeight({
-        platform: Platform.OS,
-        isLandscape,
-        isPad: Platform.OS === 'ios' ? (Platform as any).isPad === true : undefined,
-        deviceType: Platform.OS === 'android' ? deviceType : undefined,
-        isMacCatalyst: isRunningOnMac()
-    });
-}
-
 // Device type detection based on screen size and aspect ratio
 export function getDeviceType(): 'phone' | 'tablet' {
     const { width, height } = Dimensions.get('window');

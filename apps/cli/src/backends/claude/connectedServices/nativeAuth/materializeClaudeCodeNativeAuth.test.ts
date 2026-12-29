@@ -802,76 +802,7 @@ describe('materializeClaudeCodeNativeAuth', () => {
     ]);
   });
 
-  it('carries a previous connected-service Claude session file into a canonical shared-state home even when source env already points at the target home', async () => {
-    const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-home-'));
-    const previousClaudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-previous-'));
-    const targetClaudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-target-'));
-    const vendorResumeId = '4b9434a8-b115-4363-851a-f39fff76a94b';
-    const previousSessionPath = join(
-      previousClaudeConfigDir,
-      'projects',
-      '-Users-leeroy-Documents-Development-happier-remote-dev',
-      `${vendorResumeId}.jsonl`,
-    );
-    await mkdir(join(previousClaudeConfigDir, 'projects', '-Users-leeroy-Documents-Development-happier-remote-dev'), { recursive: true });
-    await writeFile(previousSessionPath, '{"type":"assistant","message":"previous profile session"}\n');
-    const record = buildHealthyClaudeSubscriptionRecord(
-      'leeroy_batiplus',
-      'target-access-placeholder',
-      'target-refresh-placeholder',
-    );
-
-    const result = await materializeClaudeSubscriptionNativeAuthHome({
-      record,
-      targetClaudeConfigDir,
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetClaudeConfigDir },
-      accountSettings: {
-        connectedServicesProviderStateSharingSettingsV1: {
-          v: 1,
-          defaults: { configMode: 'linked', stateMode: 'shared' },
-          byAgentId: {
-            claude: { configMode: 'copied', stateMode: 'shared' },
-          },
-          acknowledgedRisksByAgentId: {
-            claude: { sharedStatePrivacy: true, symlinkUnavailable: true },
-          },
-        },
-      },
-      sessionDirectory: '/Users/leeroy/Documents/Development/happier/remote-dev',
-      vendorResumeId,
-      candidatePersistedSessionFile: previousSessionPath,
-      selectionDescriptor: {
-        kind: 'profile',
-        serviceId: 'claude-subscription',
-        profileId: 'leeroy_batiplus',
-      },
-    });
-
-    expect(result.status).toBe('materialized');
-    await expect(verifyResumeReachableClaude({
-      vendorResumeId,
-      processEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetClaudeConfigDir },
-    })).resolves.toEqual({
-      ok: true,
-      resolvedPath: join(
-        targetClaudeConfigDir,
-        'projects',
-        '-Users-leeroy-Documents-Development-happier-remote-dev',
-        `${vendorResumeId}.jsonl`,
-      ),
-    });
-    const manifest = await readConnectedServiceStateSharingManifest(targetClaudeConfigDir);
-    expect(manifest.requestedStateMode).toBe('shared');
-    expect(manifest.effectiveStateMode).toBe('shared');
-    expect(manifest.sessionFileMappings).toEqual([
-      expect.objectContaining({
-        vendorResumeId,
-        sourcePath: previousSessionPath,
-      }),
-    ]);
-  });
-
-  it('serializes source-equals-target group-home materialization through the canonical destination lock', async () => {
+  it('serializes group-home materialization through the canonical destination lock', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-home-lock-'));
     const targetClaudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-target-lock-'));
     const record = buildHealthyClaudeSubscriptionRecord(
@@ -900,7 +831,7 @@ describe('materializeClaudeCodeNativeAuth', () => {
     const materialization = materializeClaudeSubscriptionNativeAuthHome({
       record,
       targetClaudeConfigDir,
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetClaudeConfigDir },
+      sourceEnv: { HOME: homeDir },
       accountSettings: null,
       sessionDirectory: null,
       selectionDescriptor: {

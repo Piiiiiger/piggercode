@@ -124,15 +124,3 @@ export function isCodexAppServerInvalidRequestMapExpectedStringError(error: unkn
     return /invalid\s+request/i.test(message)
         && /invalid\s+type:\s*map,\s*expected\s+a\s*string/i.test(message);
 }
-
-export function isCodexAppServerExperimentalApiUnavailableError(error: unknown): boolean {
-    const message = readMessage(error);
-    if (!/experimental/i.test(message)) return false;
-    return isCodexAppServerMethodNotFoundError(error) || isCodexAppServerInvalidParamsError(error);
-}
-
-export function shouldRetryCodexAppServerRequestWithoutExperimentalParams(error: unknown): boolean {
-    return isCodexAppServerMethodNotFoundError(error)
-        || isCodexAppServerInvalidParamsError(error)
-        || isCodexAppServerExperimentalApiUnavailableError(error);
-}

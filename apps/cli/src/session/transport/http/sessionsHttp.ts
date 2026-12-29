@@ -182,8 +182,9 @@ export async function fetchSessionByIdCompat(params: Readonly<{ token: string; s
       const res = await fetchSessionsPage({ token: params.token, cursor, limit: 200 });
       const match = res.sessions.find((row) => (row as any) && String((row as any).id ?? '') === params.sessionId);
       if (match) return match as unknown as RawSessionRecord;
-      if (!res.hasNext || !res.nextCursor) return null;
-      if (seenCursors.has(res.nextCursor)) return null;
+      if (!res.hasNext) return null;
+      // Only the end of the list proves that there is no such session.
+      if (!res.nextCursor || seenCursors.has(res.nextCursor)) throw new Error('Unexpected /v2/sessions paging: the list does not end');
       seenCursors.add(res.nextCursor);
       cursor = res.nextCursor;
     }

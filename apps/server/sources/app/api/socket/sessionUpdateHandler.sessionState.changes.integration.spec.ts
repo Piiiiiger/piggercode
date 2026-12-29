@@ -52,7 +52,6 @@ vi.mock("expo-server-sdk", () => {
 
 const sessionUpdateMany = vi.hoisted(() => vi.fn(async () => ({ count: 1 })));
 const txSessionUpdate = vi.hoisted(() => vi.fn(async () => ({ id: "s1" })));
-const markSessionInactive = vi.hoisted(() => vi.fn());
 const { db, reset: resetDbMocks } = createDbMocks({
     session: ["findMany", "findUnique", "update"],
     sessionMessage: ["findMany"],
@@ -121,19 +120,10 @@ const markAccountChanged = vi.fn(async (_tx: any, params: any) => {
 vi.mock("@/app/changes/markAccountChanged", () => ({ markAccountChanged }));
 
 vi.mock("@/app/monitoring/metrics2", () => ({
-    sessionAliveEventsCounter: { inc: vi.fn() },
     websocketEventsCounter: { inc: vi.fn() },
 }));
 
 vi.mock("@/utils/logging/log", () => ({ log: vi.fn() }));
-
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: {
-        isSessionValid: vi.fn(async () => true),
-        queueSessionUpdate: vi.fn(),
-        markSessionInactive,
-    },
-}));
 
 installPrismaModuleMock(() => ({
     isPrismaErrorCode: () => false,
@@ -173,7 +163,6 @@ describe("sessionUpdateHandler (session state AccountChange integration)", () =>
         buildUpdateSessionUpdate.mockClear();
         buildSessionActivityEphemeral.mockClear();
         markAccountChanged.mockClear();
-        markSessionInactive.mockClear();
         sessionUpdateMany.mockClear();
         txSessionMessageFindMany.mockClear();
         txSessionMessageFindMany.mockResolvedValue([]);

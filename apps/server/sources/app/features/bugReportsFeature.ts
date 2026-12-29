@@ -3,7 +3,6 @@ import type { FeaturesPayloadDelta } from "./types";
 import { readBugReportsFeatureEnv } from "./catalog/readFeatureEnv";
 
 const DEFAULT_ACCEPTED_KINDS = [...BUG_REPORT_DEFAULT_ACCEPTED_ARTIFACT_KINDS];
-const DEFAULT_CONTEXT_WINDOW_MS = 30 * 60 * 1000;
 
 function parseAcceptedKinds(raw: string | undefined): string[] {
     const value = (raw ?? "").trim();

@@ -86,40 +86,6 @@ describe('createConnectedServiceQuotaPersistenceScheduler', () => {
     expect(attempts).toEqual(['fp-old', 'fp-old', 'fp-old', 'fp-old', 'fp-old', 'fp-new']);
   });
 
-  it('allows an explicit flush to retry the paused latest same-fingerprint payload once', async () => {
-    vi.useFakeTimers();
-    let nowMs = 0;
-    let shouldFail = true;
-    const attempts: string[] = [];
-    const scheduler = createScheduler({
-      now: () => nowMs,
-      run: async (_key, payload) => {
-        attempts.push(payload.value);
-        if (shouldFail) throw new Error('retryable');
-      },
-    });
-
-    scheduler.enqueue('profile', { materialFingerprint: 'fp', value: 'initial' });
-    await vi.advanceTimersByTimeAsync(0);
-    for (let index = 1; index < 5; index += 1) {
-      nowMs += 1;
-      await vi.advanceTimersByTimeAsync(1);
-    }
-    expect(attempts).toEqual(['initial', 'initial', 'initial', 'initial', 'initial']);
-
-    expect(scheduler.enqueue('profile', { materialFingerprint: 'fp', value: 'latest-same-material' })).toEqual({
-      type: 'suppressed',
-      reason: 'paused_after_failures',
-    });
-    shouldFail = false;
-    const flushedPromise = scheduler.flushKey('profile', 1_000);
-    await vi.runAllTimersAsync();
-    const flushed = await flushedPromise;
-
-    expect(flushed).toBe(true);
-    expect(attempts).toEqual(['initial', 'initial', 'initial', 'initial', 'initial', 'latest-same-material']);
-  });
-
   it('suppresses same-fingerprint work after a non-retryable failure without blocking flush', async () => {
     vi.useFakeTimers();
     let nowMs = 0;

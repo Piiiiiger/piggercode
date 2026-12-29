@@ -81,19 +81,19 @@ describe('a computer key accepted for shared folders', () => {
 
   it('gives a second computer with the same name its own folder', async () => {
     const home = createHome();
-    await acceptComputerKey({ homeDir: home, machineId: 'machine-one', computerName: 'pigger', publicKey: KEY_A, serveCommand });
+    await acceptComputerKey({ homeDir: home, machineId: 'machine-one', computerName: 'alex', publicKey: KEY_A, serveCommand });
 
     const second = await acceptComputerKey({
       homeDir: home,
       machineId: 'Zx9-other',
-      computerName: 'pigger',
+      computerName: 'alex',
       publicKey: KEY_B,
       serveCommand,
     });
 
-    expect(second.label).not.toBe('pigger');
-    expect(second.label).toMatch(/^pigger-[a-z0-9]+$/);
-    expect(listAcceptedComputers(readAuthorizedKeys(home)).map((computer) => computer.label)).toEqual(['pigger', second.label]);
+    expect(second.label).not.toBe('alex');
+    expect(second.label).toMatch(/^alex-[a-z0-9]+$/);
+    expect(listAcceptedComputers(readAuthorizedKeys(home)).map((computer) => computer.label)).toEqual(['alex', second.label]);
     expect(statSync(join(home, '.ssh')).mode & 0o777).toBe(0o700);
   });
 
@@ -102,11 +102,11 @@ describe('a computer key accepted for shared folders', () => {
     const accepted = await acceptComputerKey({
       homeDir: home,
       machineId: 'machine-mac',
-      computerName: ' Pigger’s MacBook Pro (2026) ',
+      computerName: ' Dev’s MacBook Pro (2026) ',
       publicKey: KEY_A,
       serveCommand,
     });
-    expect(accepted.label).toBe('pigger-s-macbook-pro-2026');
+    expect(accepted.label).toBe('dev-s-macbook-pro-2026');
 
     const unnamed = await acceptComputerKey({ homeDir: home, machineId: 'machine-x', computerName: '电脑', publicKey: KEY_B, serveCommand });
     expect(unnamed.label).toMatch(/^computer(-[a-z0-9]+)?$/);

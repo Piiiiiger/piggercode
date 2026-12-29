@@ -46,6 +46,10 @@ const allowedDaemonProviderLiteralFiles: Readonly<Record<string, string>> = {
     + 'hook, not a service-id branch (CS-FIX-4)',
   'shared/oauthConfig.ts':
     'legacy OAuth config accessors intentionally wrap canonical service descriptors',
+  'terminalSwitch/terminalConnectedAccountBroker.ts':
+    'names the agents that never run on the machine\'s own login, each with its subscription service',
+  'terminalSwitch/ensureConnectedLaunchBindings.ts':
+    'names the agent of a refused launch as the product writes it',
 };
 
 /**
@@ -85,7 +89,7 @@ async function listSourceFiles(dir: string): Promise<string[]> {
       return await listSourceFiles(fullPath);
     }
     if (!entry.isFile()) return [];
-    if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) return [];
+    if (!entry.name.endsWith('.ts') || /\.(?:test|testkit)\.ts$/u.test(entry.name)) return [];
     return [fullPath];
   }));
   return files.flat();

@@ -148,27 +148,3 @@ export async function createGitRepoForBranchPublishAndStashFixture(params: { rep
   execGit(params.repoDir, ['remote', 'add', 'origin', resolve(params.remoteDir)]);
 }
 
-export async function createGitRepoForBringChangesFixture(params: { repoDir: string; targetBranchName?: string }) {
-  const targetBranchName = params.targetBranchName ?? 'bring-target';
-
-  await initGitRepo({ repoDir: params.repoDir });
-
-  try {
-    execGit(params.repoDir, ['branch', '-m', 'main']);
-  } catch {
-    // ignore
-  }
-
-  await writeFile(resolve(join(params.repoDir, 'README.md')), '# ui-e2e\nmain baseline\n', 'utf8');
-  await writeFile(resolve(join(params.repoDir, 'src', 'app.txt')), 'baseline\n', 'utf8');
-
-  execGit(params.repoDir, ['add', '.']);
-  execGit(params.repoDir, ['commit', '-m', 'chore: initial']);
-
-  execGit(params.repoDir, ['checkout', '-b', targetBranchName]);
-  await writeFile(resolve(join(params.repoDir, 'README.md')), '# ui-e2e\ntarget branch baseline\n', 'utf8');
-  execGit(params.repoDir, ['add', 'README.md']);
-  execGit(params.repoDir, ['commit', '-m', 'feat: target branch baseline']);
-
-  execGit(params.repoDir, ['checkout', 'main']);
-}

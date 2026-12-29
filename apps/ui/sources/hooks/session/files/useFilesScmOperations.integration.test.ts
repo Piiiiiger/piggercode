@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -94,12 +93,6 @@ vi.mock('@/sync/ops/sessionMachineTarget', () => ({
         requestPath?: string;
     }) => requestPath && requestPath !== '.' ? requestPath : basePath,
     shouldFallbackToSessionRpc: () => true,
-}));
-
-vi.mock('@/track', () => ({
-    tracking: {
-        capture: trackingCapture,
-    },
 }));
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId', () => ({

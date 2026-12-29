@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { buildAcpConfigOptionOverridesV1 } from '@piggercode/protocol';
+
 import type { AgentBackend, AgentMessageHandler, SessionId } from '@/agent/core/AgentBackend';
 import type { EphemeralExecutionRunTextPromptBackendFactory } from './runEphemeralExecutionRunTextPrompt';
 
@@ -200,6 +202,66 @@ describe('runEphemeralExecutionRunTextPrompt', () => {
     await vi.waitFor(() => expect(events).toContain('started'));
     await new Promise((resolve) => setImmediate(resolve));
     expect(events).toEqual(['closed', 'started']);
+  });
+
+  it('hands on the configuration and the account of the run, and ends the turn, the AI and the account when it is stopped', async () => {
+    const { runEphemeralExecutionRunTextPrompt } = await import('./runEphemeralExecutionRunTextPrompt');
+    let capturedOverrides: unknown = null;
+    let capturedCsEnv: unknown = null;
+    let cancelCalledWith: string | null = null;
+    let disposedCount = 0;
+    let csCleanupCount = 0;
+
+    const abortController = new AbortController();
+    const overrides = buildAcpConfigOptionOverridesV1({
+      updatedAt: 10,
+      overrides: { reasoning_effort: { updatedAt: 10, value: 'high' } },
+    });
+
+    const promise = runEphemeralExecutionRunTextPrompt({
+      cwd: '/tmp/project',
+      sessionId: 'sess-stopped',
+      backendId: 'codex',
+      modelId: 'gpt-6.2-sol',
+      sessionConfigOptionOverrides: overrides,
+      connectedServicesEnv: { CODEX_HOME: '/tmp/cs-codex-home' },
+      connectedServicesCleanup: async () => {
+        csCleanupCount += 1;
+      },
+      permissionMode: 'read-only',
+      intent: 'audit',
+      prompt: 'Inspect target.ts',
+      signal: abortController.signal,
+      createBackend: (opts): AgentBackend => {
+        capturedOverrides = opts.sessionConfigOptionOverrides;
+        capturedCsEnv = opts.connectedServicesEnv;
+        return {
+          onMessage: (_handler: AgentMessageHandler) => undefined,
+          startSession: async () => ({ sessionId: 'vendor-sess-stopped' }),
+          sendPrompt: async () => {
+            setTimeout(() => abortController.abort(), 15);
+          },
+          waitForResponseComplete: async () =>
+            new Promise<void>(() => {
+              // hangs until aborted
+            }),
+          cancel: async (sessionId: string) => {
+            cancelCalledWith = sessionId;
+          },
+          dispose: async () => {
+            disposedCount += 1;
+            await opts.connectedServicesCleanup?.();
+          },
+        };
+      },
+    });
+
+    await expect(promise).rejects.toThrow(/abort/i);
+    expect(capturedOverrides).toEqual(overrides);
+    expect(capturedCsEnv).toEqual({ CODEX_HOME: '/tmp/cs-codex-home' });
+    expect(cancelCalledWith).toBe('vendor-sess-stopped');
+    expect(disposedCount).toBe(1);
+    expect(csCleanupCount).toBe(1);
   });
 
   it('lets the caller follow what the AI does', async () => {

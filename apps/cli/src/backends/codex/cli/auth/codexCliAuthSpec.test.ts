@@ -22,7 +22,6 @@ const envKeys = [
 
 describe('codexCliAuthSpec', () => {
   const tempDirs: string[] = [];
-  const systemPath = process.env.PATH;
   let envScope = createEnvKeyScope(envKeys);
 
   afterEach(async () => {
@@ -59,7 +58,7 @@ describe('codexCliAuthSpec', () => {
       CODEX_HOME: join(dir, '.codex'),
       OPENAI_API_KEY: undefined,
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const detectAuthStatus = codexCliAuthSpec.detectAuthStatus;
     expect(detectAuthStatus).toBeTypeOf('function');
@@ -100,7 +99,7 @@ describe('codexCliAuthSpec', () => {
       USERPROFILE: dir,
       CODEX_HOME: join(dir, '.codex'),
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const authDir = join(dir, '.codex');
     await mkdir(authDir, { recursive: true });
@@ -163,7 +162,7 @@ describe('codexCliAuthSpec', () => {
       CODEX_HOME: join(dir, '.codex'),
       PIGGERCODE_CODEX_CLI_AUTH_PROBE_TIMEOUT_MS: '3_000',
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const detectAuthStatus = codexCliAuthSpec.detectAuthStatus;
     expect(detectAuthStatus).toBeTypeOf('function');
@@ -206,7 +205,7 @@ describe('codexCliAuthSpec', () => {
       CODEX_HOME: join(dir, '.codex'),
       OPENAI_API_KEY: undefined,
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const authDir = join(dir, '.codex');
     await mkdir(authDir, { recursive: true });
@@ -264,7 +263,7 @@ describe('codexCliAuthSpec', () => {
       CODEX_HOME: join(dir, '.codex'),
       OPENAI_API_KEY: 'sk-test-codex',
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const authDir = join(dir, '.codex');
     await mkdir(authDir, { recursive: true });
@@ -324,7 +323,7 @@ describe('codexCliAuthSpec', () => {
       OPENAI_API_KEY: undefined,
       CODEX_API_KEY: 'codex-test-key',
     });
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir, pathLookup: systemPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir });
 
     const detectAuthStatus = codexCliAuthSpec.detectAuthStatus;
     expect(detectAuthStatus).toBeTypeOf('function');

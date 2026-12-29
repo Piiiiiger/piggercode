@@ -59,7 +59,3 @@ export function writeCachedMachineDoctorSnapshot(input: Readonly<{ serverId: str
     snapshot: sanitizeDoctorSnapshotUrls(result.data),
   }));
 }
-
-export function clearCachedMachineDoctorSnapshot(input: Readonly<{ serverId: string; machineId: string }>): void {
-  storage.delete(buildMachineDoctorSnapshotCacheKey(input));
-}

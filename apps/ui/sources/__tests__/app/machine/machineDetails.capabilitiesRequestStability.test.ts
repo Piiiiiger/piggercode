@@ -127,15 +127,10 @@ vi.mock('@/sync/ops', () => {
         machineCapabilitiesInvoke: vi.fn(),
         machineSpawnNewSession: vi.fn(),
         machineStopDaemon: vi.fn(),
-        machineStopSession: vi.fn(),
         machineUpdateMetadata: vi.fn(),
-        machineExecutionRunsList: vi.fn(async () => ({ ok: true, runs: [] })),
         machineRevokeFromAccount: vi.fn(async () => ({ ok: true })),
     };
 });
-vi.mock('@/sync/ops/sessionExecutionRuns', () => ({
-    sessionExecutionRunStop: vi.fn(async () => ({ ok: true })),
-}));
 
 vi.mock('@/sync/sync', () => {
     return { sync: { refreshMachines: vi.fn(), retryNow: vi.fn() } };
@@ -149,7 +144,6 @@ vi.mock('@/utils/system/fireAndForget', () => ({
 }));
 vi.mock('@/utils/errors/daemonUnavailableAlert', () => ({
     tryShowDaemonUnavailableAlertForRpcError: () => false,
-    tryShowDaemonUnavailableAlertForRpcFailure: () => false,
 }));
 
 vi.mock('@/utils/sessions/machineUtils', () => {
@@ -172,10 +166,6 @@ vi.mock('@/sync/domains/server/serverProfiles', () => ({
     getActiveServerId: () => 'server-a',
 }));
 
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode', () => ({
-    readMachineWindowsRemoteSessionLaunchMode: () => undefined,
-    resolveEffectiveWindowsRemoteSessionLaunchMode: () => ({ mode: 'visible' }),
-}));
 vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex'],
     DEFAULT_AGENT_ID: 'codex',
@@ -187,9 +177,6 @@ vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
 }));
 vi.mock('@/components/machines/InstallableDepInstaller', () => ({
     InstallableDepInstaller: () => null,
-}));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions', () => ({
-    WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS: [],
 }));
 vi.mock('@/sync/domains/server/activeServerSwitch', () => ({
     setActiveServerAndSwitch: vi.fn(async () => true),

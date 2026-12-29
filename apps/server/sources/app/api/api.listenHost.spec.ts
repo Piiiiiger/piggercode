@@ -12,8 +12,9 @@ import {
 } from './api';
 
 describe('resolveApiListenHost', () => {
-  it('defaults to 0.0.0.0', () => {
-    expect(resolveApiListenHost({})).toBe('0.0.0.0');
+  it('is reachable only from its own machine until an address is named', () => {
+    expect(resolveApiListenHost({})).toBe('127.0.0.1');
+    expect(resolveApiListenHost({ PIGGERCODE_SERVER_HOST: '0.0.0.0' })).toBe('0.0.0.0');
   });
 
   it('prefers PIGGERCODE_SERVER_HOST', () => {

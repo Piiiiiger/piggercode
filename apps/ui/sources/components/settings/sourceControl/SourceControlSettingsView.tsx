@@ -173,26 +173,6 @@ const FILES_DIFF_PRESENTATION_OPTIONS: ReadonlyArray<{
     },
 ];
 
-const FILES_CHANGED_FILES_DENSITY_OPTIONS: ReadonlyArray<{
-    id: 'comfortable' | 'compact';
-    titleKey: TranslationKey;
-    subtitleKey: TranslationKey;
-    iconName: IoniconName;
-}> = [
-    {
-        id: 'comfortable',
-        titleKey: 'settingsSourceControl.filesDisplay.changedFilesDensity.options.comfortable.title',
-        subtitleKey: 'settingsSourceControl.filesDisplay.changedFilesDensity.options.comfortable.subtitle',
-        iconName: 'list',
-    },
-    {
-        id: 'compact',
-        titleKey: 'settingsSourceControl.filesDisplay.changedFilesDensity.options.compact.title',
-        subtitleKey: 'settingsSourceControl.filesDisplay.changedFilesDensity.options.compact.subtitle',
-        iconName: 'list',
-    },
-];
-
 const MARKDOWN_EDIT_MODE_OPTIONS: ReadonlyArray<{
     id: 'rich' | 'raw';
     titleKey: TranslationKey;
@@ -223,11 +203,9 @@ export const SourceControlSettingsView = React.memo(function SourceControlSettin
     const [filesDiffSyntaxHighlightingMode, setFilesDiffSyntaxHighlightingMode] = useSettingMutable('filesDiffSyntaxHighlightingMode');
     const [filesDiffRendererMode, setFilesDiffRendererMode] = useSettingMutable('filesDiffRendererMode');
     const [filesDiffPresentationStyle, setFilesDiffPresentationStyle] = useSettingMutable('filesDiffPresentationStyle');
-    const [filesChangedFilesRowDensity, setFilesChangedFilesRowDensity] = useSettingMutable('filesChangedFilesRowDensity');
     const [scmCommitMessageGeneratorEnabled, setScmCommitMessageGeneratorEnabled] = useSettingMutable('scmCommitMessageGeneratorEnabled');
     const [scmCommitMessageGeneratorBackendId, setScmCommitMessageGeneratorBackendId] = useSettingMutable('scmCommitMessageGeneratorBackendId');
     const [scmCommitMessageGeneratorInstructions, setScmCommitMessageGeneratorInstructions] = useSettingMutable('scmCommitMessageGeneratorInstructions');
-    const [scmIncludeCoAuthoredBy, setScmIncludeCoAuthoredBy] = useSettingMutable('scmIncludeCoAuthoredBy');
     const [filesEditorAutoSave, setFilesEditorAutoSave] = useSettingMutable('filesEditorAutoSave');
     const [markdownDefaultEditMode, setMarkdownDefaultEditMode] = useSettingMutable('markdownDefaultEditMode');
     const markdownRichEditorEnabled = useFeatureEnabled('files.markdownRichEditor');
@@ -245,7 +223,6 @@ export const SourceControlSettingsView = React.memo(function SourceControlSettin
     const effectiveFilesDiffPresentationStyle = filesDiffPresentationStyle === 'unified' || filesDiffPresentationStyle === 'split'
         ? filesDiffPresentationStyle
         : (settingsDefaults.filesDiffPresentationStyle === 'split' ? 'split' : 'unified');
-    const effectiveFilesChangedFilesRowDensity = filesChangedFilesRowDensity === 'compact' ? 'compact' : 'comfortable';
     const effectiveMarkdownDefaultEditMode = markdownDefaultEditMode === 'raw' ? 'raw' : 'rich';
     const effectiveCommitMessageGeneratorEnabled = scmCommitMessageGeneratorEnabled === true;
     const effectiveCommitMessageGeneratorBackendId = typeof scmCommitMessageGeneratorBackendId === 'string' && scmCommitMessageGeneratorBackendId.trim()
@@ -254,7 +231,6 @@ export const SourceControlSettingsView = React.memo(function SourceControlSettin
     const effectiveCommitMessageGeneratorInstructions = typeof scmCommitMessageGeneratorInstructions === 'string'
         ? scmCommitMessageGeneratorInstructions
         : '';
-    const effectiveIncludeCoAuthoredBy = scmIncludeCoAuthoredBy === true;
 
     const renderIcon = React.useCallback((iconName: IoniconName) => (
         <Icon name={iconName} size={29} color={theme.colors.text.secondary} />
@@ -413,20 +389,6 @@ export const SourceControlSettingsView = React.memo(function SourceControlSettin
             </ItemGroup>
 
             <ItemGroup
-                title={t('settingsSourceControl.commitAttribution.title')}
-                footer={t('settingsSourceControl.commitAttribution.footer')}
-            >
-                <Item
-                    title={t('settingsSourceControl.commitAttribution.includeCoAuthoredBy.title')}
-                    subtitle={effectiveIncludeCoAuthoredBy ? t('common.enabled') : t('common.disabled')}
-                    icon={renderIcon('users')}
-                    rightElement={effectiveIncludeCoAuthoredBy ? <Icon name="check" size={20} color={theme.colors.accent.blue} /> : null}
-                    onPress={() => setScmIncludeCoAuthoredBy(!effectiveIncludeCoAuthoredBy)}
-                    showChevron={false}
-                />
-            </ItemGroup>
-
-            <ItemGroup
                 title={t('settingsSourceControl.filesDisplay.title')}
                 footer={t('settingsSourceControl.filesDisplay.footer')}
             >
@@ -468,17 +430,6 @@ export const SourceControlSettingsView = React.memo(function SourceControlSettin
                         icon={renderIcon(option.iconName)}
                         rightElement={effectiveFilesDiffSyntaxHighlightingMode === option.id ? <Icon name="check" size={20} color={theme.colors.accent.blue} /> : null}
                         onPress={() => setFilesDiffSyntaxHighlightingMode(option.id)}
-                        showChevron={false}
-                    />
-                ))}
-                {FILES_CHANGED_FILES_DENSITY_OPTIONS.map((option) => (
-                    <Item
-                        key={option.id}
-                        title={t(option.titleKey)}
-                        subtitle={t(option.subtitleKey)}
-                        icon={renderIcon(option.iconName)}
-                        rightElement={effectiveFilesChangedFilesRowDensity === option.id ? <Icon name="check" size={20} color={theme.colors.accent.blue} /> : null}
-                        onPress={() => setFilesChangedFilesRowDensity(option.id)}
                         showChevron={false}
                     />
                 ))}

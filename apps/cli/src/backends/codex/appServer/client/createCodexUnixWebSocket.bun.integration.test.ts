@@ -9,13 +9,14 @@ import { describe, expect, it } from 'vitest';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws-node';
 
 import { withTempDir } from '@/testkit/fs/tempDir';
+import { skipWithout } from '@/testkit/machineNeeds';
 
 const bunExecutable = process.env.PIGGERCODE_TEST_BUN_EXECUTABLE?.trim() || 'bun';
 const bunAvailable = spawnSync(bunExecutable, ['--version'], { encoding: 'utf8' }).status === 0;
 const execFileAsync = promisify(execFile);
 
 describe('Codex Unix WebSocket under Bun', (): void => {
-    it.skipIf(!bunAvailable && !process.env.CI).each(['source', 'bundle', 'compiled'] as const)('%s exchanges frames over IPC without negotiating compression', async (mode: 'source' | 'bundle' | 'compiled'): Promise<void> => {
+    it.skipIf(skipWithout({ bun: bunAvailable })).each(['source', 'bundle', 'compiled'] as const)('%s exchanges frames over IPC without negotiating compression', async (mode: 'source' | 'bundle' | 'compiled'): Promise<void> => {
         await withTempDir('codex-ws-', async (root: string): Promise<void> => {
             const socketPath = process.platform === 'win32'
                 ? `\\\\.\\pipe\\codex-ws-${process.pid}-${Date.now()}`

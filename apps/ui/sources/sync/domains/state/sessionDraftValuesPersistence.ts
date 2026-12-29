@@ -84,7 +84,3 @@ export function savePersistedSessionDraftValues(
 ): void {
     getPersistenceStorage().set(sessionDraftValuesStorageKey(scope), JSON.stringify(pruneEmptySessions(values)));
 }
-
-export function clearPersistedSessionDraftValues(scope?: ServerAccountScope | null): void {
-    getPersistenceStorage().delete(sessionDraftValuesStorageKey(scope));
-}

@@ -26,14 +26,15 @@ describe('describeRelayBindSignupExposure', () => {
     // as the machine's networks do.
     const notice = describeRelayBindSignupExposure('0.0.0.0');
     expect(notice?.headline).toContain('0.0.0.0');
-    expect([notice?.headline, ...(notice?.details ?? [])].join(' ')).toContain('create an account');
+    // What a person has to do about it: be the first.
+    expect(notice?.details.join(' ')).toContain('first account');
   });
 
   it('notices a LAN or tailnet bind and links the auth docs', () => {
     for (const host of ['192.168.1.24', '100.84.140.109', '10.0.0.5']) {
       const notice = describeRelayBindSignupExposure(host);
       expect(notice?.headline).toContain(host);
-      expect(notice?.details.join(' ')).toContain('https://github.com/Piiiiiger/piggercode#readme');
+      expect(notice?.details.join(' ')).toContain('/docs/deployment.md#settings-of-the-relay');
     }
   });
 

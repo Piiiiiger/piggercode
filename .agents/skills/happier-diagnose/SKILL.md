@@ -1,7 +1,7 @@
 ---
 name: happier-diagnose
-description: Diagnose and explain a Happier runtime, session, daemon, provider (Claude/Codex/OpenCode), authentication, or connectivity incident from logs, structured diagnostics, runtime state, and source evidence without modifying repository implementation. Use for support investigation, incident triage, session-ID analysis, or when the user asks what went wrong; if the user requests a repository fix, hand the established evidence to happier-implement.
-metadata: {"openclaw":{"requires":{"bins":["happier"]},"homepage":"https://github.com/happier-dev/happier"}}
+description: Diagnose and explain a Happier runtime, session, daemon, provider (Claude/Codex/Antigravity), authentication, or connectivity incident from logs, structured diagnostics, runtime state, and source evidence without modifying repository implementation. Use for support investigation, incident triage, session-ID analysis, or when the user asks what went wrong; if the user requests a repository fix, hand the established evidence to happier-implement.
+metadata: {"openclaw":{"requires":{"bins":["piggercode"]},"homepage":"https://github.com/Piiiiiger/piggercode"}}
 ---
 
 # Happier Diagnose

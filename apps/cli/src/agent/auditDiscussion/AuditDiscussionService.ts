@@ -609,7 +609,6 @@ export class AuditDiscussionService {
     // Final reconciliation (round >= maxRounds or only non-blocking ask_user items): settle autonomously without blocking in awaiting_user
     if (!hasVerifyTargets) {
       const disputedPointIds = collectDisputedActionablePointIds(updatedPoints);
-      const questionsForUser = collectQuestionsForUser(updatedPoints);
       const finalStatus: AuditDiscussionLedgerV1['status'] =
         disputedPointIds.length === 0 ? 'converged' : 'incomplete';
 

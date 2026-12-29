@@ -5,7 +5,7 @@ import type {
 } from '@piggercode/protocol';
 import { SCM_WORKTREES_ENRICHMENT_MAX_PATHS } from '@piggercode/protocol';
 
-import type { ScmCapabilities, ScmStatus, ScmWorkingSnapshot as UiScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
+import type { ScmStatus, ScmWorkingSnapshot as UiScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import { sessionScmStatusSnapshot } from '@/sync/ops';
 import { machineScmStatusSnapshot, machineScmWorktreesEnrichment } from '@/sync/ops/scm/machineScm';
 import { normalizeFileSystemPath } from '@/sync/domains/fileSystem/normalizeFileSystemPath';
@@ -751,32 +751,6 @@ export class ScmRepositoryService {
         if (!perRepoMap || perRepoMap.size === 0) return null;
         // Return a fresh array snapshot so callers can't mutate the per-path map.
         return Array.from(perRepoMap.values()).map((entry) => ({ ...entry }));
-    }
-
-    /**
-     * FR4-13 helper for tests: total number of repos currently cached. The
-     * production API does not need this — eviction is bounded by the LruMap cap.
-     */
-    getWorktreesEnrichmentCacheSize(): number {
-        return this.worktreesEnrichmentCache.size;
-    }
-
-    readCachedSnapshotForSession(sessionId: string): UiScmWorkingSnapshot | null {
-        const request = resolveRepoScmSessionRequest({ sessionId });
-        if (!request) {
-            return null;
-        }
-
-        const resolvedCacheKey =
-            request.machineId
-                ? this.resolveCachedRepoIdentityKeyForMachinePath({
-                    machineId: request.machineId,
-                    resolvedPath: request.resolvedPath,
-                    repoIdentityKey: request.repoIdentityKey,
-                })
-                : null;
-
-        return this.repoSnapshotCache.get(resolvedCacheKey ?? request.repoIdentityKey) ?? null;
     }
 }
 

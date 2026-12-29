@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 describe('process spawn helpers', () => {
   it('spawns a child process and exposes its pid', async () => {
@@ -59,12 +59,9 @@ describe('process spawn helpers', () => {
     expect(processHelpers.isPidAlive(parent.pid!)).toBe(true);
     expect(processHelpers.isPidAlive(childPid)).toBe(true);
 
-    try {
-      process.kill(parent.pid!, 'SIGTERM');
-    } catch {
-      // ignore
+    for (const pid of [parent.pid!, childPid]) {
+      process.kill(pid, 'SIGTERM');
+      await expect(processHelpers.waitForProcessExit(pid, { timeoutMs: 2_000 })).resolves.toBe(true);
     }
-
-    await expect(processHelpers.waitForProcessExit(parent.pid!, { timeoutMs: 2_000 })).resolves.toBe(true);
   });
 });

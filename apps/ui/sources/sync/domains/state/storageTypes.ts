@@ -21,7 +21,6 @@ import {
     type SessionMessageRole,
     type SessionRuntimeIssueV1,
     type SessionTurnsProjectionV1,
-    WindowsRemoteSessionLaunchModeSchema,
     type ScmDefaultBranchPushPolicy,
     type ScmHostingProvider,
     type ScmPullRequestSummary,
@@ -596,8 +595,6 @@ export const MachineMetadataSchema = z.object({
     username: z.string().optional(),
     arch: z.string().optional(),
     displayName: z.string().optional(), // Custom display name for the machine
-    windowsRemoteSessionLaunchMode: WindowsRemoteSessionLaunchModeSchema.optional(),
-    windowsRemoteSessionConsole: z.enum(['hidden', 'visible']).optional(),
     daemonTerminalSessionAttachSupported: z.boolean().optional(),
     daemonSessionGoalControlsSupported: z.boolean().optional(),
     // The daemon starts 「终端」 sessions; an older one would start a chat session instead.

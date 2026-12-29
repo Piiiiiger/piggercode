@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Platform, Pressable, View, StyleProp, ViewStyle, TextStyle } from 'react-native';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { StyleSheet } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { ICON_LABEL_OPTICAL_NUDGE_STYLE } from '@/components/ui/icons/iconOpticalAlignment';
@@ -148,7 +148,6 @@ const stylesheet = StyleSheet.create((theme) => ({
 }));
 
 export function SelectableRow(props: SelectableRowProps) {
-    const { theme } = useUnistyles();
     const styles = stylesheet;
     const [isHovered, setIsHovered] = React.useState(false);
 

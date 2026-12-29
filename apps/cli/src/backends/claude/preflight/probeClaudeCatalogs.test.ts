@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,9 +8,11 @@ import { withTempDir } from '@/testkit/fs/tempDir';
 import { claudePreflightModelsProbeAdapter } from './claudePreflightModelsProbeAdapter';
 import { claudeCatalogProcessFixture, waitForClosed } from './claudeCatalogProcessFixture.testkit';
 
-const sdkLogEnv = createEnvKeyScope(['DEBUG', 'DEBUG_SDK']);
-beforeEach(() => sdkLogEnv.patch({ DEBUG: undefined, DEBUG_SDK: undefined }));
-afterEach(() => sdkLogEnv.restore());
+const env = createEnvKeyScope(['DEBUG', 'DEBUG_SDK', 'HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PIGGERCODE_CLAUDE_CONFIG_DIR']);
+beforeEach(() => env.patch({
+  DEBUG: undefined, DEBUG_SDK: undefined, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined, PIGGERCODE_CLAUDE_CONFIG_DIR: undefined,
+}));
+afterEach(() => env.restore());
 
 describe('Claude pre-session native catalogs', () => {
   it('settles cancellation only after the owned native process closes', async () => {
@@ -47,6 +49,9 @@ describe('Claude pre-session native catalogs', () => {
       const executable = join(cwd, 'claude.js');
       const logPath = join(cwd, 'transport.jsonl');
       await writeFile(executable, claudeCatalogProcessFixture);
+      await mkdir(join(cwd, 'selected-config'));
+      env.patch({ HOME: cwd });
+      await writeFile(join(cwd, '.claude.json'), JSON.stringify({ projects: { [await realpath(cwd)]: { hasTrustDialogAccepted: true } } }));
       const result = await claudePreflightModelsProbeAdapter.probeCatalogsRaw?.({
         cwd,
         timeoutMs: 5_000,
@@ -70,6 +75,34 @@ describe('Claude pre-session native catalogs', () => {
       expect(events.some((event) => event.type === 'control_request')).toBe(true);
       expect(events.some((event) => event.type === 'user')).toBe(false);
       expect(events.some((event) => event.type === 'closed')).toBe(true);
+    });
+  });
+
+  it('runs nothing of the folder\'s own unless the user has trusted it, and never a hook or an MCP server', async () => {
+    await withTempDir('happier-claude-catalog-untrusted-', async (cwd) => {
+      const executable = join(cwd, 'claude.js');
+      await writeFile(executable, claudeCatalogProcessFixture);
+      env.patch({ HOME: cwd });
+      await mkdir(join(cwd, '.codex'));
+      const argvOfALook = async (logPath: string): Promise<unknown> => {
+        await claudePreflightModelsProbeAdapter.probeCatalogsRaw?.({ cwd, timeoutMs: 5_000, processEnv: {
+          ...process.env, PIGGERCODE_CLAUDE_PATH: executable,
+          PIGGERCODE_E2E_FAKE_CLAUDE_LOG: logPath, PIGGERCODE_E2E_CATALOG_COMMANDS: '[]',
+        } });
+        return (await waitForClosed(logPath))[0]?.argv;
+      };
+
+      const unknownFolder = await argvOfALook(join(cwd, 'unknown.jsonl'));
+      expect(unknownFolder).toEqual(expect.arrayContaining(['--setting-sources=user']));
+      // Said to any of the agents, here to Codex.
+      await writeFile(join(cwd, '.codex', 'config.toml'), `[projects.${JSON.stringify(await realpath(cwd))}]\ntrust_level = "trusted"\n`);
+      const trustedFolder = await argvOfALook(join(cwd, 'trusted.jsonl'));
+      expect(trustedFolder).toEqual(expect.arrayContaining(['--setting-sources=user,project,local']));
+
+      for (const argv of [unknownFolder, trustedFolder] as string[][]) {
+        expect(argv).toContain('--strict-mcp-config');
+        expect(JSON.parse(argv[argv.indexOf('--settings') + 1] ?? '')).toEqual({ disableAllHooks: true });
+      }
     });
   });
 

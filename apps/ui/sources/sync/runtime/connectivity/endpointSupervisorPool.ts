@@ -355,18 +355,6 @@ export async function stopAllEndpointSupervisorsForTests(): Promise<void> {
     maybeDetachVisibilitySubscription();
 }
 
-export async function acquireEndpointSupervisorForServer(params: Readonly<{
-    serverId: string;
-    serverUrl: string;
-    tokenOverride?: string | null;
-}>): Promise<EndpointSupervisorHandle> {
-    return await acquireEndpointSupervisor({
-        serverId: params.serverId,
-        endpoint: params.serverUrl,
-        tokenOverride: params.tokenOverride,
-    });
-}
-
 export async function resetEndpointSupervisorPoolForTests(): Promise<void> {
     await stopAllEndpointSupervisorsForTests();
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockPrismaMetrics = vi.fn();
 const mockQueryRaw = vi.fn();
@@ -25,6 +25,10 @@ vi.mock("@/utils/logging/log", () => ({
 }));
 
 describe("metrics server", () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
     beforeEach(() => {
         vi.resetModules();
         mockPrismaMetrics.mockReset();
@@ -33,6 +37,18 @@ describe("metrics server", () => {
         mockDbReadinessChecksInc.mockReset();
         mockDbReadinessDurationObserve.mockReset();
         mockLog.mockReset();
+    });
+
+    it("opens its port only when METRICS_ENABLED asks for it", async () => {
+        vi.stubEnv("METRICS_PORT", "0");
+        const { startMetricsServer } = await import("./metrics");
+
+        vi.stubEnv("METRICS_ENABLED", undefined);
+        expect(await startMetricsServer()).toBe(false);
+        vi.stubEnv("METRICS_ENABLED", "false");
+        expect(await startMetricsServer()).toBe(false);
+        vi.stubEnv("METRICS_ENABLED", "true");
+        expect(await startMetricsServer()).toBe(true);
     });
 
     it("exposes database readiness on /ready for worker probes", async () => {

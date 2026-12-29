@@ -86,6 +86,73 @@ describe('buildDoctorRepairReport — clean state', async () => {
   });
 });
 
+describe('buildDoctorRepairReport — a computer that has no relay yet', async () => {
+  it('asks only for the relay: without one the background service has nothing to connect to', async () => {
+    const fresh = {
+      currentCli: makeCurrentCli(),
+      automaticStartup: [],
+      currentlyRunning: [],
+      localRelays: [],
+      plan: makePlan(),
+      currentServerId: 'default',
+      preferredMode: 'user',
+      latestRelayVersionForCurrentChannel: null,
+      activeServerUrl: null,
+      authSignals: [],
+      platform: 'linux',
+      uid: 1000,
+    } as const;
+    const kinds = async (hasAnyServerProfile: boolean) =>
+      (await buildDoctorRepairReport({ ...fresh, hasAnyServerProfile })).findings.map((f) => f.kind);
+
+    expect(await kinds(false)).toEqual(['no_servers_configured']);
+    expect(await kinds(true)).toEqual(['no_active_stack_yet']);
+  });
+});
+
+describe('buildDoctorRepairReport — a service the relay refuses', async () => {
+  it('names the expired sign-in once, not also as a missing connection', async () => {
+    const report = async (isExpired: boolean) => await buildDoctorRepairReport({
+      currentCli: makeCurrentCli(),
+      automaticStartup: [makeAutomaticStartupEntry()],
+      currentlyRunning: [{
+        serverId: 'default',
+        pid: 1234,
+        httpPort: 41800,
+        startedBy: 'automatic-startup',
+        startedWithReleaseChannel: 'dev',
+        startedWithCliVersion: '0.12.3',
+        matchesCurrentCli: true,
+        staleStateFile: false,
+        relayConnection: { connected: false, problem: isExpired ? 'invalid-token' : 'connect ECONNREFUSED' },
+      }],
+      localRelays: [],
+      plan: makePlan(),
+      currentServerId: 'default',
+      preferredMode: 'user',
+      latestRelayVersionForCurrentChannel: null,
+      activeServerUrl: 'http://127.0.0.1:3005',
+      authSignals: [{
+        serverId: 'default',
+        serverName: 'home',
+        serverUrl: 'http://127.0.0.1:3005',
+        hasCredentials: true,
+        isExpired,
+        machineRegistered: true,
+        credentialEvidence: 'inspected-store',
+        isActive: true,
+        reachability: 'verified',
+      }],
+      hasAnyServerProfile: true,
+      platform: 'linux',
+      uid: 1000,
+    });
+
+    expect((await report(true)).findings.map((f) => f.kind)).toEqual(['auth_expired_for_active_profile']);
+    expect((await report(false)).findings.map((f) => f.kind)).toEqual(['background_service_not_connected']);
+  });
+});
+
 describe('buildDoctorRepairReport — --server <id> scoping', async () => {
   it('emits server_profile_missing when targetProfileExists is false', async () => {
     const report = await buildDoctorRepairReport({

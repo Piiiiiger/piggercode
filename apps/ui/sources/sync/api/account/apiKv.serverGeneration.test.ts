@@ -19,7 +19,7 @@ afterEach(() => {
 const credentials: AuthCredentials = { token: 'test-token', secret: 'test-secret' };
 
 describe('apiKv server generation guard', () => {
-    it('rejects stale kvGet responses after active server generation changes', async () => {
+    it('rejects a stale response after the active server generation changes', async () => {
         let generation = 1;
 
         vi.doMock('@/sync/domains/server/serverRuntime', () => ({
@@ -36,12 +36,12 @@ describe('apiKv server generation guard', () => {
             return {
                 ok: true,
                 status: 200,
-                json: async () => ({ key: 'k', value: 'v', version: 1 }),
+                json: async () => ({ values: [{ key: 'k', value: 'v', version: 1 }] }),
             };
         });
         vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-        const { kvGet } = await import('./apiKv');
-        await expect(kvGet(credentials, 'k')).rejects.toMatchObject({ name: 'StaleServerGenerationError' });
+        const { kvBulkGet } = await import('./apiKv');
+        await expect(kvBulkGet(credentials, ['k'])).rejects.toMatchObject({ name: 'StaleServerGenerationError' });
     });
 });

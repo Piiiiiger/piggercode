@@ -98,14 +98,10 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
     );
   });
 
-  it('fetches paginated, latest, and single memory system records with query params', async () => {
+  it('fetches paginated and latest memory system records with query params', async () => {
     process.env.PIGGERCODE_SERVER_URL = 'http://server.example.test';
     vi.resetModules();
-    const {
-      fetchLatestSessionSystemRecord,
-      fetchSessionSystemRecord,
-      fetchSessionSystemRecordsPage,
-    } = await import('./sessionSystemRecordsHttp');
+    const { fetchLatestSessionSystemRecord, fetchSessionSystemRecordsPage } = await import('./sessionSystemRecordsHttp');
 
     const getSpy = vi.spyOn(axios, 'get')
       .mockResolvedValueOnce({
@@ -130,10 +126,6 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
             updatedAt: '2026-05-19T00:00:01.000Z',
           },
         },
-      } as never)
-      .mockResolvedValueOnce({
-        status: 200,
-        data: { record: null },
       } as never);
 
     await expect(fetchSessionSystemRecordsPage({
@@ -152,13 +144,6 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
       namespace: 'memory',
       kind: 'synopsis.v1',
     })).resolves.toMatchObject({ localId: 'memory:synopsis:v1:10' });
-
-    await expect(fetchSessionSystemRecord({
-      token: 'token-1',
-      sessionId: 'sess-1',
-      namespace: 'memory',
-      localId: 'memory:synopsis:v1:missing',
-    })).resolves.toBeNull();
 
     expect(getSpy).toHaveBeenNthCalledWith(
       1,
@@ -182,16 +167,6 @@ describe('sessionControl.sessionSystemRecordsHttp', () => {
         params: {
           namespace: 'memory',
           kind: 'synopsis.v1',
-        },
-      }),
-    );
-    expect(getSpy).toHaveBeenNthCalledWith(
-      3,
-      'http://server.example.test/v2/sessions/sess-1/system-records/record',
-      expect.objectContaining({
-        params: {
-          namespace: 'memory',
-          localId: 'memory:synopsis:v1:missing',
         },
       }),
     );

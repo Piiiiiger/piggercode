@@ -492,7 +492,6 @@ describe('sessionControl contract exports', () => {
   });
 
   it('exports and validates the metadata-backed usage-limit recovery intent schema', () => {
-    expect((protocol as any).SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID).toBe('runtime.usageLimitRecovery');
     expect((protocol as any).SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY).toBe('sessionUsageLimitRecoveryV1');
     expect(typeof (protocol as any).SessionUsageLimitRecoveryV1Schema?.safeParse).toBe('function');
     expect(typeof (protocol as any).SessionUsageLimitWaitResumeEnableRequestV1Schema?.safeParse).toBe('function');

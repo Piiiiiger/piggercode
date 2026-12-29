@@ -61,22 +61,8 @@ function normalizeExistingSessionId(input: string | undefined): string | undefin
     return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export function tryReadAutomationTemplateEnvelopeExistingSessionId(templateCiphertext: string): string | null {
-    const envelope = tryParseEnvelope(templateCiphertext);
-    const id = normalizeExistingSessionId(envelope?.existingSessionId);
-    return id ?? null;
-}
-
 export function tryDecodeAutomationTemplateEnvelope(templateCiphertext: string): AutomationTemplateEnvelope | null {
     return tryParseEnvelope(templateCiphertext);
-}
-
-export function tryReadAutomationTemplateEnvelopePayloadCiphertext(templateCiphertext: string): string | null {
-    const envelope = tryParseEnvelope(templateCiphertext);
-    if (envelope?.kind !== AUTOMATION_TEMPLATE_ENVELOPE_KIND) return null;
-    return typeof envelope.payloadCiphertext === 'string' && envelope.payloadCiphertext.trim().length > 0
-        ? envelope.payloadCiphertext
-        : null;
 }
 
 export async function encodeAutomationTemplateForTransport(params: {
@@ -118,15 +104,4 @@ export async function encodeAutomationTemplateForTransport(params: {
             : {}),
     };
     return JSON.stringify(envelope);
-}
-
-export async function sealAutomationTemplateForTransport(params: {
-    template: AutomationTemplate;
-    encryptRaw: (value: unknown) => Promise<string>;
-}): Promise<string> {
-    return await encodeAutomationTemplateForTransport({
-        accountMode: 'e2ee',
-        template: params.template,
-        encryptRaw: params.encryptRaw,
-    });
 }

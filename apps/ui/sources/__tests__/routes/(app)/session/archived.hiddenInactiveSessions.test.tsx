@@ -207,7 +207,6 @@ describe('Archived sessions route', () => {
         expect(content.indexOf('settingsFeatures.hiddenInactiveSessionsSectionTitle')).toBeLessThan(
             content.indexOf('sessionInfo.archivedSessions'),
         );
-        expect(content).not.toContain('settingsFeatures.hiddenInactiveSessionsSectionSubtitle');
         expect(content).toContain('Inactive Session');
     });
 

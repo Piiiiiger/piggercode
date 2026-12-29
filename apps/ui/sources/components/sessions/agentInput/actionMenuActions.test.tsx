@@ -22,11 +22,6 @@ vi.mock('@/agents/catalog/catalog', () => ({
     DEFAULT_AGENT_ID: 'codex',
     resolveAgentIdFromFlavor: () => null,
     getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
 }));
 
 describe('buildAgentInputActionMenuActions', () => {
@@ -53,7 +48,7 @@ describe('buildAgentInputActionMenuActions', () => {
         expect(path?.label).toBe('newSession.selectPathTitle');
     });
 
-    it('keeps stop ahead of machine and path in the collapsed control menu order', () => {
+    it('keeps the agent ahead of machine and path in the collapsed control menu order', () => {
         const actions = buildAgentInputActionMenuActions({
             actionBarIsCollapsed: true,
             hasAnyActions: true,
@@ -67,15 +62,12 @@ describe('buildAgentInputActionMenuActions', () => {
             machineName: 'Builder',
             onPathClick: () => {},
             currentPath: '/tmp',
-            canStop: true,
-            onStop: () => {},
             dismiss: () => {},
             blurInput: () => {},
         });
 
         expect(actions.map((action) => action.id)).toEqual([
             'agent',
-            'stop',
             'machine',
             'path',
         ]);
@@ -95,8 +87,6 @@ describe('buildAgentInputActionMenuActions', () => {
             machineName: 'Builder',
             onPathClick: () => {},
             currentPath: '/tmp',
-            canStop: true,
-            onStop: () => {},
             dismiss: () => {},
             blurInput: () => {},
             extraControlActions: {
@@ -119,7 +109,6 @@ describe('buildAgentInputActionMenuActions', () => {
 
         expect(actions.map((action) => action.id)).toEqual([
             'agent',
-            'stop',
             'recipient',
             'delivery',
             'machine',
@@ -270,7 +259,7 @@ describe('buildAgentInputActionMenuActions', () => {
             extraControlActions: {
                 connectedServices: {
                     id: 'connected-services',
-                    label: 'connectedServices.authChip.label',
+                    label: 'Accounts',
                     icon: null,
                     onPress: () => {},
                 },
@@ -381,7 +370,7 @@ describe('buildAgentInputActionMenuActions', () => {
             extraControlActions: {
                 mcp: {
                     id: 'new-session-mcp',
-                    label: 'newSession.mcpChipLabel',
+                    label: 'Extra action',
                     icon: null,
                     onPress: () => {},
                 },
@@ -415,7 +404,7 @@ describe('buildAgentInputActionMenuActions', () => {
             extraControlActions: {
                 automation: {
                     id: 'new-session-automate',
-                    label: 'newSession.automationChip.default',
+                    label: 'Automate',
                     icon: null,
                     onPress: () => {},
                 },
@@ -448,8 +437,6 @@ describe('buildAgentInputActionMenuActions', () => {
             onAgentClick: () => {},
             sessionModeLabel: 'Build',
             onSessionModeClick: () => {},
-            canStop: true,
-            onStop: () => {},
             dismiss: () => {},
             blurInput: () => {},
         });
@@ -457,7 +444,6 @@ describe('buildAgentInputActionMenuActions', () => {
         expect(actions.map((action) => action.id)).toEqual([
             'agent',
             'mode',
-            'stop',
         ]);
         expect((actions[1]?.icon as any)?.props?.name).toBe('rocket-launch');
     });

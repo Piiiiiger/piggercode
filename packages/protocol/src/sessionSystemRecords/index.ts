@@ -56,8 +56,6 @@ export {
   ACTIVITY_SESSION_SYSTEM_RECORD_KINDS,
   SESSION_SYSTEM_RECORD_ACTIVITY_NAMESPACE,
   ActivitySessionSystemRecordKindSchema,
-  buildBackgroundTaskSystemRecordLocalId,
-  buildWorkflowRunSystemRecordLocalId,
   type ActivitySessionSystemRecordKind,
 } from './activity/activitySystemRecordKinds.js';
 export {
@@ -65,7 +63,6 @@ export {
   ActivitySessionSystemRecordPayloadSchema,
   ActivitySessionSystemRecordRawPayloadSchema,
   ActivityWorkflowRunSystemRecordPayloadSchema,
-  isActivitySessionSystemRecordKind,
   type ActivityBackgroundTaskSystemRecordPayload,
   type ActivitySessionSystemRecordPayload,
   type ActivitySessionSystemRecordRawPayload,
@@ -75,7 +72,6 @@ export {
   MemorySessionSystemRecordPayloadSchema,
   MemorySummaryShardSystemRecordPayloadSchema,
   MemorySynopsisSystemRecordPayloadSchema,
-  isMemorySessionSystemRecordKind,
   type MemorySessionSystemRecordPayload,
   type MemorySummaryShardSystemRecordPayload,
   type MemorySynopsisSystemRecordPayload,

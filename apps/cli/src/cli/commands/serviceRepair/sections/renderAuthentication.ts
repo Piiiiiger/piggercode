@@ -1,3 +1,4 @@
+import { NO_RELAY_YET, relaySetupSteps } from '@/server/builtinRelay';
 import { code, glyph, sectionHeader, severity } from '@/ui/format/styles';
 import type { AuthProfileSnapshot } from '@/diagnostics/doctorRepair';
 
@@ -27,8 +28,8 @@ export function renderAuthentication(
   if (!hasAny) {
     return [
       sectionHeader(SECTION_HEADER),
-      `  ${glyph.info()} ${severity.info('No server profiles configured.')}`,
-      `    ${glyph.arrow()} sign in: ${code(authSignInCommand(invoker))}`,
+      `  ${glyph.info()} ${severity.info(NO_RELAY_YET)}`,
+      ...relaySetupSteps(invoker).map((step) => `    ${glyph.arrow()} ${step}`),
     ];
   }
   if (profiles.length === 0) return [];

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/storage/db";
-import { auth } from "@/app/auth/auth";
 import {
     blockPendingDelivery,
     deletePendingMessage,
@@ -23,7 +22,6 @@ import {
 } from "./pendingMessageService";
 import type { PendingRequestedActionV1 } from "@piggercode/protocol";
 import { createLightSqliteHarness, type LightSqliteHarness } from "@/testkit/lightSqliteHarness";
-import { reconcileSessionPendingQueueState } from "./reconcileSessionPendingQueueState";
 import { createSessionPublisherPresence } from "@/app/presence/sessionPublisherPresence";
 
 type EnqueuePendingTestParams = Parameters<typeof enqueuePendingMessageOwner>[0] extends infer T

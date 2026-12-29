@@ -36,7 +36,7 @@ describe('expo-router route hygiene', () => {
 
         // Test helpers must live outside of `sources/app` so they can't accidentally become routes/layouts.
         expect(existsSync(resolve(appGroupDir, '_layout.testHelpers.ts'))).toBe(false);
-        expect(existsSync(resolve(__dirname, 'testkit/rootLayoutTestkit.ts'))).toBe(true);
+        expect(existsSync(resolve(__dirname, 'testkit/harness/rootLayoutTestkit.ts'))).toBe(true);
     });
 
     it('does not allow Vitest test/spec files inside sources/app (they can become routes and shadow screens)', () => {

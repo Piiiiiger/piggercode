@@ -40,7 +40,6 @@ type TestPetsSelectedPetOverride =
     | { kind: 'detectedCodexHome'; sourceKey: string }
     | { kind: 'happierManagedLocal'; sourceKey: string };
 const localSettingsState = vi.hoisted(() => ({
-    petsDetectCodexPets: true,
     petsEnabledOverride: 'inherit' as 'inherit' | 'enabled' | 'disabled',
     desktopPetOverlayEnabledOverride: 'inherit' as 'inherit' | 'enabled' | 'disabled',
     petsSelectedPetOverride: { kind: 'inherit' } as TestPetsSelectedPetOverride,
@@ -326,7 +325,6 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
                 petsEnabledOverride: localSettingsState.petsEnabledOverride,
                 petsSelectedPetOverride: localSettingsState.petsSelectedPetOverride,
                 petsCompanionSizeScale: localSettingsState.petsCompanionSizeScale,
-                petsDetectCodexPets: localSettingsState.petsDetectCodexPets,
                 desktopPetOverlayEnabledOverride: localSettingsState.desktopPetOverlayEnabledOverride,
                 desktopPetOverlayVisibilityModeOverride: 'inherit',
                 desktopPetOverlayAnchor: 'bottomRight',
@@ -391,7 +389,6 @@ describe('PetsSettingsScreen', () => {
         featureState.companionBlockedBy = 'server';
         featureState.syncEnabled = false;
         tauriDesktopState.current = true;
-        localSettingsState.petsDetectCodexPets = true;
         localSettingsState.petsEnabledOverride = 'inherit';
         localSettingsState.desktopPetOverlayEnabledOverride = 'inherit';
         localSettingsState.petsSelectedPetOverride = { kind: 'inherit' };
@@ -869,8 +866,7 @@ describe('PetsSettingsScreen', () => {
         expect(screen.findByTestId('settings-pets-detected-codex-pets-no-target')).not.toBeNull();
     });
 
-    it('detects Codex pets from the action row even when the old local detection toggle is disabled', async () => {
-        localSettingsState.petsDetectCodexPets = false;
+    it('detects Codex pets from the action row', async () => {
         machineRpcWithServerScopeMock.mockResolvedValueOnce({
             ok: true,
             pets: [detectedPet],

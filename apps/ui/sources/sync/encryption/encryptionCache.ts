@@ -298,35 +298,6 @@ export class EncryptionCache {
     }
 
     /**
-     * Clear all cached data
-     */
-    clearAll(): void {
-        this.agentStateCache.clear();
-        this.metadataCache.clear();
-        this.messageCache.clear();
-        this.machineMetadataCache.clear();
-        this.daemonStateCache.clear();
-        this.totalBytes = 0;
-    }
-
-    /**
-     * Get cache statistics for debugging
-     */
-    getStats() {
-        return {
-            agentStates: this.agentStateCache.size,
-            metadata: this.metadataCache.size,
-            messages: this.messageCache.size,
-            machineMetadata: this.machineMetadataCache.size,
-            daemonStates: this.daemonStateCache.size,
-            totalEntries: this.agentStateCache.size + this.metadataCache.size + this.messageCache.size + 
-                         this.machineMetadataCache.size + this.daemonStateCache.size,
-            totalBytes: this.totalBytes,
-            maxBytes: this.maxBytes,
-        };
-    }
-
-    /**
      * Marks an entry as most-recently-used. Re-inserting moves it to the END of the Map,
      * so insertion order and LRU order are the same thing and the least-recently-used
      * entry is always simply the first — no scan to find it.

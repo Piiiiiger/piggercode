@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { KeyTree } from "./keyTree";
 import { encodeUTF8 } from '../formats/text';
-import { deriveSecretKeyTreeRoot } from '../crypto/deriveKey';
+import { hmac_sha512 } from '../crypto/hmac_sha512';
 import { decodeHex, encodeHex } from '../formats/hex';
+
+/** A repeatable chain code for the recorded vectors below. */
+function chainCodeOf(seed: string | Uint8Array<ArrayBuffer>, usage: string) {
+    return hmac_sha512(usage + ' Master Seed', seed).slice(32);
+}
 
 describe('keyTree', () => {
 
@@ -19,7 +24,7 @@ describe('keyTree', () => {
 
     it('should work with test vectors', async () => {
         for (let v of testVectors) {
-            const keyTree = new KeyTree(deriveSecretKeyTreeRoot(v.seed, v.usage).chainCode);
+            const keyTree = new KeyTree(chainCodeOf(v.seed, v.usage));
             const key1 = keyTree.deriveSymmetricKey([v.path[0]]);
             const key2 = keyTree.deriveSymmetricKey([v.path[0], v.path[1]]);
             expect(encodeHex(key1)).toEqual(v.symmetricKey1);
@@ -34,14 +39,14 @@ describe('keyTree', () => {
     });
 
     it('should encrypt and decrypt', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const encrypted = await keyTree.symmetricEncrypt(['test'], 'test');
         const decrypted = await keyTree.symmetricDecryptString(['test'], encrypted);
         expect(decrypted).toEqual('test');
     });
 
     it('should detect tampering with encrypted data', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const encrypted = await keyTree.symmetricEncrypt(['test'], 'test');
 
         // Tamper with the encrypted data
@@ -53,7 +58,7 @@ describe('keyTree', () => {
     });
 
     it('should reject invalid data format', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const invalidData = Buffer.from('invalid data');
 
         await expect(async () => {
@@ -62,7 +67,7 @@ describe('keyTree', () => {
     });
 
     it('should not decrypt with wrong key path', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const encrypted = await keyTree.symmetricEncrypt(['path1'], 'test');
 
         await expect(async () => {
@@ -71,7 +76,7 @@ describe('keyTree', () => {
     });
 
     it('should derive different keys for different paths', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const data = 'test';
 
         const encrypted1 = await keyTree.symmetricEncrypt(['path1'], data);
@@ -89,7 +94,7 @@ describe('keyTree', () => {
     });
 
     it('should produce different ciphertexts for same data and path', async () => {
-        const keyTree = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree = new KeyTree(chainCodeOf("test", "testcase"));
         const data = 'test';
         const path = ['test-path'];
 
@@ -114,8 +119,8 @@ describe('keyTree', () => {
     });
 
     it('should derive consistent symmetric keys for the same path', async () => {
-        const keyTree1 = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
-        const keyTree2 = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
+        const keyTree1 = new KeyTree(chainCodeOf("test", "testcase"));
+        const keyTree2 = new KeyTree(chainCodeOf("test", "testcase"));
         const path = ['test', 'path'];
 
         const key1 = keyTree1.deriveSymmetricKey(path);
@@ -125,22 +130,9 @@ describe('keyTree', () => {
         expect(key1).toMatchSnapshot();
     });
 
-    it('should derive consistent Curve25519 keys for the same path', async () => {
-        const keyTree1 = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
-        const keyTree2 = new KeyTree(deriveSecretKeyTreeRoot("test", "testcase").chainCode);
-        const path = ['test', 'path'];
-
-        const keypair1 = keyTree1.deriveCurve25519Key(path);
-        const keypair2 = keyTree2.deriveCurve25519Key(path);
-
-        expect(keypair1.secret).toEqual(keypair2.secret);
-        expect(keypair1.public).toEqual(keypair2.public);
-        expect(keypair1).toMatchSnapshot();
-    });
-
     it('should derive different keys for different usages', async () => {
-        const keyTree1 = new KeyTree(deriveSecretKeyTreeRoot("test", "usage1").chainCode);
-        const keyTree2 = new KeyTree(deriveSecretKeyTreeRoot("test", "usage2").chainCode);
+        const keyTree1 = new KeyTree(chainCodeOf("test", "usage1"));
+        const keyTree2 = new KeyTree(chainCodeOf("test", "usage2"));
         const path = ['test', 'path'];
 
         const key1 = keyTree1.deriveSymmetricKey(path);

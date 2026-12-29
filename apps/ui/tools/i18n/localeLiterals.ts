@@ -184,7 +184,7 @@ export type RoundTripMismatch = { key: string; kind: LiteralKind; before: string
  * redundantly escaped literals — `\"` inside a backtick template, where a double quote needs no
  * escape — and `escapeForSite` emits the minimal valid form instead. Normalising those is correct
  * and harmless (it only ever happens to a literal being rewritten anyway), so it must not be
- * reported as a failure. Use `findEscapeNormalisations` to see them.
+ * reported as a failure.
  */
 export function findRoundTripMismatches(source: string, literals: readonly LocaleLiteral[]): RoundTripMismatch[] {
     const identity = Object.fromEntries(literals.map((literal) => [literal.key, literal.text]));
@@ -207,21 +207,6 @@ export function findRoundTripMismatches(source: string, literals: readonly Local
         mismatches.push({ key: '<count>', kind: 'string', before: String(literals.length), after: String(reparsed.length) });
     }
     return mismatches;
-}
-
-/**
- * Literals whose source spelling is not the minimal escaping — informational, not a defect.
- * Rewriting one of these normalises it; leaving it alone keeps it byte-identical.
- */
-export function findEscapeNormalisations(literals: readonly LocaleLiteral[]): RoundTripMismatch[] {
-    const normalisations: RoundTripMismatch[] = [];
-    for (const literal of literals) {
-        const minimal = escapeForSite(literal.raw, literal.delim, literal.text);
-        if (minimal !== literal.raw) {
-            normalisations.push({ key: literal.key, kind: literal.kind, before: literal.raw, after: minimal });
-        }
-    }
-    return normalisations;
 }
 
 /**

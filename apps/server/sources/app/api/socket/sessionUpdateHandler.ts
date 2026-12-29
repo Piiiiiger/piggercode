@@ -49,12 +49,10 @@ import {
     TranscriptStreamSegmentEphemeralMessageSchema,
 } from "@piggercode/protocol/updates";
 import { refreshSessionParticipantBadgePushes } from "@/app/activity/refreshAccountActivityBadgePushes";
-import { didSessionActivityBadgeContributionChange } from "@/app/activity/accountActivityBadge";
 import { authorizeSessionRelayPublish } from "./sessionRelayAuthCache";
 import { publishSessionReadCursorUpdate } from "@/app/session/readCursor/publishSessionReadCursorUpdate";
 import { publishSessionTurnUpdate } from "@/app/session/turns/publishSessionTurnUpdate";
 import { publishSessionReadyProjectionUpdate } from "@/app/session/ready/publishSessionReadyProjectionUpdate";
-import { db } from "@/storage/db";
 import type { createSessionPublisherPresence, CurrentPublisherResult } from "@/app/presence/sessionPublisherPresence";
 import { coordinateAcceptedPendingSettlement } from "@/app/session/pending/acceptedPendingSettlementCoordinator";
 import {

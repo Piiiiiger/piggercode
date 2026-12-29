@@ -4,14 +4,14 @@ import type { Credentials } from '@/persistence';
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
 
 /**
- * G2 — goal set during a live-RPC TRANSPORT failure must surface a typed error and seed NO phantom
- * metadata goal (G-4 / plan #3, Lane C1).
+ * A goal set during a live-RPC TRANSPORT failure must surface a typed error and seed NO phantom
+ * metadata goal.
  *
  * LEVEL CHOSEN (documented gap): a true full-subprocess transport-kill that yields `session_rpc_failed`
  * is NOT deterministically reproducible in the e2e harness. When an ACTIVE session has no runtime
  * socket, the server RPC handler returns `METHOD_NOT_AVAILABLE`
  * (`apps/server/sources/app/api/socket/rpcHandler.ts`) — a DEFINITIVE capability signal that the goal
- * router CORRECTLY falls back on (and seeds via the inactive adapter); that is not the G-4 bug.
+ * router CORRECTLY falls back on (and seeds via the inactive adapter); that is not the error meant here.
  * `session_rpc_failed` is only produced by `callSessionRpcForTransport` when the socket RPC THROWS
  * unclassified (socket-connect failure or the 20s ack timeout), neither of which the fake Claude CLI can
  * drive deterministically. So this suite exercises the guarantee at the highest genuine integration

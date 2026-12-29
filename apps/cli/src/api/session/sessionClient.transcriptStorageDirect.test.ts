@@ -5,9 +5,7 @@ import { createPlainSessionFixture } from '@/testkit/backends/sessionFixtures';
 import {
   type ApiSessionSocketStub,
   createApiSessionSocketStub,
-  flushApiSessionClientMessageCommitQueue,
 } from '@/testkit/backends/apiSessionSocketHarness';
-import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
 
 let sessionSocketStub: ApiSessionSocketStub | null = null;
 let userSocketStub: ApiSessionSocketStub | null = null;
@@ -230,120 +228,6 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
         echoToSender: true,
       }),
     );
-  });
-
-  it('projects a server echo as transcript observation without bypassing Queue-owned provider input', async () => {
-    vi.resetModules();
-    sessionSocketStub = createApiSessionSocketStub({ connected: true });
-    userSocketStub = createApiSessionSocketStub({ connected: true });
-
-    vi.stubEnv('PIGGERCODE_TRANSCRIPT_STORAGE', 'direct');
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-    createdClients.push(client);
-
-    const onUserMessage = vi.fn();
-    const onObservedUserMessage = vi.fn();
-    client.onUserMessage(onUserMessage);
-    client.on('user-message', onObservedUserMessage);
-
-    client.sendUserTextMessage('hello', {
-      localId: 'local-1',
-      meta: { source: 'ui', sentFrom: 'web' },
-    });
-    await flushApiSessionClientMessageCommitQueue(client as any);
-
-    expect((client as any).committedLocalIdsAwaitingEcho.has('local-1')).toBe(true);
-
-    sessionSocketStub.trigger('update', {
-      id: 'u1',
-      seq: 1,
-      createdAt: Date.now(),
-      body: {
-        t: 'new-message',
-        sid: 's1',
-        message: {
-          id: 'm1',
-          seq: 1,
-          localId: 'local-1',
-          sidechainId: null,
-          content: {
-            t: 'plain',
-            v: {
-              role: 'user',
-              content: { type: 'text', text: 'hello' },
-              createdAt: Date.now(),
-              localId: 'local-1',
-              meta: { source: 'ui', sentFrom: 'web' },
-            },
-          },
-        },
-      },
-    });
-
-    expect(onUserMessage).not.toHaveBeenCalled();
-    expect(onObservedUserMessage).toHaveBeenCalledWith(expect.objectContaining({
-      role: 'user',
-      localId: 'local-1',
-    }));
-  });
-
-  it('does not treat either durable enqueue or its transcript echo as provider input', async () => {
-    vi.resetModules();
-    sessionSocketStub = createApiSessionSocketStub({ connected: true });
-    userSocketStub = createApiSessionSocketStub({ connected: true });
-
-    vi.stubEnv('PIGGERCODE_TRANSCRIPT_STORAGE', 'direct');
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-    createdClients.push(client);
-
-    const onUserMessage = vi.fn();
-    const onObservedUserMessage = vi.fn();
-    client.onUserMessage(onUserMessage);
-    client.on('user-message', onObservedUserMessage);
-
-    await client.rpcHandlerManager.handleRequest({
-      method: `s1:${SESSION_RPC_METHODS.SESSION_USER_MESSAGE_SEND}`,
-      params: {
-        text: 'hello',
-        localId: 'local-2',
-        meta: { source: 'ui', sentFrom: 'web' },
-      },
-    } as any);
-
-    expect(onUserMessage).not.toHaveBeenCalled();
-
-    sessionSocketStub.trigger('update', {
-      id: 'u2',
-      seq: 2,
-      createdAt: Date.now(),
-      body: {
-        t: 'new-message',
-        sid: 's1',
-        message: {
-          id: 'm2',
-          seq: 2,
-          localId: 'local-2',
-          sidechainId: null,
-          content: {
-            t: 'plain',
-            v: {
-              role: 'user',
-              content: { type: 'text', text: 'hello' },
-              createdAt: Date.now(),
-              localId: 'local-2',
-              meta: { source: 'ui', sentFrom: 'web' },
-            },
-          },
-        },
-      },
-    });
-
-    expect(onUserMessage).not.toHaveBeenCalled();
-    expect(onObservedUserMessage).toHaveBeenCalledOnce();
   });
 
   it('includes machineId in the session-scoped socket bootstrap when session metadata declares it', async () => {

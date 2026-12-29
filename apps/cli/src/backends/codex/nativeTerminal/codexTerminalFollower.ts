@@ -160,7 +160,9 @@ export function followCodexTerminal(params: Readonly<{
     const isReopenedOne = params.initialThreadId?.toLowerCase().startsWith(threadIdPrefix) === true;
     const isUserAtIt = activity.kind === 'working' || inputBox === 'draft';
     const isLeftOut = !isReopenedOne || (isUserAtIt && !params.isPromptFromUser);
-    const isFree = thread?.writer !== 'maybe_other' && activity.kind === 'idle' && inputBox === 'empty';
+    // The title is from before this screen: a turn may have begun in between.
+    const isFree = thread?.writer !== 'maybe_other' && activity.kind === 'idle' && inputBox === 'empty'
+      && screen !== null && !isCodexTurnShown(screen);
     if (stopped || (!isLeftOut && !isFree)) return;
     if (isLeftOut) {
       giveUpPrompt();

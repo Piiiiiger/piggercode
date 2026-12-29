@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { View, Platform, useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { useAuth } from '@/auth/context/AuthContext';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { Modal } from '@/modal';
 import { t } from '@/text';
-import { layout } from '@/components/ui/layout/layout';
 import { useSettingMutable, useProfile } from '@/sync/domains/state/storage';
 import { sync } from '@/sync/sync';
 import { useUnistyles } from 'react-native-unistyles';
@@ -27,7 +26,6 @@ import { isLegacyAuthCredentials } from '@/auth/storage/tokenStorage';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { fetchAccountEncryptionMode } from '@/sync/api/account/apiAccountEncryptionMode';
 import { fetchAccountEncryptionMigrationMachines, migrateAccountEncryptionMode } from '@/sync/api/account/apiAccountEncryptionMigrate';
-import { Text } from '@/components/ui/text/Text';
 import { useRouter } from 'expo-router';
 import { isRunningOnMac } from '@/utils/platform/platform';
 import { decodeBase64, encodeBase64 } from '@/encryption/base64';
@@ -159,12 +157,6 @@ export default React.memo(() => {
                         title={t('settingsAccount.status')}
                         detail={auth.isAuthenticated ? t('settingsAccount.statusActive') : t('settingsAccount.statusNotAuthenticated')}
                         showChevron={false}
-                    />
-                    <Item
-                        title={t('settingsAccount.anonymousId')}
-                        detail={sync.anonID || t('settingsAccount.notAvailable')}
-                        showChevron={false}
-                        copy={!!sync.anonID}
                     />
                     <Item
                         title={t('settingsAccount.publicId')}
@@ -458,39 +450,34 @@ export default React.memo(() => {
                                                 await Modal.alertAsync(t('settingsAccount.backup'), t('settingsAccount.backupDescription'));
                                             }
                                         } catch (e) {
-                                            if (e instanceof HappyError) {
-                                                if (nextMode === 'e2ee' && e.status === 400) {
-                                                    if (
-                                                        !isLegacyAuthCredentials(credentials) &&
-                                                        e.code === AccountEncryptionMigrateInvalidParamsReasonSchema.enum.restore_required
-                                                    ) {
-                                                        await Modal.alertAsync(
-                                                            t('settingsAccount.restoreRequiredTitle'),
-                                                            t('settingsAccount.restoreRequiredBody'),
-                                                            [
-                                                                {
-                                                                    text: t('navigation.restoreWithSecretKey'),
-                                                                    onPress: () => router.push('/restore/manual'),
-                                                                },
-                                                                {
-                                                                    text: t('connect.lostAccessConfirmButton'),
-                                                                    style: 'destructive',
-                                                                    onPress: () => router.push('/restore/lost-access'),
-                                                                },
-                                                            ],
-                                                        );
-                                                        return;
-                                                    }
-                                                    if (e.code === AccountEncryptionMigrateInvalidParamsReasonSchema.enum.key_proof_required) {
-                                                        await Modal.alertAsync(t('common.error'), t('settingsAccount.secretKeyMissing'));
-                                                        return;
-                                                    }
+                                            if (e instanceof HappyError && nextMode === 'e2ee' && e.status === 400) {
+                                                if (
+                                                    !isLegacyAuthCredentials(credentials) &&
+                                                    e.code === AccountEncryptionMigrateInvalidParamsReasonSchema.enum.restore_required
+                                                ) {
+                                                    await Modal.alertAsync(
+                                                        t('settingsAccount.restoreRequiredTitle'),
+                                                        t('settingsAccount.restoreRequiredBody'),
+                                                        [
+                                                            {
+                                                                text: t('navigation.restoreWithSecretKey'),
+                                                                onPress: () => router.push('/restore/manual'),
+                                                            },
+                                                            {
+                                                                text: t('connect.lostAccessConfirmButton'),
+                                                                style: 'destructive',
+                                                                onPress: () => router.push('/restore/lost-access'),
+                                                            },
+                                                        ],
+                                                    );
+                                                    return;
                                                 }
-                                                await Modal.alertAsync(t('common.error'), describeFailure(t('settingsAccount.encryptionUpdateFailed'), e));
-                                                return;
+                                                if (e.code === AccountEncryptionMigrateInvalidParamsReasonSchema.enum.key_proof_required) {
+                                                    await Modal.alertAsync(t('common.error'), t('settingsAccount.secretKeyMissing'));
+                                                    return;
+                                                }
                                             }
-                                            await Modal.alertAsync(t('common.error'), t('settingsAccount.encryptionUpdateFailed'));
-                                            return;
+                                            await Modal.alertAsync(t('common.error'), describeFailure(t('settingsAccount.encryptionUpdateFailed'), e));
                                         } finally {
                                             setAccountEncryptionModeSaving(false);
                                         }

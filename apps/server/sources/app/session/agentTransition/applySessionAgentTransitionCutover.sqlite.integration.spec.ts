@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-    SESSION_AGENT_TRANSITION_DIVIDER_MESSAGE,
     buildSessionAgentTransitionDividerLocalId,
 } from "@piggercode/protocol";
 

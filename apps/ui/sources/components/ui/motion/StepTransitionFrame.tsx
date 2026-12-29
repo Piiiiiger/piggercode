@@ -5,7 +5,6 @@ import { StyleSheet } from 'react-native-unistyles';
 import { useReducedMotionPreference } from '@/hooks/ui/useReducedMotionPreference';
 
 import {
-    resolveStepTransitionDirection,
     type StepTransitionDirection,
 } from './resolveStepTransitionDirection';
 import { stepTransitionTokens } from './stepTransitionTokens';
@@ -120,6 +119,3 @@ export function StepTransitionFrame(props: StepTransitionFrameProps) {
         </View>
     );
 }
-
-// Re-export for convenience.
-export { resolveStepTransitionDirection };

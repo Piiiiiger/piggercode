@@ -16,23 +16,20 @@ export type {
   AgentMessage,
   AgentMessageHandler,
   AgentBackend,
-  AgentBackendConfig,
-  AcpAgentConfig,
   McpServerConfig,
-  AgentTransport,
   AgentId,
   StartSessionResult,
   AgentSessionOpenOptions,
 } from './AgentBackend';
 
 export type { AgentPromptPayload } from './AgentPromptPayload';
-export { normalizeAgentPromptPayload, sendAgentPromptPayload, sendAgentSteerPromptPayload } from './AgentPromptPayload';
+export { normalizeAgentPromptPayload } from './AgentPromptPayload';
 
 // ============================================================================
 // AgentFactory - Factory types (catalog-driven)
 // ============================================================================
 
-export type { AgentFactory, AgentFactoryOptions } from './AgentFactory';
+export type { AgentFactoryOptions } from './AgentFactory';
 
 // ============================================================================
 // AgentMessage - Detailed message types with type guards
@@ -57,14 +54,4 @@ export type {
   ExecApprovalRequestMessage,
   PatchApplyBeginMessage,
   PatchApplyEndMessage,
-} from './AgentMessage';
-
-export {
-  isModelOutputMessage,
-  isStatusMessage,
-  isToolCallMessage,
-  isToolResultMessage,
-  isSessionMediaMessage,
-  isPermissionRequestMessage,
-  getMessageText,
 } from './AgentMessage';

@@ -24,17 +24,7 @@ import {
     getSessionSubtitle,
     resolveRunningTurnStartedAt,
 } from '@/utils/sessions/sessionUtils';
-import {
-    resolveNextSessionRuntimePresentationFreshnessAtMs,
-    readSessionRuntimeLostSinceMs,
-} from '@/sync/domains/session/attention/deriveSessionRuntimePresentationState';
-import { countSessionAgentActivityFromMetadata } from '@/sync/domains/session/agentActivity/countSessionAgentActivityFromMetadata';
-import { reconcileAgentActivityEntryObservation, toAgentActivityCountable } from '@/sync/domains/session/agentActivity/deriveAgentActivityEntries';
-import { EMPTY_AGENT_ACTIVITY_COUNTS, deriveAgentActivityCounts, type AgentActivityCounts } from '@/sync/domains/session/agentActivity/deriveAgentActivityCounts';
-import {
-    formatSessionAgentActivityLabel,
-    resolveSessionActivityComposerTranslate,
-} from '@/components/sessions/workState/sessionActivityPresentation';
+import { resolveNextSessionRuntimePresentationFreshnessAtMs } from '@/sync/domains/session/attention/deriveSessionRuntimePresentationState';
 import { formatShortRelativeTimeAt } from '@/utils/time/formatShortRelativeTime';
 import { t } from '@/text';
 import { sessionTagKey } from '../sessionTagUtils';
@@ -228,25 +218,6 @@ function resolveHasUnreadMessages(
         return readableSeq > (lastViewedSessionSeq ?? 0);
     }
     return (session as SessionListRenderableSession).hasUnreadMessages === true;
-}
-
-/**
- * What agent work is live, from whichever shape of session this row was handed.
- *
- * A renderable-backed row carries the tally already projected (see `SessionListRenderableMetadata`),
- * which is the path every virtualized list row takes. A row backed by a full store session — the
- * fallback when no renderable exists — computes it from real metadata through the same owner, so the
- * two paths cannot produce different numbers.
- */
-function readSessionAgentActivityCounts(session: SessionStatusSource, nowMs: number): AgentActivityCounts {
-    const runtimeLostSinceMs = readSessionRuntimeLostSinceMs(session, nowMs);
-    const metadata = (session as SessionListRenderableSession).metadata;
-    if (runtimeLostSinceMs !== null && metadata?.agentActivityEntries) {
-        return deriveAgentActivityCounts(metadata.agentActivityEntries.map((entry) => toAgentActivityCountable(reconcileAgentActivityEntryObservation(entry, runtimeLostSinceMs))));
-    }
-    const projected = (session as SessionListRenderableSession).metadata?.agentActivityCounts;
-    if (projected) return runtimeLostSinceMs === null ? projected : EMPTY_AGENT_ACTIVITY_COUNTS;
-    return countSessionAgentActivityFromMetadata((session as Session).metadata, runtimeLostSinceMs);
 }
 
 function resolveNextRuntimeFreshnessAtMs(session: SessionStatusSource, nowMs: number): number | null {
@@ -490,16 +461,6 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
         // only other place a quiet row's liveness is stated.
         statesUnseenLiveness: item.groupKind === 'pinned' && status.shouldShowStatus,
     });
-    // Absent unless the person asked for it (R-8): the row model always carries the field so a host
-    // cannot invent a second way to get the sentence, and the setting decides whether it is drawn.
-    // Composed through the composer chip's own owner, so a row and the session it opens onto cannot
-    // describe the same workflow differently.
-    const agentActivityLabel = settings.agentActivityCountEnabled
-        ? formatSessionAgentActivityLabel(
-            readSessionAgentActivityCounts(resolvedSession, settings.runtimeNowMs),
-            resolveSessionActivityComposerTranslate(),
-        )
-        : null;
     const standingRecord = settings.attentionStandingPolicy.overridesBySessionKey[rowKey];
     const reminder = resolveSessionReminderPresentation(standingRecord, settings.runtimeNowMs);
     const reminderWakeAtMs = reminder?.state === 'scheduled' ? reminder.remindAt : null;
@@ -575,7 +536,6 @@ export function buildSessionListRowModel(input: BuildSessionListRowModelInput): 
         pendingCount,
         pendingBlockedCount,
         draft: input.state?.draft ?? null,
-        agentActivityLabel,
         tags: settings.sessionTagsByKey[rowKey] ?? [],
         allKnownTags: settings.allKnownTags,
         tagsEnabled: settings.tagsEnabled,

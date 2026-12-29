@@ -22,9 +22,9 @@ export function resolveLightDataDir(env: LightEnv, opts?: { homedir?: string }):
     // Bun's in-memory "/$bunfs/root" homedir is ephemeral and not writable across runs.
     // Fall back to OS tmpdir for stable local light-server data during tests/dev.
     if (!home || isBunfsHomeDir(home)) {
-        return join(tmpdir(), 'happier-server-light');
+        return join(tmpdir(), 'piggercode-server-light');
     }
-    return join(home, '.happy', 'server-light');
+    return join(home, '.piggercode', 'server-light');
 }
 
 export function resolveLightFilesDir(env: LightEnv, dataDir: string): string {

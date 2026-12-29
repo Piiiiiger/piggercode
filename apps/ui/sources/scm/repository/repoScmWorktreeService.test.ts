@@ -31,42 +31,6 @@ describe('repoScmWorktreeService', () => {
         storageGetStateMock.mockReturnValue({});
     });
 
-    it('finds a reusable sibling worktree for the selected base branch while ignoring the current worktree', async () => {
-        const { findReusableRepoWorktreeForBranch } = await import('./repoScmWorktreeService');
-
-        const result = findReusableRepoWorktreeForBranch({
-            snapshot: {
-                repo: {
-                    isRepo: true,
-                    rootPath: '/repo',
-                    backendId: 'git',
-                    mode: '.git',
-                    worktrees: [
-                        { path: '/repo', branch: 'main', isCurrent: true, isMain: true },
-                        { path: '/repo/.worktrees/feature-auth', branch: 'feature/auth', isCurrent: false },
-                    ],
-                },
-                branch: { head: 'main', upstream: null, ahead: 0, behind: 0, detached: false },
-                capabilities: {} as any,
-                totals: {} as any,
-                fetchedAt: 0,
-                projectKey: 'project',
-                hasConflicts: false,
-                entries: [],
-                stashCount: 0,
-            } as any,
-            selectedBaseRef: 'feature/auth',
-            currentBranch: 'main',
-            currentPath: '/repo/packages/app',
-        });
-
-        expect(result).toEqual({
-            path: '/repo/.worktrees/feature-auth',
-            branch: 'feature/auth',
-            isCurrent: false,
-        });
-    });
-
     it('delegates repo-native worktree creation to the canonical machine SCM worktree RPC', async () => {
         machineScmWorktreeCreateMock.mockResolvedValue({
             success: true,

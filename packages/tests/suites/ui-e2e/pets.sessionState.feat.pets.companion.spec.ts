@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { createRunDirs } from '../../src/testkit/runDir';
@@ -8,57 +8,12 @@ import { startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
 import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
-import { createSessionFromNewSessionComposer } from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
-import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/daemonMachineId';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { mutateUiE2eLocalSettings } from '../../src/testkit/uiE2e/localSettingsStorage';
 import { createCodexFixturePet, useCodexFixturePetOnThisDevice } from '../../src/testkit/pets/codexFixturePet';
+import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
-const fakeClaudeActiveStateDelayMs = 5_000;
-
-async function writeDelayedFakeClaudeWrapper(params: Readonly<{
-  scriptPath: string;
-  wrappedFixturePath: string;
-  delayMs: number;
-}>): Promise<void> {
-  const script = [
-    '#!/usr/bin/env node',
-    'const { spawn } = require("node:child_process");',
-    'const readline = require("node:readline");',
-    `const wrappedFixturePath = ${JSON.stringify(params.wrappedFixturePath)};`,
-    `const delayMs = ${JSON.stringify(params.delayMs)};`,
-    'const child = spawn(process.execPath, [wrappedFixturePath, ...process.argv.slice(2)], {',
-    '  stdio: ["pipe", "pipe", "inherit"],',
-    '  env: process.env,',
-    '});',
-    'process.stdin.pipe(child.stdin);',
-    'let outputChain = Promise.resolve();',
-    'function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }',
-    'const rl = readline.createInterface({ input: child.stdout });',
-    'rl.on("line", (line) => {',
-    '  outputChain = outputChain.then(async () => {',
-    '    let messageType = null;',
-    '    try { messageType = JSON.parse(line)?.type ?? null; } catch {}',
-    '    if (messageType === "assistant" || messageType === "result") await sleep(delayMs);',
-    '    process.stdout.write(`${line}\\n`);',
-    '  });',
-    '});',
-    'function stop(signal) {',
-    '  child.kill(signal);',
-    '}',
-    'process.on("SIGTERM", () => stop("SIGTERM"));',
-    'process.on("SIGINT", () => stop("SIGINT"));',
-    'child.on("exit", (code, signal) => {',
-    '  outputChain.then(() => {',
-    '    if (typeof code === "number") process.exit(code);',
-    '    process.exit(signal ? 1 : 0);',
-    '  });',
-    '});',
-  ].join('\n');
-
-  await writeFile(params.scriptPath, `${script}\n`, { encoding: 'utf8', mode: 0o755 });
-}
 
 async function expectPetState(page: Page, expected: RegExp): Promise<void> {
   await expect
@@ -92,7 +47,7 @@ test.describe('ui e2e: pets session state mapping', () => {
       testDir: suiteDir,
       dbProvider: 'sqlite',
       extraEnv: {
-        PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys,providers.claude.unifiedTerminal',
+        PIGGERCODE_BUILD_FEATURES_DENY: 'sharing.contentKeys',
         PIGGERCODE_FEATURE_AUTH_LOGIN__KEY_CHALLENGE_ENABLED: '1',
       },
     });
@@ -118,36 +73,33 @@ test.describe('ui e2e: pets session state mapping', () => {
     await server?.stop().catch(() => {});
   });
 
-  test('maps idle and active session states onto the companion state test contract', async ({ page }) => {
+  test('shows the companion at work while a session works, and at rest before and after', async ({ page }) => {
     test.setTimeout(300_000);
     if (!server || !uiBaseUrl) throw new Error('missing fixtures');
 
     await page.setViewportSize({ width: 1440, height: 900 });
 
     const testDir = resolve(join(suiteDir, 'session-state'));
-    const fakeLogPath = resolve(join(testDir, 'fake-claude.jsonl'));
-    const delayedFakeClaudePath = resolve(join(testDir, 'fake-claude-delayed.cjs'));
     const codexHomeDir = resolve(join(testDir, 'codex-home'));
+    // The stand-in for Claude works as long as this file exists.
+    const workingFile = resolve(join(testDir, 'claude-is-working'));
     await mkdir(testDir, { recursive: true });
+    await writeFile(workingFile, '', 'utf8');
     await createCodexFixturePet(codexHomeDir);
-    await writeDelayedFakeClaudeWrapper({
-      scriptPath: delayedFakeClaudePath,
-      wrappedFixturePath: fakeClaudeFixturePath(),
-      delayMs: fakeClaudeActiveStateDelayMs,
-    });
 
-    daemon = await authenticateAndStartDaemon({
+    const signedIn = await authenticateAndStartDaemon({
       page,
       testDir,
       cliHomeDir,
       serverUrl: server.baseUrl,
       uiBaseUrl,
       extraEnv: {
-        PIGGERCODE_CLAUDE_PATH: delayedFakeClaudePath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeLogPath,
+        PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath(),
+        PIGGERCODE_E2E_FAKE_CLAUDE_WORKING_FILE: workingFile,
         CODEX_HOME: codexHomeDir,
       },
     });
+    daemon = signedIn;
 
     await mutateUiE2eLocalSettings({
       page,
@@ -162,16 +114,10 @@ test.describe('ui e2e: pets session state mapping', () => {
     await expect(page.getByTestId('pet-app-shell-companion-sprite')).toHaveCount(1, { timeout: 120_000 });
     await expectPetState(page, /^idle$/);
 
-    const machineId = await waitForDaemonMachineIdFromCliSettings({ cliHomeDir, timeoutMs: 120_000 });
-    await Promise.all([
-      createSessionFromNewSessionComposer({
-        page,
-        uiBaseUrl,
-        machineId,
-        prompt: 'pets session state e2e',
-        readiness: 'first-turn-reload-safe',
-      }),
-      expectPetState(page, /^(running|waiting|review)$/),
-    ]);
+    await spawnSessionFromDaemon({ daemon: signedIn, directory: testDir });
+    await expectPetState(page, /^running$/);
+
+    await rm(workingFile);
+    await expectPetState(page, /^(idle|review)$/);
   });
 });

@@ -114,6 +114,10 @@ describe('NativeTerminalSessionContent', () => {
         expect(environment.requestRestart).toHaveBeenCalledOnce();
         screen.bar.actions!.clear();
         expect(environment.clearTerminal).toHaveBeenCalledOnce();
+        const renderer = { focus: vi.fn() };
+        panes[0]!.props.terminalRef.current = renderer;
+        screen.bar.actions!.focus();
+        expect(renderer.focus).toHaveBeenCalledOnce();
     });
 
     it('takes its actions back from the bar when the session ends', async () => {

@@ -23,13 +23,6 @@ describe('prepareSessionHandoffWorkspaceTarget (manifest loading)', () => {
         ignoredIncludeGlobs: [],
       };
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('Unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => {
-          throw new Error('Unexpected server-routed source-offer request');
-        },
-        publishDirectPeerBlobPack: () => [],
         requestDirectPeerBlobPackToFile: async () => {
           throw new Error('Unexpected direct-peer blob-pack request');
         },

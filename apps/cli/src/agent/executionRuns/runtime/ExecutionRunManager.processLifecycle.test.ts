@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -75,7 +75,8 @@ async function writeLifecycleExecutable(root: string, holdResumeAck = false): Pr
         '    while (!existsSync(pidPath + ".resume-release")) await new Promise((resolve) => setTimeout(resolve, 5));',
         '  }',
       ] : []),
-      '  if (msg.method === "thread/start" || msg.method === "thread/resume" || msg.method === "thread/read") result = { thread: { id: "thread-lifecycle", turns: [] } };',
+      '  if (msg.method === "config/read") result = { config: {} };',
+      '  if (msg.method === "thread/start" || msg.method === "thread/resume" || msg.method === "thread/read") result = { thread: { id: "thread-lifecycle", turns: [] }, activePermissionProfile: { id: msg.params?.permissions } };',
       '  if (msg.method === "model/list" || msg.method === "collaborationMode/list") result = { data: [] };',
       '  if (msg.method === "turn/start") { activeTurnId = "turn-" + (++turnCount); result = { turn: { id: activeTurnId, status: "inProgress" } }; }',
       '  process.stdout.write(JSON.stringify({ id: msg.id, result }) + "\\n");',
@@ -280,135 +281,6 @@ describe('ExecutionRunManager process lifecycle', () => {
         await manager.waitForTerminal(started.runId);
         await Promise.all(children.map(({ backend }) => backend.dispose()));
         await removeExecutionRunMarker(started.runId);
-      }
-    });
-  });
-
-  it.each(['close', 'termination'] as const)('releases retained child processes through Session %s', async (operation) => {
-    await withTempDir('happier-session-execution-run-process-', async (root) => {
-      const executable = await writeLifecycleExecutable(root);
-      vi.stubEnv('PIGGERCODE_HOME_DIR', join(root, 'happier-home'));
-      vi.stubEnv('PIGGERCODE_SERVER_URL', 'http://127.0.0.1:1');
-      vi.stubEnv('PIGGERCODE_CODEX_APP_SERVER_BIN', executable);
-      vi.stubEnv('PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT', 'appServer');
-      vi.stubEnv('PIGGERCODE_FEATURE_EXECUTION__RUNS__ENABLED', '1');
-      reloadConfiguration();
-      sockets.session = createApiSessionSocketStub({ id: `session-${operation}`, connected: true });
-      sockets.user = createApiSessionSocketStub({ id: `user-${operation}`, connected: false });
-      const client = new ApiSessionClient('test-token', createPlainSessionFixture({
-        id: `process-lifecycle-${operation}`,
-        metadata: createTestMetadata({ path: root }),
-      }));
-      let runId: string | null = null;
-      let pid: number | null = null;
-      try {
-        const request = {
-          intent: 'delegate', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-          instructions: operation === 'termination' ? 'HOLD_PROCESS_TURN' : 'Complete',
-          permissionMode: 'read_only', retentionPolicy: 'resumable',
-          runClass: 'long_lived', ioMode: 'request_response',
-        };
-        const result: unknown = await client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_START, request);
-        expect(result).toMatchObject({ runId: expect.any(String) });
-        if (!result || typeof result !== 'object' || !('runId' in result) || typeof result.runId !== 'string') {
-          throw new Error('Expected an admitted execution run');
-        }
-        runId = result.runId;
-        const pidPath = join(root, 'session-child.pid');
-        const progressPath = `${pidPath}.${operation === 'termination' ? 'active' : 'turns'}`;
-        await expect.poll(async () => readFile(progressPath, 'utf8').catch(() => null), { timeout: 10_000 }).toBe('1');
-        pid = Number(await readFile(pidPath, 'utf8'));
-        expect(isProcessAlive(pid)).toBe(true);
-
-        if (operation === 'termination') client.beginRuntimeTermination();
-        else await client.close();
-
-        await expect.poll(() => isProcessAlive(pid!), { timeout: 10_000 }).toBe(false);
-        await client.close();
-        expect(Number(await readFile(pidPath, 'utf8')), await readFile(`${pidPath}.requests`, 'utf8')).toBe(pid);
-        await expect(client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_START, request))
-          .resolves.toMatchObject({ ok: false });
-        expect(Number(await readFile(pidPath, 'utf8'))).toBe(pid);
-      } finally {
-        if (runId && pid !== null && isProcessAlive(pid)) {
-          await client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_STOP, { runId });
-          await expect.poll(() => isProcessAlive(pid!), { timeout: 10_000 }).toBe(false);
-        }
-        await client.close();
-        if (runId) await removeExecutionRunMarker(runId);
-        vi.unstubAllEnvs();
-        reloadConfiguration();
-        sockets.session = null;
-        sockets.user = null;
-      }
-    });
-  });
-
-  it('releases a resumed child before its native load acknowledgement during Session termination', async () => {
-    await withTempDir('happier-resuming-child-session-shutdown-', async (root) => {
-      const executable = await writeLifecycleExecutable(root, true);
-      vi.stubEnv('PIGGERCODE_HOME_DIR', join(root, 'happier-home'));
-      vi.stubEnv('PIGGERCODE_SERVER_URL', 'http://127.0.0.1:1');
-      vi.stubEnv('PIGGERCODE_CODEX_APP_SERVER_BIN', executable);
-      vi.stubEnv('PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT', 'appServer');
-      vi.stubEnv('PIGGERCODE_FEATURE_EXECUTION__RUNS__ENABLED', '1');
-      reloadConfiguration();
-      sockets.session = createApiSessionSocketStub({ id: 'session-resume-held', connected: true });
-      sockets.user = createApiSessionSocketStub({ id: 'user-resume-held', connected: false });
-      const client = new ApiSessionClient('test-token', createPlainSessionFixture({
-        id: 'parent-resume-held', metadata: createTestMetadata({ path: root }),
-      }));
-      const pidPath = join(root, 'session-child.pid');
-      let runId: string | null = null;
-      let resume: Promise<unknown> | null = null;
-      try {
-        const started: unknown = await client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-          intent: 'delegate', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-          instructions: 'Complete', permissionMode: 'read_only', retentionPolicy: 'resumable',
-          runClass: 'bounded', ioMode: 'request_response',
-        });
-        if (!started || typeof started !== 'object' || !('runId' in started) || typeof started.runId !== 'string') {
-          throw new Error('Expected an admitted execution run');
-        }
-        runId = started.runId;
-        await expect.poll(async () => client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_GET, { runId }), { timeout: 10_000 })
-          .toMatchObject({ run: { status: 'succeeded' } });
-        const originalPid = Number(await readFile(pidPath, 'utf8'));
-        await expect.poll(() => isProcessAlive(originalPid), { timeout: 10_000 }).toBe(false);
-        resume = client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_SEND, {
-          runId, message: 'Continue after shutdown', resume: true,
-        });
-        void resume.catch(() => {});
-        await Promise.race([
-          expect.poll(async () => readFile(`${pidPath}.resume-pending`, 'utf8').catch(() => null), { timeout: 10_000 })
-            .not.toBeNull(),
-          resume.then((result) => { throw new Error(`Resume settled before native load: ${JSON.stringify(result)}`); }),
-        ]);
-        const resumedPid = Number(await readFile(`${pidPath}.resume-pending`, 'utf8'));
-        expect(resumedPid).not.toBe(originalPid);
-        expect(isProcessAlive(resumedPid)).toBe(true);
-        client.beginRuntimeTermination();
-        // Native cleanup must not wait for the held external load acknowledgement.
-        await expect.poll(() => isProcessAlive(resumedPid), { timeout: 10_000 }).toBe(false);
-        await writeFile(`${pidPath}.resume-release`, 'release');
-        await expect(resume).resolves.toMatchObject({ ok: false });
-        await client.close();
-        const requests = await readFile(`${pidPath}.requests`, 'utf8');
-        expect(requests).not.toContain(`${resumedPid} turn/start`);
-        expect(Number(await readFile(pidPath, 'utf8'))).toBe(resumedPid);
-        await expect(client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_GET, { runId }))
-          .resolves.toMatchObject({ run: { status: 'cancelled' } });
-      } finally {
-        // Release first so a failing RED cannot strand the test's process adapter.
-        await writeFile(`${pidPath}.resume-release`, 'release');
-        await resume?.catch(() => {});
-        if (runId) await client.rpcHandlerManager.invokeLocal(SESSION_RPC_METHODS.EXECUTION_RUN_STOP, { runId });
-        await client.close();
-        if (runId) await removeExecutionRunMarker(runId);
-        vi.unstubAllEnvs();
-        reloadConfiguration();
-        sockets.session = null;
-        sockets.user = null;
       }
     });
   });

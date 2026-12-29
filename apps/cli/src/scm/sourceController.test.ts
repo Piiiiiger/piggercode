@@ -12,8 +12,6 @@ import {
     classifyPortableWorkspaceTransferEntryWithSourceController,
     createWorkspaceCheckoutWithSourceController,
     isAdministrativeWorkspacePathWithSourceController,
-    inspectWorkspaceLocationWithSourceController,
-    materializeWorkspaceCheckoutWithSourceController,
     realizeWorkspaceCheckoutWithSourceController,
     reconcilePostMaterializationWithSourceController,
     resolveWorkspaceReplicationSourceInputsWithSourceController,
@@ -170,59 +168,6 @@ function createTestBackend(input: {
 }
 
 describe('scm source controller', () => {
-    it('surfaces backend-declared checkout discovery details without assuming the backend id', async () => {
-        const registry = createScmBackendRegistry([
-            createTestBackend({
-                id: 'sapling',
-                detectionRootPath: '/repo',
-                sourceController: {
-                    inspectWorkspaceLocation: async () => ({
-                        rootPath: '/repo',
-                        scmProvider: 'git',
-                        checkoutDiscovery: [{ kind: 'git_worktree' }],
-                    }),
-                },
-            }),
-        ]);
-
-        await expect(inspectWorkspaceLocationWithSourceController({
-            candidatePath: '/repo/packages/app',
-            registry,
-        })).resolves.toEqual(expect.objectContaining({
-            backendId: 'sapling',
-            workspaceLocationScm: {
-                provider: 'git',
-                rootPath: '/repo',
-            },
-            checkoutDiscovery: [{ kind: 'git_worktree' }],
-            checkoutProviderKinds: ['git_worktree'],
-        }));
-    });
-
-    it('maps legacy checkout provider kinds into the generic checkout discovery contract', async () => {
-        const registry = createScmBackendRegistry([
-            createTestBackend({
-                id: 'git',
-                detectionRootPath: '/repo',
-                sourceController: {
-                    inspectWorkspaceLocation: async () => ({
-                        rootPath: '/repo',
-                        scmProvider: 'git',
-                        checkoutProviderKinds: ['git_worktree'],
-                    }),
-                },
-            }),
-        ]);
-
-        await expect(inspectWorkspaceLocationWithSourceController({
-            candidatePath: '/repo/packages/app',
-            registry,
-        })).resolves.toEqual(expect.objectContaining({
-            checkoutDiscovery: [{ kind: 'git_worktree' }],
-            checkoutProviderKinds: ['git_worktree'],
-        }));
-    });
-
     it('passes source and previous target paths through the shared materialization hook', async () => {
         const reconcilePostMaterialization = vi.fn(async () => undefined);
         const registry = createScmBackendRegistry([
@@ -230,7 +175,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     reconcilePostMaterialization,
                 },
             }),
@@ -278,7 +222,6 @@ describe('scm source controller', () => {
                         rootPath: null,
                     },
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     reconcilePostMaterialization,
                 },
             }),
@@ -320,7 +263,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransferEntries,
                 },
             }),
@@ -373,7 +315,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransfer,
                     resolveWorkspaceTransferEntries,
                     resolveWorkspaceTransferMetadata,
@@ -439,7 +380,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransfer,
                     isAdministrativeWorkspacePath: ({ relativePath }) => relativePath.startsWith('.git/'),
                 },
@@ -474,7 +414,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransfer,
                 },
             }),
@@ -508,7 +447,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransfer,
                     resolveWorkspaceTransferEntries,
                 },
@@ -544,7 +482,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     resolveWorkspaceTransfer,
                     isAdministrativeWorkspacePath: ({ relativePath }) => relativePath.startsWith('.git/'),
                 },
@@ -631,47 +568,6 @@ describe('scm source controller', () => {
         });
     });
 
-    it('passes a backend-agnostic checkout materialization request through the shared source-controller hook', async () => {
-        const materializeWorkspaceCheckout = vi.fn(async () => undefined);
-        const registry = createScmBackendRegistry([
-            createTestBackend({
-                id: 'git',
-                detectionRootPath: '/repo',
-                sourceController: {
-                    inspectWorkspaceLocation: async () => null,
-                    materializeWorkspaceCheckout,
-                },
-            }),
-        ]);
-
-        await expect(materializeWorkspaceCheckoutWithSourceController({
-            sourcePath: '/repo/packages/app',
-            targetPath: '/repo/.worktrees/feature-auth',
-            checkoutCreation: {
-                kind: 'git_worktree',
-                displayName: 'feature-auth',
-                baseRef: null,
-            },
-            registry,
-        })).resolves.toBe(true);
-
-        expect(materializeWorkspaceCheckout).toHaveBeenCalledWith({
-            context: expect.objectContaining({
-                cwd: '/repo/packages/app',
-                detection: expect.objectContaining({
-                    rootPath: '/repo',
-                }),
-            }),
-            workspaceCheckoutMaterialization: {
-                kind: 'git_worktree',
-                sourcePath: '/repo/packages/app',
-                targetPath: '/repo/.worktrees/feature-auth',
-                displayName: 'feature-auth',
-                baseRef: null,
-            },
-        });
-    });
-
     it('uses a backend-reported materialized target path when legacy materialization rebinds the checkout', async () => {
         const materializeWorkspaceCheckout = vi.fn(async () => ({
             targetPath: '/repo/.dev/worktree/feature-auth',
@@ -681,7 +577,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     materializeWorkspaceCheckout,
                 },
             }),
@@ -712,7 +607,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     createWorkspaceCheckout,
                 },
             }),
@@ -761,7 +655,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     realizeWorkspaceCheckout,
                     createWorkspaceCheckout,
                 },
@@ -799,53 +692,6 @@ describe('scm source controller', () => {
         expect(createWorkspaceCheckout).not.toHaveBeenCalled();
     });
 
-    it('prefers a backend-owned checkout realization hook for materialization before legacy materialize hooks', async () => {
-        const realizeWorkspaceCheckout = vi.fn(async () => ({
-            kind: 'git_worktree' as const,
-            targetPath: '/repo/.scm/feature-auth',
-        }));
-        const materializeWorkspaceCheckout = vi.fn(async () => undefined);
-        const registry = createScmBackendRegistry([
-            createTestBackend({
-                id: 'git',
-                detectionRootPath: '/repo',
-                sourceController: {
-                    inspectWorkspaceLocation: async () => null,
-                    realizeWorkspaceCheckout,
-                    materializeWorkspaceCheckout,
-                },
-            }),
-        ]);
-
-        await expect(materializeWorkspaceCheckoutWithSourceController({
-            sourcePath: '/repo/packages/app',
-            targetPath: '/repo/.worktrees/feature-auth',
-            checkoutCreation: {
-                kind: 'git_worktree',
-                displayName: 'feature-auth',
-                baseRef: 'main',
-            },
-            registry,
-        })).resolves.toBe(true);
-
-        expect(realizeWorkspaceCheckout).toHaveBeenCalledWith({
-            context: expect.objectContaining({
-                cwd: '/repo/packages/app',
-                detection: expect.objectContaining({
-                    rootPath: '/repo',
-                }),
-            }),
-            workspaceCheckoutRealization: {
-                kind: 'git_worktree',
-                sourcePath: '/repo/packages/app',
-                displayName: 'feature-auth',
-                baseRef: 'main',
-                targetPath: '/repo/.worktrees/feature-auth',
-            },
-        });
-        expect(materializeWorkspaceCheckout).not.toHaveBeenCalled();
-    });
-
     it('runs portable workspace entry guards through the shared source-controller seam', async () => {
         const assertPortableWorkspaceEntries = vi.fn(async () => undefined);
         const registry = createScmBackendRegistry([
@@ -853,7 +699,6 @@ describe('scm source controller', () => {
                 id: 'git',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     assertPortableWorkspaceEntries,
                 },
             }),
@@ -881,7 +726,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     classifyPortableWorkspacePath: ({ relativePath }) => relativePath.startsWith('.sl/store/')
                         ? 'non_portable'
                         : 'unknown',
@@ -903,7 +747,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     classifyPortableWorkspaceTransferEntry,
                 },
             }),
@@ -933,7 +776,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     classifyPortableWorkspaceTransferEntry,
                     classifyPortableWorkspacePath,
                 },
@@ -967,7 +809,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     classifyPortableWorkspaceTransferEntry,
                     classifyPortableWorkspacePath,
                 },
@@ -997,7 +838,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     isAdministrativeWorkspacePath: ({ relativePath }) => relativePath.startsWith('.sl/'),
                 },
             }),
@@ -1020,7 +860,6 @@ describe('scm source controller', () => {
                 id: 'sapling',
                 detectionRootPath: '/repo',
                 sourceController: {
-                    inspectWorkspaceLocation: async () => null,
                     classifyPortableWorkspacePath: ({ relativePath }) => relativePath.startsWith('.sl/store/')
                         ? 'non_portable'
                         : relativePath.startsWith('.sl/')

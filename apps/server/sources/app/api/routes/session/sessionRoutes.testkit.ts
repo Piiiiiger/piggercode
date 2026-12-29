@@ -190,10 +190,6 @@ vi.mock("@/app/share/sessionParticipants", () => ({
 installDbModuleMock({ db: sessionDbMocks.db });
 
 vi.mock("@/utils/logging/log", () => ({ log: vi.fn() }));
-export const markSessionInactive = vi.fn();
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: { markSessionInactive },
-}));
 vi.mock("@/app/session/sessionDelete", () => ({ sessionDelete: vi.fn(async () => true) }));
 export const markAccountChanged = vi.fn(async () => 1);
 vi.mock("@/app/changes/markAccountChanged", () => ({ markAccountChanged }));
@@ -208,7 +204,6 @@ export function resetSessionRouteMocks(): void {
     sessionDbMocks.reset();
     txDbMocks.reset();
     randomKeyNaked.mockReturnValue("upd-id");
-    markSessionInactive.mockReset();
     applySessionReadCursorOperation.mockReset();
     applySessionTurnMutation.mockReset();
     applySessionTurnMutationInTx.mockReset();

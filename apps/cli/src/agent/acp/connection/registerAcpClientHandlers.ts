@@ -1,16 +1,10 @@
 import { methods, type ClientApp } from '@agentclientprotocol/sdk';
 
-import type {
-  AcpClientConnectionHandlers,
-  AcpExtensionContextFactory,
-  AcpExtensionRegistration,
-} from './types';
+import type { AcpClientConnectionHandlers } from './types';
 
 export function registerAcpClientHandlers(params: Readonly<{
   app: ClientApp;
   handlers: AcpClientConnectionHandlers;
-  extensions: ReadonlyArray<AcpExtensionRegistration>;
-  createExtensionContext: AcpExtensionContextFactory;
 }>): void {
   params.app
     .onRequest(methods.client.session.requestPermission, (context) => (
@@ -28,15 +22,5 @@ export function registerAcpClientHandlers(params: Readonly<{
   if (params.handlers.writeTextFile) {
     const writeTextFile = params.handlers.writeTextFile;
     params.app.onRequest(methods.client.fs.writeTextFile, (context) => writeTextFile(context.params));
-  }
-
-  const registrationKeys = new Set<string>();
-  for (const extension of params.extensions) {
-    const key = `${extension.kind}:${extension.method}`;
-    if (registrationKeys.has(key)) {
-      throw new Error(`Duplicate ACP extension ${extension.kind} registration: ${extension.method}`);
-    }
-    registrationKeys.add(key);
-    extension.register(params.app, params.createExtensionContext);
   }
 }

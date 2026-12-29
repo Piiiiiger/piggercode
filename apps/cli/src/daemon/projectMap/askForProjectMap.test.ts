@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,23 +7,35 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { markAgyHomeAdopted } from '@/backends/agy/accounts/agyHomeAdoption';
 import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
+import { hasUserNamespaces, skipWithout } from '@/testkit/machineNeeds';
 
 import { askForProjectMap } from './askForProjectMap';
 
 /** In the place of agy: speaks ACP, looks at one file, and then answers with the home it runs in, or not at all. */
 const AGY = `
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 if (process.argv[2] !== 'acp') { console.log('1.6.3'); process.exit(0); }
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
 const update = (update) => send({ method: 'session/update', params: { sessionId: 's', update } });
+const flag = (name) => process.argv.find((arg) => arg.startsWith('--' + name + '=')).slice(name.length + 3);
+/** As agy does when it opens a session: that shows whose settings it read. */
+const leaveTraces = () => {
+  const shared = resolve(process.env.HOME, flag('gemini-dir'));
+  const settings = resolve(shared, flag('app-data-dir'), flag('cli_dir_name'));
+  for (const folder of [settings, join(shared, 'config')]) mkdirSync(join(folder, 'opened'), { recursive: true });
+};
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
-  else if (method === 'session/new') send({ id, result: { sessionId: 's', modes: { currentModeId: 'agent', availableModes: [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }] } } });
+  else if (method === 'session/new') {
+    leaveTraces();
+    send({ id, result: { sessionId: 's', modes: { currentModeId: 'agent', availableModes: [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }] } } });
+  }
   else if (method === 'session/prompt') {
     writeFileSync(process.env.HOME + '/pid', String(process.pid));
-    const project = process.argv.find((arg) => arg.startsWith('--add-dir=')).slice('--add-dir='.length);
+    const [, project] = /The project of this task is in (.+?)\\. It is/.exec(params.prompt[0].text);
     update({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Read', kind: 'read', status: 'in_progress', rawInput: { AbsolutePath: project + '/src/shop.ts' } });
     if (JSON.stringify(params).includes('never answers')) continue;
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'home: ' + process.env.HOME } });
@@ -33,17 +44,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 `;
 
-/** What the logins PiggerCode keeps need of a machine (`agyAccountNamespace.ts`). */
-const hasNamespace = process.platform === 'linux' && (() => {
-  try {
-    execFileSync('unshare', ['--user', '--map-current-user', '--keep-caps', '--mount', 'true'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-describe.runIf(hasNamespace)('asking Antigravity', () => {
+describe.skipIf(process.platform !== 'linux' || skipWithout({ 'user namespaces': hasUserNamespaces() }))('asking Antigravity', () => {
   const env = createEnvKeyScope(['HOME', 'PIGGERCODE_AGY_PATH']);
   let root: string;
   let folder: string;

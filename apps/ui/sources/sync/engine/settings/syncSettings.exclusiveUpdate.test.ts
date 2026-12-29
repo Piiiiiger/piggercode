@@ -55,7 +55,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
     }
 
     it('decides on the value read from the server and writes only that key, once, against the version read', async () => {
-        serve({ content: { t: 'plain', v: { analyticsOptOut: true, connectedServicesManagementV1: managedByVm } } });
+        serve({ content: { t: 'plain', v: { useMachinePickerSearch: true, connectedServicesManagementV1: managedByVm } } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
         const decide = vi.fn((current: unknown) => ({ ...(current as typeof managedByVm), poolsPaused: true }));
 
@@ -66,7 +66,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
 
         expect(decide).toHaveBeenCalledWith(managedByVm);
         expect(posts()).toEqual([{
-            content: { t: 'plain', v: { analyticsOptOut: true, connectedServicesManagementV1: { ...managedByVm, poolsPaused: true } } },
+            content: { t: 'plain', v: { useMachinePickerSearch: true, connectedServicesManagementV1: { ...managedByVm, poolsPaused: true } } },
             expectedVersion: 4,
         }]);
         expect(storage.getState().settings.connectedServicesManagementV1).toEqual({ ...managedByVm, poolsPaused: true });
@@ -105,7 +105,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         const encryption = await createEncryptionFromAuthCredentials(credentials);
         // Queued by a client that went offline before it was written; the server has a newer manager since.
         const pendingSettings = {
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             connectedServicesManagementV1: { v: 1, managingMachineId: 'old-mac', poolsPaused: true },
         } as Partial<Settings>;
         savePendingSettings(pendingSettings);
@@ -113,7 +113,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         await syncSettings({ credentials, encryption, pendingSettings, clearPendingSettings: vi.fn(savePendingSettings) });
 
         expect(posts()).toEqual([{
-            content: { t: 'plain', v: { connectedServicesManagementV1: managedByVm, analyticsOptOut: true } },
+            content: { t: 'plain', v: { connectedServicesManagementV1: managedByVm, useMachinePickerSearch: true } },
             expectedVersion: 4,
         }]);
         expect(loadPendingSettings()).toEqual({});
@@ -121,18 +121,18 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
     });
 
     it('keeps queued edits of other settings, persisted or not, on top of the server copy', async () => {
-        serve({ content: { t: 'plain', v: { analyticsOptOut: false, connectedServicesManagementV1: managedByVm } } });
+        serve({ content: { t: 'plain', v: { useMachinePickerSearch: false, connectedServicesManagementV1: managedByVm } } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
         savePendingSettings({}); // the edit below is still in memory, waiting for its debounced save
         const clearPendingSettings = vi.fn(savePendingSettings);
 
         await syncSettings({
-            credentials, encryption, pendingSettings: { analyticsOptOut: true }, clearPendingSettings,
-            readPendingSettings: () => ({ persisted: {}, live: { analyticsOptOut: true } }),
+            credentials, encryption, pendingSettings: { useMachinePickerSearch: true }, clearPendingSettings,
+            readPendingSettings: () => ({ persisted: {}, live: { useMachinePickerSearch: true } }),
             exclusiveUpdate: { key: 'connectedServicesManagementV1', decide: (current) => ({ ...(current as typeof managedByVm), poolsPaused: true }) },
         });
 
-        expect(storage.getState().settings.analyticsOptOut).toBe(true);
+        expect(storage.getState().settings.useMachinePickerSearch).toBe(true);
         expect(clearPendingSettings).not.toHaveBeenCalled();
     });
 
@@ -175,11 +175,11 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
     });
 
     it('applies the response over the queue as it is then, keeping an edit made while the write was in flight', async () => {
-        serve({ content: { t: 'plain', v: { analyticsOptOut: false, connectedServicesManagementV1: managedByVm } } });
+        serve({ content: { t: 'plain', v: { useMachinePickerSearch: false, connectedServicesManagementV1: managedByVm } } });
         let liveQueue: Partial<Settings> = {};
         const answer = boundary.serverFetch.getMockImplementation()!;
         boundary.serverFetch.mockImplementation(async (path: string, init?: RequestInit, options?: unknown) => {
-            if (path === '/v2/account/settings' && init?.method === 'POST') liveQueue = { analyticsOptOut: true };
+            if (path === '/v2/account/settings' && init?.method === 'POST') liveQueue = { useMachinePickerSearch: true };
             return await answer(path, init, options);
         });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
@@ -190,7 +190,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
             exclusiveUpdate: { key: 'connectedServicesManagementV1', decide: (current) => ({ ...(current as typeof managedByVm), poolsPaused: true }) },
         });
 
-        expect(storage.getState().settings.analyticsOptOut).toBe(true);
+        expect(storage.getState().settings.useMachinePickerSearch).toBe(true);
     });
 
     it('does not drop an edit queued during a sync when it clears a queued one-shot value', async () => {
@@ -204,7 +204,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         let live = queued;
         const answer = boundary.serverFetch.getMockImplementation()!;
         boundary.serverFetch.mockImplementation(async (path: string, init?: RequestInit, options?: unknown) => {
-            if (path === '/v2/account/settings') live = { ...queued, analyticsOptOut: true };
+            if (path === '/v2/account/settings') live = { ...queued, useMachinePickerSearch: true };
             return await answer(path, init, options);
         });
         const clearPendingSettings = vi.fn();
@@ -215,7 +215,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         });
 
         expect(clearPendingSettings).toHaveBeenCalled();
-        for (const [queue] of clearPendingSettings.mock.calls) expect(queue).toMatchObject({ analyticsOptOut: true });
+        for (const [queue] of clearPendingSettings.mock.calls) expect(queue).toMatchObject({ useMachinePickerSearch: true });
         expect(storage.getState().settings.connectedServicesManagementV1).toEqual(managedByVm);
     });
 
@@ -246,7 +246,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
             return await answer(path, init, options);
         });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
-        const pending = createPendingQueue({ persisted: {}, live: { analyticsOptOut: true } });
+        const pending = createPendingQueue({ persisted: {}, live: { useMachinePickerSearch: true } });
         const run = () => syncSettings({
             credentials, encryption, pendingSettings: { ...pending.queue.live },
             clearPendingSettings: pending.clearPendingSettings, readPendingSettings: pending.readPendingSettings,
@@ -266,36 +266,36 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
     it('keeps a different value another tab saved for a key this sync submitted', async () => {
         serve({ content: { t: 'plain', v: {} } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
-        const pending = createPendingQueue({ persisted: { analyticsOptOut: false }, live: { analyticsOptOut: false } });
+        const pending = createPendingQueue({ persisted: { useMachinePickerSearch: false }, live: { useMachinePickerSearch: false } });
         const answer = boundary.serverFetch.getMockImplementation()!;
         boundary.serverFetch.mockImplementation(async (path: string, init?: RequestInit, options?: unknown) => {
             // The other tab saves its choice while this write is in flight, then closes before uploading it.
-            if (path === '/v2/account/settings' && init?.method === 'POST') pending.queue.persisted = { analyticsOptOut: true };
+            if (path === '/v2/account/settings' && init?.method === 'POST') pending.queue.persisted = { useMachinePickerSearch: true };
             return await answer(path, init, options);
         });
 
         await syncSettings({
-            credentials, encryption, pendingSettings: { analyticsOptOut: false },
+            credentials, encryption, pendingSettings: { useMachinePickerSearch: false },
             clearPendingSettings: pending.clearPendingSettings, readPendingSettings: pending.readPendingSettings,
         });
 
-        expect(posts()).toMatchObject([{ content: { v: { analyticsOptOut: false } } }]);
-        expect(pending.queue.live).toEqual({ analyticsOptOut: true });
+        expect(posts()).toMatchObject([{ content: { v: { useMachinePickerSearch: false } } }]);
+        expect(pending.queue.live).toEqual({ useMachinePickerSearch: true });
     });
 
     it('keeps another tab\'s saved edit when this tab submits an unsaved edit of a different key', async () => {
         serve({ content: { t: 'plain', v: {} } });
         const encryption = await createEncryptionFromAuthCredentials(credentials);
         // The other tab saved its opt-out and closed; this tab's edit is still waiting for its debounced save.
-        const pending = createPendingQueue({ persisted: { analyticsOptOut: true }, live: { crashReportsOptOut: true } });
+        const pending = createPendingQueue({ persisted: { useMachinePickerSearch: true }, live: { hideInactiveSessions: true } });
 
         await syncSettings({
-            credentials, encryption, pendingSettings: { crashReportsOptOut: true },
+            credentials, encryption, pendingSettings: { hideInactiveSessions: true },
             clearPendingSettings: pending.clearPendingSettings, readPendingSettings: pending.readPendingSettings,
         });
 
-        expect(posts()).toMatchObject([{ content: { v: { crashReportsOptOut: true } } }]);
-        expect(pending.queue).toEqual({ persisted: { analyticsOptOut: true }, live: { analyticsOptOut: true } });
+        expect(posts()).toMatchObject([{ content: { v: { hideInactiveSessions: true } } }]);
+        expect(pending.queue).toEqual({ persisted: { useMachinePickerSearch: true }, live: { useMachinePickerSearch: true } });
     });
 
     it('sends nothing for an exclusive update while the relay has switched and the account has not followed yet', async () => {
@@ -317,7 +317,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
     });
 
     it('lets a queued sync start only after an exclusive update has applied its response', async () => {
-        serve({ content: { t: 'plain', v: { analyticsOptOut: false, connectedServicesManagementV1: managedByVm } } });
+        serve({ content: { t: 'plain', v: { useMachinePickerSearch: false, connectedServicesManagementV1: managedByVm } } });
         const answer = boundary.serverFetch.getMockImplementation()!;
         let releasePost!: () => void;
         const postHeld = new Promise<void>((resolve) => { releasePost = resolve; });
@@ -339,7 +339,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         });
         await vi.waitFor(() => expect(requests).toContain('POST /v2/account/settings'));
         const queued = syncSettings({
-            credentials, encryption, pendingSettings: { analyticsOptOut: true }, clearPendingSettings: vi.fn(),
+            credentials, encryption, pendingSettings: { useMachinePickerSearch: true }, clearPendingSettings: vi.fn(),
         });
         await new Promise((resolve) => setTimeout(resolve, 20));
         const whileHeld = [...requests];
@@ -375,7 +375,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
         });
         await vi.waitFor(() => expect(firstPost).toBe(false));
         const queued = syncSettings({
-            credentials, encryption, settingsScope: scopeA, pendingSettings: { analyticsOptOut: true }, clearPendingSettings: vi.fn(),
+            credentials, encryption, settingsScope: scopeA, pendingSettings: { useMachinePickerSearch: true }, clearPendingSettings: vi.fn(),
         });
         const queuedExclusive = syncSettings({
             credentials, encryption, settingsScope: scopeA, pendingSettings: {}, clearPendingSettings: vi.fn(),
@@ -411,7 +411,7 @@ describe('syncSettings: the managing-machine setting is updated once, never queu
             exclusiveUpdate: { key: 'connectedServicesManagementV1', decide: (current) => ({ ...(current as typeof managedByVm), poolsPaused: true }) },
         });
         await vi.waitFor(() => expect(firstPost).toBe(false));
-        const queued = syncSettings({ credentials, encryption, pendingSettings: { analyticsOptOut: true }, clearPendingSettings: vi.fn() });
+        const queued = syncSettings({ credentials, encryption, pendingSettings: { useMachinePickerSearch: true }, clearPendingSettings: vi.fn() });
         boundary.serverUrl = 'https://relay-b.example.test';
         const requestsBeforeRelease = boundary.serverFetch.mock.calls.length;
         releasePost();

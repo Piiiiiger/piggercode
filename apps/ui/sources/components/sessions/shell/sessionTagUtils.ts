@@ -19,29 +19,3 @@ export function getAllKnownTags(
     }
     return Array.from(all).sort();
 }
-
-export function setTagsForSession(
-    prev: Record<string, string[]> | null | undefined,
-    key: string,
-    newTags: string[],
-): Record<string, string[]> {
-    const next = { ...(prev ?? {}) };
-    if (newTags.length === 0) {
-        delete next[key];
-    } else {
-        next[key] = newTags;
-    }
-    return next;
-}
-
-export function toggleTagForSession(
-    prev: Record<string, string[]> | null | undefined,
-    key: string,
-    tag: string,
-): Record<string, string[]> {
-    const current = getTagsForSession(prev, key);
-    const next = current.includes(tag)
-        ? current.filter((t) => t !== tag)
-        : [...current, tag];
-    return setTagsForSession(prev, key, next);
-}

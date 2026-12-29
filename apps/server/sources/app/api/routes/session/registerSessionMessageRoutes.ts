@@ -15,7 +15,7 @@ import { parseSessionMessageRole } from "@/app/session/messageRole/resolveSessio
 import { createSessionMessage } from "@/app/session/sessionWriteService";
 import { parseSessionMessageSidechainId } from "@/app/session/parseSessionMessageSidechainId";
 import { publishSessionReadyProjectionUpdate } from "@/app/session/ready/publishSessionReadyProjectionUpdate";
-import { checkSessionAccess, requireAccessLevel } from "@/app/share/accessControl";
+import { checkSessionAccess } from "@/app/share/accessControl";
 import { selectSessionTurnProjectionIds } from './selectSessionTurnProjectionIds';
 import { db } from "@/storage/db";
 import { randomKeyNaked } from "@/utils/keys/randomKeyNaked";

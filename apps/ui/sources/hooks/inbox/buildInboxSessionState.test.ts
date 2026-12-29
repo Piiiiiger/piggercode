@@ -7,7 +7,6 @@ import type { Session } from '@/sync/domains/state/storageTypes';
 import {
     buildInboxSessionSummary,
     buildInboxSessionState,
-    hasInboxSessionContent,
     resolveNextInboxSessionStateFreshnessAtMs,
 } from './buildInboxSessionState';
 
@@ -113,13 +112,6 @@ describe('buildInboxSessionState', () => {
         expect(state.reviewSessions).toEqual([]);
         expect(state.sessionsNeedingAttention).toEqual([]);
         expect(state.markAllReadTargets).toEqual([]);
-        expect(hasInboxSessionContent({
-            sessions: [],
-            sessionListViewDataByServerId: {
-                background: makeScopedSessionList('background', [working]),
-            },
-            nowMs: now,
-        })).toBe(false);
     });
 
     it('keeps a working session with a permission request actionable without creating a read target', () => {
@@ -707,12 +699,6 @@ describe('buildInboxSessionState', () => {
 
         expect(state.sessionsNeedingAttention).toEqual([]);
         expect(state.reviewSessions).toEqual([]);
-        expect(hasInboxSessionContent({
-            sessions: [archivedSession],
-            sessionListViewDataByServerId: {
-                'server-a': makeScopedSessionList('server-a', [archivedRenderable]),
-            },
-            nowMs: now,
-        })).toBe(false);
     });
+
 });

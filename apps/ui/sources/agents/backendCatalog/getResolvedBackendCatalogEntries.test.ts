@@ -7,7 +7,7 @@ vi.mock('@/text', async () => {
     });
 });
 
-import { getLlmTaskBackendCatalogEntries, getResolvedBackendCatalogEntries } from './getResolvedBackendCatalogEntries';
+import { getResolvedBackendCatalogEntries } from './getResolvedBackendCatalogEntries';
 
 describe('getResolvedBackendCatalogEntries', () => {
     it('returns one built-in entry per enabled agent', () => {
@@ -33,11 +33,5 @@ describe('getResolvedBackendCatalogEntries', () => {
                 title: 't:agentInput.agent.codex',
             }),
         ]);
-    });
-
-    it('leaves Antigravity out of the backends an LLM task can run on: its runs may only read', () => {
-        const entries = getLlmTaskBackendCatalogEntries({ enabledAgentIds: ['claude', 'codex', 'agy'] });
-
-        expect(entries.map((entry) => entry.providerAgentId)).toEqual(['claude', 'codex']);
     });
 });

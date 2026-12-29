@@ -1,4 +1,3 @@
-export const HAPPY_PROTOCOL_PACKAGE = '@piggercode/protocol';
 export { buildRecoveryCreditConsumeIdempotencyKey } from './connect/recoveryCreditConsumeIdempotencyKey.js';
 
 export { PROVIDER_ACCOUNT_SUBSCRIPTION_ACCEPT, ProviderAccountSubscriptionV1Schema, mergeProviderAccountSubscription, type ProviderAccountSubscriptionV1 } from './connect/accountSubscription.js';
@@ -91,7 +90,6 @@ export {
   type PendingActivationFailureResponseV1,
 } from './sessionControl/pendingActivationAuthorizationV1.js';
 export {
-  computeCanonicalDomainSeparatedDigest,
   encodeCanonicalLengthDelimited,
 } from './crypto/canonicalDigest.js';
 
@@ -149,8 +147,6 @@ export {
   SessionWorkStateStatusV1Schema,
   SessionWorkStateTruncationV1Schema,
   SessionWorkStateV1Schema,
-  boundSessionWorkStateItemsV1,
-  buildDeterministicSessionWorkStateItemId,
   buildVendorSessionWorkStateItemId,
   mergeSessionWorkStateMetadataV1,
   mergeSessionWorkStateV1,
@@ -216,96 +212,23 @@ export {
 export { NonBlankOpaqueIdentifierSchema, readNonBlankOpaqueIdentifier } from './strings/opaqueIdentifier.js';
 
 export {
-  SESSION_WORKFLOW_ACTIVITY_RECENT_RUNS_LIMIT,
   SESSION_WORKFLOW_RUN_SNAPSHOT_PROJECTION_VERSION,
   SESSION_WORKFLOW_RUN_SNAPSHOT_RESULT_PREVIEW_MAX,
   SESSION_WORKFLOW_RUN_SNAPSHOT_SUMMARY_MAX,
   SESSION_WORKFLOW_RUN_SNAPSHOT_TITLE_MAX,
-  SessionWorkflowActivityHeadlineTruncationV1Schema,
-  SessionWorkflowActivityHeadlineV1Schema,
   SessionWorkflowAgentSnapshotV1Schema,
   SessionWorkflowAgentStatusV1Schema,
   SessionWorkflowPhaseSnapshotV1Schema,
-  SessionWorkflowRunHeadlineV1Schema,
   SessionWorkflowRunSnapshotV1Schema,
   SessionWorkflowRunStatusReasonV1Schema,
   SessionWorkflowRunStatusV1Schema,
-  boundRecentWorkflowRunHeadlines,
-  buildSessionWorkflowActivityHeadline,
-  bumpWorkflowRunRecordRevision,
-  findWorkflowPhaseForAgent,
-  isTerminalWorkflowRunStatus,
-  isWorkflowRunSnapshotMaterialChange,
-  resolvePrimaryWorkflowRunId,
-  resolveWorkflowAgentPhaseTitle,
-  sortActiveWorkflowRunHeadlines,
-  type SessionWorkflowActivityHeadlineTruncationV1,
-  type SessionWorkflowActivityHeadlineV1,
   type SessionWorkflowAgentSnapshotV1,
   type SessionWorkflowAgentStatusV1,
   type SessionWorkflowPhaseSnapshotV1,
-  type SessionWorkflowRunHeadlineV1,
   type SessionWorkflowRunSnapshotV1,
   type SessionWorkflowRunStatusReasonV1,
   type SessionWorkflowRunStatusV1,
 } from './sessionWorkflowActivity/index.js';
-
-export {
-  AGENT_ACTIVITY_ENTRY_ID_SEPARATOR,
-  AGENT_ACTIVITY_KINDS_V1,
-  AGENT_ACTIVITY_STATUSES_V1,
-  AGENT_ACTIVITY_TONES_V1,
-  AgentActivityKindV1Schema,
-  AgentActivityStatusV1Schema,
-  AgentActivityToneV1Schema,
-  SESSION_AGENT_ACTIVITY_ENTRY_TITLE_MAX,
-  SESSION_AGENT_ACTIVITY_HEADLINE_METADATA_KEY,
-  SESSION_AGENT_ACTIVITY_RECENT_ENTRIES_LIMIT,
-  SESSION_SUBAGENT_STATUS_SOURCES_V1,
-  WORKFLOW_AGENT_SIDECHAIN_ID_PREFIX,
-  SessionAgentActivityEntryV1Schema,
-  SessionAgentActivityHeadlineTruncationV1Schema,
-  SessionAgentActivityHeadlineV1Schema,
-  SessionSubagentStatusSourceV1Schema,
-  boundRecentAgentActivityEntries,
-  buildAgentActivityEntryId,
-  buildSessionAgentActivityHeadline,
-  buildWorkflowAgentSidechainId,
-  fromExecutionRunStatus,
-  fromSubagentStatus,
-  fromWorkflowAgentStatus,
-  fromWorkflowRunStatus,
-  isInProgressAgentActivityStatus,
-  isTerminalAgentActivityStatus,
-  parseAgentActivityEntryId,
-  parseSessionAgentActivityHeadlineV1,
-  projectAgentActivityEntry,
-  readSessionAgentActivityHeadlineFromMetadata,
-  resolveAgentActivityEntryActivePriority,
-  resolveAgentActivityEntryAgentHandle,
-  resolveAgentActivityTone,
-  resolvePrimaryAgentActivityEntryId,
-  sortActiveAgentActivityEntries,
-  type AgentActivityEntryRefV1,
-  type AgentActivityKindV1,
-  type AgentActivityStatusV1,
-  type AgentActivityToneV1,
-  type BuildSessionAgentActivityHeadlineInput,
-  type SessionAgentActivityEntryV1,
-  type SessionAgentActivityHeadlineTruncationV1,
-  type SessionAgentActivityHeadlineV1,
-  type SessionSubagentStatusSourceV1,
-} from './sessionAgentActivity/index.js';
-
-export {
-  boundRecentActivityHeadlineEntries,
-  partitionActivityHeadlineEntries,
-  sortActiveActivityHeadlineEntries,
-  type ActivityHeadlineEntryAccessors,
-  type BoundedActivityHeadlineHistory,
-  type PartitionActivityHeadlineEntriesInput,
-  type PartitionedActivityHeadlineEntries,
-} from './sessionActivityHeadlineOrdering.js';
 
 export * from './sessionRuntimeActivity/index.js';
 export * from './sessionRuntimeActivity/projection.js';
@@ -340,7 +263,6 @@ export {
   SESSION_RUNNER_RESTART_MODES_V1,
   SESSION_RUNNER_RESTART_REASONS_V1,
   SESSION_RUNNER_RESTART_STATUSES_V1,
-  SESSION_RUNNER_RUNTIME_STATE_FIELD_ID,
   RestartAllSessionRunnersRequestV1Schema,
   RestartAllSessionRunnersResultV1Schema,
   RestartSessionRunnerRequestV1Schema,
@@ -385,14 +307,9 @@ export {
 } from './workspace/favicon/v1.js';
 
 export type {
-  SettingAnalyticsIdentityScope,
-  SettingAnalyticsMetadata,
-  SettingAnalyticsPrivacy,
-  SettingAnalyticsStructuredScalars,
   SettingDefinition,
   SettingDefinitionMap,
   SettingStorageScope,
-  SettingValueKind,
 } from './settingsRegistry/settingDefinition.js';
 export { buildSettingArtifacts } from './settingsRegistry/buildSettingArtifacts.js';
 export type { SettingArtifacts } from './settingsRegistry/buildSettingArtifacts.js';
@@ -418,7 +335,6 @@ export type {
 export {
   SESSION_AUTHORING_CONTEXT_KINDS,
   SESSION_AUTHORING_FIELD_CATALOG,
-  SESSION_AUTHORING_FIELD_DESCRIPTORS,
   SESSION_AUTHORING_FIELD_IDS,
   SYNCED_SESSION_AUTHORING_FIELD_IDS_V1,
   SessionAuthoringAutomationV1Schema,
@@ -486,14 +402,12 @@ export {
   SecretStringV1Schema,
   decryptSecretStringV1,
   decryptSecretStringWithKeysV1,
-  decryptSecretValueV1,
   decryptSecretValueWithKeysV1,
   deriveSettingsSecretsKeySetV1,
   deriveSettingsSecretsKeyV1,
   encryptSecretStringV1,
   resealSecretsDeepV1,
   sealSecretsDeepV1,
-  unsealSecretsDeepV1,
   unsealSecretsDeepWithKeysV1,
   type EncryptedStringV1,
   type ResealSecretsDeepV1Result,
@@ -549,7 +463,6 @@ export {
   ProviderAccountUsageStateV1Schema,
   ProviderAccountUsageSubjectKindV1Schema,
   SealedProviderAccountUsageSnapshotV1Schema,
-  buildProviderAccountUsageOpaqueLocalCredentialRef,
   buildProviderAccountUsageRecordId,
   openProviderAccountUsageSnapshotCiphertext,
   projectProviderAccountUsageSnapshotToConnectedServiceQuotaSnapshotV1,
@@ -795,7 +708,6 @@ export {
   findMachineInCollection,
   isMachineReplaced,
   normalizeMachineIdentityString,
-  readMachineReplacementRegistrationIntent,
   resolveCanonicalMachineId,
   signMachineInstallationProof,
   verifyMachineInstallationProof,
@@ -848,7 +760,6 @@ export {
   CodexAppServerTurnInputSchema,
   CodexAppServerTurnPermissionFieldsSchema,
   normalizeCodexAppServerGoalToSessionWorkStateItem,
-  normalizeCodexAppServerPluginSummaries,
   type CodexAppServerCapabilities,
   type CodexAppServerGoal,
   type CodexAppServerGoalStatus,
@@ -866,24 +777,14 @@ export {
   ClaudeTaskToolRecordSchema,
   ClaudeTodoWriteTodoSchema,
   isClaudeAsyncAgentLaunchToolResult,
-  isTerminalClaudeAgentSdkProviderTaskStatus,
-  isClaudeSlashCommandSupported,
   normalizeClaudeActivityStatusSignal,
   normalizeClaudeAgentSdkProviderTaskId,
   normalizeClaudeAgentSdkProviderTaskStatus,
-  normalizeClaudeSlashCommandName,
-  normalizeClaudeTaskToolRecordsToWorkStateItems,
-  normalizeClaudeTaskToolUseToWorkStateItem,
-  normalizeClaudeSdkInitSkills,
   normalizeClaudeOauthProfileEntitlement,
   readClaudeOauthCredentialMetadata,
   readClaudeOauthCredentialOrganizationId,
   type ClaudeOauthCredentialMetadata,
   type ClaudeOauthEntitlementMetadata,
-  normalizeClaudeTaskEventToWorkStateItem,
-  normalizeClaudeTodoWriteTodosToWorkStateItems,
-  readClaudeAgentSdkProviderTaskStatus,
-  readClaudeSlashCommandNames,
   type ClaudeActivityStatusSignal,
   type ClaudeSdkSkillsOption,
   type ClaudeTaskEvent,
@@ -1008,12 +909,6 @@ export {
 } from './activity/backgroundTask/backgroundTaskRecordV1.js';
 
 export {
-  BACKGROUND_TASK_LABEL_TRUNCATION_SUFFIX,
-  redactBackgroundCommand,
-  type BackgroundCommandPathCollapse,
-} from './activity/backgroundTask/backgroundTaskRedaction.js';
-
-export {
   WorkspaceCheckoutKindSchema,
   AbsoluteWorkspacePathSchema,
   WorkspaceLocationScmSchema,
@@ -1037,7 +932,6 @@ export {
   PENDING_DELIVERY_BLOCKED_REASONS,
   PendingDeliveryBlockedReasonSchema,
   isConditionalPendingSteerClaim,
-  isPendingDeliveryBlockedReason,
   normalizePendingDeliveryBlockedReason,
   type PendingDeliveryBlockedReason,
 } from './sessionMessages/pendingDeliveryBlockedReason.js';
@@ -1073,7 +967,6 @@ export {
   ActivitySessionSystemRecordPayloadSchema,
   ActivitySessionSystemRecordRawPayloadSchema,
   ActivityWorkflowRunSystemRecordPayloadSchema,
-  isActivitySessionSystemRecordKind,
   type ActivityBackgroundTaskSystemRecordPayload,
   type ActivitySessionSystemRecordKind,
   type ActivitySessionSystemRecordPayload,
@@ -1096,10 +989,7 @@ export {
   SessionSystemRecordSchema,
   SessionSystemRecordUpsertRequestSchema,
   SessionSystemRecordUpsertResponseSchema,
-  buildBackgroundTaskSystemRecordLocalId,
-  buildWorkflowRunSystemRecordLocalId,
   getSessionSystemRecordPayloadSchema,
-  isMemorySessionSystemRecordKind,
   isRegisteredSessionSystemRecordKind,
   type MemorySessionSystemRecordKind,
   type MemorySessionSystemRecordPayload,
@@ -1401,9 +1291,7 @@ export {
   type ResolvedMcpServerV1,
 } from './mcpServers/resolveEffectiveServersV1.js';
 export {
-  areSessionMcpSelectionsEquivalent,
   parseSessionMcpSelectionV1Json,
-  readSessionMcpSelectionRestartRequiredV1FromMetadata,
   readSessionMcpSelectionV1FromMetadata,
   SessionMcpSelectionRestartRequiredV1Schema,
   SessionMcpSelectionV1Schema,
@@ -1580,10 +1468,7 @@ export {
   SESSION_AGENT_TRANSITION_DIVIDER_SIDECAR_KEY,
   SessionAgentTransitionDividerV1Schema,
   buildSessionAgentTransitionDividerLocalId,
-  isSameSessionAgentTransitionDividerV1,
   isSessionAgentTransitionDividerLocalId,
-  matchesSessionAgentTransitionDividerAgentsV1,
-  readSessionAgentTransitionDividerFromStoredRecordV1,
   readSessionAgentTransitionDividerV1,
   type SessionAgentTransitionDividerV1,
 } from './sessionAgentTransitionDivider.js';
@@ -1612,7 +1497,6 @@ export {
   SessionContinuationInspectionUnavailableReasonV1Schema,
   SessionContinuationInspectionV1Schema,
   SessionContinuationUnavailablePresentationV1Schema,
-  resolveSessionContinuationUnavailablePresentationV1,
   type ComposerAgentContinuationIntentV1,
   type SessionAgentTransitionCurrentViewCommittedCodeV1,
   type SessionAgentTransitionErrorCodeV1,
@@ -1635,14 +1519,6 @@ export {
   type SessionContinuationUnavailablePresentationV1,
 } from './sessionAgentTransition.js';
 export {
-  beginSessionAgentTransitionEffects,
-  rejectUndispatchedSessionAgentTransition,
-  type SessionAgentTransitionCurrentViewCommitted,
-  type SessionAgentTransitionSourceFenced,
-  type SessionAgentTransitionSourceStopped,
-  type SessionAgentTransitionSourceUntouched,
-} from './sessionAgentTransitionEffectStage.js';
-export {
   SessionSpawnSourceContextV1Schema,
   type SessionSpawnSourceContextV1,
 } from './sessionSpawnSourceContextV1.js';
@@ -1655,7 +1531,6 @@ export {
   type SessionRollbackRpcResult,
 } from './sessionRollback.js';
 export {
-  resolveSessionRollbackPlan,
   type CompletedConversationTurn,
   type SessionRollbackPlan,
 } from './sessionRollbackPlanning.js';
@@ -1695,7 +1570,6 @@ export {
   INSTALLABLES_CATALOG,
   INSTALLABLE_KEYS,
   CODEX_ACP_DEP_ID,
-  CODEX_ACP_DIST_TAG,
   GH_BINARY_NAME,
   GH_DEP_ID,
   GH_GITHUB_REPO,
@@ -1808,7 +1682,6 @@ export {
   SessionStopCleanupIncompleteReasonSchema,
   SessionStopOutcomeSchema,
   SessionStopResultSchema,
-  isSessionStopConfirmed,
   SessionShareSchema,
   SessionTurnIdentifierV1Schema,
   SessionTurnLifecycleStatusV1Schema,
@@ -1831,10 +1704,7 @@ export {
   SessionTurnV1Schema,
   buildSessionTurnV1,
   buildSessionTurnsProjectionV1,
-  countCompletedSessionTurnsFromStartSeq,
-  findCompletedSessionTurnByStartUserSeq,
   listCompletedSessionTurns,
-  resolveLatestCompletedSessionTurn,
   PrimaryTurnStatusV1Schema,
   SessionContinuationRecoveryIdentityV1Schema,
   SessionContinuationRecoverySelectionKindV1Schema,
@@ -1849,13 +1719,11 @@ export {
   SessionUsageLimitRecoveryOperationResultOkStatusV1Schema,
   SessionUsageLimitRecoveryOperationResultV1Schema,
   SessionUsageLimitRecoveryV1Schema,
-  isSessionUsageLimitRecoveryOperationResultV1,
   normalizeSessionUsageLimitRecoveryOperationResultV1,
   resolveSessionUsageLimitRecoveryResumePromptModeV1,
   SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
   SESSION_USAGE_LIMIT_RECOVERY_OPERATION_RESULT_ERROR_STATUSES_V1,
   SESSION_USAGE_LIMIT_RECOVERY_OPERATION_RESULT_OK_STATUSES_V1,
-  SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID,
   TurnTerminalStatusV1Schema,
   V2SessionByIdNotFoundSchema,
   V2SessionByIdResponseSchema,
@@ -1945,7 +1813,6 @@ export {
   createSessionSystemSessionV1Schema,
   isHiddenSystemSession,
   readSystemSessionMetadataFromMetadata,
-  buildSystemSessionMetadataV1,
   type SessionWaitResult,
 } from './sessionControl/contract.js';
 
@@ -1990,7 +1857,6 @@ export {
   SESSION_FOLDER_MAX_ID_LENGTH,
   SESSION_FOLDER_MAX_NAME_LENGTH,
   SESSION_FOLDER_MAX_PATH_LENGTH,
-  SESSION_FOLDER_VISUAL_DEPTH_CAP,
   SessionFolderAssignmentListRequestSchema,
   SessionFolderAssignmentListResponseSchema,
   SessionFolderAssignmentMutationResultSchema,
@@ -2023,7 +1889,6 @@ export {
   SessionRollbackRangesV1Schema,
   type SessionRollbackRangesV1,
   createSessionRollbackRangesV1Schema,
-  buildSessionRollbackRangesV1,
   readSessionRollbackRangesV1FromMetadata,
 } from './sessionMetadata/sessionRollbackRangesV1.js';
 
@@ -2051,7 +1916,6 @@ export {
   PROVIDER_ACCOUNT_USAGE_REFS_METADATA_KEY,
   ProviderAccountUsageRefsV1Schema,
   normalizeProviderAccountUsageMetadataRecordIds,
-  readProviderAccountUsageRecordIdsFromMetadata,
   writeProviderAccountUsageRecordIdToMetadata,
   type ProviderAccountUsageRefsV1,
 } from './sessionMetadata/providerAccountUsageRefsV1.js';
@@ -2072,8 +1936,6 @@ export {
   CodexRuntimeDescriptorV1Schema,
   type CodexRuntimeDescriptorV1,
   createCodexRuntimeDescriptorV1Schema,
-  buildCodexRuntimeDescriptorV1,
-  readCodexRuntimeDescriptorV1BackendMode,
 } from './sessionMetadata/metadataOverridesV1.js';
 
 export {
@@ -2133,18 +1995,13 @@ export {
 
 export {
   SessionMessageMetaSchema,
-  SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY,
   SESSION_TOOL_ANSWER_DELIVERY_KIND,
   type SessionMessageMeta,
   type SessionUserMessageDeliveryIntentV1,
   createSessionMessageMetaSchema,
-  readSessionUserMessageDeliveryIntentMeta,
   isSessionToolAnswerDeliveryMeta,
-  withSessionUserMessageDeliveryIntentMeta,
 } from './sessionMessages/sessionMessageMeta.js';
 export {
-  isNonSteerablePromptPayload,
-  isNonSteerableSpecialCommandType,
   parseClear,
   parseCompact,
   parseSpecialCommand,
@@ -2559,7 +2416,6 @@ export {
   decodeMentionRefComponent,
   encodeMentionRefComponent,
   parseMentionRefV1,
-  readMentionRefOpaqueForKindV1,
   sanitizeMentionRefsV1,
   type BuiltInMentionKindV1,
   type MentionRefV1,
@@ -2799,9 +2655,7 @@ export {
   applyObservedProgressToDirectSessionAttentionV1,
   buildDirectSessionAttentionV1,
   buildDirectSessionFollowPolicyV1,
-  deriveDirectSessionAttentionHasUnread,
   deriveDirectSessionObservedProgress,
-  markDirectSessionAttentionViewedV1,
   readDirectSessionAttentionV1,
   readDirectSessionFollowPolicyV1,
   type DirectSessionAttentionV1,
@@ -2875,10 +2729,6 @@ export {
   type SessionHandoffWorkspaceTransfer,
   type SessionHandoffWorkspaceReplicationManifestTransferPublication,
   evaluateSessionHandoffWorkspaceTransferSourcePathSafety,
-  SESSION_HANDOFF_PROGRESS_FULL_TIMELINE,
-  SESSION_HANDOFF_PROGRESS_FULL_TIMELINE_WITH_SOURCE_SCAN,
-  SESSION_HANDOFF_PROGRESS_MINIMAL_TIMELINE,
-  resolveSessionHandoffProgressTimeline,
 } from './sessionControl/handoff/handoffRpc.js';
 
 export {
@@ -2934,7 +2784,6 @@ export {
   SETUP_CLI_CHOICE_PROMPT_KIND,
   SETUP_PAIRING_PROMPT_KIND,
   SETUP_SERVICE_CONSENT_PROMPT_KIND,
-  SETUP_THIS_COMPUTER_SYSTEM_TASK_KIND,
   type SetupAccountConsentPromptPayload,
   type SetupCliChoice,
   type SetupCliChoicePromptPayload,
@@ -3023,7 +2872,6 @@ export {
   ReviewFindingsV1Schema,
   ReviewTriageStatusSchema,
   ReviewTriageOverlaySchema,
-  parseReviewFindingsV1,
   type ReviewFindingsV1,
   type ReviewTriageStatus,
   type ReviewTriageOverlay,
@@ -3032,26 +2880,22 @@ export {
 export {
   ReviewFindingsV2Schema,
   ReviewPublicationOverlaySchema,
-  parseReviewFindingsV2,
   type ReviewFindingsV2,
   type ReviewPublicationOverlay,
 } from './structuredMessages/reviewFindingsV2.js';
 
 export {
   ReviewFollowUpV1Schema,
-  parseReviewFollowUpV1,
   type ReviewFollowUpV1,
 } from './structuredMessages/reviewFollowUpV1.js';
 
 export {
   ReviewPublishRequestV1Schema,
-  parseReviewPublishRequestV1,
   type ReviewPublishRequestV1,
 } from './structuredMessages/reviewPublishRequestV1.js';
 
 export {
   PlanOutputV1Schema,
-  parsePlanOutputV1,
   type PlanOutputV1,
   type PlanOutputSectionV1,
   type PlanOutputMilestoneV1,
@@ -3059,7 +2903,6 @@ export {
 
 export {
   DelegateOutputV1Schema,
-  parseDelegateOutputV1,
   type DelegateOutputV1,
   type DelegateDeliverableV1,
 } from './structuredMessages/delegateOutputV1.js';
@@ -3082,20 +2925,17 @@ export {
 export {
   ParticipantRecipientV1Schema,
   ParticipantMessageV1Schema,
-  parseParticipantMessageV1,
   type ParticipantRecipientV1,
   type ParticipantMessageV1,
 } from './structuredMessages/participantMessageV1.js';
 
 export {
   SubagentLaunchV1Schema,
-  parseSubagentLaunchV1,
   type SubagentLaunchV1,
 } from './structuredMessages/subagentLaunchV1.js';
 
 export {
   SubagentCommandV1Schema,
-  parseSubagentCommandV1,
   type SubagentCommandV1,
 } from './structuredMessages/subagentCommandV1.js';
 
@@ -3231,11 +3071,6 @@ export {
 } from './promptLibrary/promptBundleSchemas.js';
 
 export {
-  computePromptBundleDigestV1,
-  computePromptDocDigestV1,
-} from './promptLibrary/promptLibraryDigests.js';
-
-export {
   PromptExternalLinkEntryV1Schema,
   PromptExternalLinkSyncModeV1Schema,
   PromptExternalLinksV1Schema,
@@ -3354,7 +3189,6 @@ export {
   PromptInvocationEntryV1Schema,
   PromptInvocationTargetV1Schema,
   PromptInvocationsV1Schema,
-  normalizePromptInvocationTokenV1,
   type PromptInvocationAvailabilityV1,
   type PromptInvocationBehaviorV1,
   type PromptInvocationEntryV1,
@@ -3365,7 +3199,6 @@ export {
 
 // System prompt assembly (shared between UI + CLI)
 export {
-  buildPromptPlanDiagnosticsV1,
   buildPromptPlanV1,
   dedupePromptBlocksV1,
   renderPromptBlocksV1,
@@ -3376,21 +3209,10 @@ export {
   type PromptPlanV1,
 } from './prompts/promptPlanV1.js';
 export {
-  PIGGERCODE_BASE_SYSTEM_PROMPT_ATTACHMENTS_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_LINKED_WORKSPACE_FILES_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_OPTIONS_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_SESSION_TITLE_INITIAL_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_SESSION_TITLE_ONGOING_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_SESSION_TITLE_V1,
-  PIGGERCODE_BASE_SYSTEM_PROMPT_V1,
-  buildHappierBaseSystemPromptV1,
-} from './prompts/systemPromptBaseV1.js';
-export {
   CodingPromptBehaviorModeV1Schema,
   CodingPromptSessionTitleUpdatesModeV1Schema,
   CodingPromptBehaviorV1Schema,
   DEFAULT_CODING_PROMPT_BEHAVIOR_V1,
-  isCodingPromptResponseOptionsEnabled,
   isCodingPromptSessionTitleUpdatesEnabled,
   resolveCodingPromptBehaviorV1,
   resolveCodingPromptSessionTitleUpdatesModeV1,
@@ -3406,20 +3228,11 @@ export {
   type CodingPromptBehaviorOverrideV1,
 } from './prompts/codingPromptBehaviorV1.js';
 export {
-  CHANGE_TITLE_INSTRUCTION_V1,
-  buildChangeTitleInstructionV1,
-  shouldAppendChangeTitleInstructionV1,
   type ChangeTitleInstructionV1Options,
 } from './prompts/changeTitleInstructionV1.js';
 export {
-  buildExecutionRunsGuidanceBlockV1,
-  normalizeExecutionRunsGuidanceFingerprintV1,
   type ExecutionRunsGuidanceEntryV1,
 } from './prompts/executionRunsGuidanceV1.js';
-export {
-  buildAppendSystemPromptBaseV1,
-  buildCodingSessionPromptPlanBaseV1,
-} from './prompts/buildAppendSystemPromptBaseV1.js';
 export { buildMemoryRecallGuidanceBlockV1, type MemoryRecallGuidanceVariant } from './prompts/memoryRecallGuidanceV1.js';
 export {
   isMemoryRecallGuidanceSupported,
@@ -3742,11 +3555,8 @@ export {
 export {
   BUG_REPORT_DEFAULT_ISSUE_OWNER,
   BUG_REPORT_DEFAULT_ISSUE_REPO,
-  BUG_REPORT_DEFAULT_ISSUE_LABELS,
   BUG_REPORT_FALLBACK_BODY_TRUNCATION_SUFFIX,
   BUG_REPORT_FALLBACK_ISSUE_URL_MAX_LENGTH,
-  BUG_REPORT_FALLBACK_MAX_LABELS,
-  BUG_REPORT_FALLBACK_MAX_LABEL_LENGTH,
   buildBugReportFallbackIssueUrl,
   buildBugReportExportBundle,
   formatBugReportFallbackIssueBody,
@@ -3765,7 +3575,6 @@ export {
   sanitizeBugReportArtifactFileSegment,
   sanitizeBugReportArtifactPath,
   sanitizeBugReportDaemonDiagnosticsPayload,
-  sanitizeBugReportStackContextPayload,
   sanitizeBugReportUrl,
   searchBugReportSimilarIssues,
   serializeBugReportExportBundle,
@@ -3781,7 +3590,6 @@ export {
   type BugReportMachineDaemonStateLike,
   type BugReportMachineDiagnosticsLike,
   type BugReportMachineRuntimeLike,
-  type BugReportMachineStackContextLike,
   type BugReportServiceSubmitInput,
   type BugReportSeverity,
 } from './bugReports.js';
@@ -3836,7 +3644,6 @@ export {
   type NormalizeMachineHomeDirOptions,
 } from './machineIdentity/index.js';
 
-export { formatPermissionRequestSummary } from './activity/agentRequestSummary.js';
 export { summarizeToolInputForNotification, type RequestNotificationLabels } from './activity/agentRequestNotificationContent.js';
 export {
   FAILURE_REASON_PARAMS,
@@ -3846,7 +3653,7 @@ export {
   type FailureReasonParams,
   type FailureReasonWire,
 } from './failureReason.js';
-export { extractShellCommand, stripShellCommandPreludeForDisplay } from './activity/shellCommand.js';
+export { extractShellCommand } from './activity/shellCommand.js';
 export { maybeParseJson } from './activity/parseJson.js';
 export {
   CONNECTED_SERVICE_READER_SUPPORT_QUERY_KEY,
@@ -3870,7 +3677,6 @@ export {
   MachineKeyBasisV1Schema,
   MachineContentKeyTransitionInputV1Schema,
   MachineContentKeyTransitionRefusalV1Schema,
-  createMachineContentKeyTransitionResultV1Schema,
   type MachineKeyBasisV1,
   type MachineContentKeyTransitionInputV1,
   type MachineContentKeyTransitionResultV1,

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { createTempDir, removeTempDir } from '@/testkit/fs/tempDir';
+import { skipWithout } from '@/testkit/machineNeeds';
 import { spawnTestProcess } from '@/testkit/process/spawn';
 
 function resolveBunExecutable(): string | null {
@@ -18,10 +19,9 @@ function resolveBunExecutable(): string | null {
 }
 
 const bunExecutable = resolveBunExecutable();
-const runtimeIt = bunExecutable ? it : it.skip;
 
 describe('JSON envelope Bun stdout boundary', () => {
-  runtimeIt('emits an exact parseable envelope larger than the pipe buffer before exit', async () => {
+  it.skipIf(skipWithout({ bun: bunExecutable !== null }))('emits an exact parseable envelope larger than the pipe buffer before exit', async () => {
     const tempDir = await createTempDir('happier-json-envelope-bun-');
     try {
       const fixturePath = join(tempDir, 'large-json-envelope.ts');

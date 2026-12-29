@@ -2,7 +2,6 @@ import {
   ConnectedServiceUsageSourceV1Schema,
   compareConnectedServiceQuotaObservationRecency,
   isConnectedServiceQuotaObservationAtOrBeforeNow,
-  ProviderAccountUsageRecordIdSchema,
   ProviderAccountUsageSnapshotV1Schema,
   sealProviderAccountUsageSnapshot,
   splitProviderAccountUsageSubscription,
@@ -93,14 +92,6 @@ export type ProviderAccountUsagePersistenceScheduler = Readonly<{
 
 function normalizeNonNegativeInteger(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
-}
-
-export function buildProviderAccountUsageSnapshotRoute(params: Readonly<{
-  version: 'v2' | 'v3';
-  recordId: string;
-}>): string {
-  const recordId = ProviderAccountUsageRecordIdSchema.parse(params.recordId);
-  return `/${params.version}/connect/provider-account-usage/${encodeURIComponent(recordId)}`;
 }
 
 function deriveProviderAccountUsageStatus(snapshot: ProviderAccountUsageSnapshotV1): ProviderAccountUsagePersistenceStatus {

@@ -265,8 +265,6 @@ describe('sync socket offline tracking', () => {
     (sync as any).syncTuning = loadSyncTuning();
     (sync as any).changesCursor = null;
     (sync as any).directSessionTailStateBySessionId.clear();
-    (sync as any).directSessionOlderCursorBySessionId.clear();
-    (sync as any).directSessionHasMoreOlderBySessionId.clear();
     (sync as any).safeCursorLagState = null;
     syncReliabilityTelemetry.reset();
     fetchChangesMock.mockReset();
@@ -1102,7 +1100,7 @@ describe('sync socket offline tracking', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.includes('/v1/machines') || url.includes('/v1/purchases')) {
+      if (url.includes('/v1/machines')) {
         return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.includes('/v1/artifacts')) {
@@ -1668,9 +1666,6 @@ describe('sync socket offline tracking', () => {
             : 'url' in input
               ? String(input.url)
               : input.toString();
-      if (url.includes('/v1/purchases')) {
-        return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
       if (url.includes('/v1/push-token')) {
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }

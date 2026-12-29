@@ -42,6 +42,7 @@ vi.mock('../service/index.js', async (importOriginal) => {
         applyServicePlan: vi.fn(async (plan: { __action?: string }) => {
             serviceActions.push(String(plan?.__action ?? 'unknown'));
         }),
+        keepUserServicesAfterLogout: vi.fn((backend: string) => ({ ok: true, message: `${backend} services stay` })),
     };
 });
 
@@ -128,7 +129,7 @@ describe('installOrUpdateRelayRuntimeLocal sequencing', () => {
                 return { reachable: true, url: 'http://127.0.0.1:4010' };
             });
 
-            await installOrUpdateRelayRuntimeLocal({
+            await expect(installOrUpdateRelayRuntimeLocal({
                 serverBinaryPath,
                 channel: 'preview',
                 mode: 'user',
@@ -137,7 +138,7 @@ describe('installOrUpdateRelayRuntimeLocal sequencing', () => {
                 homeDir,
                 version: '0.2.0',
                 runServiceCommands: true,
-            });
+            })).resolves.toMatchObject({ version: '0.2.0', afterLogout: { ok: true, message: 'systemd-user services stay' } });
 
             const committedState = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, unknown>;
             expect(committedState.version).toBe('0.2.0');
@@ -173,7 +174,7 @@ describe('installOrUpdateRelayRuntimeLocal sequencing', () => {
             ].join('\n'), 'utf8');
             await chmod(migrationBinaryPath, 0o755);
 
-            await installOrUpdateRelayRuntimeLocal({
+            await expect(installOrUpdateRelayRuntimeLocal({
                 serverBinaryPath,
                 channel: 'preview',
                 mode: 'user',
@@ -186,7 +187,7 @@ describe('installOrUpdateRelayRuntimeLocal sequencing', () => {
                 },
                 runServiceCommands: false,
                 skipHealthCheck: true,
-            });
+            })).resolves.not.toHaveProperty('afterLogout');
 
             const defaults = resolveRelayRuntimeDefaults({ platform: 'linux', mode: 'user', channel: 'preview', homeDir });
             await expect(readFile(migrationMarkerPath, 'utf8')).resolves.toBe('postgres\n');

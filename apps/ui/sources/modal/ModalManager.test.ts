@@ -39,14 +39,14 @@ describe('Modal.prompt', () => {
         const { Alert } = await import('react-native');
 
         let lastModalConfig: any = null;
-        Modal.setFunctions(
-            (config) => {
+        Modal.registerProvider({
+            showModal: (config) => {
                 lastModalConfig = config;
                 return 'prompt-1';
             },
-            () => {},
-            () => {},
-        );
+            hideModal: () => {},
+            updateCustomModalProps: () => {},
+        });
 
         const promise = Modal.prompt('Title', 'Message');
 
@@ -84,14 +84,14 @@ describe('Modal.prompt', () => {
         alertSpy.mockClear();
 
         let modalType: string | null = null;
-        Modal.setFunctions(
-            (config) => {
+        Modal.registerProvider({
+            showModal: (config) => {
                 modalType = config.type;
                 return 'alert-1';
             },
-            () => {},
-            () => {},
-        );
+            hideModal: () => {},
+            updateCustomModalProps: () => {},
+        });
 
         Modal.alert('Title', 'Message');
 
@@ -109,14 +109,14 @@ describe('Modal.prompt', () => {
         alertSpy.mockClear();
 
         let modalType: string | null = null;
-        Modal.setFunctions(
-            (config) => {
+        Modal.registerProvider({
+            showModal: (config) => {
                 modalType = config.type;
                 return 'alert-async-1';
             },
-            () => {},
-            () => {},
-        );
+            hideModal: () => {},
+            updateCustomModalProps: () => {},
+        });
 
         const promise = (Modal as any).alertAsync('Title', 'Message');
 
@@ -159,14 +159,14 @@ describe('Modal.prompt', () => {
         }
 
         let lastConfig: any = null;
-        Modal.setFunctions(
-            (config) => {
+        Modal.registerProvider({
+            showModal: (config) => {
                 lastConfig = config;
                 return 'chrome-1';
             },
-            () => {},
-            () => {},
-        );
+            hideModal: () => {},
+            updateCustomModalProps: () => {},
+        });
 
         const modalId = Modal.show({
             component: ChromeModal,

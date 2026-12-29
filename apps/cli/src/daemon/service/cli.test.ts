@@ -64,6 +64,9 @@ const SCOPED_ENV_KEYS = [
   'PIGGERCODE_DAEMON_START_WAIT_TIMEOUT_MS',
   'PIGGERCODE_DAEMON_START_WAIT_POLL_MS',
   'PIGGERCODE_CLI_INVOKER_NAME',
+  'PIGGERCODE_JS_RUNTIME_PATH',
+  'PIGGERCODE_MANAGED_NODE_BIN',
+  'PIGGERCODE_NODE_PATH',
   'PATH',
 ] as const;
 
@@ -837,6 +840,7 @@ describe('runDaemonServiceCliCommand', () => {
       // The install (including the ownership wait) renders as one timed step.
       expect(stdout.text()).toContain('- [..] Installing background service\n');
       expect(stdout.text()).toContain('- [✓] Installed background service\n');
+      expect(stdout.text()).toContain('keep running after logout');
     });
   });
 
@@ -894,12 +898,13 @@ describe('runDaemonServiceCliCommand', () => {
       mkdirSync(dirname(configuration.daemonLockFile), { recursive: true });
       writeFileSync(configuration.daemonLockFile, String(child.pid), 'utf8');
 
-      const output = captureStdoutJsonOutput<{ ok: boolean; platform: string }>();
+      const output = captureStdoutJsonOutput<{ ok: boolean; platform: string; afterLogout?: { ok: boolean } }>();
       try {
         await runDaemonServiceCliCommand({ argv: ['install', '--json', '--yes'] });
         const payload = output.json();
         expect(payload.ok).toBe(true);
         expect(payload.platform).toBe('linux');
+        expect(payload.afterLogout?.ok).toBe(true);
       } finally {
         output.restore();
         child.kill('SIGKILL');
@@ -1114,8 +1119,6 @@ describe('runDaemonServiceCliCommand', () => {
   it('treats -h as help (not as a subcommand)', async () => {
     const {
       runDaemonServiceCliCommand,
-      resolveDaemonServiceCliRuntimeFromEnv,
-      resolveDaemonServicePaths,
     } = await loadCliModule();
     envScope.patch({
       PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'darwin',
@@ -1160,10 +1163,6 @@ describe('runDaemonServiceCliCommand', () => {
   });
 
   it('prefers the invoking sudo user home + piggercode home for user-scoped service operations run as root', async () => {
-    envScope.patch({
-      // Mirror typical `sudo` behavior where user env is not preserved unless explicitly requested.
-      PIGGERCODE_HOME_DIR: '',
-    });
     vi.resetModules();
 
     vi.doMock('node:os', async () => {
@@ -1193,6 +1192,8 @@ describe('runDaemonServiceCliCommand', () => {
         PIGGERCODE_DAEMON_SERVICE_UID: '0',
         SUDO_USER: 'sudo-user',
         HOME: '/root',
+        // sudo keeps the user's variables only when asked to.
+        PIGGERCODE_HOME_DIR: '',
       },
     });
 
@@ -1340,7 +1341,6 @@ describe('runDaemonServiceCliCommand', () => {
 
   it('allows service start when ownership appears after the initial post-auth convergence delay', async () => {
     await withTempDir('happier-service-start-delayed-owner-', async (homeDir) => {
-      let ownerWritten = false;
       let expectedServiceLabel = '';
       let currentPublicReleaseChannel: 'stable' | 'preview' | 'dev' = 'stable';
       let writeDaemonStateImpl: ((state: DaemonLocallyPersistedState) => void) | null = null;
@@ -1376,7 +1376,6 @@ describe('runDaemonServiceCliCommand', () => {
                 startupSource: 'background-service',
                 serviceLabel: expectedServiceLabel,
               });
-              ownerWritten = true;
             }, 100);
             return { status: 0, stdout: Buffer.from(''), stderr: Buffer.from('') };
           }),
@@ -1539,6 +1538,104 @@ describe('runDaemonServiceCliCommand', () => {
       } finally {
         output.restore();
       }
+    });
+  });
+
+  it.each([
+    { runs: 'the managed shim', launcher: (home: string) => [`${home}/bin/piggercode`] },
+    {
+      runs: 'the managed script',
+      launcher: (home: string, version: string) => [
+        `${home}/tools/js-runtime/current/bin/happier-js-runtime`,
+        `${home}/cli/versions/${version}/package-dist/index.mjs`,
+      ],
+    },
+  ])('restarts a linux service that runs $runs with the same program, in its current version', async ({ launcher }) => {
+    await withTempDir('happier-service-restart-same-program-', async (homeDir) => {
+      const happierHomeDir = `${homeDir}/.piggercode`;
+      const urlEnv = { PIGGERCODE_SERVER_URL: 'https://relay.example.test', PIGGERCODE_WEBAPP_URL: 'https://relay.example.test' };
+      for (const file of [
+        ...launcher(happierHomeDir, '1.0.0'),
+        ...launcher(happierHomeDir, '1.1.0'),
+        `${happierHomeDir}/bin/piggercode`,
+        `${happierHomeDir}/cli/versions/1.1.0/package-dist/index.mjs`,
+        `${happierHomeDir}/tools/js-runtime/current/runtime/bin/node`,
+      ]) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, '#!/bin/sh\n', { encoding: 'utf-8', mode: 0o755 });
+      }
+      writeFileSync(`${happierHomeDir}/cli/current.version`, '1.1.0\n', 'utf-8');
+      let writeDaemonStateImpl: ((state: DaemonLocallyPersistedState) => void) | null = null;
+      let expectedServiceLabel = '';
+      let expectedCliVersion = '';
+
+      envScope.patch({
+        ...urlEnv,
+        PIGGERCODE_HOME_DIR: happierHomeDir,
+        PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
+        PIGGERCODE_DAEMON_SERVICE_USER_HOME_DIR: homeDir,
+        PIGGERCODE_DAEMON_SERVICE_PIGGERCODE_HOME_DIR: happierHomeDir,
+        PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
+        PIGGERCODE_DAEMON_SERVICE_CHANNEL: 'stable',
+        PIGGERCODE_PUBLIC_RELEASE_CHANNEL: 'stable',
+        PIGGERCODE_DAEMON_SERVICE_NODE_PATH: undefined,
+        PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: undefined,
+        PIGGERCODE_JS_RUNTIME_PATH: undefined,
+        PIGGERCODE_MANAGED_NODE_BIN: undefined,
+        PIGGERCODE_NODE_PATH: undefined,
+        PIGGERCODE_DAEMON_SERVICE_OWNERSHIP_WAIT_TIMEOUT_MS: '120',
+        PIGGERCODE_DAEMON_SERVICE_OWNERSHIP_ACTIVE_GRACE_TIMEOUT_MS: '0',
+        PIGGERCODE_DAEMON_SERVICE_OWNERSHIP_WAIT_POLL_MS: '10',
+        PIGGERCODE_DAEMON_SERVICE_OWNERSHIP_STABLE_MS: '20',
+      });
+      vi.resetModules();
+      doMockChildProcessSpawnSync((command: string, args: readonly string[] = []) => {
+        if (command === 'systemctl' && args.includes('restart')) {
+          writeDaemonStateImpl?.({
+            pid: process.pid,
+            httpPort: 43140,
+            startedAt: Date.now(),
+            startedWithCliVersion: expectedCliVersion,
+            startedWithPublicReleaseChannel: 'stable',
+            startupSource: 'background-service',
+            serviceLabel: expectedServiceLabel,
+            runtimeId: 'runtime-same-program',
+          });
+        }
+        return { status: 0, stdout: Buffer.from(args.includes('is-active') ? 'active' : ''), stderr: Buffer.from('') };
+      });
+      vi.doMock('./commandExistsInPath', () => ({ commandExistsInPath: vi.fn(() => true) }));
+
+      const [{ runDaemonServiceCliCommand, resolveDaemonServiceCliRuntimeFromEnv, resolveDaemonServicePaths }, { clearDaemonStateForTests, writeCredentialsLegacy, writeDaemonState }, { configuration }] = await Promise.all([
+        loadCliModule(),
+        import('@/persistence'),
+        import('@/configuration'),
+      ]);
+      writeDaemonStateImpl = writeDaemonState;
+      expectedCliVersion = configuration.currentCliVersion;
+      const runtime = resolveDaemonServiceCliRuntimeFromEnv({ targetMode: 'default-following' });
+      const paths = resolveDaemonServicePaths(runtime);
+      expectedServiceLabel = paths.label;
+      const definitionLaunching = ([nodePath, entryPath]: readonly string[]) => planDaemonServiceInstall({
+        platform: 'linux', mode: 'user', channel: 'stable', targetMode: 'default-following',
+        instanceId: runtime.instanceId, activeServerId: runtime.activeServerId, uid: runtime.uid ?? undefined,
+        userHomeDir: homeDir, happierHomeDir,
+        serverUrl: runtime.serverUrl, webappUrl: runtime.webappUrl, publicServerUrl: runtime.publicServerUrl,
+        nodePath: nodePath!, entryPath: entryPath ?? '',
+      }).files[0]!.content;
+      mkdirSync(dirname(paths.installedPath), { recursive: true });
+      writeFileSync(paths.installedPath, definitionLaunching(launcher(happierHomeDir, '1.0.0')), 'utf-8');
+      await writeCredentialsLegacy({ secret: new Uint8Array(32).fill(1), token: 'token-same-program' });
+      clearDaemonStateForTests();
+
+      const output = captureStdoutJsonOutput<{ ok: boolean }>();
+      try {
+        await runDaemonServiceCliCommand({ argv: ['restart', '--json'] });
+        expect(output.json().ok).toBe(true);
+      } finally {
+        output.restore();
+      }
+      expect(readFileSync(paths.installedPath, 'utf-8')).toBe(definitionLaunching(launcher(happierHomeDir, '1.1.0')));
     });
   });
 
@@ -3423,134 +3520,112 @@ describe('runDaemonServiceCliCommand', () => {
     );
   });
 
-  it('uses the system service user home for system install working directories and log paths', async () => {
+  /** The account table's answer for the service's user, whose home folder is `homeDir`, asked by root. */
+  function mockSystemServiceUser(homeDir: string): void {
+    const entry = `happier:x:1001:1001::${homeDir}:/bin/bash\n`;
     vi.doMock('node:child_process', async () => {
       const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
       return {
         ...actual,
-        spawnSync: vi.fn(() => ({
-          pid: 1,
-          output: ['', 'happier:x:1001:1001::/home/happier:/bin/bash\n', ''],
-          stdout: 'happier:x:1001:1001::/home/happier:/bin/bash\n',
-          stderr: '',
-          status: 0,
-          signal: null,
-        })),
+        spawnSync: vi.fn(() => ({ pid: 1, output: ['', entry, ''], stdout: entry, stderr: '', status: 0, signal: null })),
       };
     });
     vi.doMock('node:os', async () => {
       const actual = await vi.importActual<typeof import('node:os')>('node:os');
-      return {
-        ...actual,
-        homedir: vi.fn(() => '/root'),
-      };
+      return { ...actual, homedir: vi.fn(() => '/root') };
     });
+  }
 
-    const { runDaemonServiceCliCommand } = await loadCliModule();
-    envScope.patch({
-      PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
-      PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'pinned',
-      PIGGERCODE_DAEMON_SERVICE_INSTANCE_ID: 'company',
-      PIGGERCODE_DAEMON_SERVICE_NODE_PATH: '/usr/local/bin/happier',
-      PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: '',
-      PATH: '/usr/bin',
-    });
-
-    const processWithGetuid = process as typeof process & { getuid: () => number };
-    vi.spyOn(processWithGetuid, 'getuid').mockReturnValue(0);
-    const installOutput = captureStdoutJsonOutput<{
-      ok: boolean;
-      plan: { files: Array<{ path: string; content: string }> };
-    }>();
-    try {
-      await runDaemonServiceCliCommand({
-        argv: ['install', '--dry-run', '--json', '--mode', 'system', '--system-user', 'happier'],
+  it('uses the system service user home for system install working directories and log paths', async () => {
+    await withTempDir('happier-service-user-', async (userHome) => {
+      mockSystemServiceUser(userHome);
+      const { runDaemonServiceCliCommand } = await loadCliModule();
+      envScope.patch({
+        PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
+        PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'pinned',
+        PIGGERCODE_DAEMON_SERVICE_INSTANCE_ID: 'company',
+        PIGGERCODE_DAEMON_SERVICE_NODE_PATH: '/usr/local/bin/happier',
+        PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: '',
+        PATH: '/usr/bin',
       });
 
-      const installPayload = installOutput.json();
-      expect(installPayload.ok).toBe(true);
-      expect(installPayload.plan.files[0]?.path).toBe('/etc/systemd/system/piggercode-daemon.company.service');
-      expect(installPayload.plan.files[0]?.content).toContain('User=happier');
-      expect(installPayload.plan.files[0]?.content).toContain('WorkingDirectory=/home/happier');
-      expect(installPayload.plan.files[0]?.content).toContain('Environment=PIGGERCODE_HOME_DIR=/home/happier/.piggercode');
-      expect(installPayload.plan.files[0]?.content).toContain('Environment=PATH=');
-      expect(installPayload.plan.files[0]?.content).toContain('/home/happier/.local/bin');
-      expect(installPayload.plan.files[0]?.content).toContain('/home/happier/bin');
-      expect(installPayload.plan.files[0]?.content).not.toContain('/root/.local/bin');
-      expect(installPayload.plan.files[0]?.content).not.toContain('/root/.piggercode');
-    } finally {
-      installOutput.restore();
-    }
+      const processWithGetuid = process as typeof process & { getuid: () => number };
+      vi.spyOn(processWithGetuid, 'getuid').mockReturnValue(0);
+      const installOutput = captureStdoutJsonOutput<{
+        ok: boolean;
+        plan: { files: Array<{ path: string; content: string }> };
+      }>();
+      try {
+        await runDaemonServiceCliCommand({
+          argv: ['install', '--dry-run', '--json', '--mode', 'system', '--system-user', 'happier'],
+        });
 
-    const pathsOutput = captureStdoutJsonOutput<{
-      ok: boolean;
-      paths: { stdoutPath?: string; stderrPath?: string };
-    }>();
-    try {
-      await runDaemonServiceCliCommand({ argv: ['paths', '--json', '--mode', 'system', '--system-user', 'happier'] });
+        const installPayload = installOutput.json();
+        expect(installPayload.ok).toBe(true);
+        expect(installPayload.plan.files[0]?.path).toBe('/etc/systemd/system/piggercode-daemon.company.service');
+        expect(installPayload.plan.files[0]?.content).toContain('User=happier');
+        expect(installPayload.plan.files[0]?.content).toContain(`WorkingDirectory=${userHome}`);
+        expect(installPayload.plan.files[0]?.content).toContain(`Environment=PIGGERCODE_HOME_DIR=${userHome}/.piggercode`);
+        expect(installPayload.plan.files[0]?.content).toContain('Environment=PATH=');
+        expect(installPayload.plan.files[0]?.content).toContain(`${userHome}/.local/bin`);
+        expect(installPayload.plan.files[0]?.content).toContain(`${userHome}/bin`);
+        expect(installPayload.plan.files[0]?.content).not.toContain('/root/.local/bin');
+        expect(installPayload.plan.files[0]?.content).not.toContain('/root/.piggercode');
+      } finally {
+        installOutput.restore();
+      }
 
-      const pathsPayload = pathsOutput.json();
-      expect(pathsPayload.ok).toBe(true);
-      expect(pathsPayload.paths.stdoutPath).toBe('/home/happier/.piggercode/logs/daemon-service.company.out.log');
-      expect(pathsPayload.paths.stderrPath).toBe('/home/happier/.piggercode/logs/daemon-service.company.err.log');
-    } finally {
-      pathsOutput.restore();
-    }
+      const pathsOutput = captureStdoutJsonOutput<{
+        ok: boolean;
+        paths: { stdoutPath?: string; stderrPath?: string };
+      }>();
+      try {
+        await runDaemonServiceCliCommand({ argv: ['paths', '--json', '--mode', 'system', '--system-user', 'happier'] });
+
+        const pathsPayload = pathsOutput.json();
+        expect(pathsPayload.ok).toBe(true);
+        expect(pathsPayload.paths.stdoutPath).toBe(`${userHome}/.piggercode/logs/daemon-service.company.out.log`);
+        expect(pathsPayload.paths.stderrPath).toBe(`${userHome}/.piggercode/logs/daemon-service.company.err.log`);
+      } finally {
+        pathsOutput.restore();
+      }
+    });
   });
 
   it('scopes systemd unit names by release channel so dev services can coexist with stable', async () => {
-    vi.doMock('node:child_process', async () => {
-      const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
-      return {
-        ...actual,
-        spawnSync: vi.fn(() => ({
-          pid: 1,
-          output: ['', 'happier:x:1001:1001::/home/happier:/bin/bash\n', ''],
-          stdout: 'happier:x:1001:1001::/home/happier:/bin/bash\n',
-          stderr: '',
-          status: 0,
-          signal: null,
-        })),
-      };
-    });
-    vi.doMock('node:os', async () => {
-      const actual = await vi.importActual<typeof import('node:os')>('node:os');
-      return {
-        ...actual,
-        homedir: vi.fn(() => '/root'),
-      };
-    });
-
-    const { runDaemonServiceCliCommand } = await loadCliModule();
-    envScope.patch({
-      PIGGERCODE_DAEMON_SERVICE_CHANNEL: 'dev',
-      PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
-      PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'pinned',
-      PIGGERCODE_DAEMON_SERVICE_INSTANCE_ID: 'company',
-      PIGGERCODE_DAEMON_SERVICE_NODE_PATH: '/usr/local/bin/happier',
-      PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: '',
-      PATH: '/usr/bin',
-    });
-
-    const processWithGetuid = process as typeof process & { getuid: () => number };
-    vi.spyOn(processWithGetuid, 'getuid').mockReturnValue(0);
-
-    const installOutput = captureStdoutJsonOutput<{
-      ok: boolean;
-      plan: { files: Array<{ path: string; content: string }> };
-    }>();
-    try {
-      await runDaemonServiceCliCommand({
-        argv: ['install', '--dry-run', '--json', '--mode', 'system', '--system-user', 'happier'],
+    await withTempDir('happier-service-user-', async (userHome) => {
+      mockSystemServiceUser(userHome);
+      const { runDaemonServiceCliCommand } = await loadCliModule();
+      envScope.patch({
+        PIGGERCODE_DAEMON_SERVICE_CHANNEL: 'dev',
+        PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
+        PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'pinned',
+        PIGGERCODE_DAEMON_SERVICE_INSTANCE_ID: 'company',
+        PIGGERCODE_DAEMON_SERVICE_NODE_PATH: '/usr/local/bin/happier',
+        PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: '',
+        PATH: '/usr/bin',
       });
 
-      const installPayload = installOutput.json();
-      expect(installPayload.ok).toBe(true);
-      expect(installPayload.plan.files[0]?.path).toBe('/etc/systemd/system/piggercode-daemon.dev.company.service');
-      expect(installPayload.plan.files[0]?.content).toContain('Environment=PIGGERCODE_PUBLIC_RELEASE_CHANNEL=dev');
-    } finally {
-      installOutput.restore();
-    }
+      const processWithGetuid = process as typeof process & { getuid: () => number };
+      vi.spyOn(processWithGetuid, 'getuid').mockReturnValue(0);
+
+      const installOutput = captureStdoutJsonOutput<{
+        ok: boolean;
+        plan: { files: Array<{ path: string; content: string }> };
+      }>();
+      try {
+        await runDaemonServiceCliCommand({
+          argv: ['install', '--dry-run', '--json', '--mode', 'system', '--system-user', 'happier'],
+        });
+
+        const installPayload = installOutput.json();
+        expect(installPayload.ok).toBe(true);
+        expect(installPayload.plan.files[0]?.path).toBe('/etc/systemd/system/piggercode-daemon.dev.company.service');
+        expect(installPayload.plan.files[0]?.content).toContain('Environment=PIGGERCODE_PUBLIC_RELEASE_CHANNEL=dev');
+      } finally {
+        installOutput.restore();
+      }
+    });
   });
 
   it('reports daemon service status as not installed when the service file is absent', async () => {
@@ -3980,7 +4055,7 @@ describe('runDaemonServiceCliCommand', () => {
   });
 
   it('fails closed when starting a daemon service that is not installed', async () => {
-    const { runDaemonServiceCliCommand, resolveDaemonServiceCliRuntimeFromEnv, resolveDaemonServicePaths } = await loadCliModule();
+    const { runDaemonServiceCliCommand } = await loadCliModule();
     envScope.patch({
       PIGGERCODE_DAEMON_SERVICE_PLATFORM: 'linux',
       PIGGERCODE_DAEMON_SERVICE_USER_HOME_DIR: '/tmp',

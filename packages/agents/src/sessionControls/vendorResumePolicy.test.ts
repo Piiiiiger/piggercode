@@ -41,84 +41,25 @@ describe('vendorResumePolicy', () => {
     ).toEqual({ eligible: false, reasonCode: 'vendor_resume_id_missing' });
   });
 
-  it('rejects experimental codex resume when ACP is disabled by settings', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: { codexSessionId: 'x1' },
-        accountSettings: { codexBackendMode: 'mcp' },
-      }),
-    ).toEqual({ eligible: false, reasonCode: 'experimental_disabled' });
-  });
+  it.each(['appServer', 'acp', 'mcp'])(
+    'reopens a Codex conversation when background runs connect through %s',
+    (codexBackendMode) => {
+      expect(
+        evaluateVendorResumeEligibility({
+          agentId: 'codex',
+          metadata: { codexSessionId: 'x1' },
+          accountSettings: { codexBackendMode },
+        }),
+      ).toEqual({ eligible: true, vendorResumeId: 'x1' });
+    },
+  );
 
-  it('allows experimental codex resume when ACP is enabled by settings', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: { codexSessionId: 'x1' },
-        accountSettings: { codexBackendMode: 'acp' },
-      }),
-    ).toEqual({ eligible: true, vendorResumeId: 'x1' });
-  });
-
-  it('allows codex resume when appServer is enabled by settings', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: { codexSessionId: 'x1' },
-        accountSettings: { codexBackendMode: 'appServer' },
-      }),
-    ).toEqual({ eligible: true, vendorResumeId: 'x1' });
-  });
-
-  it('prefers persisted codexBackendMode metadata over account settings for appServer sessions', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: { codexSessionId: 'x1', codexBackendMode: 'appServer' },
-        accountSettings: { codexBackendMode: 'mcp' },
-      }),
-    ).toEqual({ eligible: true, vendorResumeId: 'x1' });
-  });
-
-  it('prefers persisted codexBackendMode metadata over account settings for mcp sessions', () => {
+  it('reopens a Codex conversation whose session recorded another runtime', () => {
     expect(
       evaluateVendorResumeEligibility({
         agentId: 'codex',
         metadata: { codexSessionId: 'x1', codexBackendMode: 'mcp' },
-        accountSettings: { codexBackendMode: 'appServer' },
-      }),
-    ).toEqual({ eligible: false, reasonCode: 'experimental_disabled' });
-  });
-
-  it('prefers codexRuntimeDescriptorV1 over legacy codexBackendMode metadata', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: {
-          codexSessionId: 'x1',
-          codexRuntimeDescriptorV1: { v: 1, backendMode: 'appServer' },
-          codexBackendMode: 'mcp',
-        },
-        accountSettings: { codexBackendMode: 'mcp' },
-      }),
-    ).toEqual({ eligible: true, vendorResumeId: 'x1' });
-  });
-
-  it('infers appServer resume eligibility for legacy Codex sessions from generic codex control metadata', () => {
-    expect(
-      evaluateVendorResumeEligibility({
-        agentId: 'codex',
-        metadata: {
-          codexSessionId: 'x1',
-          sessionConfigOptionsV1: {
-            v: 1,
-            provider: 'codex',
-            updatedAt: 1,
-            options: [],
-          },
-        },
-        accountSettings: { codexBackendMode: 'mcp' },
+        accountSettings: {},
       }),
     ).toEqual({ eligible: true, vendorResumeId: 'x1' });
   });

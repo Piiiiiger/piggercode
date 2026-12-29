@@ -12,7 +12,6 @@ export type AgentInputActionBarActionFlags = Readonly<{
     hasPath: boolean;
     hasResume: boolean;
     hasFiles: boolean;
-    hasStop: boolean;
 }>;
 
 export function getHasAnyAgentInputActions(flags: AgentInputActionBarActionFlags): boolean {
@@ -27,8 +26,7 @@ export function getHasAnyAgentInputActions(flags: AgentInputActionBarActionFlags
         flags.hasMachine ||
         flags.hasPath ||
         flags.hasResume ||
-        flags.hasFiles ||
-        flags.hasStop
+        flags.hasFiles
     );
 }
 
@@ -39,10 +37,6 @@ export function shouldShowSecondaryControlRow(
     // Secondary controls keep their own row in both "wrap" and "scroll" layouts.
     // Only the "collapsed" layout moves them into the popover menu.
     return actionBarLayout !== 'collapsed' && hasSecondaryControls;
-}
-
-export function shouldShowPathAndResumeRow(actionBarLayout: AgentInputActionBarLayout): boolean {
-    return shouldShowSecondaryControlRow(actionBarLayout, true);
 }
 
 export function resolveAgentInputActionBarLayout(params: Readonly<{

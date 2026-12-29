@@ -2,15 +2,15 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { TerminalControlCapture } from '@piggercode/agents';
-import type { TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
+import { resolveSessionSubagentLimit, type TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
 import { AUDIT_BRIEF_WRITING_RULES, AUDIT_SETTLED_DISCUSSION_RULES } from '@/agent/auditDiscussion/auditPrompts';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
+import { isolateCodexRuntimeAuthEnv } from '@/backends/codex/connectedServices/isolateCodexRuntimeAuthEnv';
 import { addCodexSessionMcpServers, CODEX_AUDIT_MCP_SERVER_NAME } from '@/backends/codex/utils/codexSessionMcpServers';
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
 import { sendDaemonTerminalAccountSession } from '@/daemon/controlClient';
 import {
-  findConnectedServiceChildSelection,
   PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
   PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
   PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY,
@@ -31,7 +31,6 @@ import {
 import { CODEX_STATUSLINE_MCP_SERVER_NAME } from '@/terminal/statusline/codexMcpServerName';
 import {
   buildCodexStatuslineOverrideArgs,
-  ensureCodexStatuslineConfigToml,
   resolveCliStatuslineProcessSpec,
   type StatuslineProcessSpec,
 } from '@/terminal/statusline/resolveStatuslineLaunch';
@@ -42,32 +41,6 @@ import { watchCodexFolderTrust } from './codexFolderTrust';
 import { readCodexInputBox } from './codexScreen';
 import { CODEX_WINDOW_TITLE_OVERRIDE, followCodexTerminal } from './codexTerminalFollower';
 import { codexTerminalControlArgs } from './codexTerminalLaunchOptions';
-
-const CODEX_SUBSCRIPTION_STRIPPED_ENV_KEYS = [
-  'OPENAI_API_KEY',
-  'OPENAI_BASE_URL',
-  'OPENAI_API_BASE',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'ALL_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'all_proxy',
-] as const;
-
-export function codexNativeTerminalEnv(params: Readonly<{
-  baseEnv: NodeJS.ProcessEnv;
-  accountLogin: boolean;
-}>): NodeJS.ProcessEnv {
-  const env = stripNestedSessionDetectionEnv(params.baseEnv);
-  delete env[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
-  if (params.accountLogin) {
-    for (const key of CODEX_SUBSCRIPTION_STRIPPED_ENV_KEYS) {
-      delete env[key];
-    }
-  }
-  return env;
-}
 
 export function inspectCodexTerminalScreen(capture: TerminalControlCapture): TerminalScreenInspection {
   const composer = readCodexInputBox(capture.styledText || capture.text);
@@ -107,7 +80,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
   flavor: 'codex',
   name: 'Codex',
   logPrefix: '[codex-terminal]',
-  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring }) => {
+  planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring, getAccountSettings }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
     const codex = requireProviderCliLaunchSpec('codex', { processEnv: ambientBaseEnv });
     const statuslineProvider = await resolveCliStatuslineProcessSpec('codex');
@@ -117,11 +90,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
 
     const buildChild = async (plan: TerminalChildPlan): Promise<NativeTerminalCliSpec> => {
       const childAudit = plan.childEpoch > 1 && rotateAuditWiring ? await rotateAuditWiring() : audit;
-      const composedInputEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...plan.preparedEnv };
-      const accountLogin =
-        (plan.selection.kind === 'profile' && plan.selection.serviceId === 'openai-codex')
-        || findConnectedServiceChildSelection(composedInputEnv, 'openai-codex') !== null;
-      const env = codexNativeTerminalEnv({ baseEnv: composedInputEnv, accountLogin });
+      const env = stripNestedSessionDetectionEnv(isolateCodexRuntimeAuthEnv({ ...ambientBaseEnv, ...plan.preparedEnv }));
       if (childAudit) {
         env.PIGGERCODE_AUDIT_PROMPT_FILE = childAudit.promptFilePath;
         env.PIGGERCODE_AUDIT_ENDPOINT_URL = childAudit.httpAuditUrl;
@@ -133,7 +102,7 @@ export const codexNativeTerminal: NativeTerminalProvider = {
         resumeThreadId: plan.conversationId,
         firstPrompt: promptToEnter ? null : plan.firstPrompt,
         controls,
-        accountLogin,
+        subagentLimit: resolveSessionSubagentLimit(getAccountSettings?.()),
         statuslineProvider,
         developerInstructions: sharedFoldersPrompt,
         ...(childAudit ? { audit: childAudit } : {}),
@@ -149,14 +118,10 @@ export const codexNativeTerminal: NativeTerminalProvider = {
         cli: { command: codex.command, args: [...codex.args, ...launch.args] },
         env,
         beforeStart: async () => {
-          if (accountLogin) {
-            rememberFolderTrust = await watchCodexFolderTrust({ accountCodexHome: codexHome, directory });
-          } else if (statuslineProvider) {
-            ensureCodexStatuslineConfigToml(codexHome, statuslineProvider);
-          }
+          rememberFolderTrust = await watchCodexFolderTrust({ accountCodexHome: codexHome, directory });
           await addCodexSessionMcpServers(codexHome, [
             ...(childAudit ? [CODEX_AUDIT_MCP_SERVER_NAME] : []),
-            ...(accountLogin && statuslineProvider ? [CODEX_STATUSLINE_MCP_SERVER_NAME] : []),
+            ...(statuslineProvider ? [CODEX_STATUSLINE_MCP_SERVER_NAME] : []),
           ]);
         },
         ...(commitBeforeSpawn
@@ -282,13 +247,25 @@ function buildCodexAuditOverrideArgs(audit: CodexNativeTerminalAuditLaunchConfig
   return args;
 }
 
+/**
+ * The account's limit on subagents running at once (null: Codex's own). Codex 0.180.0 runs them in two ways, and
+ * `agents.enabled=false` leaves the tools of the newer one (`multi_agent_v2`), so 0 turns off both. A limit of its own
+ * that the user gave that one in `config.toml` stays above this number.
+ */
+function codexSubagentLimitArgs(limit: number | null): string[] {
+  if (limit === null) return [];
+  return limit > 0
+    ? ['-c', `agents.max_concurrent_threads_per_session=${limit}`]
+    : ['-c', 'agents.enabled=false', '-c', 'features.multi_agent_v2=false'];
+}
+
 export function planCodexNativeTerminalLaunch(params: Readonly<{
   resumeThreadId: string | null;
   /** Typed in the new-session screen, or what a reopened conversation goes on with; after `--` so text that starts with a dash stays text. */
   firstPrompt: string | null;
   controls: NativeTerminalControls;
-  /** The session runs with a connected account's own Codex home (not the machine's native login). */
-  accountLogin: boolean;
+  /** The most subagents the account lets run at once; null (or nothing) leaves that to Codex, 0 turns them off. */
+  subagentLimit?: number | null;
   statuslineProvider?: StatuslineProcessSpec | null;
   developerInstructions?: string | null;
   audit?: CodexNativeTerminalAuditLaunchConfig | null;
@@ -304,17 +281,14 @@ export function planCodexNativeTerminalLaunch(params: Readonly<{
     '--no-alt-screen',
     '-c', CODEX_WINDOW_TITLE_OVERRIDE,
     ...codexTerminalControlArgs(params.controls),
+    ...codexSubagentLimitArgs(params.subagentLimit ?? null),
     ...(params.audit ? buildCodexAuditOverrideArgs(params.audit) : []),
     ...(combinedDeveloperInstructions
       ? ['-c', `developer_instructions=${JSON.stringify(combinedDeveloperInstructions)}`]
       : []),
-    ...(params.accountLogin
-      ? [
-          '-c',
-          'cli_auth_credentials_store="file"',
-          ...(params.statuslineProvider ? buildCodexStatuslineOverrideArgs(params.statuslineProvider) : []),
-        ]
-      : []),
+    // The account's login is in the `auth.json` of its Codex home.
+    '-c', 'cli_auth_credentials_store="file"',
+    ...(params.statuslineProvider ? buildCodexStatuslineOverrideArgs(params.statuslineProvider) : []),
   ];
   const resume = params.resumeThreadId?.trim() || null;
   return {

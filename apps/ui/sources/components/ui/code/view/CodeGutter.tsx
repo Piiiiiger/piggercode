@@ -1,14 +1,11 @@
-import React from 'react';
 import { View } from 'react-native';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { StyleSheet } from 'react-native-unistyles';
 
 import type { CodeLine } from '@/components/ui/code/model/codeLineTypes';
 import { Typography } from '@/constants/Typography';
 import { Text } from '@/components/ui/text/Text';
 
-
 export function CodeGutter(props: { line: CodeLine; showLineNumbers?: boolean }) {
-    const { theme } = useUnistyles();
     const styles = stylesheet;
     const { line } = props;
     const showLineNumbers = props.showLineNumbers ?? true;

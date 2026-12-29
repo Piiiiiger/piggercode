@@ -1,13 +1,13 @@
 export type CliCommandSurfaceEntry = Readonly<{
   command: string | null;
-  rootHelpLabel?: string;
-  rootHelpDescription?: string;
+  rootHelpLabel: string;
+  rootHelpDescription: string;
   rootHelpDetail?: string;
 }>;
 
 export const RESUME_COMMAND_USAGE = 'piggercode resume [<session-id-or-prefix>]';
 
-const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
+const ROOT_HELP_COMMANDS: readonly CliCommandSurfaceEntry[] = [
   {
     command: null,
     rootHelpLabel: 'piggercode [options]',
@@ -23,11 +23,6 @@ const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
     command: 'auth',
     rootHelpLabel: 'piggercode auth',
     rootHelpDescription: 'Manage authentication',
-  },
-  {
-    command: 'automation',
-    rootHelpLabel: 'piggercode automation',
-    rootHelpDescription: 'Trigger and manage automations',
   },
   {
     command: 'mcp',
@@ -77,9 +72,20 @@ const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
     rootHelpDetail: 'started manually or via automatic startup',
   },
   {
+    command: 'relay',
+    rootHelpLabel: 'piggercode relay',
+    rootHelpDescription: 'Choose a relay, or run one on this computer',
+    rootHelpDetail: 'install or update it with piggercode relay host install',
+  },
+  {
     command: 'doctor',
     rootHelpLabel: 'piggercode doctor',
     rootHelpDescription: 'System diagnostics & troubleshooting',
+  },
+  {
+    command: 'self',
+    rootHelpLabel: 'piggercode self update',
+    rootHelpDescription: 'Update PiggerCode on this computer',
   },
   {
     command: 'herdr',
@@ -87,21 +93,9 @@ const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
     rootHelpDescription: 'Open Herdr for local terminal sessions',
   },
   {
-    command: 'uninstall',
-  },
-  {
-    command: 'logout',
-  },
-  {
     command: 'attach',
     rootHelpLabel: 'piggercode attach <session-id>',
     rootHelpDescription: 'Attach a terminal to a running session',
-  },
-  {
-    command: 'self',
-  },
-  {
-    command: 'server',
   },
   {
     command: 'session',
@@ -114,16 +108,8 @@ const COMMAND_SURFACE_MANIFEST: readonly CliCommandSurfaceEntry[] = [
     rootHelpLabel: RESUME_COMMAND_USAGE,
     rootHelpDescription: 'Join a running session, or reopen a stopped one',
   },
-  {
-    // Compatibility alias: intentionally accepted but omitted from root help.
-    command: 'sessions',
-  },
-  {
-    // Compatibility alias: intentionally accepted but omitted from root help.
-    command: 'automations',
-  },
 ];
 
 export function listRootHelpCommands(): readonly CliCommandSurfaceEntry[] {
-  return COMMAND_SURFACE_MANIFEST.filter((entry) => typeof entry.rootHelpLabel === 'string');
+  return ROOT_HELP_COMMANDS;
 }

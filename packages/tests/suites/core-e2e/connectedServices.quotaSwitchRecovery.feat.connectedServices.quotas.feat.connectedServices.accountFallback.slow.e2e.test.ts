@@ -194,6 +194,7 @@ async function patchConnectedServiceAuthGroupRuntimeState(params: Readonly<{
   serviceId: string;
   groupId: string;
   expectedGeneration: number;
+  expectedRuntimeStateRevision: unknown;
   memberProfileId: string;
   quotaExhaustedUntilMs: number | null;
 }>): Promise<UnknownRecord> {
@@ -207,6 +208,7 @@ async function patchConnectedServiceAuthGroupRuntimeState(params: Readonly<{
       },
       body: JSON.stringify({
         expectedGeneration: params.expectedGeneration,
+        expectedRuntimeStateRevision: params.expectedRuntimeStateRevision,
         state: {
           status: params.quotaExhaustedUntilMs === null ? 'ready' : 'exhausted',
           ...(params.quotaExhaustedUntilMs === null ? {} : { lastSwitchReason: 'usage_limit' }),
@@ -491,6 +493,7 @@ describe('core e2e: connected-service quota switch and recovery contracts', () =
       serviceId,
       groupId,
       expectedGeneration: 0,
+      expectedRuntimeStateRevision: created.runtimeStateRevision,
       memberProfileId: 'primary',
       quotaExhaustedUntilMs: resetAtMs,
     });
@@ -539,6 +542,7 @@ describe('core e2e: connected-service quota switch and recovery contracts', () =
       serviceId,
       groupId,
       expectedGeneration: 0,
+      expectedRuntimeStateRevision: restarted.runtimeStateRevision,
       memberProfileId: 'primary',
       quotaExhaustedUntilMs: null,
     });

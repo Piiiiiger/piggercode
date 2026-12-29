@@ -21,16 +21,6 @@ vi.mock('@/log', () => ({
     log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/track', () => ({
-    initializeTracking: vi.fn(),
-    tracking: null,
-    trackPaywallPresented: vi.fn(),
-    trackPaywallPurchased: vi.fn(),
-    trackPaywallCancelled: vi.fn(),
-    trackPaywallRestored: vi.fn(),
-    trackPaywallError: vi.fn(),
-}));
-
 const requestMock = vi.hoisted(() => vi.fn());
 vi.mock('@/sync/api/session/apiSocket', () => ({
     apiSocket: {
@@ -198,7 +188,6 @@ describe('sync stale-reopen targeted refetch (C6/D2a)', () => {
         const { sync } = await seedLoadedHistorySession({ withStreamSegment: true });
         const syncForTest = sync as unknown as SyncStaleReopenTestAccess;
         const viewport = sync.getSessionViewport(SESSION_ID);
-        const targetWindow = sync.getSessionTargetWindowState(SESSION_ID);
         const rows = [
             { id: 'mm5', seq: 5, localId: null, createdAt: 5, updatedAt: 31,
                 content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: 'mm5' } } } },
@@ -236,47 +225,7 @@ describe('sync stale-reopen targeted refetch (C6/D2a)', () => {
         expect(syncForTest.sessionReceivedMessages.get(SESSION_ID)?.has('mm15000')).toBe(false);
         expect(messagesRequestPaths()).toHaveLength(1);
         expect(syncForTest.sessionMaterializedMaxSeqById[SESSION_ID]).toBe(20);
-        expect(sync.getSessionTargetWindowState(SESSION_ID)).toBe(targetWindow);
         expect(sync.getSessionViewport(SESSION_ID)).toBe(viewport);
-    });
-
-    it('batches adjacent stale rows and jumps directly to sparse unloaded edits without changing the viewport or forward coverage', async () => {
-        const { sync } = await seedLoadedHistorySession();
-        const syncForTest = sync as unknown as SyncStaleReopenTestAccess;
-        sync.onSessionViewportChange(SESSION_ID, {
-            isPinned: false, offsetY: 420, shouldRestoreViewport: true, shouldPersistViewport: false,
-            anchor: { kind: 'message', messageId: 'mm5', seq: 5, itemId: 'mm5', itemOffsetPx: 12, capturedAtMs: 1 },
-        });
-        const viewport = sync.getSessionViewport(SESSION_ID);
-        const targetWindow = sync.getSessionTargetWindowState(SESSION_ID);
-        for (const seq of [15, 16, 15_000]) {
-            syncForTest.markSessionTranscriptStale(SESSION_ID, {
-                updateType: 'message-updated', seq, messageId: `mm${seq}`,
-            });
-        }
-        const serverRows = [15, 16, 17, 1_000, 15_000].map((seq) => ({ id: `mm${seq}`, seq }));
-        requestMock.mockImplementation((path: string) => {
-            const query = new URL(path, 'https://server.test').searchParams;
-            const afterSeq = Number(query.get('afterSeq'));
-            if (afterSeq === 20) return Promise.resolve(emptyMessagesResponse());
-            const matching = serverRows.filter((row) => row.seq > afterSeq);
-            const page = matching.slice(0, Number(query.get('limit')));
-            return Promise.resolve(messagePageResponse(page, matching.length > page.length));
-        });
-
-        sync.onSessionVisible(SESSION_ID);
-        await expect.poll(() => syncForTest.deferredTranscriptState.staleMessageIdsBySessionId[SESSION_ID]).toBeUndefined();
-
-        const repairQueries = messagesRequestPaths()
-            .map((path) => new URL(path, 'https://server.test').searchParams)
-            .filter((query) => query.get('afterSeq') !== '20');
-        expect(repairQueries.map((query) => ({ afterSeq: query.get('afterSeq'), limit: query.get('limit') })))
-            .toEqual([{ afterSeq: '14', limit: '150' }, { afterSeq: '14999', limit: '150' }]);
-        expect(Object.values(storage.getState().sessionMessages[SESSION_ID].messagesById).map((row) => row.realID))
-            .not.toContain('mm1000');
-        expect(syncForTest.sessionMaterializedMaxSeqById[SESSION_ID]).toBe(20);
-        expect(sync.getSessionTargetWindowState(SESSION_ID)).toBe(targetWindow);
-        expect(sync.getSessionViewport(SESSION_ID)).toMatchObject({ offsetY: viewport?.offsetY, anchor: viewport?.anchor });
     });
 
     it('acknowledges an already-current revision without scanning the following history', async () => {
@@ -499,14 +448,12 @@ describe('sync stale-reopen targeted refetch (C6/D2a)', () => {
             sync.onSessionVisible(SESSION_ID);
             await sync.refreshSessionMessages(SESSION_ID);
             expect(targetedStaleRefetchPaths()).toHaveLength(1);
-            // The tail probe has settled, but the independent hidden-edit repair is still
-            // pending. Its lifecycle must continue to own the visible catch-up signal.
-            expect(storage.getState().isSessionCatchingUpNewer(SESSION_ID)).toBe(true);
+            // The tail probe has settled, but the independent hidden-edit repair is still pending.
             expect(storage.getState().sessionMessages[SESSION_ID].isLoaded).toBe(true);
             expect(Object.values(storage.getState().sessionMessages[SESSION_ID].messagesById)).toContain(oldRow);
 
             settleRepair();
-            await expect.poll(() => storage.getState().isSessionCatchingUpNewer(SESSION_ID)).toBe(false);
+            await flushAsyncWork();
             const rows = Object.values(storage.getState().sessionMessages[SESSION_ID].messagesById);
             expect(rows).toHaveLength(20);
             expect(rows.find((message) => message.realID === 'mm1')).toBe(oldRow);

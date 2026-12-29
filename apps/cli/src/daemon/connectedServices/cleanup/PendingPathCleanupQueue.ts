@@ -43,7 +43,6 @@ export function createPendingPathCleanupQueue<TTarget extends PendingPathCleanup
   }> = {},
 ): Readonly<{
   setPending(key: string, target: TTarget): void;
-  deletePending(key: string): void;
   removeNow(key: string, target: TTarget): Promise<void>;
   drainPending<TResult>(input: Readonly<{
     shouldKeepPending(target: TTarget): boolean | Promise<boolean>;
@@ -114,9 +113,6 @@ export function createPendingPathCleanupQueue<TTarget extends PendingPathCleanup
   return {
     setPending: (key, target) => {
       pendingTargetsByKey.set(key, target);
-    },
-    deletePending: (key) => {
-      pendingTargetsByKey.delete(key);
     },
     removeNow,
     drainPending,

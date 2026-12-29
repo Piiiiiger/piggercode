@@ -170,7 +170,7 @@ export async function runLocalHappierJsonCommand(params: LocalHappierJsonCommand
     }
     const message = error instanceof Error && error.message.trim()
       ? error.message.trim()
-      : 'Failed to spawn Happier CLI.';
+      : 'Failed to spawn PiggerCode CLI.';
     throw new systemTasks.SystemTaskExecutionError('cli_spawn_failed', message);
   });
 
@@ -259,17 +259,40 @@ async function readLocalHappierCliVersion(params: Readonly<{
   }).catch((error: unknown) => {
     const message = error instanceof Error && error.message.trim()
       ? error.message.trim()
-      : 'Failed to spawn Happier CLI.';
+      : 'Failed to spawn PiggerCode CLI.';
     throw new systemTasks.SystemTaskExecutionError('cli_spawn_failed', message);
   });
   const version = result.stdout.trim().split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
   if (result.status !== 0 || !normalizeSemverBase(version)) {
     throw new systemTasks.SystemTaskExecutionError(
       'cli_version_unavailable',
-      `Could not read the Happier CLI version from ${params.command}: ${result.stderr.trim() || result.stdout.trim() || 'no output'}`,
+      `Could not read the PiggerCode CLI version from ${params.command}: ${result.stderr.trim() || result.stdout.trim() || 'no output'}`,
     );
   }
   return version;
+}
+
+/**
+ * Which of `versionIds` an open session or a setting still uses. It throws when the CLI does not say, as one older than
+ * the question does; the update then removes no version.
+ */
+async function readLocalHappierCliVersionsInUse(params: Readonly<{
+  cli: SetupCapableLocalHappierCli;
+  releaseRing: PublicReleaseRingId;
+  processEnv: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  versionIds: readonly string[];
+}>): Promise<readonly string[]> {
+  const answer = await runLocalHappierJsonCommand({
+    ...params,
+    processEnv: pinLocalHappierCliReleaseChannel(params.processEnv, params.releaseRing),
+    args: ['self', '__versions-in-use', ...params.versionIds],
+  }) as { data?: { versions?: unknown } };
+  const versions = answer.data?.versions;
+  if (!Array.isArray(versions) || !versions.every((version) => typeof version === 'string')) {
+    throw new systemTasks.SystemTaskExecutionError('invalid_cli_response', 'The PiggerCode CLI did not say which of its versions are in use.');
+  }
+  return versions;
 }
 
 /**
@@ -294,7 +317,7 @@ export async function checkLocalHappierCliForUpdate(params: Readonly<{
     if (error instanceof CommandTimeoutError) {
       throw new systemTasks.SystemTaskExecutionError('cli_command_timeout', error.message);
     }
-    const message = error instanceof Error && error.message.trim() ? error.message.trim() : 'Failed to spawn Happier CLI.';
+    const message = error instanceof Error && error.message.trim() ? error.message.trim() : 'Failed to spawn PiggerCode CLI.';
     throw new systemTasks.SystemTaskExecutionError('cli_spawn_failed', message);
   });
   if (result.status !== 0) {
@@ -402,7 +425,7 @@ export async function ensureSetupCapableLocalHappierCli(
   if (resolved.provenance === 'override') {
     throw new systemTasks.SystemTaskExecutionError(
       'cli_override_below_setup_floor',
-      `The Happier CLI override at ${resolved.command} is version ${version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Update that checkout or remove the override.`,
+      `The PiggerCode CLI override at ${resolved.command} is version ${version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Update that checkout or remove the override.`,
     );
   }
 
@@ -514,8 +537,8 @@ function isCliStartFailure(error: unknown): boolean {
 function ownCliCannotServeSetupError(command: string, version: string | null): systemTasks.SystemTaskExecutionError {
   const { updateCommand } = describeHappierCliOrigin(command);
   const found = version
-    ? `Your Happier CLI at ${command} is version ${version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer.`
-    : `Your Happier CLI at ${command} did not report a version, so desktop setup cannot use it (it needs ${SETUP_CLI_VERSION_FLOOR} or newer).`;
+    ? `Your PiggerCode CLI at ${command} is version ${version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer.`
+    : `Your PiggerCode CLI at ${command} did not report a version, so desktop setup cannot use it (it needs ${SETUP_CLI_VERSION_FLOOR} or newer).`;
   return new systemTasks.SystemTaskExecutionError(
     'cli_own_below_setup_floor',
     updateCommand ? `${found} Update it with: ${updateCommand}` : `${found} Update it where you installed it.`,
@@ -552,7 +575,7 @@ export function describeUnservedCliChoiceFailure(
   }
   return new systemTasks.SystemTaskExecutionError(
     'cli_choice_required',
-    `The Happier CLI at ${other.command} could not answer (${error.code}): ${error.message}`,
+    `The PiggerCode CLI at ${other.command} could not answer (${error.code}): ${error.message}`,
   );
 }
 
@@ -583,7 +606,7 @@ export async function updateManagedLocalHappierCli(
   if (current.provenance !== 'managed') {
     throw new systemTasks.SystemTaskExecutionError(
       'cli_not_managed',
-      `The Happier CLI at ${current.command} was not installed by Happier, so it is not updated here. Update it where it came from.`,
+      `The PiggerCode CLI at ${current.command} was not installed by PiggerCode, so it is not updated here. Update it where it came from.`,
     );
   }
   const restartServiceDaemon = await params.planRestart(current);
@@ -609,6 +632,9 @@ export async function updateManagedLocalHappierCli(
       }
     },
     readVersion: async (command) => await readVersion({ command, processEnv }).catch(() => null),
+    // Only the command line can tell which of its versions an open session still runs.
+    resolveProtectedVersionIds: async (versionIds) =>
+      await readLocalHappierCliVersionsInUse({ cli: current, releaseRing: cliParams.releaseRing, processEnv, signal: params.signal, versionIds }),
     restartServiceDaemon,
   }).catch((error: unknown) => {
     params.signal?.throwIfAborted();
@@ -651,12 +677,12 @@ function belowSetupFloorError(params: Readonly<{
     const appChannel = getReleaseRingCatalogEntry(params.appRing).publicLabel;
     return new systemTasks.SystemTaskExecutionError(
       'cli_default_channel_below_setup_floor',
-      `This computer's Happier command line follows its default channel, ${channel}, whose newest CLI is ${params.version}; desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Wait for the next ${channel} CLI release, or make ${appChannel} this computer's default channel with the Happier installer (--channel ${appChannel}).`,
+      `This computer's PiggerCode command line follows its default channel, ${channel}, whose newest CLI is ${params.version}; desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Wait for the next ${channel} CLI release, or make ${appChannel} this computer's default channel with the PiggerCode installer (--channel ${appChannel}).`,
     );
   }
   return new systemTasks.SystemTaskExecutionError(
     'cli_below_setup_floor',
-    `The newest Happier CLI on the ${params.releaseRing} ring is ${params.version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Update the app or wait for the next CLI release.`,
+    `The newest PiggerCode CLI on the ${params.releaseRing} ring is ${params.version}, but desktop setup needs ${SETUP_CLI_VERSION_FLOOR} or newer. Update the app or wait for the next CLI release.`,
   );
 }
 

@@ -31,7 +31,8 @@ describe('explainAttachIneligibility', () => {
     expect(result.category).toBe('started_outside_tmux');
     expect(result.shortReason).toContain('outside tmux');
     expect(result.fullReason).toMatch(/started outside tmux/i);
-    expect(result.nextStepHint).toMatch(/Spawn Sessions in Tmux/i);
+    expect(result.nextStepHint).toContain('piggercode session stop <session-id>');
+    expect(result.nextStepHint).toContain('piggercode resume <session-id>');
   });
 
   it('classifies tmux-strategy sessions as tmux_unavailable when tmux is missing', () => {
@@ -95,6 +96,21 @@ describe('explainAttachIneligibility', () => {
     expect(result.shortReason).toContain('leeroy-imac');
   });
 
+  it.each([
+    ['this computer has no tmux', { host: 'leeroy-imac' }, false],
+    ['it was started outside tmux', { host: 'leeroy-imac', terminal: { mode: 'plain' } }, true],
+  ])('names the other machine of a session even when %s', (_why, metadata, tmuxAvailable) => {
+    const result = explainAttachIneligibility({
+      eligibility: ineligibility({ reasonCode: 'not_current_machine' }),
+      metadata,
+      currentMachineHost: 'leeroy-mbp',
+      tmuxAvailable,
+      agentAttachStrategy: 'tmux',
+    });
+    expect(result.category).toBe('remote_machine');
+    expect(result.nextStepHint).not.toMatch(/install tmux|session stop/i);
+  });
+
   it('treats Bonjour-suffixed hosts as same machine (no false-positive remote)', () => {
     const result = explainAttachIneligibility({
       eligibility: ineligibility(),
@@ -150,7 +166,7 @@ describe('explainAttachIneligibility', () => {
       agentAttachStrategy: 'tmux',
     });
     expect(result.category).toBe('no_local_state');
-    expect(result.nextStepHint).toMatch(/daemon start/i);
+    expect(result.nextStepHint).toMatch(/service start/i);
   });
 });
 

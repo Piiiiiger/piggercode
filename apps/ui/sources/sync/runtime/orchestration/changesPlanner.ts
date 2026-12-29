@@ -7,11 +7,6 @@ import {
     type SessionDraftChangeHintV1,
 } from '@piggercode/protocol';
 
-export type PlannedKvAction =
-    | { type: 'none' }
-    | { type: 'refresh-feature'; feature: 'todos' }
-    | { type: 'bulk-keys'; feature: 'todos'; keys: string[] };
-
 export type PlannedSessionFolderAssignmentsAction =
     | { mode: 'none' }
     | { mode: 'sessions'; sessionIds: string[]; folderIds: string[] }
@@ -70,7 +65,8 @@ export type ChangeCheckpointClientState = {
 
 export type ChangeCheckpointCoverageEntry = {
     plannerOwner: string;
-    snapshotDomain: string;
+    /** What is loaded again; null where the app reads the data itself when it needs it. */
+    snapshotDomain: string | null;
 };
 
 export const CHANGE_CHECKPOINT_COVERAGE = {
@@ -81,7 +77,7 @@ export const CHANGE_CHECKPOINT_COVERAGE = {
     friends: { plannerOwner: 'friends', snapshotDomain: 'friends' },
     friend_request: { plannerOwner: 'friends', snapshotDomain: 'friends' },
     friend_accepted: { plannerOwner: 'friends', snapshotDomain: 'friends' },
-    kv: { plannerOwner: 'kv', snapshotDomain: 'todos' },
+    kv: { plannerOwner: 'kv', snapshotDomain: null },
     machine: { plannerOwner: 'machines', snapshotDomain: 'machines' },
     pet: { plannerOwner: 'pets', snapshotDomain: 'account-pets' },
     session: { plannerOwner: 'sessions', snapshotDomain: 'sessions-and-session-messages' },
@@ -104,7 +100,6 @@ export type PlannedChangeActions = {
         automations: boolean;
         pets: boolean;
     };
-    kv: PlannedKvAction;
     sessionFolderAssignments: PlannedSessionFolderAssignmentsAction;
     sessionOrganization: PlannedSessionOrganizationAction;
     sessionDraftAddresses: SessionDraftAddressV1[];
@@ -318,8 +313,6 @@ export function planSyncActionsFromChanges(changes: ApiChangeEntry[]): PlannedCh
     let organizationIncludeLabels = false;
     let organizationRefresh = false;
 
-    let kvFull = false;
-    const kvKeys = new Set<string>();
     const sessionDraftAddresses = new Map<string, SessionDraftAddressV1>();
 
     for (const change of changes) {
@@ -442,36 +435,7 @@ export function planSyncActionsFromChanges(changes: ApiChangeEntry[]): PlannedCh
             invalidatePets = true;
             continue;
         }
-
-        if (kind === 'kv') {
-            const hint = change.hint;
-            if (!isRecord(hint)) {
-                kvFull = true;
-                continue;
-            }
-            if (hint.full === true) {
-                kvFull = true;
-                continue;
-            }
-            const keys = hint.keys;
-            if (Array.isArray(keys)) {
-                for (const key of keys) {
-                    if (typeof key === 'string' && key.length > 0) {
-                        kvKeys.add(key);
-                    }
-                }
-                continue;
-            }
-            kvFull = true;
-            continue;
-        }
     }
-
-    const kv: PlannedKvAction = kvFull
-        ? { type: 'refresh-feature', feature: 'todos' }
-        : kvKeys.size > 0
-            ? { type: 'bulk-keys', feature: 'todos', keys: Array.from(kvKeys).sort() }
-            : { type: 'none' };
 
     const sessionFolderAssignments: PlannedSessionFolderAssignmentsAction = assignmentFolderMode
         ? { mode: 'folders', folderIds: Array.from(assignmentFolderIds).sort() }
@@ -520,7 +484,6 @@ export function planSyncActionsFromChanges(changes: ApiChangeEntry[]): PlannedCh
             automations: invalidateAutomations,
             pets: invalidatePets,
         },
-        kv,
         sessionFolderAssignments,
         sessionOrganization,
         sessionDraftAddresses: [...sessionDraftAddresses.values()].sort((left, right) => (

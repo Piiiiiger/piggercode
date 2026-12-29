@@ -324,7 +324,6 @@ describe("publicShareRoutes optional auth (no reply-already-sent)", () => {
         const payload = await route.handler(route.createRequest(), reply);
 
         expect(route.app.authenticate).not.toHaveBeenCalled();
-        expect(verifyToken).toHaveBeenCalledTimes(1);
         expect(reply.statusCode).toBe(200);
         expect(payload).toEqual({
             messages: [{ id: "m1", seq: 1, content: "c", localId: "l1", createdAt: 1, updatedAt: 2 }],

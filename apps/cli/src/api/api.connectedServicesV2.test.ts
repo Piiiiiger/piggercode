@@ -32,12 +32,6 @@ vi.mock('@/ui/logger', () => ({
   },
 }));
 
-vi.mock('./configuration', () => ({
-  configuration: {
-    serverUrl: 'https://api.example.com',
-  },
-}));
-
 function createTestCredentials() {
   return {
     token: 'happy-token',
@@ -595,6 +589,28 @@ describe('ApiClient connected services v2', () => {
       serviceId: 'openai-codex',
       forceRefresh: true,
     })).resolves.toMatchObject({
+      profiles: [expect.objectContaining({ profileId: 'current' })],
+    });
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let a slower, older answer replace the profile list read after it', async () => {
+    const answer = (profileId: string) => ({
+      status: 200,
+      data: { serviceId: 'openai-codex', profiles: [{ profileId, status: 'connected', kind: 'oauth' }] },
+    });
+    let answerOldRequest: (value: unknown) => void = () => {};
+    mockGet
+      .mockReturnValueOnce(new Promise((resolve) => { answerOldRequest = resolve; }))
+      .mockResolvedValueOnce(answer('current'));
+    const api = await ApiClient.create(createTestCredentials());
+
+    const old = api.listConnectedServiceProfiles({ serviceId: 'openai-codex' });
+    await api.listConnectedServiceProfiles({ serviceId: 'openai-codex', forceRefresh: true });
+    answerOldRequest(answer('old'));
+    await expect(old).resolves.toMatchObject({ profiles: [expect.objectContaining({ profileId: 'old' })] });
+
+    await expect(api.listConnectedServiceProfiles({ serviceId: 'openai-codex' })).resolves.toMatchObject({
       profiles: [expect.objectContaining({ profileId: 'current' })],
     });
     expect(mockGet).toHaveBeenCalledTimes(2);

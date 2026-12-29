@@ -7,8 +7,6 @@ export const FeedBodySchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('text'), text: z.string() })
 ]);
 
-export type FeedBody = z.infer<typeof FeedBodySchema>;
-
 // Feed item schema
 export const FeedItemSchema = z.object({
     id: z.string(),
@@ -32,12 +30,3 @@ export const FeedResponseSchema = z.object({
     })),
     hasMore: z.boolean()
 });
-
-export type FeedResponse = z.infer<typeof FeedResponseSchema>;
-
-// Feed options for API calls
-export interface FeedOptions {
-    limit?: number;
-    before?: string;
-    after?: string;
-}

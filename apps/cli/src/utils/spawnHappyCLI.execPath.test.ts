@@ -197,9 +197,6 @@ describe('spawnHappyCLI runtime executable selection', () => {
         PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
         PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
         PIGGERCODE_VARIANT: undefined,
-        PIGGERCODE_STACK_REPO_DIR: undefined,
-        PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-        PIGGERCODE_STACK_STACK: undefined,
       });
 
       const mod = (await import('@/utils/spawnHappyCLI')) as typeof import('@/utils/spawnHappyCLI');
@@ -238,9 +235,6 @@ describe('spawnHappyCLI runtime executable selection', () => {
         PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
         PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
         PIGGERCODE_VARIANT: undefined,
-        PIGGERCODE_STACK_REPO_DIR: undefined,
-        PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-        PIGGERCODE_STACK_STACK: undefined,
       });
 
       const mod = (await import('@/utils/spawnHappyCLI')) as typeof import('@/utils/spawnHappyCLI');
@@ -285,9 +279,6 @@ describe('spawnHappyCLI runtime executable selection', () => {
         PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX: '0',
         PIGGERCODE_CLI_SUBPROCESS_ALLOW_TSX_FALLBACK: '0',
         PIGGERCODE_VARIANT: undefined,
-        PIGGERCODE_STACK_REPO_DIR: undefined,
-        PIGGERCODE_STACK_CLI_ROOT_DIR: undefined,
-        PIGGERCODE_STACK_STACK: undefined,
       });
 
       const mod = (await import('@/utils/spawnHappyCLI')) as typeof import('@/utils/spawnHappyCLI');

@@ -19,7 +19,6 @@ export const passwordAuthMethodModule: AuthMethodModule = Object.freeze({
             ui: { displayName: "Username and password", iconHint: null },
         };
     },
-    isViable: () => false,
     registerRoutes: (app) => {
         const featureEnv = readAuthFeatureEnv(process.env);
         if (!featureEnv.loginPasswordEnabled || !featureEnv.loginKeyChallengeEnabled) return;

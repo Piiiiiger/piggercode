@@ -1010,7 +1010,7 @@ function resolveNextEffectiveBindings(input: Readonly<{
   requestedByServiceId: ReadonlyMap<ConnectedServiceId, EffectiveBinding>;
 }>): ReadonlyMap<ConnectedServiceId, EffectiveBinding> {
   const out = new Map(input.requestedByServiceId);
-  for (const [serviceId, previous] of input.previousByServiceId.entries()) {
+  for (const serviceId of input.previousByServiceId.keys()) {
     if (out.has(serviceId)) continue;
     out.set(serviceId, {
       source: 'native',
@@ -1528,15 +1528,6 @@ function resolveUnchangedRematerializeServiceId(input: Readonly<{
       const next = input.nextByServiceId.get(serviceId as ConnectedServiceId);
       return next?.source === 'connected' && next.selection === 'group';
     });
-}
-
-function readExpectedGroupGenerationForService(input: Readonly<{
-  request: SessionConnectedServiceAuthSwitchRequest;
-  serviceId: ConnectedServiceId;
-}>): number | null {
-  const value = input.request.expectedGroupGenerationByServiceId?.[input.serviceId];
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  return Math.trunc(value);
 }
 
 /**

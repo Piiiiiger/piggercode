@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { CustomModalInjectedProps } from '@/modal';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { SecretsList } from '@/components/secrets/SecretsList';

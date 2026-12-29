@@ -1,35 +1,118 @@
+import * as Clipboard from 'expo-clipboard';
 import * as React from 'react';
 import { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@/dev/testkit';
-import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
-import { ReviewDraftSummary } from './ReviewDraftSummary';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createSessionFixture, renderScreen, standardCleanup } from '@/dev/testkit';
+import type { ModalConfig } from '@/modal/types';
 
 vi.mock('react-native', async () => (await import('@/dev/testkit/mocks/reactNative')).createReactNativeWebMock());
 vi.mock('react-native-unistyles', async () => (await import('@/dev/testkit/mocks/unistyles')).createUnistylesMock());
 vi.mock('react-native-reanimated', async () => (await import('@/dev/testkit/mocks/reanimated')).createReanimatedModuleMock());
-vi.mock('@/components/ui/text/Text', async () => (await import('@/dev/testkit/mocks/uiText')).createUiTextModuleMock());
-vi.mock('@/text', async () => (await import('@/dev/testkit/mocks/text')).createTextModuleMock({ translate: (key, params) => params ? JSON.stringify(params) : key }));
+vi.mock('expo-router', async () => (await import('@/dev/testkit/mocks/router')).createExpoRouterMock().module);
 
-const drafts: readonly ReviewCommentDraft[] = [true, false].map((includeInPrompt, index) => ({
-    id: String(index), filePath: 'file.ts', source: 'file', anchor: { kind: 'fileLine', startLine: 1 },
-    snapshot: { selectedLines: [], beforeContext: [], afterContext: [] }, body: 'Review this', createdAt: 1, includeInPrompt,
-}));
+import { AppPaneProvider } from '@/components/appShell/panes/AppPaneProvider';
+import { SessionTerminalActionsProvider, useOfferSessionTerminalActions } from '@/components/sessions/nativeTerminal/sessionTerminalActions';
+import { Modal } from '@/modal';
+import { buildReviewCommentsText } from '@/sync/domains/input/reviewComments/reviewCommentPrompt';
+import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
+import { storage } from '@/sync/domains/state/storageStore';
+import { buildWorkspaceCacheKey } from '@/sync/domains/workspaces/workspaceScope';
+import { ReviewDraftSummary } from './ReviewDraftSummary';
+
+const SESSION = 's1';
+const WORKSPACE = buildWorkspaceCacheKey({ serverId: 'server-1', machineId: 'machine-1', rootPath: '/repo' });
+const comment = (id: string, line: number): ReviewCommentDraft => ({
+    id, filePath: 'src/a.ts', source: 'file', anchor: { kind: 'line', filePath: 'src/a.ts', line },
+    snapshot: { selectedLines: ['const x = 1;'], beforeContext: [], afterContext: [] }, body: `Comment ${id}`, createdAt: 1,
+});
+const comments = [comment('a', 1), comment('b', 2)];
+const saved = () => storage.getState().reviewCommentsDraftsByWorkspaceCacheKey[WORKSPACE] ?? [];
+const terminal = { refresh: () => {}, clear: () => {}, focus: vi.fn() };
+
+let dialog: Omit<ModalConfig, 'id'> | null = null;
+
+function Terminal() {
+    useOfferSessionTerminalActions(terminal);
+    return null;
+}
+
+/** The bar as the review of a session shows it, beside the session's terminal. */
+const renderBar = () => renderScreen(
+    <AppPaneProvider>
+        <SessionTerminalActionsProvider><Terminal /><ReviewDraftSummary sessionId={SESSION} /></SessionTerminalActionsProvider>
+    </AppPaneProvider>,
+);
+
+beforeEach(() => {
+    dialog = null;
+    terminal.focus.mockReset();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
+    Modal.registerProvider({
+        showModal: (config) => { dialog = config; return 'dialog-1'; },
+        hideModal: () => {},
+        updateCustomModalProps: () => {},
+    });
+    const session = createSessionFixture({ id: SESSION, serverId: 'server-1' });
+    storage.setState((state) => ({
+        ...state,
+        sessions: { [SESSION]: { ...session, metadata: { ...session.metadata!, machineId: 'machine-1', path: '/repo' } } },
+    }));
+    for (const entry of comments) storage.getState().upsertWorkspaceReviewCommentDraft(WORKSPACE, entry);
+});
+
+afterEach(() => {
+    standardCleanup();
+    storage.getState().clearWorkspaceReviewCommentDrafts(WORKSPACE);
+    storage.setState(storage.getInitialState(), true);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+async function press(screen: Awaited<ReturnType<typeof renderBar>>, testID: string) {
+    await act(async () => {
+        screen.pressByTestId(testID);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+}
 
 describe('ReviewDraftSummary', () => {
-    it('shows prompt inclusion and hands off without changing saved drafts', async () => {
-        let destination = 'review';
-        const before = JSON.stringify(drafts);
-        const screen = await renderScreen(<ReviewDraftSummary enabled drafts={drafts} onGoToComposer={() => { destination = 'composer'; }} />);
-        expect(screen.getTextContent()).toContain('"included":1,"count":2');
-        await act(async () => { screen.pressByTestId('review-drafts-go-to-composer'); });
-        expect(destination).toBe('composer');
-        expect(JSON.stringify(drafts)).toBe(before);
+    it('copies every comment for the agent, then goes to its terminal and keeps the comments', async () => {
+        const copy = vi.spyOn(Clipboard, 'setStringAsync').mockResolvedValue(true);
+        const screen = await renderBar();
+
+        await press(screen, 'review-drafts-copy');
+
+        expect(copy.mock.calls).toEqual([[buildReviewCommentsText(comments)]]);
+        expect(terminal.focus).toHaveBeenCalledOnce();
+        expect(saved()).toEqual(comments);
     });
-    it('hides disabled or empty summaries', async () => {
-        const screen = await renderScreen(<ReviewDraftSummary enabled={false} drafts={drafts} onGoToComposer={() => {}} />);
-        expect(screen.findAllByTestId('review-drafts-go-to-composer')).toHaveLength(0);
-        await act(async () => { screen.tree.update(<ReviewDraftSummary enabled drafts={[]} onGoToComposer={() => {}} />); });
-        expect(screen.findAllByTestId('review-drafts-go-to-composer')).toHaveLength(0);
+
+    it('says when the comments could not be copied, and stays', async () => {
+        vi.spyOn(Clipboard, 'setStringAsync').mockRejectedValue(new Error('denied'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const screen = await renderBar();
+
+        await press(screen, 'review-drafts-copy');
+
+        expect(dialog?.type).toBe('alert');
+        expect(terminal.focus).not.toHaveBeenCalled();
+        expect(saved()).toEqual(comments);
+    });
+
+    it('deletes the comments once that is confirmed', async () => {
+        const screen = await renderBar();
+
+        await press(screen, 'review-drafts-clear');
+        expect(dialog).toMatchObject({ type: 'confirm', destructive: true });
+        expect(saved()).toEqual(comments);
+
+        await act(async () => { Modal.resolveConfirm('dialog-1', false); });
+        expect(saved()).toEqual(comments);
+
+        await press(screen, 'review-drafts-clear');
+        await act(async () => { Modal.resolveConfirm('dialog-1', true); });
+        expect(saved()).toEqual([]);
+        expect(screen.findByTestId('review-drafts-summary')).toBeNull();
     });
 });

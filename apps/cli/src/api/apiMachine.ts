@@ -44,7 +44,7 @@ import { createAuthenticationHttpStatusError, isAuthenticationError, isAuthentic
 import { serializeAxiosErrorForLog } from './client/serializeAxiosErrorForLog';
 import { runSupervisedRequest } from '@/api/connection/requestSupervision/runSupervisedRequest';
 import { handleRequestAuthenticationFailure } from '@/api/connection/requestSupervision/reportRequestOutcomeToSupervisor';
-import { emitSocketWithAck, type EmitWithAckSocket } from '@/session/transport/shared/socketAck';
+import { emitSocketWithAck } from '@/session/transport/shared/socketAck';
 import type { SessionMutationSocket } from './session/mutations/createSessionMutationOutbox';
 import {
     createDaemonTerminalSessionMutationJournal,
@@ -809,7 +809,6 @@ export class ApiMachineClient {
 
                     const socket = this.socket;
                     const transportGeneration = this.activeTransportGeneration;
-                    let controlReady = false;
                     if (socket) {
                         this.rpcHandlerManager.onSocketConnect(socket);
                         const unregisteredCoreHandlers = REQUIRED_MACHINE_CONTROL_RPC_METHODS.filter(
@@ -843,7 +842,6 @@ export class ApiMachineClient {
                                     timeoutMs: MACHINE_CONTROL_RPC_REGISTRATION_TIMEOUT_MS,
                                 });
                             }
-                            controlReady = registrationResult.ready;
                             if (registrationResult.readiness.status !== 'ready') {
                                 logger.warn('[API MACHINE] Machine-control registration did not become ready; daemon remains offline', {
                                     status: registrationResult.readiness.status,

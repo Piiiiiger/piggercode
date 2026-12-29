@@ -10,7 +10,6 @@ import {
     createActionOperationActivitySummarySelector,
     createInboxActionOperationEntriesSelector,
     createInboxActionOperationSummarySelector,
-    createActionOperationSelector,
     selectActionOperationObservation,
     selectActionOperationObservationForOperation,
     selectActionOperationsNeedAttention,
@@ -69,47 +68,15 @@ describe('actionOperationStore', () => {
         expect(store.getState().operationsById.get('operation-a')).toBe(terminal);
     });
 
-    it('returns one shared operation through stable global and session-scoped selectors', () => {
-        const store = createActionOperationStore();
-        const selectAll = createActionOperationSelector(primaryScope);
-        const selectSession = createActionOperationSelector({ ...primaryScope, sessionId: 'session-a' });
-        store.merge(snapshot({ revision: 1, state: 'running', sessionId: 'session-a' }));
-
-        const allBefore = selectAll(store.getState());
-        const sessionBefore = selectSession(store.getState());
-        expect(allBefore).toHaveLength(1);
-        expect(sessionBefore).toHaveLength(1);
-        expect(sessionBefore[0]).toBe(allBefore[0]);
-
-        store.merge(snapshot({
-            operationId: 'operation-b',
-            revision: 1,
-            state: 'running',
-            sessionId: 'session-b',
-            accountId: 'account-b',
-            machineId: 'machine-b',
-        }));
-
-        expect(selectAll(store.getState())).toBe(allBefore);
-        expect(selectSession(store.getState())).toBe(sessionBefore);
-        const selectAction = createActionOperationSelector({ ...primaryScope, sessionId: 'session-a', actionId: 'session.spawn_new' });
-        const actionBefore = selectAction(store.getState());
-        store.merge({ ...snapshot({ operationId: 'other-action', revision: 1, state: 'running', sessionId: 'session-a' }), actionId: 'session.direct.takeover_persist' });
-        expect(selectAction(store.getState())).toBe(actionBefore);
-    });
-
     it('projects unavailable observation separately without corrupting the canonical snapshot', () => {
         const store = createActionOperationStore();
-        const selectAll = createActionOperationSelector(primaryScope);
         const succeeded = snapshot({ revision: 5, state: 'succeeded' });
         store.merge(succeeded);
-        const rowsBefore = selectAll(store.getState());
 
         store.setObservation(primaryScope, 'status_unavailable');
 
         expect(selectActionOperationObservation(store.getState(), primaryScope)).toBe('status_unavailable');
         expect(store.getState().operationsById.get(succeeded.operationId)).toBe(succeeded);
-        expect(selectAll(store.getState())).toBe(rowsBefore);
 
         expect(store.merge(snapshot({ revision: 4, state: 'running' }))).toBe(false);
         expect(store.getState().operationsById.get(succeeded.operationId)).toBe(succeeded);
@@ -159,7 +126,6 @@ describe('actionOperationStore', () => {
 
     it('dismisses only an unavailable active projection without claiming it settled', () => {
         const store = createActionOperationStore();
-        const selectAll = createActionOperationSelector(primaryScope);
         const active = snapshot({ operationId: 'active', revision: 2, state: 'running' });
         const settled = snapshot({ operationId: 'settled', revision: 3, state: 'succeeded' });
         store.merge(active);
@@ -169,14 +135,12 @@ describe('actionOperationStore', () => {
         store.reconcileMachineList(primaryScope, new Set(['settled']));
         expect(store.dismissUnavailable('settled')).toBe(false);
         expect(store.dismissUnavailable('active')).toBe(true);
-        expect(selectAll(store.getState())).toEqual([settled]);
         expect(store.getState().operationsById.get('active')).toBe(active);
         expect(store.dismissUnavailable('active')).toBe(false);
     });
 
     it('keeps routine operation activity out of Inbox while retaining it in Activity history', () => {
         const store = createActionOperationStore();
-        const selectActivity = createActionOperationSelector(primaryScope);
         const selectInbox = createInboxActionOperationEntriesSelector(primaryScope.accountId);
         const running = snapshot({ operationId: 'running', revision: 2, state: 'running' });
         store.merge(running);
@@ -186,7 +150,6 @@ describe('actionOperationStore', () => {
         store.merge(cancelled);
 
         expect(selectInbox(store.getState())).toEqual([]);
-        expect(selectActivity(store.getState())).toEqual([running, succeeded, cancelled]);
 
         // Scope-level observation belongs to Activity connectivity status. Inbox
         // admits only an individually unavailable operation that its X action can
@@ -339,7 +302,6 @@ describe('actionOperationStore', () => {
 
     it('dismisses only local recent rows without deleting daemon truth or hiding active and failed rows', () => {
         const store = createActionOperationStore();
-        const selectAll = createActionOperationSelector(primaryScope);
         store.merge(snapshot({ operationId: 'running', revision: 1, state: 'running' }));
         store.merge(snapshot({ operationId: 'failed', revision: 1, state: 'failed' }));
         store.merge(snapshot({ operationId: 'succeeded', revision: 1, state: 'succeeded' }));
@@ -356,7 +318,6 @@ describe('actionOperationStore', () => {
         expect(store.dismissRecent(primaryScope.accountId, {
             preserveOperationIds: new Set(['protected-success']),
         })).toBe(true);
-        expect(selectAll(store.getState()).map((operation) => operation.operationId)).toEqual(['running', 'failed', 'protected-success']);
         expect(store.getState().operationsById.has('succeeded')).toBe(true);
         expect(store.getState().operationsById.has('cancelled')).toBe(true);
         expect(store.getState().dismissedOperationIds.has('protected-success')).toBe(false);
@@ -364,4 +325,5 @@ describe('actionOperationStore', () => {
         expect(Array.from(store.getState().dismissedOperationIds).sort()).toEqual(['cancelled', 'succeeded']);
         expect(selectActionOperationsNeedAttention(store.getState(), primaryScope.accountId)).toBe(true);
     });
+
 });

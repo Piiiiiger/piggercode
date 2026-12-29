@@ -1,6 +1,5 @@
 import { configuration } from '@/configuration';
 import { resolveCliFeatureDecisionForServer } from '@/features/featureDecisionService';
-import { resolveCliGlobalOnlyFeatureDecision } from '@/features/featureDecisionGlobalOnly';
 import type { FeatureId } from '@piggercode/protocol';
 
 const PET_COMPANION_FEATURE_GATE_TIMEOUT_MS = 5_000;
@@ -14,13 +13,6 @@ type PetCompanionFeatureGateCache = Readonly<{
 }>;
 
 type PetServerFeatureId = Extract<FeatureId, 'pets.companion' | 'pets.sync'>;
-
-export function isPetCompanionFeatureEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return resolveCliGlobalOnlyFeatureDecision({
-    featureId: 'pets.companion',
-    env,
-  }).state === 'enabled';
-}
 
 async function resolvePetServerFeatureGateStatus(
   featureId: PetServerFeatureId,
@@ -39,49 +31,6 @@ async function resolvePetServerFeatureGateStatus(
   if (resolved.decision.state === 'enabled') return 'enabled';
   if (resolved.decision.state === 'unknown') return 'probe_failed';
   return 'disabled';
-}
-
-async function resolvePetServerFeatureEnabled(
-  featureId: PetServerFeatureId,
-  params: Readonly<{
-    env?: NodeJS.ProcessEnv;
-    serverUrl?: string;
-    timeoutMs?: number;
-  }> = {},
-): Promise<boolean> {
-  return (await resolvePetServerFeatureGateStatus(featureId, params)) === 'enabled';
-}
-
-export async function resolvePetCompanionFeatureGateStatus(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-}> = {}): Promise<PetServerFeatureGateStatus> {
-  return resolvePetServerFeatureGateStatus('pets.companion', params);
-}
-
-export async function resolvePetSyncFeatureGateStatus(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-}> = {}): Promise<PetServerFeatureGateStatus> {
-  return resolvePetServerFeatureGateStatus('pets.sync', params);
-}
-
-export async function resolvePetCompanionFeatureEnabled(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-}> = {}): Promise<boolean> {
-  return resolvePetServerFeatureEnabled('pets.companion', params);
-}
-
-export async function resolvePetSyncFeatureEnabled(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-}> = {}): Promise<boolean> {
-  return resolvePetServerFeatureEnabled('pets.sync', params);
 }
 
 function createPetServerFeatureGateStatusResolver(
@@ -134,26 +83,4 @@ export function createPetSyncFeatureGateStatusResolver(params: Readonly<{
   nowMs?: () => number;
 }> = {}): () => Promise<PetServerFeatureGateStatus> {
   return createPetServerFeatureGateStatusResolver('pets.sync', params);
-}
-
-export function createPetCompanionFeatureGateResolver(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-  cacheTtlMs?: number;
-  nowMs?: () => number;
-}> = {}): () => Promise<boolean> {
-  const resolveStatus = createPetCompanionFeatureGateStatusResolver(params);
-  return async () => (await resolveStatus()) === 'enabled';
-}
-
-export function createPetSyncFeatureGateResolver(params: Readonly<{
-  env?: NodeJS.ProcessEnv;
-  serverUrl?: string;
-  timeoutMs?: number;
-  cacheTtlMs?: number;
-  nowMs?: () => number;
-}> = {}): () => Promise<boolean> {
-  const resolveStatus = createPetSyncFeatureGateStatusResolver(params);
-  return async () => (await resolveStatus()) === 'enabled';
 }

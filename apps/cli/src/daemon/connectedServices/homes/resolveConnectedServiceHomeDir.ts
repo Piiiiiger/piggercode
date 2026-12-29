@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { ConnectedServiceId, ConnectedServiceProfileId } from '@piggercode/protocol';
@@ -18,6 +19,24 @@ export function resolveConnectedServiceHomesDir(params: Readonly<{
   pathJoin?: JoinPath;
 }>): string {
   return (params.pathJoin ?? join)(params.activeServerDir, 'daemon', 'connected-services', 'homes');
+}
+
+/** An agent's homes of all accounts and account groups. One that the agent never ran on may not exist. */
+export async function listConnectedServiceHomeDirs(params: Readonly<{
+  activeServerDir: string;
+  agentId: CatalogAgentId;
+}>): Promise<readonly string[]> {
+  const services = await listFolders(resolveConnectedServiceHomesDir(params));
+  const accounts = await Promise.all(services.flatMap((service) => [
+    listFolders(service),
+    listFolders(join(service, CONNECTED_SERVICE_GROUPS_HOME_SEGMENT)),
+  ]));
+  return accounts.flat().map((account) => join(account, params.agentId));
+}
+
+async function listFolders(dir: string): Promise<readonly string[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
 }
 
 export function resolveConnectedServiceSelectionHomeDir(params: Readonly<{

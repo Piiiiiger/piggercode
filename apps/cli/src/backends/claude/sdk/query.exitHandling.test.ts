@@ -129,6 +129,23 @@ describe('claude sdk query exit handling', () => {
     }
   });
 
+  it('says what Claude itself gave as the reason when it refuses to start', async () => {
+    const script = createTempJsScript(`
+      process.stderr.write('A warning before it\\n'.repeat(500));
+      process.stderr.write("\\u001b[31merror: unknown option '--managed-settings'\\u001b[39m\\n(Did you mean --settings?)\\n");
+      process.exitCode = 1;
+    `);
+
+    const answer = query({
+      prompt: 'hi',
+      options: { cwd: tmpdir(), executable: process.execPath, pathToClaudeCodeExecutable: script },
+    });
+
+    await expect(answer.next()).rejects.toThrow(
+      "Claude Code process exited with code 1: A warning before it | error: unknown option '--managed-settings' | (Did you mean --settings?)",
+    );
+  });
+
   it('completes the consumer when the subprocess exits 0', async () => {
     const originalDebug = process.env.DEBUG;
     delete process.env.DEBUG;

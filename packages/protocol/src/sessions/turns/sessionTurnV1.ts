@@ -95,29 +95,3 @@ function isCompletedRollbackStart(turn: SessionTurnV1): boolean {
 export function listCompletedSessionTurns(turns: readonly SessionTurnV1[] | null | undefined): readonly SessionTurnV1[] {
   return turns?.filter(isCompletedRollbackStart) ?? [];
 }
-
-export function findCompletedSessionTurnByStartUserSeq(
-  turns: readonly SessionTurnV1[] | null | undefined,
-  seq: number,
-): SessionTurnV1 | null {
-  if (!isFiniteSeq(seq)) return null;
-  return listCompletedSessionTurns(turns).find((turn) => turn.transcriptAnchors?.startUserMessageSeq === seq) ?? null;
-}
-
-export function countCompletedSessionTurnsFromStartSeq(
-  turns: readonly SessionTurnV1[] | null | undefined,
-  seq: number,
-): number | null {
-  if (!isFiniteSeq(seq)) return null;
-  const completedTurns = listCompletedSessionTurns(turns);
-  const targetIndex = completedTurns.findIndex((turn) => turn.transcriptAnchors?.startUserMessageSeq === seq);
-  if (targetIndex < 0) return null;
-  return completedTurns.length - targetIndex;
-}
-
-export function resolveLatestCompletedSessionTurn(
-  turns: readonly SessionTurnV1[] | null | undefined,
-): SessionTurnV1 | null {
-  const completedTurns = listCompletedSessionTurns(turns);
-  return completedTurns[completedTurns.length - 1] ?? null;
-}

@@ -42,7 +42,6 @@ installSessionFilesViewCommonModuleMocks({
             useProjectForSession: () => scmRefreshProject,
             useSessionWorkspacePath: () => '/workspace',
             useSessions: () => [],
-            useSessionReviewCommentsDrafts: () => [],
             useSessionProjectScmCommitSelectionPaths: () => [],
             useSessionProjectScmCommitSelectionPatches: () => [],
             useSessionProjectScmInFlightOperation: () => null,
@@ -65,10 +64,6 @@ vi.mock('@/scm/settings/commitStrategy', () => ({
 
 vi.mock('@/scm/diff/defaultMode', () => ({
   resolveDefaultDiffModeForFile: () => 'pending',
-}));
-
-vi.mock('@/components/sessions/files/file/FileHeader', () => ({
-  FileHeader: (props: any) => React.createElement('FileHeader', props, props.rightElement ?? null),
 }));
 
 const fileActionToolbarProps = vi.hoisted(() => ({ current: null as any }));
@@ -134,14 +129,6 @@ vi.mock('@/components/appShell/panes/hooks/useAppPaneScope', () => ({
 
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
   useFeatureEnabled: () => true,
-}));
-
-vi.mock('@/components/sessions/reviews/comments/useSessionReviewCommentDraftHandlers', () => ({
-  useSessionReviewCommentDraftHandlers: () => ({
-    onUpsertReviewCommentDraft: vi.fn(),
-    onDeleteReviewCommentDraft: vi.fn(),
-    onReviewCommentError: vi.fn(),
-  }),
 }));
 
 vi.mock('@/components/ui/code/highlighting/useCodeLinesSyntaxHighlighting', () => ({

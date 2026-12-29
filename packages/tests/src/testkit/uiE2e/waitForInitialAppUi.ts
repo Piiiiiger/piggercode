@@ -12,7 +12,6 @@ async function countVisible(page: InitialAppUiPage): Promise<number> {
     + (await page.getByTestId('welcome-server-unavailable').count())
     + (await page.getByTestId('welcome-create-account').count())
     + (await page.getByTestId('welcome-signup-provider').count())
-    + (await page.getByTestId('welcome-restore').count())
     + (await page.getByTestId('welcome-mtls-login').count())
     + (await page.getByTestId('restore-open-manual').count())
     + (await page.getByTestId('setup.continueToAuth').count())
@@ -22,7 +21,7 @@ async function countVisible(page: InitialAppUiPage): Promise<number> {
     + (await page.getByTestId('home-header-start-new-session').count())
     + (await page.getByTestId('sidebar-expand-button').count())
     + (await page.locator('[data-testid^="session-list-item-"]').count())
-    + (await page.getByTestId('session-composer-input').count())
+    + (await page.getByTestId('session-native-terminal-xterm').count())
   );
 }
 

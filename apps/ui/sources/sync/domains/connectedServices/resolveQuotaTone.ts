@@ -3,9 +3,7 @@ import type { MeterTone } from '@/components/ui/lists/MeterBar';
 /**
  * Canonical quota tone thresholds, expressed on REMAINING percentage.
  *
- * These are the single source of truth for the tone boundaries that were
- * previously copied across `connectedServiceQuotaGauge.ts`,
- * `ConnectedServiceQuotaMeterRow.tsx`, and `AgentInputProviderUsageBadge.tsx`.
+ * These are the single source of truth for the tone boundaries.
  * The `<= 10` critical boundary is INCLUSIVE — exactly 10% remaining is danger.
  */
 export const QUOTA_REMAINING_CRITICAL_THRESHOLD_PCT = 10;

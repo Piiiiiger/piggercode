@@ -2,7 +2,6 @@ import React from 'react';
 import { Animated, Platform, Pressable, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, Swipeable, type ComposedGesture, type GestureType } from 'react-native-gesture-handler';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
-import { useRouter } from 'expo-router';
 
 import { Text, Text as RNText } from '@/components/ui/text/Text';
 import {
@@ -167,7 +166,6 @@ type SessionItemRenderProps = Omit<SessionItemBaseProps, 'activityTimeMode' | 's
     draft: SessionListRowModel['draft'];
     reminder: SessionListRowModel['reminder'];
     /** Live agent work in this session, already named. `null` unless the person opted in (R-8). */
-    agentActivityLabel: string | null;
     isSessionIdentityLoading: boolean;
     activityTimeLabel: string;
     /** When the running turn started: the row then shows how long it has run instead of how long ago. */
@@ -657,13 +655,6 @@ const stylesheet = StyleSheet.create((theme) => ({
     statusTextCompact: {
         ...SESSION_LIST_ROW_STATUS_TEXT_METRICS.compact,
     },
-    agentActivityCountText: {
-        // Never truncated away by a long status: the count is the shortest thing on this line and
-        // the reason the person turned it on.
-        flexShrink: 0,
-        color: theme.colors.text.secondary,
-        fontVariant: ['tabular-nums'],
-    },
     statusTextMinimal: {
         ...SESSION_LIST_ROW_STATUS_TEXT_METRICS.minimal,
     },
@@ -861,7 +852,6 @@ const SessionItemContent = React.memo(
         hasUnreadMessages,
         draft,
         reminder,
-        agentActivityLabel,
         isSessionIdentityLoading,
         activityTimeLabel,
         activityRunningSince,
@@ -883,7 +873,6 @@ const SessionItemContent = React.memo(
         const attentionIndicatorAnimationEnabled = rowAttentionAnimationEnabled && workingIndicatorPaused !== true;
         const localDevModeEnabled = useLocalSetting('devModeEnabled');
         const devModeEnabled = isSessionDebugInformationEnabled(localDevModeEnabled);
-        const router = useRouter();
         const resolvedSelectionKey = selectionKey ?? '';
         const rowSelection = useOptionalSessionListSelectionRow(resolvedSelectionKey);
         const identitySkeletonOpacity = React.useRef(new Animated.Value(0.45)).current;
@@ -1829,21 +1818,6 @@ const SessionItemContent = React.memo(
                                 >
                                     {statusLineText}
                                 </Text>
-                                {agentActivityLabel !== null ? (
-                                    <Text
-                                        testID={`session-list-agent-activity-count-${resolvedSession.id}`}
-                                        style={[
-                                            styles.statusText,
-                                            compact ? styles.statusTextCompact : null,
-                                            treeRow ? skin?.explorer.sessionStatus : null,
-                                            styles.agentActivityCountText,
-                                            selectedInk,
-                                        ]}
-                                        numberOfLines={1}
-                                    >
-                                        {agentActivityLabel}
-                                    </Text>
-                                ) : null}
                             </View>
                         ) : (
                             <Text
@@ -2071,7 +2045,6 @@ function SessionItemFromRowModel(props: SessionItemProps & { rowModel: SessionLi
             hasUnreadMessages={rowModel.hasUnreadMessages}
             draft={rowModel.draft}
             reminder={rowModel.reminder}
-            agentActivityLabel={rowModel.agentActivityLabel}
             isSessionIdentityLoading={rowModel.isIdentityLoading}
             activityTimeLabel={rowModel.activity.label}
             activityRunningSince={rowModel.activity.runningSince ?? null}

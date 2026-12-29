@@ -9,14 +9,12 @@ import {
     findNodeHandle,
     type LayoutChangeEvent,
     type GestureResponderEvent,
-    Platform,
 } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { TextInput } from '@/components/ui/text/Text';
 import { normalizeKeyboardKeyPressEvent, type KeyPressEvent as KeyboardKeyPressEvent } from '@/keyboard/events';
 import { useLocalSetting } from '@/sync/store/hooks';
-import { recordLargeTextInputDiagnostic } from '@/utils/system/userInteractionDiagnostics';
 import {
     normalizeNativeMultiTextInputMaxHeight,
     resolveNativeMultiTextInputMinHeight,
@@ -332,15 +330,6 @@ export const MultiTextInput = React.forwardRef<MultiTextInputHandle, MultiTextIn
         latestNativeTextRef.current = text;
         selectionRef.current = selection;
 
-        recordLargeTextInputDiagnostic({
-            phase: 'native-change',
-            platform: Platform.OS,
-            surface: 'agentInput',
-            textLength: text.length,
-            selection,
-            valueLength: controlledValueRef.current.length,
-        });
-
         onChangeText(text);
 
         if (onStateChange) {
@@ -376,16 +365,8 @@ export const MultiTextInput = React.forwardRef<MultiTextInputHandle, MultiTextIn
             return;
         }
         lastReportedContentHeightRef.current = nextHeight;
-        recordLargeTextInputDiagnostic({
-            phase: 'native-content-size',
-            platform: Platform.OS,
-            surface: 'agentInput',
-            textLength: latestNativeTextRef.current.length,
-            contentHeight: nextHeight,
-            maxHeight: normalizedMaxHeight,
-        });
         onContentHeightChange?.(nextHeight);
-    }, [normalizedMaxHeight, onContentHeightChange]);
+    }, [onContentHeightChange]);
 
     // The composer scrolls its own content once it is clamped at max height. Track the
     // offset so caret-anchored surfaces can convert the content-relative caret position

@@ -70,6 +70,25 @@ describe('createKeyboardShortcutDispatcher', () => {
         expect(newSession).not.toHaveBeenCalled();
     });
 
+    it('leaves the keys of a command alone that the user turned off', () => {
+        const open = vi.fn();
+        const newSession = vi.fn();
+        const dispatcher = createKeyboardShortcutDispatcher({
+            enabled: true,
+            platform: 'macos',
+            singleKeyShortcutsEnabled: true,
+            disabledCommandIds: ['commandPalette.open'],
+            overrides: {},
+            handlers: { 'commandPalette.open': open, 'session.new': newSession },
+            getContext: () => context,
+        });
+
+        expect(dispatcher(keyEvent({ key: 'k', code: 'KeyK', metaKey: true }))).toBe(false);
+        expect(dispatcher(keyEvent({ key: 'n', code: 'KeyN', metaKey: true, shiftKey: true }))).toBe(true);
+        expect(open).not.toHaveBeenCalled();
+        expect(newSession).toHaveBeenCalledTimes(1);
+    });
+
     it('does not dispatch browser-reserved defaults on web surfaces', () => {
         const newSession = vi.fn();
         const dispatcher = createKeyboardShortcutDispatcher({
@@ -229,13 +248,13 @@ describe('createKeyboardShortcutDispatcher', () => {
             overrides: {},
             singleKeyShortcutsEnabled: true,
             handlers: {
-                'composer.abortConfirm': vi.fn(),
+                'composer.sendImmediate': vi.fn(),
                 'commandPalette.open': vi.fn(),
                 'session.new': vi.fn(),
             },
         });
 
-        expect(labels['composer.abortConfirm']).toBe('Ctrl+.');
+        expect(labels['composer.sendImmediate']).toBe('Ctrl+Enter');
         expect(labels['commandPalette.open']).toBe('Alt+K');
         expect(labels['session.new']).toBe('Alt+N');
     });

@@ -1,0 +1,143 @@
+name: Checks
+
+# Types and tests of every push and pull request. What the commands cover, and what stays manual: docs/testing.md.
+
+on:
+  push:
+    branches: [pigger]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  types:
+    name: Types
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: yarn typecheck
+
+  shared:
+    name: Shared packages and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: yarn test:policy
+      - run: yarn test:scripts
+      - run: yarn test:shared-packages:local
+
+  relay:
+    name: Relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: yarn --cwd apps/server test
+      - run: yarn --cwd apps/server test:integration
+      - name: Two relays on one Redis
+        run: yarn --cwd apps/server test:integration socket.killSessionDisconnect
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+
+  cli-unit:
+    name: Command line, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          programs: tmux
+      - run: yarn workspace @piggercode/cli test:unit:vitest
+        env:
+          PIGGERCODE_CLI_VITEST_PART: ${{ matrix.part }}
+          PIGGERCODE_CLI_VITEST_PARTS: 4
+
+  cli-integration:
+    name: Command line, integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          programs: tmux sshfs socat openssh-server
+      - run: yarn test:import-cycles
+      - run: yarn workspace @piggercode/cli test:integration
+      - run: yarn test:cli:slow
+
+  app-unit:
+    name: App, part ${{ matrix.part }} of 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: yarn workspace @piggercode/app test:unit
+        env:
+          PIGGERCODE_UI_VITEST_PART: ${{ matrix.part }}
+          PIGGERCODE_UI_VITEST_PARTS: 6
+
+  app-integration:
+    name: App, integration and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: yarn workspace @piggercode/app test:scripts
+      - run: yarn workspace @piggercode/app test:integration
+
+  end-to-end:
+    name: End to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          programs: tmux
+      - run: yarn cli:build
+      - run: yarn test:e2e:core:fast
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-logs
+          path: .project/logs/e2e
+          include-hidden-files: true
+          retention-days: 5
+
+  # The one result that a branch rule can ask for.
+  result:
+    name: All checks
+    if: always()
+    needs: [types, shared, relay, cli-unit, cli-integration, app-unit, app-integration, end-to-end]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1

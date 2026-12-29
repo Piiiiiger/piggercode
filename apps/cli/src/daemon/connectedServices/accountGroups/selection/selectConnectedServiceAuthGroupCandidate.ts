@@ -9,8 +9,6 @@ import {
 } from '@piggercode/protocol';
 import {
   reconcileMemberRuntimeStateWithFreshQuotaEvidence,
-  reconcileMemberRuntimeStateWithPositiveEvidence,
-  type ConnectedServiceAuthGroupPositiveEvidence,
 } from '../memberRuntimeState';
 
 export {
@@ -288,11 +286,6 @@ function isQuotaSnapshotWithinFreshnessWindow(
   });
 }
 
-function meterHasRemainingQuota(meter: ConnectedServiceAuthGroupQuotaMeterSnapshot): boolean {
-  const remaining = numberOrNull(meter.remainingPct);
-  return remaining !== null && remaining > 0;
-}
-
 function meterIsExhausted(meter: ConnectedServiceAuthGroupQuotaMeterSnapshot): boolean {
   const remaining = numberOrNull(meter.remainingPct);
   return remaining !== null && remaining <= 0;
@@ -304,19 +297,6 @@ function isQuotaMeter(meter: ConnectedServiceAuthGroupQuotaMeterSnapshot): boole
 
 function isRateLimitMeter(meter: ConnectedServiceAuthGroupQuotaMeterSnapshot): boolean {
   return meter.limitCategory === 'rate_limit';
-}
-
-function snapshotProvesQuotaUsable(snapshot: ConnectedServiceAuthGroupQuotaSnapshot): boolean {
-  if (snapshot.exhausted) return false;
-  const quotaMeters = (snapshot.meters ?? []).filter(isQuotaMeter);
-  if (quotaMeters.length > 0) return quotaMeters.every(meterHasRemainingQuota);
-  const remaining = numberOrNull(snapshot.effectiveRemainingPercent);
-  return remaining !== null && remaining > 0;
-}
-
-function snapshotProvesRateLimitUsable(snapshot: ConnectedServiceAuthGroupQuotaSnapshot): boolean {
-  const rateLimitMeters = (snapshot.meters ?? []).filter(isRateLimitMeter);
-  return rateLimitMeters.length > 0 && rateLimitMeters.every(meterHasRemainingQuota);
 }
 
 function isQuotaExhausted(snapshot: ConnectedServiceAuthGroupQuotaSnapshot): boolean {
@@ -425,18 +405,6 @@ export function hasConnectedServiceAuthGroupCandidateEvidenceForSwitchReason(
 function resolveSoftSwitchRemainingPercent(policy: ConnectedServiceAuthGroupPolicyV1): number | null {
   const value = numberOrNull(policy.softSwitchRemainingPercent);
   return value === null ? null : Math.max(0, Math.min(100, value));
-}
-
-export function isConnectedServiceAuthGroupSoftSwitchCandidateMeaningfullyBetter(input: Readonly<{
-  activeProfileId: string | null;
-  candidate: ConnectedServiceAuthGroupCandidate;
-  policy: ConnectedServiceAuthGroupPolicyV1;
-}>): boolean {
-  if (input.activeProfileId && input.candidate.profileId === input.activeProfileId) return false;
-  const threshold = resolveSoftSwitchRemainingPercent(input.policy);
-  if (threshold === null) return false;
-  const candidateScore = input.candidate.leastLimitedScore;
-  return candidateScore !== null && candidateScore > threshold;
 }
 
 export type ConnectedServiceAuthGroupSoftSwitchSourceEvidence = Readonly<

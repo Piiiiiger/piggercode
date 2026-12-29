@@ -24,7 +24,7 @@ function withPlatform(platform, fn) {
   return result;
 }
 
-async function createPayload(rootDir, versionId, contents, executableName = 'happier') {
+async function createPayload(rootDir, versionId, contents, executableName = 'piggercode') {
   const payloadRoot = join(rootDir, `payload-${versionId}`);
   await mkdir(join(payloadRoot, 'package-dist'), { recursive: true });
   await writeFile(join(payloadRoot, executableName), contents, 'utf8');
@@ -64,9 +64,9 @@ test('installVersionedPayload promotes payload, syncs shims, and prunes older ve
     assert.equal(result.previousVersionId, '2.0.0');
     assert.equal(result.hadLegacyCurrentInstallWithoutVersionMarkers, false);
     assert.equal(await readFile(paths.binaryPath, 'utf8'), 'third-version');
-    assert.equal(await readFile(join(paths.previousPath, 'happier'), 'utf8'), 'second-version');
+    assert.equal(await readFile(join(paths.previousPath, 'piggercode'), 'utf8'), 'second-version');
     assert.equal(existsSync(join(homeDir, 'cli', 'versions', '1.0.0')), false);
-    assert.equal(existsSync(join(homeDir, 'bin', 'happier')), true);
+    assert.equal(existsSync(join(homeDir, 'bin', 'piggercode')), true);
   } finally {
     await rm(homeDir, { recursive: true, force: true });
   }

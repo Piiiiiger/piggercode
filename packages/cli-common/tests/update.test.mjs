@@ -15,7 +15,6 @@ import {
   writeUpdateCache,
   resolveSpawnDetachedNodeInvocation,
   readNpmDistTagVersion,
-  installRuntimeFromNpm,
 } from '../dist/update/index.js';
 
 async function withPlatform(platform, run) {
@@ -275,28 +274,6 @@ test('readNpmDistTagVersion resolves npm.cmd shims on Windows', async () => {
         },
       });
       assert.equal(version, '1.2.3');
-    });
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-test('installRuntimeFromNpm resolves npm.cmd shims on Windows', async () => {
-  const fixture = await createWindowsNpmShimFixture();
-  try {
-    await withPlatform('win32', async () => {
-      const runtimeDir = join(fixture.dir, 'runtime');
-      const result = installRuntimeFromNpm({
-        runtimeDir,
-        spec: '@piggercode/cli@1.2.3',
-        cwd: fixture.dir,
-        env: {
-          PATH: fixture.binDir,
-          PATHEXT: '.CMD;.EXE',
-          ComSpec: 'cmd.exe',
-        },
-      });
-      assert.equal(result.ok, true);
     });
   } finally {
     await fixture.cleanup();

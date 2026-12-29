@@ -300,13 +300,13 @@ export function createSetupThisComputerKind(
         const answer = readSetupCliChoiceAnswer(await ctx.prompt({
           kind: SETUP_CLI_CHOICE_PROMPT_KIND,
           stepId: STEP.cliChoice,
-          message: 'Should Happier manage the command line on this computer?',
+          message: 'Should PiggerCode manage the command line on this computer?',
           data: createSetupCliChoicePromptData(question),
         }));
         if (!answer) {
           throw new systemTasks.SystemTaskExecutionError(
             'cli_choice_unanswered',
-            'Setup stopped before changing anything: choose whether Happier manages the command line on this computer.',
+            'Setup stopped before changing anything: choose whether PiggerCode manages the command line on this computer.',
           );
         }
         throwIfCancelled(ctx.signal);
@@ -315,7 +315,7 @@ export function createSetupThisComputerKind(
           // Happier did not expose answers first), so "own" is not an answer it offered.
           throw new systemTasks.SystemTaskExecutionError(
             'cli_choice_unanswered',
-            `Setup stopped before changing anything: new terminals run the Happier CLI at ${question.keepBlockedBy} first, so keeping ${question.command} needs that removed first.`,
+            `Setup stopped before changing anything: new terminals run the PiggerCode CLI at ${question.keepBlockedBy} first, so keeping ${question.command} needs that removed first.`,
           );
         }
         if (answer === 'own' && question.missing) {
@@ -323,7 +323,7 @@ export function createSetupThisComputerKind(
           // is the person's to do. Nothing stands in for it and nothing is written.
           throw new systemTasks.SystemTaskExecutionError(
             'cli_own_missing',
-            `The Happier CLI this computer keeps is no longer at ${question.command}. Reinstall it there, or let Happier manage the command line.`,
+            `The PiggerCode CLI this computer keeps is no longer at ${question.command}. Reinstall it there, or let PiggerCode manage the command line.`,
           );
         }
         cliChoice = answer === 'own' ? { mode: 'own', command: question.command } : { mode: 'managed' };
@@ -337,7 +337,7 @@ export function createSetupThisComputerKind(
         throwIfCancelled(ctx.signal);
       }
 
-      ctx.emit({ type: 'progress', stepId: STEP.ensureCli, message: 'Preparing the Happier command line' });
+      ctx.emit({ type: 'progress', stepId: STEP.ensureCli, message: 'Preparing the PiggerCode command line' });
       const cli = await deps.ensureCli({ releaseRing: ring, signal: ctx.signal, onProgress: reportCliAcquisitionProgress(ctx.emit) });
       throwIfCancelled(ctx.signal);
 
@@ -391,14 +391,14 @@ export function createSetupThisComputerKind(
         // unknown whether the target already has its own, so nothing moves or is added blind.
         throw new systemTasks.SystemTaskExecutionError(
           'service_inventory_unavailable',
-          'The Happier CLI could not list this computer\'s background services, so setup left them as they are. Try again.',
+          'The PiggerCode CLI could not list this computer\'s background services, so setup left them as they are. Try again.',
         );
       }
       if (pinned && !inventory.coexistence) {
         // N4 — a CLI that cannot run one daemon per relay would reap the other relays' daemons.
         throw new systemTasks.SystemTaskExecutionError(
           'cli_capability_missing',
-          'This computer\'s Happier CLI cannot connect to more than one relay at a time. Update it, then try again.',
+          'This computer\'s PiggerCode CLI cannot connect to more than one relay at a time. Update it, then try again.',
         );
       }
       if (!pinned && relayUrlsOverlap(inventory.relayUrls, [params.activeRelayUrl, params.activeLocalRelayUrl])) {
@@ -436,7 +436,7 @@ export function createSetupThisComputerKind(
         const answer = await ctx.prompt({
           kind: SETUP_SERVICE_CONSENT_PROMPT_KIND,
           stepId: STEP.serviceConsent,
-          message: 'Allow Happier to take over the existing background service on this computer?',
+          message: 'Allow PiggerCode to take over the existing background service on this computer?',
           data: createSetupServiceConsentPromptData({
             takeover: preview.takeover,
             message: preview.installConflict?.message ?? null,
@@ -472,7 +472,7 @@ export function createSetupThisComputerKind(
         const answer = await ctx.prompt({
           kind: SETUP_ACCOUNT_CONSENT_PROMPT_KIND,
           stepId: STEP.accountConsent,
-          message: 'Move this computer to the account you are signed in to in Happier?',
+          message: 'Move this computer to the account you are signed in to in PiggerCode?',
           data: createSetupAccountConsentPromptData({
             currentAccountId: targetAccountId,
             currentAccountLabel: targetAuth.accountLabel ?? null,
@@ -557,7 +557,7 @@ export function createSetupThisComputerKind(
           const answer = await ctx.prompt({
             kind: SETUP_PAIRING_PROMPT_KIND,
             stepId: STEP.authRequest,
-            message: 'Approve this computer in Happier to continue',
+            message: 'Approve this computer in PiggerCode to continue',
             data: createSetupPairingPromptData({
               publicKeyB64Url: request.publicKeyB64Url,
               // The builder strips any userinfo before this reaches an event (INV2).
@@ -669,7 +669,7 @@ function pinnedRelayOf(observed: ServiceLifecycleObservation): Readonly<{ compar
   if (!observed.serverComparableKey) {
     throw new systemTasks.SystemTaskExecutionError(
       'invalid_cli_response',
-      'The Happier CLI did not say which relay this computer would connect to.',
+      'The PiggerCode CLI did not say which relay this computer would connect to.',
     );
   }
   return { comparableKey: observed.serverComparableKey };

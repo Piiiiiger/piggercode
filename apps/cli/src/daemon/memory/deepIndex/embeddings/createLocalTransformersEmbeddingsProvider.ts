@@ -20,8 +20,6 @@ type ImportTransformersModuleDependencies = Readonly<{
   runtimeAssetExists: (path: string) => boolean;
 }>;
 
-type CreateFeatureExtractionPipelineDependencies = Partial<ImportTransformersModuleDependencies>;
-
 function isTransformersModuleResolutionFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   if (message.includes("Cannot find module '@huggingface/transformers'") || message.includes("Cannot find package '@huggingface/transformers'")) {

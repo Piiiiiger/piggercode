@@ -1,7 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
-import { createReducer } from '@/sync/reducer/reducer';
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
 import { renderScreen } from '@/dev/testkit';
 import { installAgentInputCommonModuleMocks } from './agentInputTestHelpers';
@@ -28,7 +27,6 @@ const storageSettings: Settings = {
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'collapsed',
     agentInputChipDensity: 'labels',
-    sessionPermissionModeApplyTiming: 'immediate',
 };
 
 installAgentInputCommonModuleMocks({
@@ -78,7 +76,6 @@ installAgentInputCommonModuleMocks({
                 useSessionTranscriptIds: () => ({ ids: [], isLoaded: true, hasRetainedContent: false }),
                 useSessionMessagesById: () => ({}),
                 useSessionMessagesVersion: () => 0,
-                useSessionMessagesReducerState: () => createReducer(),
             },
         });
     },
@@ -102,13 +99,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     resolveAgentIdFromFlavor: () => null,
     getAgentCore: () => ({
         displayNameKey: 'agents.codex',
-        toolRendering: { hideUnknownToolsByDefault: false },
         ui: { agentPickerIconName: 'sparkles-outline' },
-    }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
     }),
 }));
 
@@ -153,11 +144,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -264,10 +250,6 @@ vi.mock('@/components/ui/scroll/ScrollEdgeIndicators', () => ({
 vi.mock('@/components/sessions/sourceControl/status', () => ({
     SourceControlStatusBadge: () => null,
     useHasMeaningfulScmStatus: () => false,
-}));
-
-vi.mock('@/components/model/ModelPickerOverlay', () => ({
-    ModelPickerOverlay: () => null,
 }));
 
 vi.mock('@/hooks/ui/useKeyboardHeight', () => ({
@@ -433,23 +415,19 @@ describe('AgentInput (action menu popover props)', () => {
         ).toBe(false);
     });
 
-    it('routes the migrated Windows-mode factory through the SelectionList popover and per-option onSelect dispatches the mutation (RV-1 F1)', async () => {
+    it('routes a list chip through the SelectionList popover and per-option onSelect dispatches the mutation (RV-1 F1)', async () => {
         captured.last = null;
         capturedActionMenuContent.last = null;
         capturedChipPickerPopover.last = null;
         capturedSelectionListPopover.last = null;
         capturedSelectionListPopover.all = [];
         const { AgentInput } = await import('./AgentInput');
-        const { createWindowsRemoteSessionLaunchModeActionChip } = await import(
-            './definitions/createWindowsRemoteSessionLaunchModeActionChip'
+        const { createAuditDiscussionModeActionChip } = await import(
+            './definitions/createAuditDiscussionModeActionChip'
         );
 
         const onModeChange = vi.fn();
-        const windowsChip = createWindowsRemoteSessionLaunchModeActionChip({
-            mode: 'console',
-            windowsTerminalAvailable: true,
-            onModeChange,
-        });
+        const listChip = createAuditDiscussionModeActionChip({ mode: 'on', onModeChange });
 
         const screen = await renderScreen(<AgentInput
                     value=""
@@ -460,7 +438,7 @@ describe('AgentInput (action menu popover props)', () => {
                     autocompleteSuggestions={async () => []}
                     agentType={"codex" as any}
                     onAgentClick={() => {}}
-                    extraActionChips={[windowsChip]}
+                    extraActionChips={[listChip]}
                     onMachineClick={() => {}}
                     machineName="Builder"
                 />);
@@ -471,11 +449,11 @@ describe('AgentInput (action menu popover props)', () => {
 
         await screen.pressByTestIdAsync('agent-input-action-menu-button');
 
-        const windowsAction = getCapturedActionMenuActions().find(
-            (action: { id?: string }) => action.id === 'windowsRemoteSessionMode',
+        const listAction = getCapturedActionMenuActions().find(
+            (action: { id?: string }) => action.id === 'auditDiscussionMode',
         );
-        expect(windowsAction).toBeTruthy();
-        act(() => windowsAction?.onPress?.());
+        expect(listAction).toBeTruthy();
+        act(() => listAction?.onPress?.());
 
         const selectionListProps = findSelectionListPopoverByOpen(true) as (Record<string, unknown> & {
             open?: boolean;
@@ -487,14 +465,14 @@ describe('AgentInput (action menu popover props)', () => {
         expect(capturedChipPickerPopover.last).toBeNull();
         expect(selectionListProps).toBeTruthy();
         expect(selectionListProps?.anchorRef).toBe(settingsButton.props.ref);
-        expect(selectionListProps?.selectedOptionId).toBe('console');
+        expect(selectionListProps?.selectedOptionId).toBe('on');
 
-        const hiddenOption = selectionListProps?.rootStep?.sections?.[0]?.options?.find(
-            (option) => option.id === 'hidden',
+        const offOption = selectionListProps?.rootStep?.sections?.[0]?.options?.find(
+            (option) => option.id === 'off',
         );
-        expect(typeof hiddenOption?.onSelect).toBe('function');
-        act(() => hiddenOption?.onSelect?.());
-        expect(onModeChange).toHaveBeenCalledWith('hidden');
+        expect(typeof offOption?.onSelect).toBe('function');
+        act(() => offOption?.onSelect?.());
+        expect(onModeChange).toHaveBeenCalledWith('off');
     });
 
     it('routes collapsed content actions through the shared content popover anchored to the action menu button', async () => {
@@ -515,7 +493,7 @@ describe('AgentInput (action menu popover props)', () => {
                         key: 'new-session-mcp',
                         controlId: 'mcp',
                         collapsedContentPopover: {
-                            title: 'newSession.mcpChipLabel',
+                            title: 'Extra action',
                             boundaryRef: null,
                             maxHeightCap: 520,
                             maxWidthCap: 480,
@@ -576,7 +554,7 @@ describe('AgentInput (action menu popover props)', () => {
                         key: 'new-session-mcp',
                         controlId: 'mcp',
                         collapsedContentPopover: {
-                            title: 'newSession.mcpChipLabel',
+                            title: 'Extra action',
                             maxHeightCap: 520,
                             maxWidthCap: 480,
                             renderContent: () => React.createElement('View', { testID: 'mcp-content' }),

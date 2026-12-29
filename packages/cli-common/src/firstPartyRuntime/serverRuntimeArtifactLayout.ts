@@ -20,6 +20,26 @@ export function resolveServerRuntimeExecutableNames(platform: NodeJS.Platform = 
     };
 }
 
+/**
+ * A package built for SQLite alone comes without the migration program. It could reach another database but
+ * never prepare it, so it says so instead of failing on the first missing table.
+ */
+export function assertServerPackageSupportsDatabase(params: Readonly<{
+    serverBinaryPath: string;
+    provider: string;
+    platform?: NodeJS.Platform;
+}>): void {
+    if (params.provider === 'sqlite') return;
+    const serverDir = dirname(params.serverBinaryPath);
+    const isPackage = existsSync(join(serverDir, 'prisma', 'sqlite', 'migrations'));
+    if (!isPackage || existsSync(join(serverDir, resolveServerRuntimeExecutableNames(params.platform).migrate))) return;
+    throw new Error(
+        `This relay package supports only SQLite, but PIGGERCODE_DB_PROVIDER asks for ${params.provider}. `
+        + 'Remove that setting, or build a relay for this database yourself '
+        + '(see https://github.com/Piiiiiger/piggercode/blob/pigger/docs/deployment.md#other-databases-and-several-relay-processes).',
+    );
+}
+
 export function resolveServerRuntimePayloadRootFromBinaryPath(serverBinaryPath: string): string {
     const binaryPath = String(serverBinaryPath ?? '').trim();
     const binaryDir = dirname(binaryPath);

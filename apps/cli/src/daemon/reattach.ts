@@ -6,6 +6,7 @@ import { hashProcessCommand } from './sessionRegistry';
 import type { TrackedSession } from './types';
 import type { Credentials } from '@/persistence';
 import { projectPath } from '@/projectPath';
+import { pathBeforeNearestFolder } from '@/utils/path/pathBeforeNearestFolder';
 import { resolvePackagedRuntimeProjectRoots } from '@/runtime/resolvePackagedRuntimeEntrypoint';
 import {
   buildSpawnSessionOptionsFromRespawnDescriptorV1,
@@ -57,23 +58,7 @@ function resolveCliRuntimeRootFromEntrypoint(pathLike: string | undefined): stri
   const normalized = normalizeOptionalString(pathLike);
   if (!normalized) return null;
 
-  const normalizedPath = normalizePathLike(normalized);
-  const packageDistMarker = '/package-dist/';
-  const distMarker = '/dist/';
-  const srcMarker = '/src/';
-  const packageDistIndex = normalizedPath.indexOf(packageDistMarker);
-  if (packageDistIndex >= 0) {
-    return normalizedPath.slice(0, packageDistIndex);
-  }
-  const distIndex = normalizedPath.indexOf(distMarker);
-  if (distIndex >= 0) {
-    return normalizedPath.slice(0, distIndex);
-  }
-  const srcIndex = normalizedPath.indexOf(srcMarker);
-  if (srcIndex >= 0) {
-    return normalizedPath.slice(0, srcIndex);
-  }
-  return null;
+  return pathBeforeNearestFolder(normalizePathLike(normalized), ['package-dist', 'dist', 'src']);
 }
 
 function resolveOwnedLiveDaemonSessionRuntimeRoots(): string[] {

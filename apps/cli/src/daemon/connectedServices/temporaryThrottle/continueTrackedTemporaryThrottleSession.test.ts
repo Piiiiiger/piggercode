@@ -38,9 +38,7 @@ describe('continueTrackedTemporaryThrottleSession', () => {
       tracked: createTracked(),
       sessionId: 'sess-1',
       credentials: { token: 'test-token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
-      readCredentials: async () => null,
       spawnSession,
-      resolveRespawnOptions: ({ defaultOptions }) => defaultOptions,
       sendMessage,
       attemptId: 'temporary-throttle:attempt-1',
       continuation: {
@@ -72,9 +70,7 @@ describe('continueTrackedTemporaryThrottleSession', () => {
       tracked: createTracked(),
       sessionId: 'sess-1',
       credentials: { token: 'test-token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
-      readCredentials: async () => null,
       spawnSession: async (): Promise<SpawnSessionResult> => ({ type: 'success', sessionId: 'sess-1' }),
-      resolveRespawnOptions: ({ defaultOptions }) => defaultOptions,
       sendMessage,
       attemptId: 'temporary-throttle:attempt-1',
       continuation: {

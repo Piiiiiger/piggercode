@@ -40,7 +40,6 @@ function createPanelProps(
         selectedPath: '/repo',
         showResumePicker: false,
         resumeSessionId: null,
-        isResumeSupportChecking: false,
         useProfiles: false,
         selectedProfileId: null,
         ...overrides,

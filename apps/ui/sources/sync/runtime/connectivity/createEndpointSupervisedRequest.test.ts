@@ -102,7 +102,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure,
             reportProbeResult,
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };
@@ -137,7 +136,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
             reportProbeResult: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };
@@ -177,7 +175,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
             reportProbeResult: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };
@@ -212,7 +209,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
             reportProbeResult: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };
@@ -240,7 +236,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
             reportProbeResult: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };
@@ -268,7 +263,6 @@ describe('createEndpointSupervisedRequest', () => {
             invalidate: vi.fn(),
             reportFailure: vi.fn(),
             reportProbeResult: vi.fn(),
-            waitUntilOnline: vi.fn(async () => {}),
             getState: () => onlineState(),
             subscribe: () => () => {},
         };

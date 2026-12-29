@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,7 +47,7 @@ vi.mock('./taskRuntime.js', async (importOriginal) => {
   };
 });
 
-import { writeHappierCliChoice } from '@piggercode/cli-common/firstPartyRuntime';
+import { resolveManagedCliReleaseChannelSync, writeHappierCliChoice } from '@piggercode/cli-common/firstPartyRuntime';
 
 import { SystemTaskExecutionError } from '@piggercode/cli-common/systemTasks';
 
@@ -330,7 +330,7 @@ describe('ensureSetupCapableLocalHappierCli', () => {
       const readVersion = vi.fn(async () => SETUP_CLI_VERSION_FLOOR);
       // A temp repo root keeps the walk from finding this checkout as a repo-local override; an
       // Empty PATH and a temp HOME keep macOS's supplemental search path out of the real user home.
-      const processEnv = { ...process.env, HOME: rootDir, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_STACK_REPO_DIR: rootDir, PATH: '' };
+      const processEnv = { ...process.env, HOME: rootDir, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_BOOTSTRAP_REPO_DIR: rootDir, PATH: '' };
 
       await expect(ensureSetupCapableLocalHappierCli({ releaseRing: 'preview', processEnv }, { readVersion }))
         .resolves.toEqual({
@@ -361,7 +361,7 @@ describe('ensureSetupCapableLocalHappierCli', () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'hsetup-cli-choice-default-channel-'));
     const happyHomeDir = join(rootDir, '.piggercode-home');
     try {
-      const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_STACK_REPO_DIR: rootDir, PATH: '' };
+      const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_BOOTSTRAP_REPO_DIR: rootDir, PATH: '' };
       await writeHappierCliChoice({ choice: { mode: 'managed' }, processEnv });
       preparePayloadMock.mockRejectedValue(new Error('offline'));
 
@@ -389,7 +389,7 @@ describe('ensureSetupCapableLocalHappierCli', () => {
       writeFileSync(join(happyHomeDir, 'default-cli-release-channel.json'), '{"releaseChannel":"stable"}\n', 'utf8');
       preparePayloadMock.mockResolvedValue({ versionId: '0.2.12', payloadRoot: rootDir, cleanup: async () => {} });
       const readVersion = vi.fn(async () => '0.2.12');
-      const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_STACK_REPO_DIR: rootDir };
+      const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_BOOTSTRAP_REPO_DIR: rootDir };
 
       const failure = await ensureSetupCapableLocalHappierCli({ releaseRing: 'preview', processEnv }, { readVersion })
         .then(() => null, (error: unknown) => error as { code?: string; message?: string });
@@ -460,7 +460,7 @@ describe('updateManagedLocalHappierCli', () => {
     const rootDir = mkdtempSync(join(tmpdir(), prefix));
     const happyHomeDir = join(rootDir, '.piggercode-home');
     writeInstalledPayloadFixture({ happyHomeDir, versionId: '0.2.13', binaryContents: '#!/bin/sh\necho 0.2.13\n' });
-    const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_STACK_REPO_DIR: rootDir };
+    const processEnv = { ...process.env, PIGGERCODE_HOME_DIR: happyHomeDir, PIGGERCODE_BOOTSTRAP_CLI_PATH: '', PIGGERCODE_BOOTSTRAP_REPO_DIR: rootDir };
     return { rootDir, happyHomeDir, processEnv };
   }
 
@@ -484,6 +484,49 @@ describe('updateManagedLocalHappierCli', () => {
       });
       expect(readFileSync(join(happyHomeDir, 'cli', 'current.version'), 'utf8').trim()).toBe('0.2.14');
       expect(phases).toEqual(expect.arrayContaining(['checkingCli', 'installing', 'finalizing']));
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { says: 'that an open session runs 0.2.11', answer: { status: 0, stdout: '{"ok":true,"kind":"self_versions_in_use","data":{"versions":["0.2.11"]}}\n', stderr: '' }, left: ['0.2.11', '0.2.13', '0.2.14'] },
+    { says: 'something else than a list of versions', answer: { status: 0, stdout: '{"ok":true,"kind":"self_versions_in_use","data":{"versions":[{"versionId":"0.2.11"}]}}\n', stderr: '' }, left: ['0.2.11', '0.2.12', '0.2.13', '0.2.14'] },
+    { says: 'nothing it understands', answer: { status: 1, stdout: '', stderr: 'Unknown self subcommand' }, left: ['0.2.11', '0.2.12', '0.2.13', '0.2.14'] },
+  ])('removes only versions nothing uses, when the new command line says $says', async ({ answer, left }) => {
+    const { rootDir, happyHomeDir, processEnv } = setup('hsetup-cli-update-in-use-');
+    try {
+      for (const versionId of ['0.2.11', '0.2.12']) mkdirSync(join(happyHomeDir, 'cli', 'versions', versionId), { recursive: true });
+      preparePayloadMock.mockImplementation(async () => ({ versionId: '0.2.14', payloadRoot: stagePayload(rootDir, '0.2.14'), cleanup: async () => {} }));
+      runCommandCaptureMock.mockResolvedValue(answer);
+
+      await updateManagedLocalHappierCli({ releaseRing: 'stable', processEnv, planRestart: async () => null }, { readVersion: readFixtureVersion });
+
+      expect(readdirSync(join(happyHomeDir, 'cli', 'versions')).filter((name) => !name.startsWith('.')).sort()).toEqual(left);
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks about the channel it updated, not about the one the app was started with', async () => {
+    const { rootDir, happyHomeDir, processEnv } = setup('hsetup-cli-update-in-use-channel-');
+    try {
+      for (const versionId of ['0.2.11', '0.2.12']) mkdirSync(join(happyHomeDir, 'cli', 'versions', versionId), { recursive: true });
+      preparePayloadMock.mockImplementation(async () => ({ versionId: '0.2.14', payloadRoot: stagePayload(rootDir, '0.2.14'), cleanup: async () => {} }));
+      // Answers as the CLI does: for the channel its arguments, then its environment, name.
+      runCommandCaptureMock.mockImplementation(async ({ command, args, env }: { command: string; args: string[]; env: NodeJS.ProcessEnv }) => {
+        const { ringId } = resolveManagedCliReleaseChannelSync({ args, argv: [command, ...args], invokedPath: command, processEnv: env });
+        return { status: 0, stdout: JSON.stringify({ ok: true, kind: 'self_versions_in_use', data: { versions: ringId === 'stable' ? ['0.2.11'] : [] } }), stderr: '' };
+      });
+
+      await updateManagedLocalHappierCli({
+        releaseRing: 'stable',
+        processEnv: { ...processEnv, PIGGERCODE_PUBLIC_RELEASE_CHANNEL: 'dev' },
+        planRestart: async () => null,
+      }, { readVersion: readFixtureVersion });
+
+      expect(existsSync(join(happyHomeDir, 'cli', 'versions', '0.2.11'))).toBe(true);
+      expect(existsSync(join(happyHomeDir, 'cli', 'versions', '0.2.12'))).toBe(false);
     } finally {
       rmSync(rootDir, { recursive: true, force: true });
     }
@@ -561,7 +604,7 @@ describe('the one-CLI question (R12)', () => {
     symlinkSync(join(packageRoot, 'bin', 'piggercode.mjs'), command);
     return run({
       command,
-      processEnv: { HOME: rootDir, PIGGERCODE_HOME_DIR: join(rootDir, 'home'), PIGGERCODE_STACK_REPO_DIR: join(rootDir, 'elsewhere'), PATH: npmBin },
+      processEnv: { HOME: rootDir, PIGGERCODE_HOME_DIR: join(rootDir, 'home'), PIGGERCODE_BOOTSTRAP_REPO_DIR: join(rootDir, 'elsewhere'), PATH: npmBin },
     }).finally(() => rmSync(rootDir, { recursive: true, force: true }));
   }
 

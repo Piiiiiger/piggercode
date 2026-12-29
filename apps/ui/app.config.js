@@ -60,14 +60,9 @@ if (appLocalConfigModule && typeof appLocalConfigModule === 'object') {
     }
 }
 
-const DEFAULTS = {
-    ...EXPO_PROJECT_CONFIG,
-    linkHost: "cloud.happier.dev",
-};
-
 // Allow opt-in overrides for local dev tooling without changing upstream defaults.
-const nameOverride = (process.env.EXPO_APP_NAME || process.env.HAPPY_STACKS_IOS_APP_NAME || '').trim();
-const iosBundleIdOverride = (process.env.EXPO_APP_BUNDLE_ID || process.env.HAPPY_STACKS_IOS_BUNDLE_ID || '').trim();
+const nameOverride = (process.env.EXPO_APP_NAME || '').trim();
+const iosBundleIdOverride = (process.env.EXPO_APP_BUNDLE_ID || '').trim();
 const androidPackageOverride = (process.env.EXPO_ANDROID_PACKAGE || '').trim();
 const ownerOverride = (process.env.EXPO_APP_OWNER || '').trim();
 const slugOverride = (process.env.EXPO_APP_SLUG || '').trim();
@@ -97,7 +92,7 @@ const androidEnableShrinkResourcesInReleaseBuilds = readBoolEnv('PIGGERCODE_ANDR
 const androidGradleJvmArgsOverride = String(process.env.PIGGERCODE_ANDROID_GRADLE_JVMARGS ?? '').trim();
 const androidUsesCleartextTraffic = readBoolEnv('PIGGERCODE_ANDROID_USES_CLEARTEXT_TRAFFIC', true);
 // Canonical owner of the generated native build properties. Every prebuild path derives
-// ios/Podfile.properties.json from this: `yarn prebuild`, `expo run:ios`, `hstack mobile`,
+// ios/Podfile.properties.json from this: `yarn prebuild`, `expo run:ios`
 // and EAS (which re-prebuilds because /ios/ is .easignore'd).
 //
 // `ios.buildReactNativeFromSource` is load-bearing, not a preference: patches/ edits React
@@ -141,8 +136,8 @@ const appIdentityVariant = appEnvironmentConfig.id;
 const name = nameOverride || appEnvironmentConfig.name;
 const iosBundleId = iosBundleIdOverride || appEnvironmentConfig.iosBundleId;
 const androidPackage = androidPackageOverride || appEnvironmentConfig.androidPackage;
-const owner = ownerOverride || DEFAULTS.owner;
-const slug = slugOverride || DEFAULTS.slug;
+const owner = ownerOverride || undefined;
+const slug = slugOverride || EXPO_PROJECT_CONFIG.slug;
 
 // IMPORTANT:
 // Expo Updates uses a project-scoped UUID (EAS project id). EAS cannot write this automatically when
@@ -153,7 +148,7 @@ const easProjectId =
         process.env.EAS_PROJECT_ID ||
         process.env.EXPO_EAS_PROJECT_ID ||
         ''
-    ).trim() || DEFAULTS.easProjectId;
+    ).trim() || EXPO_PROJECT_CONFIG.easProjectId;
 
 const parseOptionalBoolean = (raw) => {
     const value = (raw ?? '').toString().trim().toLowerCase();
@@ -224,20 +219,11 @@ if (!process.env.EXPO_PUBLIC_PIGGERCODE_FEATURE_POLICY_ENV && resolvedFeaturePol
     process.env.EXPO_PUBLIC_PIGGERCODE_FEATURE_POLICY_ENV = resolvedFeaturePolicyEnv;
 }
 
-const linkHost = (process.env.EXPO_APP_LINK_HOST || DEFAULTS.linkHost).trim();
-const linkHosts = linkHost === DEFAULTS.linkHost
-    ? [linkHost, 'app.happier.dev']
-    : [linkHost];
-const iosAssociatedDomainsRaw = (process.env.EXPO_IOS_ASSOCIATED_DOMAINS || '').trim();
-const iosAssociatedDomains = iosAssociatedDomainsRaw
-    ? iosAssociatedDomainsRaw.split(/[\s,]+/).map(v => v.trim()).filter(Boolean)
-    : linkHosts.map(host => `applinks:${host}`);
-
 // NOTE:
 // The URL scheme is used for deep linking *and* by the Expo development client launcher flow.
 // Keep the default stable for upstream users, but allow opt-in overrides for local dev variants
 // (e.g. to avoid iOS scheme collisions between multiple installs).
-const schemeOverride = (process.env.EXPO_APP_SCHEME || process.env.HAPPY_STACKS_MOBILE_SCHEME || '').trim();
+const schemeOverride = (process.env.EXPO_APP_SCHEME || '').trim();
 const resolvedScheme = schemeOverride || appEnvironmentConfig.scheme;
 
 const mergeDeep = (base, override) => {
@@ -253,32 +239,11 @@ const mergeDeep = (base, override) => {
     return next;
 };
 
-// iOS background audio is required for "call-like" realtime ElevenLabs sessions to keep working when the app is
-// backgrounded/locked. We enable this by default for all variants so dev-client testing matches production behavior.
-const iosBackgroundAudioOverride = parseOptionalBoolean(
-    process.env.EXPO_PUBLIC_IOS_BACKGROUND_AUDIO ?? process.env.EXPO_IOS_BACKGROUND_AUDIO
-);
-const iosBackgroundAudioEnabled = iosBackgroundAudioOverride ?? true;
 const syncTuningJson = (
     process.env.EXPO_PUBLIC_PIGGERCODE_SYNC_TUNING_JSON ||
     process.env.PIGGERCODE_SYNC_TUNING_JSON ||
     ''
 ).trim();
-
-// Native model packs (Sherpa-ONNX) are download-on-demand. Expo "public" env vars are embedded
-// at bundle time, so we provide a dev-safe default mapping that can be overridden in EAS/env.
-//
-// Override points:
-// - EXPO_PUBLIC_PIGGERCODE_MODEL_PACK_MANIFESTS (full JSON mapping)
-// - EXPO_PUBLIC_PIGGERCODE_MODEL_PACKS_REPO + EXPO_PUBLIC_PIGGERCODE_MODEL_PACKS_TAG (convenience)
-const defaultModelPacksRepo = (process.env.EXPO_PUBLIC_PIGGERCODE_MODEL_PACKS_REPO || 'happier-dev/happier-assets').trim();
-const defaultModelPacksTag = (process.env.EXPO_PUBLIC_PIGGERCODE_MODEL_PACKS_TAG || 'model-packs').trim();
-if (!process.env.EXPO_PUBLIC_PIGGERCODE_MODEL_PACK_MANIFESTS) {
-    process.env.EXPO_PUBLIC_PIGGERCODE_MODEL_PACK_MANIFESTS = JSON.stringify({
-        "kokoro-82m-v1.0-onnx-q8-wasm": `https://github.com/${defaultModelPacksRepo}/releases/download/${defaultModelPacksTag}/kokoro-82m-v1.0-onnx-q8-wasm__manifest.json`,
-        "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17": `https://github.com/${defaultModelPacksRepo}/releases/download/${defaultModelPacksTag}/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17__manifest.json`
-    });
-}
 
 // Android needs a versionCode that rises with every release so a newer APK installs over an older one.
 // major*1_000_000 + minor*1_000 + patch of the app version (0.3.31 -> 3031).
@@ -308,10 +273,6 @@ const baseExpoConfig = {
                 usesNonExemptEncryption: false
             },
             infoPlist: {
-                NSMicrophoneUsageDescription: "Allow $(PRODUCT_NAME) to access your microphone for voice conversations with AI.",
-                // Required because we use on-device speech recognition (and some SDKs may reference it).
-                // Apple requires a purpose string even if the code path is not exercised.
-                NSSpeechRecognitionUsageDescription: "Allow $(PRODUCT_NAME) to convert your speech to text to enable voice conversations and transcription.",
                 NSPhotoLibraryUsageDescription: "Allow $(PRODUCT_NAME) to access your photo library so you can pick and share photos with AI.",
                 NSPhotoLibraryAddUsageDescription: "Allow $(PRODUCT_NAME) to save photos to your library when you choose to export or share.",
                 NSLocationWhenInUseUsageDescription: "Allow $(PRODUCT_NAME) to access your location to improve AI responses and suggestions.",
@@ -329,7 +290,6 @@ const baseExpoConfig = {
                     } : {}),
                 },
             },
-            associatedDomains: appEnvironmentConfig.enableAssociatedDomains ? iosAssociatedDomains : []
         },
         android: {
             adaptiveIcon: {
@@ -339,8 +299,6 @@ const baseExpoConfig = {
                 backgroundColor: "#18171C"
             },
             permissions: [
-                "android.permission.RECORD_AUDIO",
-                "android.permission.MODIFY_AUDIO_SETTINGS",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.POST_NOTIFICATIONS",
                 // The app updates itself from the APK on its release: it hands the download to Android's installer
@@ -348,7 +306,9 @@ const baseExpoConfig = {
                 "android.permission.REQUEST_INSTALL_PACKAGES",
             ],
             blockedPermissions: [
-                "android.permission.ACTIVITY_RECOGNITION"
+                "android.permission.ACTIVITY_RECOGNITION",
+                // expo-camera declares it for videos; the app only scans codes.
+                "android.permission.RECORD_AUDIO"
             ],
             edgeToEdgeEnabled: true,
             package: androidPackage,
@@ -356,18 +316,6 @@ const baseExpoConfig = {
             // Firebase config for push. Not checked in (upstream's belongs to another package id): the android
             // workflow writes it from the ANDROID_GOOGLE_SERVICES_JSON secret when present.
             ...(fs.existsSync(path.join(__dirname, 'google-services.json')) ? { googleServicesFile: "./google-services.json" } : {}),
-            intentFilters: appEnvironmentConfig.enableAssociatedDomains ? [
-                {
-                    "action": "VIEW",
-                    "autoVerify": true,
-                    "data": linkHosts.map(host => ({
-                        "scheme": "https",
-                        "host": host,
-                        "pathPrefix": "/"
-                    })),
-                    "category": ["BROWSABLE", "DEFAULT"]
-                }
-            ] : []
         },
         web: {
             bundler: "metro",
@@ -380,14 +328,6 @@ const baseExpoConfig = {
             require("./plugins/withAndroidReactNativeArchitectures.js"),
             require("./modules/happier-hardware-keyboard-shortcuts/app.plugin.js"),
             ...(androidReleaseShrinkerPlugin ? [androidReleaseShrinkerPlugin] : []),
-            [
-                "@sentry/react-native/expo",
-                {
-                    url: "https://sentry.io/",
-                    project: "happier-ui",
-                    organization: "happier-devs"
-                }
-            ],
             [
                 "expo-router",
                 {
@@ -403,10 +343,7 @@ const baseExpoConfig = {
             "expo-updates",
             "expo-asset",
             "expo-localization",
-            "expo-mail-composer",
             "expo-secure-store",
-            "expo-web-browser",
-            "react-native-vision-camera",
             "@more-tech/react-native-libsodium",
             [
                 "react-native-enriched-markdown",
@@ -415,26 +352,11 @@ const baseExpoConfig = {
                 }
             ],
             [
-                "react-native-audio-api",
-                {
-                    // Enables UIBackgroundModes=audio when true (required for realtime voice calls in background).
-                    iosBackgroundMode: iosBackgroundAudioEnabled
-                }
-            ],
-            "@livekit/react-native-expo-plugin",
-            "@config-plugins/react-native-webrtc",
-            [
-                "expo-audio",
-                {
-                    microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone for voice conversations."
-                }
-            ],
-            [
                 "expo-camera",
                 {
                     cameraPermission: "Allow $(PRODUCT_NAME) to access your camera to scan QR codes and share photos with AI.",
-                    microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone for voice conversations.",
-                    recordAudioAndroid: true
+                    microphonePermission: false,
+                    recordAudioAndroid: false
                 }
             ],
             [
@@ -486,10 +408,6 @@ const baseExpoConfig = {
                 repositoryUrl: APP_BRAND.repositoryUrl,
                 variant: appVariantOverride || appVariant,
                 identityVariant: appIdentityVariant,
-                postHogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY || process.env.EXPO_PUBLIC_POSTHOG_API_KEY,
-                revenueCatAppleKey: process.env.EXPO_PUBLIC_REVENUE_CAT_APPLE,
-                revenueCatGoogleKey: process.env.EXPO_PUBLIC_REVENUE_CAT_GOOGLE,
-                revenueCatStripeKey: process.env.EXPO_PUBLIC_REVENUE_CAT_STRIPE,
                 ...(syncTuningJson ? { syncTuningJson } : {})
             }
         },

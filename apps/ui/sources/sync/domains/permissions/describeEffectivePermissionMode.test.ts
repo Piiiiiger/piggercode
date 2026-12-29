@@ -22,7 +22,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'codex',
             selectedMode: 'plan',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(res.effectiveMode).toBe('read-only');
@@ -34,7 +33,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'claude',
             selectedMode: 'plan',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(res.effectiveMode).toBe('read-only');
@@ -46,7 +44,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'claude',
             selectedMode: 'safe-yolo',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(res.reasons).toContainEqual({
@@ -60,22 +57,10 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'codex',
             selectedMode: 'read-only',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(res.effectiveMode).toBe('read-only');
         expect(reasonCodes(res)).toContain('read_only_enforced_by_tool_gating');
-    });
-
-    it('emits next-prompt timing reason when apply timing is deferred', () => {
-        const res = describeEffectivePermissionMode({
-            agentType: 'claude',
-            selectedMode: 'default',
-            metadata: buildMetadata(),
-            applyTiming: 'next_prompt',
-        });
-
-        expect(reasonCodes(res)).toContain('applies_on_next_message');
     });
 
     it('emits codex-like approval behavior reason for safe-yolo', () => {
@@ -83,7 +68,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'codex',
             selectedMode: 'safe-yolo',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(reasonCodes(res)).toContain('approval_setting_controls_auto_approval');
@@ -94,7 +78,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'claude',
             selectedMode: 'read-only',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(reasonCodes(res)).toContain('read_only_best_effort');
@@ -106,7 +89,6 @@ describe('describeEffectivePermissionMode', () => {
             agentType: 'codex',
             selectedMode: 'default',
             metadata: buildMetadata(),
-            applyTiming: 'immediate',
         });
 
         expect(reasonCodes(res)).toContain('mcp_sandbox_restrictions_apply_on_spawn');
@@ -125,7 +107,6 @@ describe('describeEffectivePermissionMode', () => {
                     availableModes: [],
                 },
             }),
-            applyTiming: 'immediate',
         });
 
         expect(reasonCodes(res)).not.toContain('mcp_sandbox_restrictions_apply_on_spawn');
@@ -144,7 +125,6 @@ describe('describeEffectivePermissionMode', () => {
                     availableModes: [],
                 },
             }),
-            applyTiming: 'immediate',
         });
 
         expect(reasonCodes(res)).not.toContain('mcp_sandbox_restrictions_apply_on_spawn');

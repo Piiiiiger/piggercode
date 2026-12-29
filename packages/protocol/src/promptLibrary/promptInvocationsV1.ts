@@ -41,7 +41,3 @@ export const PromptInvocationsV1Schema = z
   .catch({ v: 1, entries: [] });
 
 export type PromptInvocationsV1 = z.infer<typeof PromptInvocationsV1Schema>;
-
-export function normalizePromptInvocationTokenV1(token: string): string {
-  return String(token ?? '').trim().toLowerCase();
-}

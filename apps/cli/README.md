@@ -1,8 +1,10 @@
 # PiggerCode CLI
 
-PiggerCode 的命令行和守护进程。它在你的服务器上启动并托管 Claude Code 和 Codex 会话，再通过你自己的中继把会话交给网页端。
+PiggerCode 的命令行和守护进程。它在你的电脑或服务器上启动并托管 Claude Code、Codex 和 Antigravity 会话，再通过你自己的中继把会话交给网页端。
 
-## 构建和安装
+安装发布版见[仓库首页](../../README.md)的「安装」，中继的各种放法和设置见 [docs/deployment.md](../../docs/deployment.md)。
+
+## 从源码构建
 
 需要 Node 22 和 Yarn 1.22。在仓库根目录执行：
 

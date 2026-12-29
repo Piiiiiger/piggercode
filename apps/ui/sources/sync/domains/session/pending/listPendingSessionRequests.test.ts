@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { createSessionFixture } from '@/dev/testkit/fixtures/sessionFixtures';
 import type { Message } from '@/sync/domains/messages/messageTypes';
 import {
-    buildPendingSessionRequestsSourceSignature,
     collectTranscriptRequestStates,
     deriveLatestPendingRequestObservedAtFromSession,
     derivePendingRequestFlagsFromSession,
@@ -11,65 +10,6 @@ import {
     type TranscriptRequestState,
     type TranscriptRequestStatesCache,
 } from './listPendingSessionRequests';
-
-describe('buildPendingSessionRequestsSourceSignature', () => {
-    it('ignores session seq and timestamp churn that cannot change pending request derivation', () => {
-        const session = createSessionFixture({
-            active: true,
-            seq: 1,
-            updatedAt: 100,
-            activeAt: 100,
-            thinkingAt: 100,
-            agentState: {
-                requests: {},
-                completedRequests: null,
-            },
-            pendingPermissionRequestCount: 0,
-            pendingUserActionRequestCount: 0,
-        });
-        const signature = buildPendingSessionRequestsSourceSignature(session);
-
-        expect(buildPendingSessionRequestsSourceSignature({
-            ...session,
-            seq: 2,
-            updatedAt: 200,
-            activeAt: 200,
-            thinkingAt: 200,
-        })).toBe(signature);
-    });
-
-    it('changes when pending projection or agent request inputs change', () => {
-        const session = createSessionFixture({
-            active: true,
-            agentState: {
-                requests: {},
-                completedRequests: null,
-            },
-            pendingPermissionRequestCount: 0,
-            pendingUserActionRequestCount: 0,
-        });
-        const signature = buildPendingSessionRequestsSourceSignature(session);
-
-        expect(buildPendingSessionRequestsSourceSignature({
-            ...session,
-            pendingUserActionRequestCount: 1,
-        })).not.toBe(signature);
-        expect(buildPendingSessionRequestsSourceSignature({
-            ...session,
-            agentState: {
-                requests: {
-                    question: {
-                        tool: 'AskUserQuestion',
-                        kind: 'user_action',
-                        arguments: { question: 'Continue?' },
-                        createdAt: 10,
-                    },
-                },
-                completedRequests: null,
-            },
-        })).not.toBe(signature);
-    });
-});
 
 describe('derivePendingRequestFlagsFromSession', () => {
     it('uses projected pending request counts without scanning large transcript message lists', () => {

@@ -16,7 +16,6 @@ import { AGENTS_CORE } from '@piggercode/agents';
 
 import { requireEncryptionCredentials, type Credentials } from '@/persistence';
 
-import { getConnectedAccountDescriptor } from '../descriptors/connectedAccountDescriptors';
 import type { ProviderAccountUsageStore } from './store';
 
 type ProviderAccountUsageHydrationApi = Readonly<{

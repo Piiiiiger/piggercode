@@ -84,7 +84,6 @@ describe('protocol package root exports', () => {
     it('exports bug report routing defaults', () => {
         expect(protocol.BUG_REPORT_DEFAULT_ISSUE_OWNER).toBe('Piiiiiger');
         expect(protocol.BUG_REPORT_DEFAULT_ISSUE_REPO).toBe('piggercode');
-        expect(protocol.BUG_REPORT_DEFAULT_ISSUE_LABELS).toEqual(['bug']);
         expect(typeof protocol.normalizeBugReportProviderUrl).toBe('function');
         expect(typeof protocol.normalizeBugReportIssueSlug).toBe('function');
         expect(typeof protocol.resolveBugReportServerDiagnosticsLines).toBe('function');
@@ -226,38 +225,7 @@ describe('protocol package root exports', () => {
         expect(typeof (protocol as any).mergeSessionWorkStateMetadataV1).toBe('function');
         expect(typeof (protocol as any).readDisplayableSessionWorkStateV1).toBe('function');
         expect(typeof (protocol as any).normalizeCodexAppServerGoalToSessionWorkStateItem).toBe('function');
-        expect(typeof (protocol as any).normalizeClaudeTaskEventToWorkStateItem).toBe('function');
         expect(typeof (protocol as any).SessionWorkStateGetResponseV1Schema?.safeParse).toBe('function');
-    });
-
-    it('exports the agent-activity vocabulary and its boundary adapters', () => {
-        expect(protocol.AGENT_ACTIVITY_STATUSES_V1).toContain('timedOut');
-        expect(protocol.AGENT_ACTIVITY_TONES_V1).toContain('attention');
-        expect(protocol.AGENT_ACTIVITY_KINDS_V1).toEqual(['workflow_run', 'workflow_agent']);
-        expect(protocol.resolveAgentActivityTone('waiting')).toBe('attention');
-        expect(protocol.fromExecutionRunStatus('timeout')).toBe('timedOut');
-        expect(protocol.fromWorkflowRunStatus('stopped')).toBe('cancelled');
-        expect(protocol.fromWorkflowAgentStatus('pending')).toBe('queued');
-        expect(protocol.fromSubagentStatus('terminated')).toBe('cancelled');
-    });
-
-    it('exports the agent-activity headline, its metadata key and the shared headline ordering owner', () => {
-        expect(protocol.SESSION_AGENT_ACTIVITY_HEADLINE_METADATA_KEY).toBe('sessionAgentActivityHeadlineV1');
-        expect(typeof protocol.SessionAgentActivityEntryV1Schema?.safeParse).toBe('function');
-        expect(typeof protocol.SessionAgentActivityHeadlineV1Schema?.safeParse).toBe('function');
-        expect(typeof protocol.buildSessionAgentActivityHeadline).toBe('function');
-        expect(typeof protocol.readSessionAgentActivityHeadlineFromMetadata).toBe('function');
-        // The shared ordering/bounding owner both headline builders call (PLAN 3.1).
-        expect(typeof protocol.partitionActivityHeadlineEntries).toBe('function');
-
-        const headline = protocol.buildSessionAgentActivityHeadline({
-            backendId: 'claude',
-            updatedAt: 2,
-            entries: [{ entryId: 'workflow_run:wf_1', kind: 'workflow_run', title: 'run', status: 'running', updatedAt: 1 }],
-        });
-        expect(protocol.readSessionAgentActivityHeadlineFromMetadata({
-            [protocol.SESSION_AGENT_ACTIVITY_HEADLINE_METADATA_KEY]: headline,
-        })?.primaryEntryId).toBe('workflow_run:wf_1');
     });
 
     it('exports connected-service settings schemas without the undeployed Codex-specific setting', () => {

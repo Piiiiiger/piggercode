@@ -23,8 +23,7 @@ import {
     getPermissionModeOptionsForSession,
 } from '@/sync/domains/permissions/permissionModeOptions';
 import { describeEffectivePermissionMode } from '@/sync/domains/permissions/describeEffectivePermissionMode';
-import { hapticsLight, hapticsError } from '@/components/ui/theme/haptics';
-import { type ShakeInstance } from '@/components/ui/feedback/Shaker';
+import { hapticsLight } from '@/components/ui/theme/haptics';
 import { StatusDot } from '@/components/ui/status/StatusDot';
 import { useActiveSuggestions, type ActiveSuggestionsHandler } from '@/components/autocomplete/useActiveSuggestions';
 import { TextInputState, MultiTextInputHandle } from '@/components/ui/forms/MultiTextInput';
@@ -40,16 +39,12 @@ import { t } from '@/text';
 import { describeFailure } from '@/utils/errors/describeFailure';
 
 import { Metadata } from '@/sync/domains/state/storageTypes';
-import { DEFAULT_AGENT_ID, getAgentBehavior, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
+import { DEFAULT_AGENT_ID, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
-// From the registry rather than the catalog facade: this narrows an id the picker
-// supplied, which is the same check the send control's presentation resolver makes.
-import { isAgentId } from '@/agents/registry/registryCore';
 import { getAgentPickerIconScale } from '@/agents/registry/registryUi';
 import { resolveProfileById } from '@/sync/domains/profiles/profileUtils';
 import { getProfileDisplayName } from '@/components/profiles/profileDisplay';
-import { useScrollEdgeFades } from '@/components/ui/scroll/useScrollEdgeFades';
 import { AgentInputScrollableChipRow } from './layout/AgentInputScrollableChipRow';
 import { PathAndResumeRow } from './layout/PathAndResumeRow';
 import {
@@ -57,36 +52,24 @@ import {
     resolveAgentInputActionBarLayout,
     shouldShowSecondaryControlRow,
 } from './layout/actionBarLogic';
-import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import {
-    clampNumber,
     computeAgentInputDefaultMaxHeight,
     computeAgentInputKeyboardOpenVariableSectionMaxHeight,
     computeMeasuredPanelInputMaxHeight,
     resolveAgentInputHostPanelMaxHeight,
     type AgentInputPanelMaxHeightMode,
 } from './inputMaxHeight';
-import {
-    formatContextTokenCount,
-    formatContextUsagePercent,
-    getContextUsageState,
-    type ContextUsageState,
-} from './contextWarning';
-import { resolveContextWindowTokens } from './resolveContextWarningWindowTokens';
 import { shouldRenderPermissionChip } from './permissionChipVisibility';
-import { AgentInputContentPopover, type AgentInputContentPopoverConfig } from './components/AgentInputContentPopover';
+import type { AgentInputContentPopoverConfig } from './components/AgentInputContentPopover';
 import { AgentInputEngineDetail } from './components/AgentInputEngineDetail';
 import { AgentInputModelDiscoveryDetail, type AgentInputModelDetailState, type SessionModelDiscoveryContext } from './components/AgentInputModelDiscoveryDetail';
-import { AgentInputContextUsageBadge } from './components/AgentInputContextUsageBadge';
 import { AgentInputWorkingStatus } from './components/AgentInputWorkingStatus';
-import { AgentInputProviderUsageBadge } from './components/AgentInputProviderUsageBadge';
 import { mergeOptionPickerProbes } from '@/components/sessions/pickers/mergeOptionPickerProbes';
 import { AgentInputAttachmentsRow } from './components/AgentInputAttachmentsRow';
 import { AgentInputOverlayLayer } from './components/AgentInputOverlayLayer';
 import { useCommandMenuKeyboard, type CommandMenuAnchor } from '@/components/ui/commandMenu';
 import { AgentInputCommandMenu } from './commandMenu/AgentInputCommandMenu';
 import { useAgentInputCommandMenu } from './commandMenu/useAgentInputCommandMenu';
-import { recordLargeTextInputDiagnostic } from '@/utils/system/userInteractionDiagnostics';
 import { resolveAgentInputCommandMenuAnchor } from './commandMenu/resolveAgentInputCommandMenuAnchor';
 import { useTextInputCaretRect } from '@/hooks/ui/textInputCaretRect';
 import { createBackdropNativeStyle, createBackdropWebStyle } from '@/components/ui/overlays/createBackdropLayerStyle';
@@ -112,29 +95,21 @@ import {
     type SessionConfigOption,
     type SessionConfigOptionValueId,
 } from '@/sync/domains/sessionControl/configOptionsControl';
-import type { PendingPermissionRequest } from '@/utils/sessions/sessionUtils';
-import type { OpenApprovalArtifactForSession } from '@/sync/domains/artifacts/approvalArtifacts';
 import { Text } from '@/components/ui/text/Text';
-import {
-    resolvePermissionPromptSurface,
-    shouldShowGenericPermissionPromptForRequest,
-} from '@/utils/sessions/permissions/permissionPromptPolicy';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { WebDropTargetView } from '@/components/sessions/files/repositoryTree/WebDropTargetView';
 import { useWebFileDropZone } from '@/hooks/ui/useWebFileDropZone';
 import { useLocalSetting } from '@/sync/store/hooks';
 import { extractWebAttachmentFilesFromDataTransfer } from '@/utils/files/webAttachmentDataTransfer';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
-import type { ConnectedServiceQuotaGaugeViewModel } from '@/sync/domains/connectedServices/connectedServiceQuotaGauge';
 import type {
     AgentInputAttachment,
     AgentInputComposerAttachmentBadge,
     AgentInputExtraActionChip,
     AgentInputStatusBadge as AgentInputStatusBadgeDescriptor,
 } from './agentInputContracts';
-import type { AgentInputSendIntentOptions, AgentInputSendOptions } from './agentInputSendOptions';
+import type { AgentInputSendOptions } from './agentInputSendOptions';
 import { APPLIED_RUNTIME_MARKER_ICON, resolveAppliedRuntimeStatus } from './appliedRuntimeMarker';
-import { resolveArmedComposerContinuation } from './components/agentContinuationSubmitPresentation';
 import { AgentInputStatusBadge } from './status/AgentInputStatusBadge';
 import type { AgentInputChipPickerOption } from './components/AgentInputChipPickerTypes';
 import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayoutWidth';
@@ -149,13 +124,7 @@ import {
 } from './structuredInputMentions';
 import { buildGlassCastShadowStyle } from '@/shadowElevation';
 import { resolveThemeSurfaceBorderStyle } from '@/components/ui/surfaces/resolveThemeHairlineBorderStyle';
-import {
-    COMPOSER_ABORT_CONFIRMATION_WINDOW_MS,
-    resolveComposerEnterAction,
-    resolveComposerEscapeAction,
-    resolveComposerSendShortcutAction,
-    shouldRunComposerModeCycleShortcut,
-} from '@/keyboard/composer';
+import { isComposerSendShortcut, resolveComposerEnterAction } from '@/keyboard/composer';
 import { useKeyboardShortcutHandlers } from '@/keyboard/KeyboardShortcutProvider';
 import type { KeyboardShortcutHandlers } from '@/keyboard/runtime';
 import { Icon, type IconName } from '@/components/ui/icons/Icon';
@@ -241,9 +210,6 @@ interface AgentInputProps {
     sessionId?: string;
     onSend: (options?: AgentInputSendOptions) => void;
     submitAccessibilityLabel?: string;
-    sendIcon?: React.ReactNode;
-    onMicPress?: () => void;
-    isMicActive?: boolean;
     permissionMode?: PermissionMode;
     onPermissionModeChange?: (mode: PermissionMode) => void;
     onPermissionClick?: () => void;
@@ -285,8 +251,6 @@ interface AgentInputProps {
     metadata?: Metadata | null;
     /** Whether the existing session runtime is active. Omit for pre-session composers. */
     sessionActive?: boolean;
-    onAbort?: () => void | Promise<void>;
-    showAbortButton?: boolean;
     connectionStatus?: {
         text: string;
         color: string;
@@ -305,37 +269,11 @@ interface AgentInputProps {
     autocompleteKinds: readonly ComposerSuggestionKindId[];
     /** Receives an abort signal for the query it is resolving; a superseded query is never applied (D-15). */
     autocompleteSuggestions: ActiveSuggestionsHandler;
-    usageData?: {
-        inputTokens: number;
-        outputTokens: number;
-        cacheCreation: number;
-        cacheRead: number;
-        contextSize: number;
-        contextSizeIsReported?: boolean;
-        contextWindowTokens?: number;
-    };
-    providerUsageGauge?: ConnectedServiceQuotaGaugeViewModel | null;
-    onProviderUsageRecoveryCreditPress?: () => void;
-    providerUsageRecoveryCreditPending?: boolean;
-    alwaysShowContextSize?: boolean;
     onFileViewerPress?: () => void;
     agentType?: AgentId;
     agentLabel?: string | null;
     onAgentClick?: () => void;
-    agentPickerTitle?: string;
     agentPickerOptions?: ReadonlyArray<AgentInputChipPickerOption>;
-    /**
-     * Extends the composer's own current-Agent rows with more of the Agent catalog,
-     * for surfaces that offer other Agents alongside the running one. It receives
-     * the rows this composer built and returns the complete list. `agentPickerOptions`
-     * still replaces the list outright when a caller owns the whole projection.
-     */
-    composeAgentPickerOptions?: (
-        currentAgentOptions: ReadonlyArray<AgentInputChipPickerOption>,
-    ) => ReadonlyArray<AgentInputChipPickerOption>;
-    /** One descriptor-level signal shared by direct and overflow picker entry points. */
-    onAgentPickerIntent?: () => void;
-    onAgentPickerVisibilityChange?: (visible: boolean) => void;
     agentPickerSelectedOptionId?: string | null;
     onAgentPickerSelect?: (id: string) => void;
     agentPickerApplyLabel?: string;
@@ -349,26 +287,7 @@ interface AgentInputProps {
     resumeSessionId?: string | null;
     onResumeClick?: () => void;
     resumePopover?: AgentInputContentPopoverConfig;
-    resumeIsChecking?: boolean;
     isSendDisabled?: boolean;
-    /**
-     * The Agent the in-session picker has armed for the next message, or null.
-     *
-     * The composer does not act on it — the session's send owner does — but the
-     * send control names it, because pressing send with a target armed continues
-     * this Session with that Agent rather than the one running now.
-     */
-    armedContinuationTarget?: Readonly<{
-        agentId: string;
-        label: string;
-        /**
-         * The label of the model chosen for the target Agent, or null while it is
-         * still on that Agent's own defaults. It is the picker's OWN label — the
-         * exact words the reader just selected — rather than a second lookup that
-         * could name the same model differently.
-         */
-        modelLabel?: string | null;
-    }> | null;
     isSending?: boolean;
     disabled?: boolean;
     minHeight?: number;
@@ -408,133 +327,6 @@ interface AgentInputProps {
     onAttachmentsAdded?: (files: readonly File[]) => void;
     /** Sending needs no text: the new-session screen opens a terminal even with no first prompt. */
     canSendWithoutText?: boolean;
-    permissionRequests?: ReadonlyArray<PendingPermissionRequest>;
-    approvalRequests?: ReadonlyArray<OpenApprovalArtifactForSession>;
-    canApprovePermissions?: boolean;
-    permissionDisabledReason?: 'public' | 'readOnly' | 'notGranted' | 'inactive';
-}
-
-type AgentInputHiddenUsageOverflowProps = Readonly<{
-    contextUsageState?: ContextUsageState | null;
-    providerUsageGauge?: ConnectedServiceQuotaGaugeViewModel | null;
-    onProviderUsageRecoveryCreditPress?: () => void;
-    providerUsageRecoveryCreditPending?: boolean;
-    marginLeft?: number;
-}>;
-
-function AgentInputHiddenUsageOverflow(props: AgentInputHiddenUsageOverflowProps) {
-    const styles = stylesheet;
-    const { theme } = useUnistyles();
-    const anchorRef = React.useRef<any>(null);
-    const [open, setOpen] = React.useState(false);
-    const contextUsageState = props.contextUsageState ?? null;
-    const usedPercentageLabel = contextUsageState
-        ? formatContextUsagePercent(contextUsageState.usedPercentage)
-        : null;
-    const usedTokensLabel = contextUsageState
-        ? formatContextTokenCount(contextUsageState.usedTokens)
-        : null;
-    const contextWindowTokensLabel = contextUsageState
-        ? formatContextTokenCount(contextUsageState.contextWindowTokens)
-        : null;
-    const contextDetail = contextUsageState && usedPercentageLabel && usedTokensLabel && contextWindowTokensLabel
-        ? t('agentInput.context.usedDetail', {
-            percent: usedPercentageLabel,
-            used: usedTokensLabel,
-            total: contextWindowTokensLabel,
-        })
-        : null;
-    const providerUsageGauge = props.providerUsageGauge ?? null;
-    const providerRecoveryCreditSummary = providerUsageGauge?.recoveryCreditSummary ?? null;
-
-    if (!contextDetail && !providerUsageGauge) return null;
-
-    return (
-        <>
-            <Pressable
-                ref={anchorRef}
-                testID="agent-input-hidden-usage-overflow"
-                accessibilityRole="button"
-                accessibilityLabel={t('agentInput.usageOverflow.accessibilityLabel')}
-                onPress={() => setOpen((value) => !value)}
-                style={({ pressed }) => [
-                    styles.hiddenUsageOverflow,
-                    { marginLeft: props.marginLeft ?? 0 },
-                    pressed ? styles.hiddenUsageOverflowPressed : null,
-                ]}
-            >
-                <Icon name="dots-three" size={14} color={theme.colors.text.secondary} />
-            </Pressable>
-            <AgentInputContentPopover
-                open={open}
-                anchorRef={anchorRef}
-                onRequestClose={() => setOpen(false)}
-                maxWidthCap={340}
-                scrollEnabled={false}
-                testID="agent-input-hidden-usage-overflow-popover"
-                content={(
-                    <View style={styles.hiddenUsageOverflowContent}>
-                        {contextDetail ? (
-                            <View style={styles.hiddenUsageOverflowSection}>
-                                <Text style={styles.hiddenUsageOverflowTitle}>
-                                    {t('agentInput.context.windowTitle')}
-                                </Text>
-                                <Text style={styles.hiddenUsageOverflowDetail}>
-                                    {contextDetail}
-                                </Text>
-                            </View>
-                        ) : null}
-                        {providerUsageGauge ? (
-                            <View style={styles.hiddenUsageOverflowSection}>
-                                <Text style={styles.hiddenUsageOverflowTitle}>
-                                    {t('agentInput.providerUsage.title')}
-                                </Text>
-                                <Text style={styles.hiddenUsageOverflowDetail}>
-                                    {providerUsageGauge.detailRightLabel}
-                                </Text>
-                                {providerUsageGauge.usedLimitLabel ? (
-                                    <Text style={styles.hiddenUsageOverflowSubdetail}>
-                                        {providerUsageGauge.usedLimitLabel}
-                                    </Text>
-                                ) : null}
-                                {providerRecoveryCreditSummary ? (
-                                    <>
-                                        <Text style={styles.hiddenUsageOverflowSubdetail}>
-                                            {t('connectedServices.quota.recoveryCreditTitle', { count: providerRecoveryCreditSummary.availableCount })}
-                                        </Text>
-                                        <Text style={styles.hiddenUsageOverflowSubdetail}>
-                                            {typeof providerRecoveryCreditSummary.nextExpiresAtMs === 'number'
-                                                ? t('connectedServices.quota.recoveryCreditExpires', { time: new Date(providerRecoveryCreditSummary.nextExpiresAtMs).toLocaleString() })
-                                                : t('connectedServices.quota.recoveryCreditSubtitle')}
-                                        </Text>
-                                        {props.onProviderUsageRecoveryCreditPress ? (
-                                            <Pressable
-                                                testID="agent-input-hidden-provider-usage-recovery-credit-action"
-                                                accessibilityRole="button"
-                                                disabled={props.providerUsageRecoveryCreditPending === true}
-                                                onPress={props.onProviderUsageRecoveryCreditPress}
-                                                style={({ pressed }) => [
-                                                    styles.hiddenUsageOverflowAction,
-                                                    pressed ? styles.hiddenUsageOverflowActionPressed : null,
-                                                    props.providerUsageRecoveryCreditPending === true ? styles.hiddenUsageOverflowActionDisabled : null,
-                                                ]}
-                                            >
-                                                <Text style={styles.hiddenUsageOverflowActionText}>
-                                                    {props.providerUsageRecoveryCreditPending === true
-                                                        ? t('connectedServices.quota.recoveryCreditApplying')
-                                                        : t('session.usageLimitRecovery.consumeResetCreditAction')}
-                                                </Text>
-                                            </Pressable>
-                                        ) : null}
-                                    </>
-                                ) : null}
-                            </View>
-                        ) : null}
-                    </View>
-                )}
-            />
-        </>
-    );
 }
 
 const stylesheet = StyleSheet.create((theme, runtime) => ({
@@ -617,11 +409,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
     nativeKeyboardFooterSection: {
         flexShrink: 0,
     },
-
-    // Overlay styles
-    settingsOverlay: {
-        // positioning is handled by `Popover`
-    },
     overlaySection: {
         paddingVertical: 16,
     },
@@ -632,70 +419,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
         paddingHorizontal: 16,
         paddingBottom: 4,
         ...Typography.default('semiBold'),
-    },
-    overlayInlineRefreshButton: {
-        minWidth: 30,
-        height: 30,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: theme.colors.border.default,
-        backgroundColor: 'transparent',
-    },
-    overlayInlineRefreshButtonPressed: {
-        backgroundColor: theme.colors.surface.pressed,
-    },
-    overlayInlineRefreshButtonDisabled: {
-        opacity: 0.6,
-    },
-    overlayEffectivePolicy: {
-        paddingHorizontal: 16,
-        paddingTop: 2,
-        paddingBottom: 8,
-    },
-
-    // Selection styles
-    selectionItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        backgroundColor: 'transparent',
-    },
-    selectionItemPressed: {
-        backgroundColor: theme.colors.surface.pressed,
-    },
-    radioButton: {
-        width: 16,
-        height: 16,
-        borderRadius: 8,
-        borderWidth: 2,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    radioButtonActive: {
-        borderColor: theme.colors.radio.active,
-    },
-    radioButtonInactive: {
-        borderColor: theme.colors.radio.inactive,
-    },
-    radioButtonDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: theme.colors.radio.dot,
-    },
-    selectionLabel: {
-        fontSize: 14,
-        ...Typography.default(),
-    },
-    selectionLabelActive: {
-        color: theme.colors.radio.active,
-    },
-    selectionLabelInactive: {
-        color: theme.colors.text.primary,
     },
 
     // Status styles
@@ -744,60 +467,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
     },
     inputExpansionTogglePressed: {
         backgroundColor: theme.colors.surface.pressed,
-    },
-    hiddenUsageOverflow: {
-        width: 20,
-        height: 20,
-        borderRadius: 999,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    hiddenUsageOverflowPressed: {
-        backgroundColor: theme.colors.surface.pressed,
-    },
-    hiddenUsageOverflowContent: {
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 10,
-    },
-    hiddenUsageOverflowSection: {
-        gap: 6,
-    },
-    hiddenUsageOverflowTitle: {
-        fontSize: 11,
-        letterSpacing: 1,
-        textTransform: 'uppercase',
-        color: theme.colors.text.secondary,
-        ...Typography.header(),
-    },
-    hiddenUsageOverflowDetail: {
-        fontSize: 13,
-        color: theme.colors.text.primary,
-        ...Typography.default(),
-    },
-    hiddenUsageOverflowSubdetail: {
-        fontSize: 12,
-        color: theme.colors.text.secondary,
-        ...Typography.default(),
-    },
-    hiddenUsageOverflowAction: {
-        alignSelf: 'flex-start',
-        minHeight: 28,
-        justifyContent: 'center',
-        borderRadius: 6,
-        paddingHorizontal: 10,
-        backgroundColor: theme.colors.surface.pressedOverlay,
-    },
-    hiddenUsageOverflowActionPressed: {
-        opacity: 0.82,
-    },
-    hiddenUsageOverflowActionDisabled: {
-        opacity: 0.58,
-    },
-    hiddenUsageOverflowActionText: {
-        fontSize: 12,
-        color: theme.colors.text.primary,
-        ...Typography.default('semiBold'),
     },
     permissionModeContainer: {
         flexDirection: 'column',
@@ -893,9 +562,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
     actionButtonsLeftNarrow: {
         columnGap: 4,
     },
-    actionButtonsLeftNoFlex: {
-        flex: 0,
-    },
     actionItemWrapper: {
         // Non-chip action items (e.g. SCM status) should align with chips on native.
         ...(Platform.OS === 'web' ? {} : { marginRight: 6, marginBottom: NATIVE_ACTION_CHIP_GAP_Y }),
@@ -966,30 +632,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
         color: theme.colors.text.secondary,
         ...Typography.default(),
     },
-    overlayEmptyText: {
-        fontSize: 13,
-        color: theme.colors.text.secondary,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        ...Typography.default(),
-    },
-    actionButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: Platform.select({ default: 16, android: 20 }),
-        paddingHorizontal: 8,
-        paddingVertical: 6,
-        justifyContent: 'center',
-        height: 32,
-        // Keep vertical alignment consistent with `actionChip` on native.
-        ...(Platform.OS === 'web' ? {} : { marginRight: 6, marginBottom: NATIVE_ACTION_CHIP_GAP_Y }),
-    },
-    actionButtonPressed: {
-        opacity: 0.7,
-    },
-    actionButtonIcon: {
-        color: theme.colors.composer.chipTint,
-    },
     fileDropOverlay: {
         position: 'absolute',
         top: 0,
@@ -1032,22 +674,12 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const styles = stylesheet;
     const { theme } = useUnistyles();
     const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-    const voiceEnabled = useFeatureEnabled('voice');
     const uiBackdropBlurEnabled = useLocalSetting('uiBackdropBlurEnabled') !== false;
     const keyboardShortcutsV2Enabled = useSetting('keyboardShortcutsV2Enabled') === true;
     const keyboardSingleKeyShortcutsEnabled = useSetting('keyboardSingleKeyShortcutsEnabled') === true;
     const keyboardShortcutOverridesV1 = useSetting('keyboardShortcutOverridesV1') ?? {};
     const keyboardShortcutDisabledCommandIdsV1 = useSetting('keyboardShortcutDisabledCommandIdsV1') ?? [];
     const renderIoniconNode = React.useCallback(
-        (
-            name: IconName,
-            size: number,
-            color: string,
-            style?: StyleProp<ViewStyle>,
-        ) => normalizeNodeForView(<Icon name={name} size={size} color={color} style={style} />),
-        [],
-    );
-    const renderOcticonNode = React.useCallback(
         (
             name: IconName,
             size: number,
@@ -1078,7 +710,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const [inputContentHeightPx, setInputContentHeightPx] = React.useState<number | null>(null);
     const [inputExpansionToggleVisible, setInputExpansionToggleVisible] = React.useState(false);
     const [actionFooterHeightPx, setActionFooterHeightPx] = React.useState<number>(0);
-    const [composerAttentionHeightPx, setComposerAttentionHeightPx] = React.useState<number>(0);
     const [variableContentBeforeInputHeightPx, setVariableContentBeforeInputHeightPx] = React.useState<number>(0);
     const effectivePanelMaxHeight = React.useMemo(() => {
         if (typeof hostPanelMaxHeight !== 'number') return undefined;
@@ -1091,13 +722,12 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         if (typeof effectivePanelMaxHeight !== 'number') return undefined;
         return computeAgentInputKeyboardOpenVariableSectionMaxHeight({
             panelMaxHeight: effectivePanelMaxHeight,
-            footerHeight: actionFooterHeightPx + composerAttentionHeightPx,
+            footerHeight: actionFooterHeightPx,
         });
-    }, [actionFooterHeightPx, composerAttentionHeightPx, effectivePanelMaxHeight]);
+    }, [actionFooterHeightPx, effectivePanelMaxHeight]);
     const fallbackInputMaxHeight = props.inputMaxHeight ?? defaultInputMaxHeight;
     const minimumMeasuredPanelFixedChromeHeight = Platform.OS === 'web'
         ? actionFooterHeightPx
-            + composerAttentionHeightPx
             + variableContentBeforeInputHeightPx
             + AGENT_INPUT_PANEL_VERTICAL_CHROME_HEIGHT
             + AGENT_INPUT_VARIABLE_SECTION_CONTENT_PADDING_BOTTOM
@@ -1147,51 +777,16 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const liveTextStatusRef = React.useRef(liveTextStatus);
     const hasText = liveTextStatus.hasText;
     const hasSendableContent = hasText || props.canSendWithoutText === true;
-    const micPressHandler = voiceEnabled ? props.onMicPress : undefined;
-    const micActive = voiceEnabled && props.isMicActive === true;
     const [fileDragActive, setFileDragActive] = React.useState(false);
 
-    const pendingPermissionRequests = props.permissionRequests ?? [];
-    const pendingApprovalRequests = props.approvalRequests ?? [];
-    const canApprovePermissions = props.canApprovePermissions ?? true;
-    const permissionPromptSurface = useSetting('permissionPromptSurface');
-    const resolvedPermissionPromptSurface = resolvePermissionPromptSurface(permissionPromptSurface);
-    const showComposerPermissionCards = resolvedPermissionPromptSurface === 'composer';
-    const composerPermissionRequests = React.useMemo(
-        () => pendingPermissionRequests.filter((req) => shouldShowGenericPermissionPromptForRequest({ toolName: req.tool, requestKind: req.kind })),
-        [pendingPermissionRequests],
-    );
-    const hasComposerAttentionRequests = Boolean(
-        props.sessionId
-        && showComposerPermissionCards
-        && (
-            composerPermissionRequests.length > 0
-            || pendingApprovalRequests.length > 0
-        ),
-    );
-
-    React.useEffect(() => {
-        if (!hasComposerAttentionRequests) {
-            updateLayoutHeight(setComposerAttentionHeightPx, 0);
-        }
-    }, [hasComposerAttentionRequests]);
     const sessionAgentId = resolveAgentIdFromSessionMetadata(props.metadata);
     const agentId: AgentId = sessionAgentId ?? props.agentType ?? DEFAULT_AGENT_ID;
-    const armedComposerTarget = resolveArmedComposerContinuation({
-        armedContinuationTarget: props.armedContinuationTarget,
-    });
-    // Outbound controls describe the armed Agent; runtime status stays with the running Agent.
-    const armedAgentId = armedComposerTarget && isAgentId(armedComposerTarget.agentId)
-        ? armedComposerTarget.agentId
-        : null;
-    const engineChipAgentId = armedAgentId ?? props.agentType ?? agentId;
+    const engineChipAgentId = props.agentType ?? agentId;
     // Existing Sessions may need a policy default while their identity is unavailable.
-    // That default is not evidence for a brand; new-session selection and armed targets are.
-    const engineChipMarkAgentId = armedComposerTarget
-        ? armedAgentId
-        : props.sessionId && !sessionAgentId ? null : engineChipAgentId;
+    // That default is not evidence for a brand; a new-session selection is.
+    const engineChipMarkAgentId = props.sessionId && !sessionAgentId ? null : engineChipAgentId;
     const displayedAgentLabel = engineChipMarkAgentId ? props.agentLabel : t('status.unknown');
-    const permissionMetadata = armedComposerTarget ? null : props.metadata ?? null;
+    const permissionMetadata = props.metadata ?? null;
     const modelOptions = React.useMemo(() => {
         if (props.modelOptionsOverride) return props.modelOptionsOverride;
         return getModelOptionsForSession(agentId, props.metadata ?? null, { selectedModelId: props.modelMode });
@@ -1225,36 +820,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                 return 'user-circle';
             }, []);
 
-    const contextUsageBadge = React.useMemo(
-        () => getAgentBehavior(agentId).sessionUsage?.contextUsageBadge ?? 'derived',
-        [agentId],
-    );
-
-    const contextWindowTokens = React.useMemo(
-        () => (
-            contextUsageBadge !== 'hidden'
-                ? resolveContextWindowTokens({ agentId, metadata: props.metadata ?? null, usageData: props.usageData })
-                : null
-        ),
-        [agentId, props.metadata, props.usageData, contextUsageBadge],
-    );
-
-    // See `AgentUiBehavior.sessionUsage.contextUsageBadge`: a derived badge follows any usage record
-    // (or the always-show setting before one arrives); a reported-only badge needs the producer's
-    // explicit context size.
-    const contextSizeForBadge = contextUsageBadge === 'derived'
-        ? (props.usageData || props.alwaysShowContextSize === true ? props.usageData?.contextSize ?? 0 : null)
-        : contextUsageBadge === 'reportedOnly' && props.usageData?.contextSizeIsReported === true
-            ? props.usageData.contextSize
-            : null;
-    const contextUsageState = contextSizeForBadge !== null
-        ? getContextUsageState(
-            contextSizeForBadge,
-            props.alwaysShowContextSize ?? false,
-            contextWindowTokens,
-        )
-        : null;
-
     const agentInputEnterToSend = useSetting('agentInputEnterToSend');
     const agentInputEnterToSendNative = useSetting('agentInputEnterToSendNative');
     const enterToSendEnabled = Platform.OS === 'web'
@@ -1263,8 +828,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const agentInputHistoryScope = useSetting('agentInputHistoryScope');
     const agentInputActionBarLayout = useSetting('agentInputActionBarLayout');
     const agentInputChipDensity = useSetting('agentInputChipDensity');
-    const showUsageGaugeLabels = useSetting('sessionUsageGaugeLabels') === true;
-    const sessionPermissionModeApplyTiming = useSetting('sessionPermissionModeApplyTiming');
     const isGlassComposer = isGlassComposerSurface({ setting: useSetting('composerSurfaceStyle') });
 
     const historyScope = agentInputHistoryScope === 'global' ? 'global' : 'perSession';
@@ -1468,15 +1031,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         });
         consumedSelectionRestoreTokenRef.current = decision.consumedToken;
         if (!decision.apply || !selection) return;
-        const liveTextLength = inputRef.current?.getText?.().length ?? props.value.length;
-        recordLargeTextInputDiagnostic({
-            phase: 'selection-restore',
-            platform: Platform.OS,
-            surface: 'agentInput',
-            textLength: liveTextLength,
-            selection,
-            valueLength: props.value.length,
-        });
         inputRef.current?.setSelection(selection);
     }, [props.inputPersistence?.restoreToken]);
 
@@ -1486,22 +1040,13 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         }
     }, [props.value, updateStructuredInputMentions]);
 
-    const handleSend = React.useCallback((options?: AgentInputSendIntentOptions) => {
+    const handleSend = React.useCallback(() => {
         if (sendActionDisabled) {
             return;
         }
         const liveInputText = inputRef.current?.flushPendingTextChange?.()
             ?? inputRef.current?.getText?.()
             ?? inputStateRef.current.text;
-        recordLargeTextInputDiagnostic({
-            phase: 'send-flush',
-            platform: Platform.OS,
-            surface: 'agentInput',
-            textLength: liveInputText.length,
-            selection: inputStateRef.current.selection,
-            valueLength: props.value.length,
-            liveTextLength: liveInputText.length,
-        });
         if (inputStateRef.current.text !== liveInputText) {
             const nextState = {
                 text: liveInputText,
@@ -1524,11 +1069,9 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         const hasStructuredInputMeta = Object.keys(structuredInputMetaOverrides).length > 0;
         const shouldCarryLiveInputText = !props.sessionId || liveInputText !== props.value;
         props.onSend(
-            options?.forceImmediate === true || options?.deliveryIntent != null || hasStructuredInputMeta
+            hasStructuredInputMeta
                 ? {
-                    ...(options?.forceImmediate === true ? { forceImmediate: true } : {}),
-                    ...(options?.deliveryIntent != null ? { deliveryIntent: options.deliveryIntent } : {}),
-                    ...(hasStructuredInputMeta ? { structuredInputMetaOverrides } : {}),
+                    structuredInputMetaOverrides,
                     ...(shouldCarryLiveInputText ? { inputTextOverride: liveInputText } : {}),
                 }
                 : (shouldCarryLiveInputText ? { inputTextOverride: liveInputText } : undefined),
@@ -1566,10 +1109,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const showAutoHideChipLabels = effectiveChipDensity === 'labels';
 
 
-    // Abort button state
-    const [isAborting, setIsAborting] = React.useState(false);
-    const abortConfirmationExpiresAtRef = React.useRef(0);
-    const shakerRef = React.useRef<ShakeInstance>(null);
     const [isInputFocused, setIsInputFocused] = React.useState(false);
     const composerKeyboardLayoutForFocus = useComposerKeyboardLayoutContext();
 
@@ -1730,7 +1269,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     });
 
     // D21: The keyboard hook returns `handleKey` that returns `true` if consumed.
-    // Wired into handleKeyPress below, AFTER send/abort, BEFORE enter-to-send/history.
+    // Wired into handleKeyPress below, AFTER the send shortcut, BEFORE enter-to-send/history.
     const { handleKey: handleCommandMenuKey } = useCommandMenuKeyboard({
         open: commandMenuOpen,
         onMoveUp: commandMenuMoveUp,
@@ -1772,17 +1311,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         [caretRect, composerAnchorRef],
     );
 
-    const permissionRequestsFades = useScrollEdgeFades({
-        enabledEdges: { top: true, bottom: true },
-        overflowThreshold: 2,
-        edgeThreshold: 2,
-    });
-    const permissionRequestsMaxHeightPx = React.useMemo(() => {
-        const available = Math.max(1, props.maxPanelHeight ?? screenHeight);
-        const desired = Math.round(available * 0.34);
-        return clampNumber(desired, 160, Math.min(320, available));
-    }, [props.maxPanelHeight, screenHeight]);
-
             const permissionModeOptions = React.useMemo(() => {
                 return getPermissionModeOptionsForSession(engineChipAgentId, permissionMetadata);
             }, [engineChipAgentId, permissionMetadata]);
@@ -1796,9 +1324,8 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     agentType: engineChipAgentId,
                     selectedMode: props.permissionMode ?? 'default',
                 metadata: permissionMetadata,
-                applyTiming: sessionPermissionModeApplyTiming ?? 'immediate',
             });
-    }, [engineChipAgentId, permissionMetadata, props.permissionMode, sessionPermissionModeApplyTiming]);
+    }, [engineChipAgentId, permissionMetadata, props.permissionMode]);
 
     const effectiveModelPolicy = React.useMemo(() => {
         return describeEffectiveModelMode({
@@ -1893,7 +1420,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const acpConfigOptionsOverrideProbe = props.acpConfigOptionsOverrideProbe ?? null;
 
     const sessionModeChipControl = React.useMemo(() => {
-        if (armedComposerTarget || !props.onAcpSessionModeChange) return null;
+        if (!props.onAcpSessionModeChange) return null;
         if (sessionModePickerControl) {
             const clearOption = sessionModePickerControl.isExplicitOverride ? undefined
                 : getSessionModePickerOptions(sessionModePickerControl.options, agentId).find((option) =>
@@ -1921,7 +1448,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         return null;
     }, [
         agentId,
-        armedComposerTarget,
         preflightAcpSessionModeEffective.id,
         preflightAcpSessionModeEffective.name,
         preflightAcpSessionModeOptions,
@@ -1961,7 +1487,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     }, [sessionModeChipControl, sessionModePickerOptions]);
 
     const acpConfigOptionControls = React.useMemo(() => {
-        if (armedComposerTarget || !props.onSessionConfigOptionChange) return null;
+        if (!props.onSessionConfigOptionChange) return null;
         if (props.acpConfigOptionsOverride) {
             return computeSessionConfigOptionControlsForProvider({
                 providerId: agentId,
@@ -1974,7 +1500,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         return computeSessionConfigOptionControls({ agentId, metadata: props.metadata ?? null });
     }, [
         agentId,
-        armedComposerTarget,
         modelOptions.length,
         props.acpConfigOptionsOverride,
         props.acpConfigOptionOverridesOverride,
@@ -2130,31 +1655,22 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     ]);
 
     const hasInternalAgentPickerOptions = Boolean(
-        !armedComposerTarget
-        && props.agentType
+        props.agentType
         && (props.onModelModeChange || hasSettingsAcpConfigSection),
     );
 
-    const currentAgentPickerRow = React.useMemo<AgentInputChipPickerOption | null>(() => (
-        props.agentType
-            ? {
-                id: `engine:${props.agentType}`,
-                label: displayedAgentLabel ?? t(getAgentCore(props.agentType).displayNameKey),
-                icon: (
-                    <AgentIcon
-                        agentId={engineChipMarkAgentId}
-                        size={12}
-                        style={{ transform: [{ scale: engineChipMarkAgentId ? getAgentPickerIconScale(engineChipMarkAgentId) : 1 }] }}
-                    />
-                ),
-            }
-            : null
-    ), [displayedAgentLabel, engineChipMarkAgentId, props.agentType]);
-
     const internalAgentPickerOptions = React.useMemo<ReadonlyArray<AgentInputChipPickerOption>>(() => {
-        if (!hasInternalAgentPickerOptions || !props.agentType || !currentAgentPickerRow) return [];
+        if (!hasInternalAgentPickerOptions || !props.agentType) return [];
         return [{
-            ...currentAgentPickerRow,
+            id: `engine:${props.agentType}`,
+            label: displayedAgentLabel ?? t(getAgentCore(props.agentType).displayNameKey),
+            icon: (
+                <AgentIcon
+                    agentId={engineChipMarkAgentId}
+                    size={12}
+                    style={{ transform: [{ scale: engineChipMarkAgentId ? getAgentPickerIconScale(engineChipMarkAgentId) : 1 }] }}
+                />
+            ),
             deferRenderDetailContent: true,
             deferredDetailContentCacheKey: `session-engine:${props.agentType}`,
             renderDetailContent: () => (
@@ -2175,7 +1691,8 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         props.metadata,
         props.modelOptionsOverride,
         props.modelDiscoveryContext,
-        currentAgentPickerRow,
+        displayedAgentLabel,
+        engineChipMarkAgentId,
         hasInternalAgentPickerOptions,
         props.agentType,
         renderResolvedEngineDetail,
@@ -2185,28 +1702,8 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         if ((props.agentPickerOptions?.length ?? 0) > 0) {
             return props.agentPickerOptions ?? [];
         }
-        const composeAgentPickerOptions = props.composeAgentPickerOptions;
-        if (!composeAgentPickerOptions) {
-            return internalAgentPickerOptions;
-        }
-        // With nothing of its own to configure, the running Agent is still worth naming —
-        // but only once a caller has actually contributed another Agent to choose between.
-        // Otherwise a lone, inert row would open a picker that offers no decision.
-        const ownsCurrentAgentDetail = internalAgentPickerOptions.length > 0;
-        const currentAgentOptions = ownsCurrentAgentDetail
-            ? internalAgentPickerOptions
-            : (currentAgentPickerRow ? [currentAgentPickerRow] : []);
-        const composed = composeAgentPickerOptions(currentAgentOptions);
-        if (!ownsCurrentAgentDetail && composed.length <= currentAgentOptions.length) {
-            return [];
-        }
-        return composed;
-    }, [
-        currentAgentPickerRow,
-        internalAgentPickerOptions,
-        props.agentPickerOptions,
-        props.composeAgentPickerOptions,
-    ]);
+        return internalAgentPickerOptions;
+    }, [internalAgentPickerOptions, props.agentPickerOptions]);
 
     const effectiveAgentPickerSelectedOptionId = React.useMemo(() => {
         if (typeof props.agentPickerSelectedOptionId === 'string' && props.agentPickerSelectedOptionId.length > 0) {
@@ -2216,10 +1713,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     }, [agentPickerOptions, props.agentPickerSelectedOptionId]);
 
     const hasAgentPickerOptions = agentPickerOptions.length > 0;
-    // A deferred picker is still an available surface before its detail rows
-    // arrive. Keeping this descriptor separate from loaded options lets the first
-    // interaction open the owner that requested those rows.
-    const hasAgentPickerSurface = hasAgentPickerOptions || props.onAgentPickerIntent !== undefined;
     const composerKeyboardLayout = useComposerKeyboardLayoutContext();
 
     const {
@@ -2263,7 +1756,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         hasResumePopover: Boolean(props.resumePopover),
         hasProfilePopover: Boolean(props.profilePopover),
         hasEnvVarsPopover: Boolean(props.envVarsPopover),
-        hasAgentPickerOptions: hasAgentPickerSurface,
+        hasAgentPickerOptions,
         retainKeyboardLift: composerKeyboardLayout?.retainKeyboardLift,
     });
     const {
@@ -2298,11 +1791,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         closeSelectionOverlay,
     });
 
-    const onAgentPickerVisibilityChange = props.onAgentPickerVisibilityChange;
-    React.useEffect(() => {
-        onAgentPickerVisibilityChange?.(showAgentPicker);
-    }, [onAgentPickerVisibilityChange, showAgentPicker]);
-
     const effectivePermissionLabel = React.useMemo(() => {
         return effectivePermissionPolicy.nativeModeLabel
             ?? getPermissionModeLabelForAgentType(engineChipAgentId, effectivePermissionPolicy.effectiveMode);
@@ -2335,9 +1823,8 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     } = useAgentInputCoreControlHandlers({
         agentType: props.agentType,
         agentLabel: displayedAgentLabel,
-        hasAgentPickerOptions: hasAgentPickerSurface,
+        hasAgentPickerOptions,
         onAgentClick: props.onAgentClick,
-        onAgentPickerIntent: props.onAgentPickerIntent,
         onPermissionModeChange: props.onPermissionModeChange,
         onPermissionClick: props.onPermissionClick,
         sessionModeChipInteraction,
@@ -2357,15 +1844,9 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         toggleSelectionOverlay,
     });
     const engineChipLabel = React.useMemo(() => {
-        // Selection IS the selection. An armed target with a model chosen names
-        // that model; an armed target still on the Agent's own defaults names the
-        // Agent, because no model has been chosen to name.
-        if (armedComposerTarget) {
-            return armedComposerTarget.modelLabel ?? armedComposerTarget.label;
-        }
         if (!engineChipMarkAgentId) return t('status.unknown');
         return hasAgentPickerOptions ? selectedModelLabel : resolvedAgentLabel;
-    }, [armedComposerTarget, engineChipMarkAgentId, hasAgentPickerOptions, resolvedAgentLabel, selectedModelLabel]);
+    }, [engineChipMarkAgentId, hasAgentPickerOptions, resolvedAgentLabel, selectedModelLabel]);
     const hasRecipient = React.useMemo(() => {
         return (props.extraActionChips ?? []).some((chip) => chip.controlId === 'recipient');
     }, [props.extraActionChips]);
@@ -2388,8 +1869,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const hasPath = Boolean(props.onPathClick || props.pathPopover);
     const hasResume = Boolean(props.onResumeClick || props.resumePopover);
     const hasFiles = Boolean(props.sessionId && props.onFileViewerPress);
-    const canStopFromComposer = Boolean(props.onAbort && props.showAbortButton);
-    const hasStop = canStopFromComposer;
     const hasAnyActions = getHasAnyAgentInputActions({
         showPermissionChip,
         hasProfile,
@@ -2402,7 +1881,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         hasPath,
         hasResume,
         hasFiles,
-        hasStop,
     });
 
     const actionBarShouldScroll = effectiveActionBarLayout === 'scroll';
@@ -2447,75 +1925,26 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         return isGlassComposer ? theme.colors.surface.base : theme.colors.input.background;
     }, [isGlassComposer, theme.colors.surface.base, theme.colors.input.background]);
 
-    // Handle abort button press
-    const handleAbortPress = React.useCallback(async () => {
-        if (!props.onAbort) return;
-        abortConfirmationExpiresAtRef.current = 0;
-
-        hapticsError();
-        setIsAborting(true);
-        const startTime = Date.now();
-
-        try {
-            await props.onAbort?.();
-
-            // Ensure minimum 300ms loading time
-            const elapsed = Date.now() - startTime;
-            if (elapsed < 300) {
-                await new Promise(resolve => setTimeout(resolve, 300 - elapsed));
-            }
-        } catch (error) {
-            // Shake on error
-            shakerRef.current?.shake();
-            console.error('Abort RPC call failed:', error);
-        } finally {
-            setIsAborting(false);
-        }
-    }, [props.onAbort]);
-
-    const runAbortShortcutAction = React.useCallback((action: 'armAbort' | 'confirmAbort') => {
-        if (action === 'confirmAbort') {
-            void handleAbortPress();
-            return;
-        }
-        abortConfirmationExpiresAtRef.current = Date.now() + COMPOSER_ABORT_CONFIRMATION_WINDOW_MS;
-        hapticsError();
-        shakerRef.current?.shake();
-    }, [handleAbortPress]);
-
     const handleComposerFocusShortcut = React.useCallback(() => {
         if (props.disabled) return;
         inputRef.current?.focus();
     }, [props.disabled]);
 
-    const handleComposerAbortShortcut = React.useCallback(() => {
-        const escapeAction = resolveComposerEscapeAction({ key: 'Escape', shiftKey: true }, {
-            canAbort: canStopFromComposer,
-            isAborting,
-            abortConfirmationExpiresAt: abortConfirmationExpiresAtRef.current,
-            nowMs: Date.now(),
-        });
-        if (escapeAction) {
-            runAbortShortcutAction(escapeAction);
-        }
-    }, [canStopFromComposer, isAborting, runAbortShortcutAction]);
+    const cyclePermissionMode = React.useCallback(() => {
+        const nextIndex = (permissionModeOrder.indexOf(effectivePermissionPolicy.effectiveMode) + 1) % permissionModeOrder.length;
+        props.onPermissionModeChange?.(permissionModeOrder[nextIndex]);
+        hapticsLight();
+    }, [effectivePermissionPolicy.effectiveMode, permissionModeOrder, props.onPermissionModeChange]);
 
-    const keyboardShortcutHandlers = React.useMemo<KeyboardShortcutHandlers>(() => {
-        const handlers: KeyboardShortcutHandlers = {
-            'composer.focus': handleComposerFocusShortcut,
-        };
-        if (canStopFromComposer) {
-            handlers['composer.abortConfirm'] = handleComposerAbortShortcut;
-        }
-        return handlers;
-    }, [canStopFromComposer, handleComposerAbortShortcut, handleComposerFocusShortcut]);
+    const canChangePermissionMode = Boolean(props.onPermissionModeChange);
+    const keyboardShortcutHandlers = React.useMemo<KeyboardShortcutHandlers>(() => ({
+        'composer.focus': handleComposerFocusShortcut,
+        ...(canChangePermissionMode ? { 'mode.cycle': cyclePermissionMode } : {}),
+    }), [canChangePermissionMode, cyclePermissionMode, handleComposerFocusShortcut]);
     useKeyboardShortcutHandlers(keyboardShortcutHandlers);
 
     // Identity-stable handlers: these feed the action-menu and control-row memos, which an inline
     // arrow would invalidate on every keystroke render.
-    const handleStopFromComposer = React.useCallback(() => {
-        void handleAbortPress();
-    }, [handleAbortPress]);
     const handleToggleExtraChipCollapsedPopover = React.useCallback((chipKey: string) => {
         toggleSelectionOverlay('collapsedExtra', 'chip', chipKey);
     }, [toggleSelectionOverlay]);
@@ -2540,13 +1969,11 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         machinePopover: props.machinePopover,
         pathPopover: props.pathPopover,
         resumePopover: props.resumePopover,
-        hasAgentPickerOptions: hasAgentPickerSurface,
+        hasAgentPickerOptions,
         onAgentClick: props.onAgentClick,
-        onAgentPickerIntent: props.onAgentPickerIntent,
         actionBarIsCollapsed,
         hasAnyActions,
         tint: theme.colors.composer.chipTint,
-        // The engine control names what runs NEXT, so it follows the armed target.
         agentId: engineChipMarkAgentId,
         profileLabel,
         profileIcon,
@@ -2573,8 +2000,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         onPathClick: handlePathPress,
         onResumeClick: handleResumePress,
         onFileViewerPress: props.onFileViewerPress,
-        canStop: canStopFromComposer,
-        onStop: handleStopFromComposer,
         hasProfile,
         hasEnvVars,
         hasAgent,
@@ -2595,8 +2020,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         chipStyleAutoHide,
         textStyle: styles.actionChipText,
         countTextStyle: styles.actionChipCountText,
-        actionButtonStyle: styles.actionButton,
-        actionButtonPressedStyle: styles.actionButtonPressed,
         showPermissionChip,
         permissionChipAnchorRef,
         permissionChipLabel,
@@ -2619,14 +2042,12 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         envVarsChipAnchorRef,
         envVarsCount: props.envVarsCount,
         onEnvVarsPress: handleEnvVarsPress,
-        // The engine chip names what runs NEXT, so it follows the armed target.
         agentId: engineChipMarkAgentId,
         hasAgentSelection: hasAgent,
         agentChipAnchorRef,
         agentLabel: resolvedAgentLabel,
         engineLabel: engineChipLabel,
         onAgentPress: handleAgentPress,
-        onAgentIntent: props.onAgentPickerIntent,
         machineChipAnchorRef,
         onMachinePress: handleMachinePress,
         machineName: props.machineName,
@@ -2637,12 +2058,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         onResumePress: handleResumePress,
         blurInput: blurComposerInput,
         resumeSessionId: props.resumeSessionId,
-        resumeIsChecking: props.resumeIsChecking,
-        onAbort: props.onAbort,
-        showAbortButton: props.showAbortButton,
-        isAborting,
-        shakerRef,
-        onAbortPress: handleAbortPress,
         sessionId: props.sessionId,
         onFileViewerPress: props.onFileViewerPress,
         sourceControlCompact: actionBarShouldScroll || !showChipLabels,
@@ -2659,7 +2074,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const handleKeyPress = React.useCallback((event: KeyPressEvent): boolean => {
         const eventInputText = event.inputState?.text ?? inputRef.current?.getText?.() ?? inputStateRef.current.text;
         const hasSendableInput = resolveLiveInputTextStatus(eventInputText).hasText || props.canSendWithoutText === true;
-        const sendShortcutAction = resolveComposerSendShortcutAction(event, {
+        const sendShortcutPressed = isComposerSendShortcut(event, {
             keyboardShortcutsV2Enabled,
             keyboardSingleKeyShortcutsEnabled,
             keyboardShortcutOverridesV1,
@@ -2668,14 +2083,9 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
             sendActionDisabled,
             platformOS: Platform.OS,
         });
-        if (sendShortcutAction === 'sendImmediate') {
-            // Explicit immediate-send bypasses autocomplete.
-            handleSend({ forceImmediate: true });
-            return true;
-        }
-        if (sendShortcutAction === 'sendPending') {
-            // Explicit pending-send bypasses steering so the message can be reviewed/reordered.
-            handleSend({ deliveryIntent: 'server_pending' });
+        if (sendShortcutPressed) {
+            // The send shortcut bypasses autocomplete.
+            handleSend();
             return true;
         }
 
@@ -2685,21 +2095,10 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
             sendActionDisabled,
             platformOS: Platform.OS,
         });
-        const escapeAction = resolveComposerEscapeAction(event, {
-            canAbort: canStopFromComposer,
-            isAborting,
-            abortConfirmationExpiresAt: abortConfirmationExpiresAtRef.current,
-            nowMs: Date.now(),
-        });
-        if (escapeAction) {
-            runAbortShortcutAction(escapeAction);
-            return true;
-        }
 
-        // D21: Command menu keyboard navigation — THIRD in precedence.
+        // D21: Command menu keyboard navigation — SECOND in precedence.
         // Replaces the old inline autocomplete navigation block.
         // useCommandMenuKeyboard handles ArrowUp/Down, Enter, Tab (no-shift), Escape.
-        // Shift+Tab returns false so Shift+Tab permission-mode cycling still works.
         if (handleCommandMenuKey(event)) return true;
 
         if (enterAction === 'send') {
@@ -2734,31 +2133,9 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                 }
             }
 
-            // Handle Shift+Tab for permission mode switching
-            if (
-                event.key === 'Tab'
-                && event.shiftKey
-                && props.onPermissionModeChange
-                && shouldRunComposerModeCycleShortcut(event, {
-                    keyboardShortcutsV2Enabled,
-                    keyboardSingleKeyShortcutsEnabled,
-                    keyboardShortcutOverridesV1,
-                    keyboardShortcutDisabledCommandIdsV1,
-                    platformOS: Platform.OS,
-                })
-            ) {
-                const modeOrder = permissionModeOrder;
-                if (!modeOrder || modeOrder.length === 0) return false;
-                const current = effectivePermissionPolicy.effectiveMode;
-                const currentIndex = modeOrder.indexOf(current);
-                const nextIndex = (currentIndex + 1) % modeOrder.length;
-                props.onPermissionModeChange(modeOrder[nextIndex]);
-                hapticsLight();
-                return true; // Key was handled, prevent default tab behavior
-            }
         }
         return false; // Key was not handled
-    }, [handleCommandMenuKey, props.canSendWithoutText, handleSend, props.onPermissionModeChange, keyboardShortcutsV2Enabled, keyboardSingleKeyShortcutsEnabled, keyboardShortcutOverridesV1, keyboardShortcutDisabledCommandIdsV1, permissionModeOrder, effectivePermissionPolicy.effectiveMode, messageHistory, applyHistoryInputText, sendActionDisabled, isHistoryBrowsing, hasRetainedHistorySession, enterToSendEnabled, canStopFromComposer, isAborting, runAbortShortcutAction]);
+    }, [handleCommandMenuKey, props.canSendWithoutText, handleSend, keyboardShortcutsV2Enabled, keyboardSingleKeyShortcutsEnabled, keyboardShortcutOverridesV1, keyboardShortcutDisabledCommandIdsV1, messageHistory, applyHistoryInputText, sendActionDisabled, isHistoryBrowsing, hasRetainedHistorySession, enterToSendEnabled]);
 
     const handleSubmitEditing = React.useCallback(() => {
         if (Platform.OS === 'web') return;
@@ -2925,16 +2302,10 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                         testID={props.sessionId ? AGENT_INPUT_TEST_IDS.sessionSend : AGENT_INPUT_TEST_IDS.newSessionSend}
                         sessionId={props.sessionId}
                         submitAccessibilityLabel={props.submitAccessibilityLabel}
-                        disabled={Boolean(props.disabled || props.isSendDisabled || props.isSending || (!hasSendableContent && !micPressHandler && !canStopFromComposer))}
+                        disabled={Boolean(props.disabled || props.isSendDisabled || props.isSending || !hasSendableContent)}
                         isSending={props.isSending}
-                        isStopping={isAborting}
                         hasSendableContent={hasSendableContent}
-                        canStop={canStopFromComposer}
-                        micPressHandler={micPressHandler}
-                        micActive={micActive}
-                        armedContinuationTarget={props.armedContinuationTarget ?? null}
                         onSend={handleSend}
-                        onStop={handleAbortPress}
                     />
                 </View>,
                 showSecondaryControlsRow ? (
@@ -3069,7 +2440,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     hasAgentPickerOptions={hasAgentPickerOptions}
                     agentPickerAnchor={agentPickerAnchor}
                     agentChipAnchorRef={agentChipAnchorRef}
-                    agentPickerTitle={props.agentPickerTitle ?? ''}
                     agentPickerOptions={agentPickerOptions}
                     effectiveAgentPickerSelectedOptionId={effectiveAgentPickerSelectedOptionId}
                     onAgentPickerSelect={props.onAgentPickerSelect}
@@ -3132,8 +2502,8 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     maxHeight={240}
                     testID="agent-input-command-menu"
                 />
-                {/* Connection status, context usage, and permission mode */}
-                {(props.connectionStatus || contextUsageState || props.providerUsageGauge || props.statusTrailingActions || (props.statusBadges && props.statusBadges.length > 0)) && (
+                {/* Connection status and permission mode */}
+                {(props.connectionStatus || props.statusTrailingActions || (props.statusBadges && props.statusBadges.length > 0)) && (
                     <View style={styles.statusContainer}>
                         <View style={styles.statusRow}>
                             {props.connectionStatus?.working ? (
@@ -3178,10 +2548,7 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                         <View testID="agent-input-status-trailing" style={styles.statusTrailing}>
                             {props.statusTrailingActions}
                             {props.showStatusPermissionMode !== false ? (
-                                <View style={[
-                                    styles.permissionModeContainer,
-                                    (contextUsageState || props.providerUsageGauge) ? { marginRight: 8 } : null,
-                                ]}>
+                                <View style={styles.permissionModeContainer}>
                                     {shouldRenderPermissionChip(permissionChipLabel) ? (
                                     <Text
                                         style={[
@@ -3202,41 +2569,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                                     ) : null}
                                 </View>
                             ) : null}
-                            {(() => {
-                                const showOnlyOneGauge = screenWidth < 375 && Boolean(contextUsageState && props.providerUsageGauge);
-                                const providerIsMoreUrgent = props.providerUsageGauge?.tone === 'critical'
-                                    || (props.providerUsageGauge?.tone === 'warning' && contextUsageState?.severity !== 'critical');
-                                const showProviderGauge = Boolean(props.providerUsageGauge) && (!showOnlyOneGauge || providerIsMoreUrgent);
-                                const showContextGauge = Boolean(contextUsageState) && (!showOnlyOneGauge || !providerIsMoreUrgent);
-                                const hiddenContextUsageState = showOnlyOneGauge && !showContextGauge ? contextUsageState : null;
-                                const hiddenProviderUsageGauge = showOnlyOneGauge && !showProviderGauge ? props.providerUsageGauge : null;
-                                const showHiddenGaugeOverflow = Boolean(hiddenContextUsageState || hiddenProviderUsageGauge);
-                                return (
-                                    <>
-                                        {showContextGauge && contextUsageState ? (
-                                            <AgentInputContextUsageBadge showLabels={showUsageGaugeLabels} state={contextUsageState} />
-                                        ) : null}
-                                        {showProviderGauge && props.providerUsageGauge ? (
-                                            <AgentInputProviderUsageBadge
-                                                showLabels={showUsageGaugeLabels}
-                                                viewModel={props.providerUsageGauge}
-                                                marginLeft={showContextGauge ? 8 : 0}
-                                                onRecoveryCreditPress={props.onProviderUsageRecoveryCreditPress}
-                                                recoveryCreditActionPending={props.providerUsageRecoveryCreditPending}
-                                            />
-                                        ) : null}
-                                        {showHiddenGaugeOverflow ? (
-                                            <AgentInputHiddenUsageOverflow
-                                                contextUsageState={hiddenContextUsageState}
-                                                providerUsageGauge={hiddenProviderUsageGauge}
-                                                onProviderUsageRecoveryCreditPress={props.onProviderUsageRecoveryCreditPress}
-                                                providerUsageRecoveryCreditPending={props.providerUsageRecoveryCreditPending}
-                                                marginLeft={(showContextGauge || showProviderGauge) ? 8 : 0}
-                                            />
-                                        ) : null}
-                                    </>
-                                );
-                            })()}
                         </View>
                     </View>
                 )}

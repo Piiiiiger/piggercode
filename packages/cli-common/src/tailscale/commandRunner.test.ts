@@ -26,16 +26,15 @@ describe('sanitizeTailscaleEnv', () => {
 });
 
 describe('resolveTailscaleBin', () => {
-  it('prefers the unified explicit env override before legacy stack env', async () => {
+  it('prefers the explicit env override to a CLI found on PATH', async () => {
     const resolved = await resolveTailscaleBin(
       {
         env: {
           PIGGERCODE_TAILSCALE_BIN: '/custom/tailscale',
-          PIGGERCODE_STACK_TAILSCALE_BIN: '/legacy/tailscale',
         },
       },
       {
-        resolveCommandOnPath: vi.fn(async () => null),
+        resolveCommandOnPath: vi.fn(async () => '/usr/bin/tailscale'),
         isExecutable: vi.fn(async () => false),
       },
     );

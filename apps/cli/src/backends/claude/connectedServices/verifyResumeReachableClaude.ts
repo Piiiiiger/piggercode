@@ -1,7 +1,8 @@
-import { readdir, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 import type { VerifyResumeReachableResult } from '@/backends/connectedServices/verifyResumeReachableTypes';
+import { findClaudeTranscript, readClaudeSessionId } from '@/backends/claude/utils/findClaudeTranscript';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
 
 export const CLAUDE_CONNECTED_SERVICES_LEGACY_RESTART_SAME_HOME_ENV =
@@ -9,22 +10,6 @@ export const CLAUDE_CONNECTED_SERVICES_LEGACY_RESTART_SAME_HOME_ENV =
 
 function isLegacyClaudeConnectedServicesRollbackEnabled(env: NodeJS.ProcessEnv): boolean {
   return env[CLAUDE_CONNECTED_SERVICES_LEGACY_RESTART_SAME_HOME_ENV] === '1';
-}
-
-function normalizeVendorResumeId(value: string | null | undefined): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
-  if (trimmed.includes('/') || trimmed.includes('\\')) return null;
-  return trimmed;
-}
-
-async function isReadableDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 async function isReadableFile(path: string): Promise<boolean> {
@@ -54,44 +39,16 @@ export async function verifyResumeReachableClaude(params: Readonly<{
     return { ok: true, resolvedPath: null };
   }
 
-  const vendorResumeId = normalizeVendorResumeId(params.vendorResumeId);
+  const vendorResumeId = readClaudeSessionId(params.vendorResumeId);
   if (!vendorResumeId) {
     return { ok: false, reason: 'claude_session_not_in_native_store' };
   }
 
-  const claudeConfigDir = resolveConfiguredClaudeConfigDir({ env: processEnv });
-  const projectsDir = join(claudeConfigDir, 'projects');
-
-  try {
-    const projectEntries = await readdir(projectsDir, { withFileTypes: true });
-    for (const entry of projectEntries) {
-      const projectName = String(entry.name);
-      if (entry.isSymbolicLink()) {
-        // A symlinked project dir is still part of the store Claude reads; follow it.
-        if (!await isReadableDirectory(join(projectsDir, projectName))) continue;
-      } else if (!entry.isDirectory()) {
-        continue;
-      }
-      const sessionPath = join(projectsDir, projectName, `${vendorResumeId}.jsonl`);
-      try {
-        const metadata = await stat(sessionPath);
-        if (metadata.isFile()) {
-          return { ok: true, resolvedPath: sessionPath };
-        }
-      } catch {
-        // Ignore missing/unreadable file for this project and continue scanning others.
-      }
-    }
-  } catch {
-    if (params.targetStrict === true) {
-      return { ok: false, reason: 'claude_native_store_unreachable' };
-    }
-    const candidateResult = await resolveCandidateSourceProof({
-      vendorResumeId,
-      candidatePersistedSessionFile: params.candidatePersistedSessionFile ?? null,
-    });
-    return candidateResult ?? { ok: false, reason: 'claude_native_store_unreachable' };
-  }
+  const transcript = await findClaudeTranscript({
+    claudeConfigDir: resolveConfiguredClaudeConfigDir({ env: processEnv }),
+    claudeSessionId: vendorResumeId,
+  });
+  if (transcript.kind === 'found') return { ok: true, resolvedPath: transcript.path };
 
   if (params.targetStrict !== true) {
     const candidateResult = await resolveCandidateSourceProof({
@@ -101,7 +58,10 @@ export async function verifyResumeReachableClaude(params: Readonly<{
     if (candidateResult) return candidateResult;
   }
 
-  return { ok: false, reason: 'claude_session_not_in_native_store' };
+  return {
+    ok: false,
+    reason: transcript.kind === 'unreadable' ? 'claude_native_store_unreachable' : 'claude_session_not_in_native_store',
+  };
 }
 
 async function resolveCandidateSourceProof(params: Readonly<{

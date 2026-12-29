@@ -32,6 +32,7 @@ function failureText(errorCode: string): string {
     case 'agy_account_login_requires_encryption': return t('connectedServices.agyLogin.errors.requiresEncryption');
     case 'unsupported_platform': return t('connectedServices.agyLogin.errors.unsupportedPlatform');
     case 'agy_not_installed': return t('connectedServices.agyLogin.errors.agyNotInstalled');
+    case 'namespace_unavailable': return t('connectedServices.agyLogin.errors.namespaceUnavailable');
     case 'agy_account_login_unavailable': return t('connectedServices.agyLogin.errors.updateCli');
     case 'login_page_not_shown': return t('connectedServices.agyLogin.errors.noSignInPage');
     case 'code_not_accepted': return t('connectedServices.agyLogin.errors.codeNotAccepted');

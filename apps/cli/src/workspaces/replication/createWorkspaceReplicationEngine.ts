@@ -6,7 +6,6 @@ import { createWorkspaceReplicationRelationshipStore } from './relationships/wor
 import type { WorkspaceReplicationDirectionScope } from './relationships/relationshipScope';
 import { buildWorkspaceReplicationDirectionId } from './relationships/workspaceReplicationRelationshipStore';
 import { scanWorkspaceManifestIntoCas } from './scan/scanWorkspaceManifestIntoCas';
-import { gcWorkspaceReplicationCas, gcWorkspaceReplicationJobs } from './state/workspaceReplicationGc';
 import { WORKSPACE_REPLICATION_SCHEMA_VERSION } from './state/workspaceReplicationSchemaVersion';
 import { WorkspaceReplicationError } from './workspaceReplicationError';
 import type { WorkspaceReplicationEngine } from './workspaceReplicationEngine';
@@ -15,10 +14,7 @@ import type {
     WorkspaceReplicationEngineDependencies,
     WorkspaceReplicationEngineInput,
     WorkspaceReplicationCreateSourceOfferInput,
-    WorkspaceReplicationGcInput,
-    WorkspaceReplicationListJobsInput,
     WorkspaceReplicationPlanResult,
-    WorkspaceReplicationResolvedRelationship,
     WorkspaceReplicationStartJobFromOfferInput,
     WorkspaceReplicationStartJobFromOfferResult,
 } from './workspaceReplicationTypes';
@@ -27,7 +23,6 @@ import { buildOneWaySafeReplicationPlan } from './planning/buildOneWaySafeReplic
 import { objectKey } from '@/utils/deterministicJson';
 import { createWorkspaceReplicationSourceOffer } from './transport/createWorkspaceReplicationSourceOffer';
 import type { WorkspaceReplicationSourceOffer } from './transport/createWorkspaceReplicationSourceOffer';
-import { listWorkspaceReplicationJobs } from './engine/listWorkspaceReplicationJobs';
 import { executeWorkspaceReplicationJobWithLocalRuntime } from './orchestration/executeWorkspaceReplicationJobWithLocalRuntime';
 import type { WorkspaceManifest } from '@piggercode/protocol';
 import type { WorkspaceReplicationJobRecord } from './jobs/workspaceReplicationJobStore';
@@ -95,16 +90,6 @@ export function createWorkspaceReplicationEngine(
             sourceOffers: createSourceOfferStore({ activeServerDir: input.activeServerDir }),
         } as const;
         const now = input.now ?? (() => Date.now());
-
-        async function resolveRelationship(scope: WorkspaceReplicationDirectionScope): Promise<WorkspaceReplicationResolvedRelationship> {
-            const relationship = await stores.relationships.ensureRelationship(scope);
-            const baseline = await stores.baselines.load(scope);
-            return {
-                relationshipId: relationship.relationshipId,
-                directionId: buildWorkspaceReplicationDirectionId(scope),
-                baseline,
-            };
-        }
 
         async function plan(params: Readonly<{
             scope: WorkspaceReplicationDirectionScope;
@@ -333,14 +318,6 @@ export function createWorkspaceReplicationEngine(
             return record;
         }
 
-        async function listJobs(listInput: WorkspaceReplicationListJobsInput = {}) {
-            return await listWorkspaceReplicationJobs({
-                activeServerDir: input.activeServerDir,
-                correlationId: listInput.correlationId,
-                limit: listInput.limit,
-            });
-        }
-
         async function abortJob(jobId: string) {
             const aborted = await abortWorkspaceReplicationJob({
                 jobStore: stores.jobs,
@@ -357,41 +334,14 @@ export function createWorkspaceReplicationEngine(
             return aborted;
         }
 
-        async function gc(gcInput: WorkspaceReplicationGcInput) {
-            const nowMs = gcInput.nowMs ?? now();
-            const jobs = await gcWorkspaceReplicationJobs({
-                activeServerDir: input.activeServerDir,
-                nowMs,
-                terminalTtlMs: gcInput.terminalTtlMs,
-            });
-            const cas =
-                typeof gcInput.casUnreferencedTtlMs === 'number'
-                || typeof gcInput.casMaxBytes === 'number'
-                    ? await gcWorkspaceReplicationCas({
-                        activeServerDir: input.activeServerDir,
-                        nowMs,
-                        unreferencedTtlMs: gcInput.casUnreferencedTtlMs ?? 0,
-                        ...(typeof gcInput.casMaxBytes === 'number' ? { maxBytes: gcInput.casMaxBytes } : {}),
-                    })
-                    : undefined;
-
-            return {
-                jobs,
-                ...(cas ? { cas } : {}),
-            };
-        }
-
         return {
             activeServerDir: input.activeServerDir,
             localMachineId: input.localMachineId,
-            resolveRelationship,
             plan,
             createSourceOffer,
             startJobFromOffer,
             getJobStatus,
-            listJobs,
             abortJob,
-            gc,
         };
     } catch (error) {
         throw new WorkspaceReplicationError({

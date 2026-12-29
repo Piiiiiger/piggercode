@@ -47,7 +47,6 @@ describe('piggercode session create (integration)', () => {
     'PIGGERCODE_WEBAPP_URL',
     'PIGGERCODE_ACTIVE_SERVER_ID',
     'PIGGERCODE_HOME_DIR',
-    'PIGGERCODE_STACK_INVOKED_CWD',
     'PIGGERCODE_SESSION_REQUESTED_DIRECTORY',
     'PIGGERCODE_SESSION_SOCKET_CONNECT_TIMEOUT_MS',
     'PIGGERCODE_ACTIONS_SETTINGS_V1',
@@ -201,7 +200,6 @@ describe('piggercode session create (integration)', () => {
       PIGGERCODE_PUBLIC_SERVER_URL: undefined,
       PIGGERCODE_LOCAL_SERVER_URL: undefined,
       PIGGERCODE_ACTIVE_SERVER_ID: undefined,
-      PIGGERCODE_STACK_INVOKED_CWD: undefined,
       PIGGERCODE_SESSION_REQUESTED_DIRECTORY: undefined,
       PIGGERCODE_ACTIONS_SETTINGS_V1: undefined,
     });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BackendTargetRefSchema, buildBackendTargetKey, matchesBackendTargetAgentId, type BackendTargetRefV1 } from './backendTargets/backendTargetRef.js';
+import { BackendTargetRefSchema, matchesBackendTargetAgentId } from './backendTargets/backendTargetRef.js';
 
 /**
  * Transition divider contract — the ONLY transition history artifact.
@@ -98,50 +98,6 @@ export const SessionAgentTransitionDividerV1Schema = z
 export type SessionAgentTransitionDividerV1 = z.infer<typeof SessionAgentTransitionDividerV1Schema>;
 
 /**
- * True only when two dividers describe the exact same handoff boundary.
- *
- * The replay bounds are not decoration: together they say exactly which slice
- * reached the target. Treating an equal Agent pair with different bounds as a
- * retry would admit or activate against somebody else's boundary.
- */
-export function isSameSessionAgentTransitionDividerV1(
-  left: Readonly<SessionAgentTransitionDividerV1>,
-  right: Readonly<SessionAgentTransitionDividerV1>,
-): boolean {
-  return left.v === right.v
-    && left.fromAgentId === right.fromAgentId
-    && left.toAgentId === right.toAgentId
-    && sameBackendTarget(left.fromBackendTarget, right.fromBackendTarget)
-    && sameBackendTarget(left.toBackendTarget, right.toBackendTarget)
-    && left.sourceCutoffSeqInclusive === right.sourceCutoffSeqInclusive
-    && left.returningAgentLastSeenSeqInclusive === right.returningAgentLastSeenSeqInclusive;
-}
-
-function sameBackendTarget(left: BackendTargetRefV1 | undefined, right: BackendTargetRefV1 | undefined): boolean {
-  return left && right ? buildBackendTargetKey(left) === buildBackendTargetKey(right) : left === right;
-}
-
-/**
- * Matches only the Agent pair known to a post-cutover reconciliation request.
- *
- * A retry that reaches an already-target Session has no surviving candidate
- * bounds to compare — the durable request carries its localId and Agent pair,
- * while the original bounded pass is gone. That recovery check must therefore
- * not impersonate exact-boundary equality. Callers that still hold the
- * candidate divider (the cutover owner and E2EE verification gate) use
- * {@link isSameSessionAgentTransitionDividerV1} instead.
- */
-export function matchesSessionAgentTransitionDividerAgentsV1(
-  divider: Readonly<SessionAgentTransitionDividerV1>,
-  expected: Readonly<Pick<SessionAgentTransitionDividerV1, 'fromAgentId' | 'toAgentId' | 'fromBackendTarget' | 'toBackendTarget'>>,
-): boolean {
-  return divider.fromAgentId === expected.fromAgentId
-    && divider.toAgentId === expected.toAgentId
-    && sameBackendTarget(divider.fromBackendTarget, expected.fromBackendTarget)
-    && sameBackendTarget(divider.toBackendTarget, expected.toBackendTarget);
-}
-
-/**
  * Deterministic divider identity: `agent-transition:{submittedLocalId}`. The
  * submitted user-message localId is the single correlation key for the whole
  * transition, so the divider is exactly-once without any receipt or marker.
@@ -187,30 +143,4 @@ export function readSessionAgentTransitionDividerV1(
   if (sidecar === undefined) return null;
   const parsed = SessionAgentTransitionDividerV1Schema.safeParse(sidecar);
   return parsed.success ? parsed.data : null;
-}
-
-/**
- * The stored-record shape a row MUST have before any process calls it a
- * transition divider.
- *
- * {@link readSessionAgentTransitionDividerV1} answers for the reserved localId
- * and the agent-event PAYLOAD; on its own it says nothing about the record
- * WRAPPER carrying that payload. The divider is always written as a
- * `role:'agent'` / `content.type:'event'` record, so a user-role (or non-event)
- * row planted at the reserved localId with a matching sidecar must never be read
- * as one. The server's cutover owner and the daemon's
- * divider-evidence reader both answer that question — about the same rows, in
- * different processes — so they answer it HERE rather than each re-deriving the
- * wrapper checks.
- */
-export function readSessionAgentTransitionDividerFromStoredRecordV1(
-  row: Readonly<{ localId: unknown; record: unknown }>,
-): SessionAgentTransitionDividerV1 | null {
-  const value = row?.record;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const record = value as { role?: unknown; content?: unknown };
-  if (record.role !== 'agent') return null;
-  const content = record.content as { type?: unknown; data?: unknown } | undefined;
-  if (!content || content.type !== 'event') return null;
-  return readSessionAgentTransitionDividerV1({ localId: row.localId, event: content.data });
 }

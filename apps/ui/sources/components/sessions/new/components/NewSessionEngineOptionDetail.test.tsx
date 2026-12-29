@@ -297,7 +297,7 @@ describe('NewSessionEngineOptionDetail', () => {
         });
     });
 
-    it('passes the full model list and custom-model capability through to ModelPickerOverlay', async () => {
+    it('passes the full model list and custom-model capability through to the model picker', async () => {
         modelOptionsState.value = Array.from({ length: 12 }, (_, index) => ({
             value: `model-${index + 1}`,
             label: `Model ${index + 1}`,
@@ -1104,7 +1104,7 @@ describe('NewSessionEngineOptionDetail', () => {
     it('does not republish an identical model selection when the current model is chosen again', async () => {
         const onSelectionChange = vi.fn();
         const { NewSessionEngineOptionDetail } = await import('./NewSessionEngineOptionDetail');
-        const screen = await renderScreen(<NewSessionEngineOptionDetail
+        await renderScreen(<NewSessionEngineOptionDetail
             backendTarget={backendTarget}
             selectedMachineId="machine-1"
             capabilityServerId="server-1"

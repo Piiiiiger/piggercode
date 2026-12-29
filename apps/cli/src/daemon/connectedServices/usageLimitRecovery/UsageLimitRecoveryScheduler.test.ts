@@ -1,19 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
-  SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID,
   SessionUsageLimitRecoveryV1Schema,
+    SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY,
 } from '@piggercode/protocol';
 
 import {
-  METADATA_SESSION_USAGE_LIMIT_RECOVERY_V1_KEY,
-  RUNTIME_USAGE_LIMIT_RECOVERY_FIELD,
   UsageLimitRecoveryScheduler,
   type UsageLimitRecoveryIntent,
+    METADATA_SESSION_USAGE_LIMIT_RECOVERY_V1_KEY,
 } from './UsageLimitRecoveryScheduler';
 
 describe('UsageLimitRecoveryScheduler', () => {
+
   it('stores one active intent per session and supersedes older intents', async () => {
     const scheduler = new UsageLimitRecoveryScheduler({ nowMs: () => 1_000 });
 
@@ -32,11 +31,9 @@ describe('UsageLimitRecoveryScheduler', () => {
 
     expect(intent.issueFingerprint).toBe('new');
     expect(scheduler.read('session-1')?.resetAtMs).toBe(3_000);
-    expect(RUNTIME_USAGE_LIMIT_RECOVERY_FIELD).toBe(SESSION_USAGE_LIMIT_RECOVERY_STATE_FIELD_ID);
     expect(METADATA_SESSION_USAGE_LIMIT_RECOVERY_V1_KEY).toBe(SESSION_USAGE_LIMIT_RECOVERY_METADATA_KEY);
     expect(SessionUsageLimitRecoveryV1Schema.safeParse(intent).success).toBe(true);
   });
-
   it('preserves attempt and terminal state when the same usage-limit fingerprint re-arms', async () => {
     const scheduler = new UsageLimitRecoveryScheduler({ nowMs: () => 1_000 });
 

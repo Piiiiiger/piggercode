@@ -182,7 +182,6 @@ export const SessionRightPanelGitCommitTabContent = React.memo((props: SessionRi
                 commitStrategy={props.scmCommitStrategy}
                 file={file}
                 selectedForCommit={selectedForCommit}
-                surface="files"
             />
         );
     }, [isSelectedForCommit, props.scmCommitStrategy, props.scmSnapshot, props.scmWriteEnabled, props.sessionId, props.sessionPath]);
@@ -218,7 +217,6 @@ export const SessionRightPanelGitCommitTabContent = React.memo((props: SessionRi
                             snapshot: props.scmSnapshot,
                             scmWriteEnabled: props.scmWriteEnabled,
                             commitStrategy: props.scmCommitStrategy,
-                            surface: 'files',
                         }), { tag: 'SessionRightPanelGitCommitTab.discard' });
                     } : undefined}
                 />

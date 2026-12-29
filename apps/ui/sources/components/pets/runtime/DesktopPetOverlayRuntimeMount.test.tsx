@@ -3,7 +3,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
-import type { PetCompanionActivityState } from '@/components/pets/state/buildPetCompanionActivityState';
+import type { PetCompanionActivityModel } from '@/components/pets/activity';
 import type { Settings } from '@/sync/domains/settings/settings';
 import type { LocalSettings } from '@/sync/domains/settings/localSettings';
 
@@ -30,12 +30,7 @@ const listenDesktopPetOverlayShowMainWindowRequestedMock = vi.hoisted(() =>
 const takePendingDesktopPetOverlayShowMainWindowRequestMock = vi.hoisted(() =>
     vi.fn(async (): Promise<{ targetSessionId?: string } | null> => null),
 );
-const executePetOverlayMainWindowActionMock = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
-const createDefaultActionExecutorMock = vi.hoisted(() =>
-    vi.fn(() => ({
-        execute: executePetOverlayMainWindowActionMock,
-    })),
-);
+const navigateMock = vi.hoisted(() => vi.fn());
 const featureState = vi.hoisted(() => ({
     companionEnabled: true,
     companionDecisionOverride: undefined as { state: 'enabled' | 'disabled' | 'unsupported' | 'unknown' } | null | undefined,
@@ -45,7 +40,7 @@ const platformState = vi.hoisted(() => ({
     os: 'web',
     tauri: true,
 }));
-const activityState = vi.hoisted((): { current: PetCompanionActivityState } => ({
+const activityState = vi.hoisted((): { current: PetCompanionActivityModel } => ({
     current: {
         state: 'running',
         reason: 'running',
@@ -61,11 +56,6 @@ const activityState = vi.hoisted((): { current: PetCompanionActivityState } => (
                 subtitle: null,
                 activityAtMs: null,
                 expiresAtMs: null,
-                actions: {
-                    open: true,
-                    dismiss: true,
-                    quickReply: true,
-                },
             },
         ],
     },
@@ -125,13 +115,10 @@ vi.mock('@/components/pets/desktop/bridge/desktopPetOverlayBridge', () => ({
     takePendingDesktopPetOverlayShowMainWindowRequest: takePendingDesktopPetOverlayShowMainWindowRequestMock,
 }));
 
-vi.mock('@/sync/ops/actions/defaultActionExecutor', () => ({
-    createDefaultActionExecutor: createDefaultActionExecutorMock,
-}));
-
-vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionIdFromLocalCache', () => ({
-    resolveServerIdForSessionIdFromLocalCache: (sessionId: string) => (sessionId === 'session-from-tray' ? 'server-pets' : null),
-}));
+vi.mock('expo-router', async () => {
+    const { createExpoRouterMock } = await import('@/dev/testkit/mocks/router');
+    return createExpoRouterMock({ router: { navigate: navigateMock } }).module;
+});
 
 vi.mock('@/hooks/server/useFeatureDecision', () => ({
     useFeatureDecision: (featureId: string) => {
@@ -218,17 +205,11 @@ describe('DesktopPetOverlayRuntimeMount', () => {
                     subtitle: null,
                     activityAtMs: null,
                     expiresAtMs: null,
-                    actions: {
-                        open: true,
-                        dismiss: true,
-                        quickReply: true,
-                    },
                 },
             ],
         };
         listenDesktopPetOverlayShowMainWindowRequestedMock.mockResolvedValue(() => {});
         takePendingDesktopPetOverlayShowMainWindowRequestMock.mockResolvedValue(null);
-        executePetOverlayMainWindowActionMock.mockResolvedValue({ ok: true });
     });
 
     afterEach(() => {
@@ -240,8 +221,7 @@ describe('DesktopPetOverlayRuntimeMount', () => {
         tauriBus.emitted = [];
         listenDesktopPetOverlayShowMainWindowRequestedMock.mockReset();
         takePendingDesktopPetOverlayShowMainWindowRequestMock.mockReset();
-        executePetOverlayMainWindowActionMock.mockReset();
-        createDefaultActionExecutorMock.mockClear();
+        navigateMock.mockReset();
         featureState.companionEnabled = true;
         featureState.companionDecisionOverride = undefined;
         featureState.syncDecisionOverride = undefined;
@@ -260,11 +240,6 @@ describe('DesktopPetOverlayRuntimeMount', () => {
                     subtitle: null,
                     activityAtMs: null,
                     expiresAtMs: null,
-                    actions: {
-                        open: true,
-                        dismiss: true,
-                        quickReply: true,
-                    },
                 },
             ],
         };
@@ -323,21 +298,13 @@ describe('DesktopPetOverlayRuntimeMount', () => {
         await renderScreen(<DesktopPetOverlayRuntimeMount />);
 
         expect(listenDesktopPetOverlayShowMainWindowRequestedMock).toHaveBeenCalledTimes(1);
-        expect(createDefaultActionExecutorMock).toHaveBeenCalledWith(expect.objectContaining({
-            resolveServerIdForSessionId: expect.any(Function),
-            openSession: expect.any(Function),
-        }));
         expect(requestHandler).not.toBeNull();
 
         await act(async () => {
             await requestHandler?.({ targetSessionId: 'session-from-tray' });
         });
 
-        expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
-            'session.open',
-            { sessionId: 'session-from-tray' },
-            { defaultSessionId: 'session-from-tray' },
-        );
+        expect(navigateMock.mock.calls.map(([href]) => href)).toEqual(['/session/session-from-tray']);
     });
 
     it('consumes a pending tray-session request queued while the main window was closed in menu-bar mode', async () => {
@@ -350,11 +317,7 @@ describe('DesktopPetOverlayRuntimeMount', () => {
         await flushHookEffects();
 
         expect(takePendingDesktopPetOverlayShowMainWindowRequestMock).toHaveBeenCalledTimes(1);
-        expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
-            'session.open',
-            { sessionId: 'session-from-tray' },
-            { defaultSessionId: 'session-from-tray' },
-        );
+        expect(navigateMock.mock.calls.map(([href]) => href)).toEqual(['/session/session-from-tray']);
     });
 
     it('holds off parking a retained menu-bar pet while features are loading and still consumes pending session requests', async () => {
@@ -369,11 +332,7 @@ describe('DesktopPetOverlayRuntimeMount', () => {
 
         expect(desktopRuntimeProps.calls).toHaveLength(0);
         expect(takePendingDesktopPetOverlayShowMainWindowRequestMock).toHaveBeenCalledTimes(1);
-        expect(executePetOverlayMainWindowActionMock).toHaveBeenCalledWith(
-            'session.open',
-            { sessionId: 'session-from-tray' },
-            { defaultSessionId: 'session-from-tray' },
-        );
+        expect(navigateMock.mock.calls.map(([href]) => href)).toEqual(['/session/session-from-tray']);
     });
 
     it('keeps the overlay window up but out of the way of clicks until the overlay says its pet is on screen', async () => {

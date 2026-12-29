@@ -128,8 +128,6 @@ const persistedDraft = vi.hoisted(() => ({
 const cliDetectionState = vi.hoisted(() => ({
     value: {
         available: { codex: true, claude: true } as Record<string, boolean>,
-        login: {} as Record<string, unknown>,
-        authStatus: {} as Record<string, unknown>,
         resolvedPath: {} as Record<string, unknown>,
         resolvedCommand: {} as Record<string, unknown>,
         resolutionSource: {} as Record<string, unknown>,
@@ -147,6 +145,7 @@ export const TEST_DRAFT_ID = '8e0a5dd1-b1df-43dd-b51e-b7787b30362e';
 const repositoryHarnessState = vi.hoisted(() => ({
     seeding: false,
     liveDraftSubscriptions: false,
+    automaticSaving: false,
     seeded: false,
     lastSavedDraft: {} as Record<string, unknown>,
 }));
@@ -162,10 +161,6 @@ const fireAndForgetState = vi.hoisted(() => ({
 const tryShowDaemonUnavailableAlertForRpcErrorMock = vi.hoisted(() => vi.fn((_args: unknown) => false));
 const routerPushMock = vi.hoisted(() => vi.fn());
 const routerSetParamsMock = vi.hoisted(() => vi.fn());
-const featureFlags = vi.hoisted(() => ({
-    mcpServersEnabled: false,
-    automationsEnabled: false,
-}));
 const persistDraftNowRef = vi.hoisted(() => ({
     current: null as null | (() => void),
 }));
@@ -189,38 +184,6 @@ const allMachinesState = vi.hoisted(() => ({
         { id: 'machine-2', metadata: { displayName: 'Machine Two', host: 'two', homeDir: '/home/two' } } as Parameters<typeof createMachineFixture>[0],
     ],
 }));
-const machineMcpServersPreviewMock = vi.hoisted(() => vi.fn(async (_machineId: string, _request: unknown, _options?: unknown) => ({
-    ok: true,
-    builtIn: [{
-        key: 'built-in:happier',
-        name: 'happier',
-        title: 'Happier',
-        transport: 'stdio',
-        authMode: 'none',
-        selected: true,
-        selectable: false,
-        availability: 'active',
-        sourceKind: 'builtIn',
-        scopeKind: 'builtIn',
-    }],
-    managed: [{
-        key: 'managed:playwright',
-        serverId: 'server-portable',
-        name: 'playwright',
-        title: 'Playwright',
-        transport: 'stdio',
-        authMode: 'none',
-        selected: true,
-        selectable: true,
-        availability: 'active',
-        sourceKind: 'managed',
-        scopeKind: 'allMachines',
-        reasonCode: 'forced_included',
-        portability: 'portable',
-        defaultSelected: false,
-    }],
-    detected: [],
-})));
 
 const workspaceGraphState = vi.hoisted(() => ({
     workspacesByServerId: {
@@ -358,7 +321,6 @@ export const settingsState = {
     recentMachinePaths: [] as Array<{ machineId: string; path: string }>,
     lastUsedAgent: 'codex',
     lastUsedProfile: null as string | null,
-    lastUsedPermissionMode: 'default',
     useEnhancedSessionWizard: false,
     useProfiles: false,
     sessionDefaultPermissionModeByTargetKey: {},
@@ -652,7 +614,6 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
         resolveAgentIdFromCliDetectKey: () => 'codex',
         getAgentCore: (_agentId: string) => ({
             model: { defaultMode: 'default', allowedModes: ['default', 'gpt-5'], supportsFreeform: true },
-            resume: { supportsVendorResume: false, experimental: false },
             sessionModes: _agentId === 'claude'
                 ? {
                     kind: 'staticAgentModes',
@@ -666,11 +627,7 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
             cli: { detectKey: String(_agentId) },
         }),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        buildResumeCapabilityOptionsFromUiState: ({ settings }: any) => ({ accountSettings: settings }),
-        getAgentResumeExperimentsFromSettings: () => ({}),
-        buildNewSessionOptionsFromUiState: () => ({}),
-        getNewSessionAgentInputExtraActionChips: () => [],
-        getNewSessionRelevantInstallableDepKeys: () => [],
+        getNewSessionInstallableDepKeys: () => [],
     };
 });
 
@@ -752,11 +709,15 @@ vi.mock('@/components/sessions/new/hooks/useNewSessionCapabilitiesPrefetch', () 
     useNewSessionCapabilitiesPrefetch: () => {},
 }));
 
-vi.mock('@/components/sessions/new/hooks/useNewSessionDraftAutoPersist', () => ({
-    useNewSessionDraftAutoPersist: ({ persistDraftNow }: { persistDraftNow: () => void }) => {
-        persistDraftNowRef.current = persistDraftNow;
-    },
-}));
+vi.mock('@/components/sessions/new/hooks/useNewSessionDraftAutoPersist', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/components/sessions/new/hooks/useNewSessionDraftAutoPersist')>();
+    return {
+        useNewSessionDraftAutoPersist: (params: Parameters<typeof actual.useNewSessionDraftAutoPersist>[0]) => {
+            persistDraftNowRef.current = params.persistDraftNow;
+            if (repositoryHarnessState.automaticSaving) actual.useNewSessionDraftAutoPersist(params);
+        },
+    };
+});
 
 vi.mock('@/components/sessions/new/hooks/useCreateNewSession', () => ({
     useCreateNewSession: (args: Record<string, unknown>) => {
@@ -828,24 +789,13 @@ vi.mock('@/components/sessions/new/hooks/serverTarget/useNewSessionServerTargetS
 }));
 
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: (featureId: string) => {
-        if (featureId === 'mcp.servers') return featureFlags.mcpServersEnabled;
-        return false;
-    },
-}));
-
-vi.mock('@/sync/ops/machineMcpServers', () => ({
-    machineMcpServersPreview: (...args: [string, unknown, unknown?]) => machineMcpServersPreviewMock(...args),
+    useFeatureEnabled: () => false,
 }));
 
 vi.mock('@/components/sessions/new/modules/automationFeatureGate', () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolveEffectiveAutomationDraft: ({ draft }: any) => draft,
     shouldShowAutomationActionChips: () => false,
-}));
-
-vi.mock('@/components/sessions/new/modules/useNewSessionConnectedServices', () => ({
-    useNewSessionConnectedServices: () => ({ connectedServicesAuthChip: null }),
 }));
 
 vi.mock('@/utils/sessions/machineUtils', () => ({
@@ -878,20 +828,16 @@ vi.mock('@/sync/domains/settings/settings', async (importOriginal) => {
         ...actual,
         // Ensure non-enumerable exports used by persistence helpers are available on the mock.
         settingsDefaults: actual.settingsDefaults,
-        isProfileCompatibleWithAnyAgent: () => true,
     };
 });
 
 vi.mock('@/sync/domains/profiles/profileUtils', () => ({
     getBuiltInProfile: () => null,
     DEFAULT_PROFILES: [],
-    getProfilePrimaryCli: () => null,
     isProfileEnabled: (profile: { id: string; defaultEnabled?: boolean }, profileEnabledById?: Record<string, boolean> | null) => {
         const override = profileEnabledById?.[profile.id];
         return typeof override === 'boolean' ? override : profile.defaultEnabled !== false;
     },
-    getProfileSupportedAgentIds: () => [],
-    isProfileCompatibleWithAnyAgent: () => true,
 }));
 
 vi.mock('@/agents/runtime/cliWarnings', () => ({
@@ -908,7 +854,6 @@ vi.mock('@/hooks/ui/useKeyboardHeight', () => ({
 }));
 
 vi.mock('@/components/sessions/agentInput/inputMaxHeight', () => ({
-    computeNewSessionInputMaxHeight: (params: unknown) => computeNewSessionInputMaxHeightMock(params),
 }));
 
 vi.mock('@/components/sessions/new/newSessionScreenStyles', () => ({
@@ -954,6 +899,12 @@ export function enableLiveDraftSubscriptions(): void {
     repositoryHarnessState.liveDraftSubscriptions = true;
 }
 
+/** Let the page save its draft by itself, and read back what it saved, for the rest of this test. */
+export function enableAutomaticDraftSaving(): void {
+    repositoryHarnessState.liveDraftSubscriptions = true;
+    repositoryHarnessState.automaticSaving = true;
+}
+
 export async function resetDraftPersistenceState(): Promise<void> {
     const { deleteSessionDraft } = await import('@/sync/ops/sessionDrafts/sessionDraftRepository');
     repositoryHarnessState.seeding = true;
@@ -964,6 +915,7 @@ export async function resetDraftPersistenceState(): Promise<void> {
     repositoryHarnessState.seeding = false;
     repositoryHarnessState.seeded = false;
     repositoryHarnessState.liveDraftSubscriptions = false;
+    repositoryHarnessState.automaticSaving = false;
     repositoryHarnessState.lastSavedDraft = {};
     platformOsState.value = 'web';
     modalShowMock.mockReset();
@@ -977,8 +929,6 @@ export async function resetDraftPersistenceState(): Promise<void> {
     accountProfileState.value = null;
     routerPushMock.mockClear();
     routerSetParamsMock.mockClear();
-    featureFlags.mcpServersEnabled = false;
-    featureFlags.automationsEnabled = false;
     persistDraftNowRef.current = null;
     saveNewSessionDraftMock.mockClear();
     clearNewSessionDraftMock.mockClear();
@@ -989,7 +939,6 @@ export async function resetDraftPersistenceState(): Promise<void> {
     readCachedSnapshotForMachinePathMock.mockReturnValue(null);
     fetchSnapshotForMachinePathMock.mockReset();
     fetchSnapshotForMachinePathMock.mockImplementation(async () => repoSnapshotState.value);
-    machineMcpServersPreviewMock.mockClear();
     searchParamsState.value = {};
     tempSessionDataState.value = null;
     allMachinesState.value = [
@@ -1007,7 +956,6 @@ export async function resetDraftPersistenceState(): Promise<void> {
     persistedDraft.permissionMode = 'yolo';
     delete persistedDraft.resumeSessionId;
     delete persistedDraft.targetServerId;
-    delete persistedDraft.windowsRemoteSessionLaunchModeOverride;
     delete persistedDraft.launchUserAttemptId;
     persistedDraft.selectedMachineId = 'machine-2';
     persistedDraft.selectedPath = '/repo/custom';
@@ -1037,8 +985,6 @@ export async function resetDraftPersistenceState(): Promise<void> {
     };
     cliDetectionState.value = {
         available: { codex: true, claude: true },
-        login: {},
-        authStatus: {},
         resolvedPath: {},
         resolvedCommand: {},
         resolutionSource: {},
@@ -1365,36 +1311,24 @@ export function makeTestWorkspaceCheckout(
 // local binding is fine because the export emits a separate runtime
 // binding.
 export {
-    accountProfileState,
     activeServerAccountScopeState,
     allMachinesState,
     cliDetectionState,
     clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
     preflightModelsProbeState,
-    createSessionActionDraftMock,
-    featureFlags,
-    fetchSnapshotForMachinePathMock,
-    fireAndForgetState,
-    focusEffectRef,
-    interactionQueueState,
     loadNewSessionDraftMock,
-    machineMcpServersPreviewMock,
-    modalAlertMock,
     modalShowMock,
     persistDraftNowRef,
     persistedDraft,
     platformOsState,
-    readCachedSnapshotForMachinePathMock,
     repoSnapshotState,
     routerPushMock,
     routerSetParamsMock,
     saveNewSessionDraftMock,
     searchParamsState,
-    storageSubscriptionState,
     targetServerState,
     tempSessionDataState,
-    tryShowDaemonUnavailableAlertForRpcErrorMock,
     useCreateNewSessionArgsRef,
     workspaceGraphState,
 };

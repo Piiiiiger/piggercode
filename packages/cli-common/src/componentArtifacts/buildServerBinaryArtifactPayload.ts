@@ -6,25 +6,13 @@ import { SERVER_BINARY_TARGETS, resolveCurrentBinaryTarget, resolveExecutableNam
 import { commandExists, compileBunBinary, ensureFileExists, execOrThrow, resolveBunCommand, type RunCommand } from './commands.js';
 import { finalizeRuntimeArtifactPayload } from './finalizeRuntimeArtifactPayload.js';
 import { compilePrismaMigrateBinary } from './compilePrismaMigrateBinary.js';
-import { resolveRequestedServerDbProviders, resolveServerBinarySidecarEntries, type ServerComponent } from './serverSidecars.js';
-
-function resolvePrismaEngineFileNameForTarget(target: BinaryTarget): string {
-  const key = `${target.os}-${target.arch}`;
-  switch (key) {
-    case 'linux-x64':
-      return 'libquery_engine-debian-openssl-3.0.x.so.node';
-    case 'linux-arm64':
-      return 'libquery_engine-linux-arm64-openssl-3.0.x.so.node';
-    case 'darwin-x64':
-      return 'libquery_engine-darwin.dylib.node';
-    case 'darwin-arm64':
-      return 'libquery_engine-darwin-arm64.dylib.node';
-    case 'windows-x64':
-      return 'query_engine-windows.dll.node';
-    default:
-      throw new Error(`[component-artifacts] unsupported Prisma binary target: ${key}`);
-  }
-}
+import { doesServerBuildNeedMigrationProgram } from './serverBuildDbProviders.js';
+import {
+  resolvePrismaQueryEngineFileName,
+  resolveRequestedServerDbProviders,
+  resolveServerBinarySidecarEntries,
+  type ServerComponent,
+} from './serverSidecars.js';
 
 async function ensureFile(path: string, message: string): Promise<void> {
   const info = await stat(path).catch(() => null);
@@ -43,7 +31,7 @@ async function validateServerPrismaEnginesForTarget({
   buildDbProviders: string;
 }): Promise<void> {
   const targetKey = `${target.os}-${target.arch}`;
-  const engineFileName = resolvePrismaEngineFileNameForTarget(target);
+  const engineFileName = resolvePrismaQueryEngineFileName(target);
   await ensureFile(
     join(payloadDir, 'node_modules', '.prisma', 'client', engineFileName),
     `[component-artifacts] missing postgres Prisma query engine for ${targetKey}: node_modules/.prisma/client/${engineFileName}`,
@@ -126,26 +114,29 @@ export async function buildServerBinaryArtifactPayload({
     buildRunnerEntrypoint: join(repoRoot, 'packages', 'cli-common', 'scripts', 'buildBunBinary.mjs'),
   });
 
-  const migrationSourceEntrypoint = join(repoRoot, 'apps', 'server', 'scripts', 'runtime', 'migrateFullRuntime.ts');
-  await ensureFileExists(migrationSourceEntrypoint);
-  const migrationEntrypoint = resolveExecutableName({ baseName: 'happier-server-migrate', target });
-  await compileBinary({
-    entrypoint: migrationSourceEntrypoint,
-    bunTarget: target.bunTarget,
-    outfile: join(payloadDir, migrationEntrypoint),
-    cwd: repoRoot,
-    externals: [],
-    bunCommand,
-    runCommand,
-  });
-  await mkdir(join(payloadDir, 'runtime'), { recursive: true });
-  await compilePrismaBinary({
-    repoRoot,
-    target,
-    outfile: join(payloadDir, 'runtime', resolveExecutableName({ baseName: 'prisma-migrate', target })),
-    bunCommand,
-    runCommand,
-  });
+  let migrationEntrypoint: string | undefined;
+  if (doesServerBuildNeedMigrationProgram(buildDbProviders)) {
+    const migrationSourceEntrypoint = join(repoRoot, 'apps', 'server', 'scripts', 'runtime', 'migrateFullRuntime.ts');
+    await ensureFileExists(migrationSourceEntrypoint);
+    migrationEntrypoint = resolveExecutableName({ baseName: 'happier-server-migrate', target });
+    await compileBinary({
+      entrypoint: migrationSourceEntrypoint,
+      bunTarget: target.bunTarget,
+      outfile: join(payloadDir, migrationEntrypoint),
+      cwd: repoRoot,
+      externals: [],
+      bunCommand,
+      runCommand,
+    });
+    await mkdir(join(payloadDir, 'runtime'), { recursive: true });
+    await compilePrismaBinary({
+      repoRoot,
+      target,
+      outfile: join(payloadDir, 'runtime', resolveExecutableName({ baseName: 'prisma-migrate', target })),
+      bunCommand,
+      runCommand,
+    });
+  }
 
   for (const entry of sidecarEntries) {
     await mkdir(join(payloadDir, entry.targetPath, '..'), { recursive: true });
@@ -162,12 +153,12 @@ export async function buildServerBinaryArtifactPayload({
     target,
     buildDbProviders: String(buildDbProviders ?? 'all').trim() || 'all',
   });
-  await finalizeRuntimeArtifactPayload(payloadDir);
+  await finalizeRuntimeArtifactPayload(payloadDir, target);
 
   return {
     executableName,
     entrypoint: executableName,
-    migrationEntrypoint,
+    ...(migrationEntrypoint ? { migrationEntrypoint } : {}),
   };
 }
 

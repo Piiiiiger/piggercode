@@ -40,10 +40,8 @@ describe('sessionMetadata overrides v1', () => {
     expect(Object.keys((parsed as any).overrides ?? {})).toEqual(['opt_a', 'opt_b', 'opt_c', 'opt_d']);
   });
 
-  it('builds and parses codexRuntimeDescriptorV1', () => {
-    const built = (protocol as any).buildCodexRuntimeDescriptorV1({ backendMode: 'appServer' });
-    expect(built).toMatchObject({ v: 1, backendMode: 'appServer' });
-    const parsed = (protocol as any).CodexRuntimeDescriptorV1Schema.parse({ ...built, extra: 'x' });
-    expect((parsed as any).extra).toBe('x');
+  it('parses codexRuntimeDescriptorV1 and keeps fields a newer version added', () => {
+    const parsed = protocol.CodexRuntimeDescriptorV1Schema.parse({ v: 1, backendMode: 'appServer', extra: 'x' });
+    expect(parsed).toMatchObject({ v: 1, backendMode: 'appServer', extra: 'x' });
   });
 });

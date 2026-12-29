@@ -2,21 +2,34 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SessionDraftDocumentV1 } from '@piggercode/protocol';
 
 import type { ServerAccountScope } from '@/sync/domains/scope/serverAccountScope';
-import { createSessionDraftCipher } from '@/sync/encryption/sessionDraftEncryption';
-import {
-    createSessionDraftRepository,
-    type SessionDraftRepositoryTransport,
-} from '@/sync/ops/sessionDrafts/sessionDraftRepository';
-import { SessionDraftContextUnavailableError } from '@/sync/ops/sessionDrafts/sessionDraftCipherError';
 
 import {
     SessionDraftRuntimeHydrationGate,
-    materializeVisibleExistingSessionDraft,
     materializeSessionDraftSocketWake,
     parseSessionDraftSocketWake,
 } from './sessionDraftSyncRuntime';
+import { createSessionDraftCipher } from '@/sync/encryption/sessionDraftEncryption';
+import { type SessionDraftRepositoryTransport, createSessionDraftRepository } from '@/sync/ops/sessionDrafts/sessionDraftRepository';
 
 const SCOPE: ServerAccountScope = Object.freeze({ serverId: 'server-a', accountId: 'account-a' });
+
+function sessionDocument(text: string, mutation: number): SessionDraftDocumentV1 {
+    const id = (offset: number) => `00000000-0000-4000-8000-${String(mutation * 10 + offset).padStart(12, '0')}`;
+    return {
+        v: 1,
+        composer: {
+            text: { mutationId: id(1), value: text },
+            mentions: { mutationId: id(2), value: [] },
+            attachments: { mutationId: id(3), value: [] },
+        },
+        target: { kind: 'session', routing: {
+            recipient: { mutationId: id(4), value: null },
+            agentContinuation: { mutationId: id(5), value: null },
+            executionRunDelivery: { mutationId: id(6), value: null },
+        } },
+        extensions: {},
+    };
+}
 
 describe('sessionDraftSyncRuntime', () => {
     it('retries a failed first hydration on the next ordinary resume', async () => {
@@ -189,14 +202,6 @@ describe('sessionDraftSyncRuntime', () => {
             updatedAt: 2,
         };
         contextAvailable = false;
-
-        await expect(materializeVisibleExistingSessionDraft({
-            sessionId: payload.address.sessionId,
-            capturedScope: SCOPE,
-            readActiveScope: () => SCOPE,
-            ensureRuntimeReady: async () => undefined,
-            materializeExact: (scope, address) => repository.materializeExact(scope, address),
-        })).rejects.toBeInstanceOf(SessionDraftContextUnavailableError);
         expect(repository.getSessionDraftSnapshot(SCOPE, payload.address)).toMatchObject({
             status: 'clean',
             document: { composer: { text: { value: 'first remote' } } },
@@ -218,11 +223,10 @@ describe('sessionDraftSyncRuntime', () => {
         })).rejects.toThrow('network unavailable');
 
         transportFailure = null;
-        await expect(materializeVisibleExistingSessionDraft({
-            sessionId: payload.address.sessionId,
+        await expect(materializeSessionDraftSocketWake({
+            payload,
             capturedScope: SCOPE,
             readActiveScope: () => SCOPE,
-            ensureRuntimeReady: async () => undefined,
             materializeExact: (scope, address) => repository.materializeExact(scope, address),
         })).resolves.toBe(true);
         expect(repository.getSessionDraftSnapshot(SCOPE, payload.address)).toMatchObject({
@@ -231,57 +235,4 @@ describe('sessionDraftSyncRuntime', () => {
         });
     });
 
-    it('refreshes the visible existing-session draft after repository runtime hydration', async () => {
-        const ensureRuntimeReady = vi.fn(async () => undefined);
-        const materializeExact = vi.fn(async () => undefined);
-
-        await expect(materializeVisibleExistingSessionDraft({
-            sessionId: 'session-a',
-            capturedScope: SCOPE,
-            readActiveScope: () => SCOPE,
-            ensureRuntimeReady,
-            materializeExact,
-        })).resolves.toBe(true);
-
-        expect(ensureRuntimeReady).toHaveBeenCalledOnce();
-        expect(materializeExact).toHaveBeenCalledWith(SCOPE, {
-            kind: 'session',
-            sessionId: 'session-a',
-        });
-    });
-
-    it('does not refresh a visible draft after its server/account scope changes', async () => {
-        let activeScope: ServerAccountScope | null = SCOPE;
-        const materializeExact = vi.fn(async () => undefined);
-
-        await expect(materializeVisibleExistingSessionDraft({
-            sessionId: 'session-a',
-            capturedScope: SCOPE,
-            readActiveScope: () => activeScope,
-            ensureRuntimeReady: async () => {
-                activeScope = { serverId: 'server-b', accountId: 'account-a' };
-            },
-            materializeExact,
-        })).resolves.toBe(false);
-
-        expect(materializeExact).not.toHaveBeenCalled();
-    });
 });
-
-function sessionDocument(text: string, mutation: number): SessionDraftDocumentV1 {
-    const id = (offset: number) => `00000000-0000-4000-8000-${String(mutation * 10 + offset).padStart(12, '0')}`;
-    return {
-        v: 1,
-        composer: {
-            text: { mutationId: id(1), value: text },
-            mentions: { mutationId: id(2), value: [] },
-            attachments: { mutationId: id(3), value: [] },
-        },
-        target: { kind: 'session', routing: {
-            recipient: { mutationId: id(4), value: null },
-            agentContinuation: { mutationId: id(5), value: null },
-            executionRunDelivery: { mutationId: id(6), value: null },
-        } },
-        extensions: {},
-    };
-}

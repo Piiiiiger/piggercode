@@ -77,11 +77,3 @@ function registerWebhookHandlers() {
             `Webhook handler error: ${error.event?.name}`, error);
     });
 }
-
-export function getWebhooks(): Webhooks | null {
-    return webhooks;
-}
-
-export function getApp(): App | null {
-    return app;
-}

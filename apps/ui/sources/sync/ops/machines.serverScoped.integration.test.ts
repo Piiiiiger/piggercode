@@ -31,6 +31,7 @@ describe('machines ops server-scoped routing', () => {
                         happyCliVersion: '0.2.0',
                         happyHomeDir: '/Users/alice/.piggercode',
                         homeDir: '/Users/alice',
+                        daemonNativeTerminalSessionsSupported: true,
                     },
                     metadataVersion: 1,
                     daemonState: null,

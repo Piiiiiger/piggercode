@@ -9,10 +9,6 @@ import {
     DirectSessionCandidateTrashResponseSchema,
     DirectSessionStatusGetRequestSchema,
     DirectSessionStatusGetResponseSchema,
-    DirectSessionTakeoverPersistStartResponseSchema,
-    DirectSessionTakeoverPersistRequestSchema,
-    DirectSessionTakeoverRequestSchema,
-    DirectSessionTakeoverResponseSchema,
     DirectSessionsCandidatesListRequestSchema,
     DirectSessionsCandidatesListResponseSchema,
     DirectTranscriptPageRequestSchema,
@@ -29,10 +25,6 @@ import {
     type DirectSessionCandidateTrashResponse,
     type DirectSessionStatusGetRequest,
     type DirectSessionStatusGetResponse,
-    type DirectSessionTakeoverPersistStartResponse,
-    type DirectSessionTakeoverPersistRequest,
-    type DirectSessionTakeoverRequest,
-    type DirectSessionTakeoverResponse,
     type DirectSessionsCandidatesListRequest,
     type DirectSessionsCandidatesListResponse,
     type DirectTranscriptPageRequest,
@@ -44,9 +36,6 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import type { ZodType } from 'zod';
 
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
-import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError } from '@/sync/runtime/rpcErrors';
-import { storage } from '@/sync/domains/state/storage';
-import { resolveTerminalSpawnOptions } from '@/sync/domains/settings/terminalSettings';
 import { SESSION_MACHINE_TARGET_UNAVAILABLE_ERROR, UNSUPPORTED_MACHINE_RPC_RESPONSE_ERROR } from '@/sync/runtime/sessionMachineRpcErrorCodes';
 import { readReplacementAwareMachineRpcTarget } from './machineRpcTarget';
 
@@ -196,45 +185,4 @@ export async function machineDirectSessionTranscriptReadAfter(
         responseSchema: DirectTranscriptReadAfterResponseSchema,
         opts,
     });
-}
-
-function withTakeoverTerminalSettings(input: DirectSessionTakeoverRequest): DirectSessionTakeoverRequest {
-    const terminal = input.terminal ?? resolveTerminalSpawnOptions({
-        settings: storage.getState().settings,
-        machineId: readReplacementAwareMachineRpcTarget(input.machineId)?.machineId ?? input.machineId,
-    });
-    return terminal ? { ...input, terminal } : input;
-}
-
-export async function machineDirectSessionTakeover(
-    input: DirectSessionTakeoverRequest,
-    opts?: MachineDirectSessionsOpts,
-): Promise<DirectSessionTakeoverResponse> {
-    return callDirectSessionMachineRpc({
-        machineId: input.machineId,
-        method: RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER,
-        input: withTakeoverTerminalSettings(input),
-        requestSchema: DirectSessionTakeoverRequestSchema,
-        responseSchema: DirectSessionTakeoverResponseSchema,
-        opts,
-    });
-}
-
-export async function machineDirectSessionTakeoverPersistStart(
-    input: DirectSessionTakeoverPersistRequest,
-    opts?: MachineDirectSessionsOpts,
-): Promise<DirectSessionTakeoverPersistStartResponse> {
-    try {
-        return await callDirectSessionMachineRpc({
-            machineId: input.machineId,
-            method: RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST_START,
-            input: withTakeoverTerminalSettings(input),
-            requestSchema: DirectSessionTakeoverPersistRequestSchema,
-            responseSchema: DirectSessionTakeoverPersistStartResponseSchema,
-            opts,
-        });
-    } catch (error) {
-        if (!isRpcMethodNotAvailableError(error) && !isRpcMethodNotFoundError(error)) throw error;
-        return { ok: false, errorCode: 'provider_unavailable', error: 'direct_session_import_requires_daemon_upgrade' };
-    }
 }

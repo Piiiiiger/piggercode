@@ -41,9 +41,9 @@ class FakeProcess extends EventEmitter {
 const TARGET: FolderConnectionTarget = {
   folder: 'code/my app',
   at: 'my app',
-  folderPath: '/home/pigger/code/my app',
-  homeDir: '/home/pigger',
-  server: { user: 'pigger', host: 'server.example.test', port: 2200 },
+  folderPath: '/home/alex/code/my app',
+  homeDir: '/home/alex',
+  server: { user: 'alex', host: 'server.example.test', port: 2200 },
   keyPath: '/state/id_ed25519',
   knownHostsPath: '/state/known_hosts',
   tools: { ssh: 'ssh', sftpServer: '/usr/lib/ssh/sftp-server', sandbox: { kind: 'bubblewrap', command: 'bwrap' } },
@@ -66,7 +66,7 @@ function open(target: FolderConnectionTarget = TARGET) {
       processes.push(child);
       return child as unknown as ChildProcess;
     },
-    identity: { passwd: 'pigger:x:1000:1000::/home/pigger:/bin/bash\n', group: 'pigger:x:1000:\n' },
+    identity: { passwd: 'alex:x:1000:1000::/home/alex:/bin/bash\n', group: 'alex:x:1000:\n' },
   });
   const [sftp, ssh] = processes as [FakeProcess, FakeProcess];
   return { connection, sftp, ssh, events };
@@ -88,29 +88,29 @@ describe('one shared folder’s connection', () => {
     const bind = sftp.args.indexOf('--bind');
     expect(sftp.args.slice(bind, bind + 3)).toEqual(['--bind', TARGET.folderPath, TARGET.folderPath]);
     expect(sftp.args.filter((arg) => arg === '--bind')).toHaveLength(1);
-    expect(sftp.args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/pigger']);
-    expect(passwd).toBe('pigger:x:1000:1000::/home/pigger:/bin/bash\n');
+    expect(sftp.args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/alex']);
+    expect(passwd).toBe('alex:x:1000:1000::/home/alex:/bin/bash\n');
 
     expect(ssh.command).toBe('ssh');
     expect(ssh.args).toEqual(expect.arrayContaining(['-i', '/state/id_ed25519', 'StrictHostKeyChecking=yes', '-p', '2200']));
-    expect(ssh.args.slice(-2)).toEqual(['pigger@server.example.test', 'mount code/my app\tmy app']);
+    expect(ssh.args.slice(-2)).toEqual(['alex@server.example.test', 'mount code/my app\tmy app']);
     connection.close();
   });
 
   it('on a Mac, serves the folder from macOS’s sandbox, with nothing on extra pipes', async () => {
     const { sftp, ssh, connection } = open({
       ...TARGET,
-      folderPath: '/Users/pigger/code/my app',
-      homeDir: '/Users/pigger',
+      folderPath: '/Users/alex/code/my app',
+      homeDir: '/Users/alex',
       tools: { ssh: 'ssh', sftpServer: '/usr/libexec/sftp-server', sandbox: { kind: 'seatbelt', command: '/usr/bin/sandbox-exec' } },
     });
     await settle();
 
     expect(sftp.command).toBe('/usr/bin/sandbox-exec');
-    expect(sftp.args[1]).toContain('(subpath "/Users/pigger/code/my app")');
-    expect(sftp.args.slice(-3)).toEqual(['/usr/libexec/sftp-server', '-d', '/Users/pigger']);
+    expect(sftp.args[1]).toContain('(subpath "/Users/alex/code/my app")');
+    expect(sftp.args.slice(-3)).toEqual(['/usr/libexec/sftp-server', '-d', '/Users/alex']);
     expect(sftp.stdio).toHaveLength(3);
-    expect(ssh.args.slice(-2)).toEqual(['pigger@server.example.test', 'mount code/my app\tmy app']);
+    expect(ssh.args.slice(-2)).toEqual(['alex@server.example.test', 'mount code/my app\tmy app']);
     connection.close();
   });
 
@@ -129,12 +129,12 @@ describe('one shared folder’s connection', () => {
 
   it('ends both sides when one ends, with the last thing the server or sandbox said', async () => {
     const { sftp, ssh, events } = open();
-    ssh.stderr.write('piggercode shared folders: /home/pigger/local/laptop/code on the server is not empty, so nothing is mounted over it\n');
+    ssh.stderr.write('piggercode shared folders: /home/alex/local/laptop/code on the server is not empty, so nothing is mounted over it\n');
     await settle();
 
     ssh.exit(3);
 
-    expect(events.closed).toEqual(['piggercode shared folders: /home/pigger/local/laptop/code on the server is not empty, so nothing is mounted over it']);
+    expect(events.closed).toEqual(['piggercode shared folders: /home/alex/local/laptop/code on the server is not empty, so nothing is mounted over it']);
     expect(events.closedCodes).toEqual([null]);
     expect(sftp.killed).toEqual(['SIGTERM']);
     expect(events.connected).toBe(0);

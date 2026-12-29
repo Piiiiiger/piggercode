@@ -14,9 +14,6 @@ async function loadIsRunningOnMac(params: { platform: PlatformMock }) {
         }
     );
 });
-    vi.doMock('react-native-device-info', () => {
-        throw new Error('react-native-device-info should not be imported');
-    });
     const mod = await import('./platform');
     return mod.isRunningOnMac();
 }
@@ -26,7 +23,7 @@ describe('isRunningOnMac', () => {
         vi.resetModules();
     });
 
-    it('does not import react-native-device-info for web builds', async () => {
+    it('returns false for web builds', async () => {
         vi.doMock('react-native', async () => {
     const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
     return createReactNativeWebMock(
@@ -37,10 +34,6 @@ describe('isRunningOnMac', () => {
         }
     );
 });
-        vi.doMock('react-native-device-info', () => {
-            throw new Error('react-native-device-info should not be imported on web');
-        });
-
         const mod = await import('./platform');
         expect(mod.isRunningOnMac()).toBe(false);
     });

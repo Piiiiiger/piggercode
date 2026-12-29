@@ -154,7 +154,6 @@ export function createSessionItemTestRowModel(
         hasUnreadMessages: false,
         pendingCount: session.pendingCount ?? 0,
         draft: null,
-        agentActivityLabel: null,
         pendingBlockedCount: session.pendingBlockedCount ?? 0,
         tags: [...(input.tags ?? [])],
         allKnownTags: [...(input.allKnownTags ?? [])],

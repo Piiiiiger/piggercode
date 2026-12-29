@@ -100,7 +100,7 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         );
     });
 
-    it('prefers the runtime snapshot root derived from argv[1] when running under node', () => {
+    it('prefers the runtime root derived from argv[1] when running under node', () => {
         Object.defineProperty(process, 'execPath', {
             value: '/usr/local/bin/node',
             configurable: true,
@@ -116,68 +116,7 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         );
     });
 
-    it('resolves flattened runner snapshot entrypoints inside the launched fingerprint directory', () => {
-        Object.defineProperty(process, 'execPath', {
-            value: '/usr/local/bin/node',
-            configurable: true,
-        });
-        process.argv = [
-            '/usr/local/bin/node',
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/index.mjs',
-        ];
-        vi.mocked(existsSync).mockImplementation((pathLike) => {
-            const path = String(pathLike);
-            return path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs';
-        });
-
-        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
-        );
-    });
-
-    it('prefers the launched flattened runner snapshot over managed-installed payloads', () => {
-        Object.defineProperty(process, 'execPath', {
-            value: '/usr/local/bin/node',
-            configurable: true,
-        });
-        process.argv = [
-            '/usr/local/bin/node',
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/index.mjs',
-        ];
-        vi.mocked(existsSync).mockImplementation((pathLike) => {
-            const path = String(pathLike);
-            return (
-                path === '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs'
-                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/index.mjs'
-                || path === '/Users/test/.piggercode/cli-dev/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs'
-            );
-        });
-
-        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/.runner-snapshots/5fa3abbb60ff1860/mcp/bridges/remoteMcpStdioBridge.mjs',
-        );
-    });
-
-    it('resolves legacy dist runner snapshot entrypoints inside the launched fingerprint directory', () => {
-        Object.defineProperty(process, 'execPath', {
-            value: '/usr/local/bin/node',
-            configurable: true,
-        });
-        process.argv = [
-            '/usr/local/bin/node',
-            '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/index.mjs',
-        ];
-        vi.mocked(existsSync).mockImplementation((pathLike) => {
-            const path = String(pathLike);
-            return path === '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/mcp/bridges/remoteMcpStdioBridge.mjs';
-        });
-
-        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
-            '/repo/apps/cli/dist/.runner-snapshots/abc123def4567890/mcp/bridges/remoteMcpStdioBridge.mjs',
-        );
-    });
-
-    it('prefers the runtime snapshot root derived from any packaged argv entrypoint', () => {
+    it('prefers the runtime root derived from any packaged argv entrypoint', () => {
         Object.defineProperty(process, 'execPath', {
             value: 'C:\\Program Files\\Bun\\bun.exe',
             configurable: true,
@@ -202,7 +141,7 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
         ).toBe('C:/Users/test/happier-v0.2.10-windows-x64/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs');
     });
 
-    it('prefers the current argv[1] runtime snapshot over managed-installed payloads when both exist', () => {
+    it('prefers the current argv[1] runtime root over managed-installed payloads when both exist', () => {
         Object.defineProperty(process, 'execPath', {
             value: '/usr/local/bin/node',
             configurable: true,
@@ -293,22 +232,6 @@ describe('resolvePackagedRuntimeEntrypoint', () => {
             configurable: true,
         });
         process.argv = ['/Users/test/.piggercode/bin/hprev'];
-        vi.mocked(existsSync).mockImplementation((pathLike) => {
-            const path = String(pathLike);
-            return path === '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';
-        });
-
-        expect(resolvePackagedRuntimeEntrypoint('mcp/bridges/remoteMcpStdioBridge.mjs')).toBe(
-            '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs',
-        );
-    });
-
-    it('accepts legacy preview shim names when resolving managed runtime roots', () => {
-        Object.defineProperty(process, 'execPath', {
-            value: '/Users/test/.piggercode/bin/happier-preview.exe',
-            configurable: true,
-        });
-        process.argv = ['/Users/test/.piggercode/bin/happier-preview.exe'];
         vi.mocked(existsSync).mockImplementation((pathLike) => {
             const path = String(pathLike);
             return path === '/Users/test/.piggercode/cli-preview/current/package-dist/mcp/bridges/remoteMcpStdioBridge.mjs';

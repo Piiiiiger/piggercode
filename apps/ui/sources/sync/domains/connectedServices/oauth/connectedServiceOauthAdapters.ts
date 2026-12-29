@@ -1,7 +1,6 @@
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 
 import {
-  buildConnectedServiceCredentialRecord,
   encodeBase64,
   type ConnectedServiceCredentialRecordV1,
   type ConnectedServiceId,

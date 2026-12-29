@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 
 const childProcessMocks = vi.hoisted(() => ({
   execFile: vi.fn(),
-  spawnSync: vi.fn(),
 }));
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -14,24 +13,21 @@ vi.mock('node:child_process', async (importOriginal) => {
   return {
     ...original,
     execFile: childProcessMocks.execFile,
-    spawnSync: childProcessMocks.spawnSync,
   };
 });
 
 import {
   createWindowsProtectedAclBoundary,
-  createWindowsProtectedAclBoundarySync,
-  type WindowsProtectedAclCommandRunnerSync,
+  type WindowsProtectedAclCommandRunner,
 } from './windowsProtectedAcl';
 
 describe('Windows protected ACL boundary', () => {
   afterEach(() => {
     childProcessMocks.execFile.mockReset();
-    childProcessMocks.spawnSync.mockReset();
     vi.unstubAllEnvs();
   });
 
-  it('pins native tools and isolates PowerShell modules through the asynchronous boundary', async () => {
+  it('pins native tools and isolates PowerShell modules', async () => {
     vi.stubEnv('SystemRoot', 'C:\\WINDOWS');
     vi.stubEnv('PATH', 'C:\\Program Files\\Git\\usr\\bin;C:\\WINDOWS\\System32');
     vi.stubEnv('PSModulePath', 'C:\\Program Files\\PowerShell\\7\\Modules');
@@ -84,68 +80,17 @@ describe('Windows protected ACL boundary', () => {
     expect({ ...process.env }).toEqual(parentEnvironment);
   });
 
-  it('pins native tools and isolates PowerShell modules through the synchronous boundary', () => {
-    vi.stubEnv('SystemRoot', 'C:\\WINDOWS');
-    vi.stubEnv('PATH', 'C:\\Program Files\\Git\\usr\\bin;C:\\WINDOWS\\System32');
-    vi.stubEnv('PSModulePath', 'C:\\Program Files\\PowerShell\\7\\Modules');
-    vi.stubEnv('psmodulepath', 'C:\\incompatible-modules');
-    const parentEnvironment = { ...process.env };
-    childProcessMocks.spawnSync.mockImplementation((command) => {
-      const normalizedCommand = String(command).toLowerCase();
-      if (normalizedCommand.endsWith('\\whoami.exe')) {
-        return { status: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' };
-      }
-      if (normalizedCommand.endsWith('\\icacls.exe')) {
-        return { status: 0, stdout: 'processed', stderr: '' };
-      }
-      return {
-        status: 0,
-        stdout: JSON.stringify({
-          ownerSid: 'S-1-5-21-123',
-          protected: true,
-          reparsePoint: false,
-          rules: [
-            { sid: 'S-1-5-21-123', type: 'Allow', inherited: false, rights: 'FullControl' },
-            { sid: 'S-1-5-18', type: 'Allow', inherited: false, rights: 'FullControl' },
-          ],
-        }),
-        stderr: '',
-      };
-    });
-
-    createWindowsProtectedAclBoundarySync().applyAndVerify({
-      path: 'C:\\Users\\user\\private.json',
-      kind: 'file',
-    });
-
-    expect(childProcessMocks.spawnSync.mock.calls.map(([command]) => command)).toEqual([
-      'C:\\WINDOWS\\System32\\whoami.exe',
-      'C:\\WINDOWS\\System32\\icacls.exe',
-      'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-      'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-    ]);
-    for (const [, , options] of childProcessMocks.spawnSync.mock.calls.slice(2)) {
-      expect(options.env).toMatchObject({
-        SystemRoot: 'C:\\WINDOWS',
-        PATH: process.env.PATH,
-        PSModulePath: 'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\Modules',
-      });
-      expect(Object.keys(options.env).filter((key) => key.toLowerCase() === 'psmodulepath')).toEqual(['PSModulePath']);
-    }
-    expect({ ...process.env }).toEqual(parentEnvironment);
-  });
-
-  it('fails explicitly when the Windows system root is unavailable', () => {
+  it('fails explicitly when the Windows system root is unavailable', async () => {
     const previousSystemRoot = process.env.SystemRoot;
     const previousWindir = process.env.WINDIR;
     delete process.env.SystemRoot;
     delete process.env.WINDIR;
     try {
-      expect(() => createWindowsProtectedAclBoundarySync().verify({
+      await expect(createWindowsProtectedAclBoundary().verify({
         path: 'C:\\Users\\user\\private.json',
         kind: 'file',
-      })).toThrow(/SystemRoot.*WINDIR/u);
-      expect(childProcessMocks.spawnSync).not.toHaveBeenCalled();
+      })).rejects.toThrow(/SystemRoot.*WINDIR/u);
+      expect(childProcessMocks.execFile).not.toHaveBeenCalled();
     } finally {
       if (previousSystemRoot === undefined) delete process.env.SystemRoot;
       else process.env.SystemRoot = previousSystemRoot;
@@ -154,8 +99,8 @@ describe('Windows protected ACL boundary', () => {
     }
   });
 
-  it('applies and verifies current-user and SYSTEM-only ACLs through one command owner', () => {
-    const runCommand = vi.fn<WindowsProtectedAclCommandRunnerSync>((command) => {
+  it('applies and verifies current-user and SYSTEM-only ACLs through one command owner', async () => {
+    const runCommand = vi.fn<WindowsProtectedAclCommandRunner>(async (command) => {
       if (command === 'whoami.exe') {
         return { exitCode: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' };
       }
@@ -176,9 +121,9 @@ describe('Windows protected ACL boundary', () => {
         stderr: '',
       };
     });
-    const boundary = createWindowsProtectedAclBoundarySync({ runCommand });
+    const boundary = createWindowsProtectedAclBoundary({ runCommand });
 
-    boundary.applyAndVerify({ path: 'C:\\Users\\user\\private.json', kind: 'file' });
+    await boundary.applyAndVerify({ path: 'C:\\Users\\user\\private.json', kind: 'file' });
 
     expect(runCommand.mock.calls.map(([command]) => command)).toEqual([
       'whoami.exe',
@@ -221,40 +166,11 @@ describe('Windows protected ACL boundary', () => {
     expect(rules).toEqual(expectedRules);
   });
 
-  it('replaces unrelated explicit grants through the synchronous boundary too', () => {
-    const expectedRules = [
-      { sid: 'S-1-5-21-123', type: 'Allow', inherited: false, rights: 'FullControl' },
-      { sid: 'S-1-5-18', type: 'Allow', inherited: false, rights: 'FullControl' },
-    ];
-    let rules = [...expectedRules, { sid: 'S-1-5-32-545', type: 'Allow', inherited: false, rights: 'Read' }];
-    const runCommand = vi.fn<WindowsProtectedAclCommandRunnerSync>((command, args) => {
-      if (command === 'whoami.exe') return { exitCode: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' };
-      if (command === 'icacls.exe') return { exitCode: 0, stdout: 'processed', stderr: '' };
-      if (args[3]?.includes('SetSecurityDescriptorSddlForm')) {
-        expect(args[3]).toContain('Set-Acl');
-        expect(args).toContain('file');
-        rules = expectedRules;
-        return { exitCode: 0, stdout: '', stderr: '' };
-      }
-      return {
-        exitCode: 0,
-        stdout: JSON.stringify({ ownerSid: 'S-1-5-21-123', protected: true, reparsePoint: false, rules }),
-        stderr: '',
-      };
-    });
-
-    createWindowsProtectedAclBoundarySync({ runCommand }).applyAndVerify({
-      path: 'C:\\Users\\user\\private.json',
-      kind: 'file',
-    });
-    expect(rules).toEqual(expectedRules);
-  });
-
-  it('identifies the rejected path and access rules when verification cannot prove the DACL', () => {
+  it('identifies the rejected path and access rules when verification cannot prove the DACL', async () => {
     const path = 'C:\\Users\\user\\private.json';
     const extraRule = { sid: 'S-1-5-32-545', type: 'Allow', inherited: false, rights: 'Read' };
-    const boundary = createWindowsProtectedAclBoundarySync({
-      runCommand(command) {
+    const boundary = createWindowsProtectedAclBoundary({
+      async runCommand(command) {
         if (command === 'whoami.exe') return { exitCode: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' };
         return {
           exitCode: 0,
@@ -273,24 +189,18 @@ describe('Windows protected ACL boundary', () => {
       },
     });
 
-    let message = '';
-    try {
-      boundary.verify({ path, kind: 'file' });
-    } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
-    }
+    const message = await boundary.verify({ path, kind: 'file' }).then(() => '', (error: unknown) => String(error));
     expect(message).toContain(JSON.stringify(path));
     expect(message).toContain(JSON.stringify(extraRule));
   });
 
-  it.runIf(process.platform === 'win32').each(['async', 'sync'] as const)('isolates incompatible modules and enforces real ACLs through the %s boundary', async mode => {
-    const { execFile, spawnSync } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+  it.runIf(process.platform === 'win32')('isolates incompatible modules and enforces real ACLs', async () => {
+    const { execFile } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     childProcessMocks.execFile.mockImplementation(execFile);
-    childProcessMocks.spawnSync.mockImplementation(spawnSync);
     const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
     if (!systemRoot) throw new Error('Windows system root is unavailable');
     const root = await mkdtemp(join(tmpdir(), 'happier-acl-'));
-    const boundary = mode === 'async' ? createWindowsProtectedAclBoundary() : createWindowsProtectedAclBoundarySync();
+    const boundary = createWindowsProtectedAclBoundary();
     const verify = async (path = root) => await boundary.verify({ path, kind: 'directory' });
     try {
       // Synthetic distribution module: Windows PowerShell must not load the
@@ -315,9 +225,9 @@ describe('Windows protected ACL boundary', () => {
     }
   });
 
-  it('fails closed when verification reports an inherited ACL', () => {
-    const boundary = createWindowsProtectedAclBoundarySync({
-      runCommand(command) {
+  it('fails closed when verification reports an inherited ACL', async () => {
+    const boundary = createWindowsProtectedAclBoundary({
+      async runCommand(command) {
         if (command === 'whoami.exe') {
           return { exitCode: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' };
         }
@@ -335,17 +245,15 @@ describe('Windows protected ACL boundary', () => {
       },
     });
 
-    expect(() => boundary.applyAndVerify({ path: 'C:\\unsafe.json', kind: 'file' })).toThrow(/inherits ACL/u);
+    await expect(boundary.applyAndVerify({ path: 'C:\\unsafe.json', kind: 'file' })).rejects.toThrow(/inherits ACL/u);
   });
 
-  it.each(['async', 'sync'] as const)('preserves bounded diagnostics for a malformed %s inspection result', async mode => {
-    const runCommand = (command: string) => command === 'whoami.exe'
+  it('preserves bounded diagnostics for a malformed inspection result', async () => {
+    const runCommand = async (command: string) => command === 'whoami.exe'
       ? { exitCode: 0, stdout: '"USER","S-1-5-21-123"', stderr: '' }
       : { exitCode: 0, stdout: 'sensitive-invalid-output', stderr: `module import failed\r\n${'x'.repeat(600)}` };
-    const boundary = mode === 'async'
-      ? createWindowsProtectedAclBoundary({ runCommand: async (command) => runCommand(command) })
-      : createWindowsProtectedAclBoundarySync({ runCommand });
-    const error = await Promise.resolve().then(() => boundary.verify({ path: 'C:\\private.json', kind: 'file' }))
+    const boundary = createWindowsProtectedAclBoundary({ runCommand });
+    const error = await boundary.verify({ path: 'C:\\private.json', kind: 'file' })
       .then(() => null, (error: unknown) => error);
     expect(error).toBeInstanceOf(Error);
     const message = error instanceof Error ? error.message : '';
@@ -355,20 +263,15 @@ describe('Windows protected ACL boundary', () => {
     expect(message).not.toContain('sensitive-invalid-output');
   });
 
-  it('reports command, exit code, and bounded stderr without exposing stdout', () => {
+  it('reports command, exit code, and bounded stderr without exposing stdout', async () => {
     const longStderr = `Access denied. ${'x'.repeat(600)}`;
-    const boundary = createWindowsProtectedAclBoundarySync({
-      runCommand() {
+    const boundary = createWindowsProtectedAclBoundary({
+      async runCommand() {
         return { exitCode: 7, stdout: 'sensitive-user-output', stderr: longStderr };
       },
     });
 
-    let message = '';
-    try {
-      boundary.verify({ path: 'C:\\unsafe.json', kind: 'file' });
-    } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
-    }
+    const message = await boundary.verify({ path: 'C:\\unsafe.json', kind: 'file' }).then(() => '', (error: unknown) => String(error));
     expect(message).toMatch(/whoami\.exe.*exit 7.*Access denied\./u);
     expect(message).toContain('…');
     expect(message).not.toContain('x'.repeat(513));

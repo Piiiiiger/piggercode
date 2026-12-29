@@ -33,7 +33,6 @@ const CLI_RUNTIME_SIDECAR_ENTRIES = [
   ['process_tree.cjs'],
   ['node_pty_relay.cjs'],
   ['runtime'],
-  ['shims'],
 ] as const;
 
 const CLI_RUNTIME_BUNDLED_PACKAGES = [

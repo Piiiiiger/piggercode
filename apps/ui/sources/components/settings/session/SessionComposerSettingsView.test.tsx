@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderSettingsView } from '@/dev/testkit/harness/settingsViewHarness';
 
 const setNewSessionDraftEntryMode = vi.fn();
-const setSessionInactiveResumePolicy = vi.fn();
-const setSessionUsageGaugeLabels = vi.fn();
 
 vi.mock('@/sync/domains/state/storage', async () => {
     const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
@@ -14,26 +12,13 @@ vi.mock('@/sync/domains/state/storage', async () => {
             if (name === 'newSessionDraftEntryMode') {
                 return ['resumePrevious', setNewSessionDraftEntryMode];
             }
-            if (name === 'sessionUsageGaugeLabels') {
-                return [false, setSessionUsageGaugeLabels];
-            }
-            if (name === 'sessionInactiveResumePolicy') {
-                return ['online_only', setSessionInactiveResumePolicy];
-            }
             const defaults: Record<string, unknown> = {
-                sessionMessageSendMode: 'agent_queue',
-                sessionBusySteerSendPolicy: 'steer_immediately',
-                sessionNonSteerableSendPrompt: 'ask',
-                sessionPendingQueueDrainMode: 'one_at_a_time',
-                sessionPendingQueueDeliveryTiming: 'after_foreground_ready',
                 agentInputEnterToSend: true,
                 agentInputEnterToSendNative: false,
                 agentInputHistoryScope: 'perSession',
                 agentInputActionBarLayout: 'auto',
                 agentInputChipDensity: 'auto',
-                alwaysShowContextSize: true,
                 composerSurfaceStyle: 'standard',
-                sessionComposerRememberBannerVisibility: false,
             };
             return [defaults[name], vi.fn()];
         },
@@ -65,16 +50,6 @@ vi.mock('@/components/ui/icons/Icon', () => ({
 }));
 
 describe('SessionComposerSettingsView', () => {
-    it('offers optional usage gauge labels and persists the choice', async () => {
-        const { SessionComposerSettingsView } = await import('./SessionComposerSettingsView');
-        const screen = await renderSettingsView(React.createElement(SessionComposerSettingsView));
-        const toggle = screen.findRow('settings-session-usage-gauge-labels')?.props.rightElement;
-
-        expect(toggle?.props.value).toBe(false);
-        toggle?.props.onValueChange(true);
-        expect(setSessionUsageGaugeLabels).toHaveBeenCalledWith(true);
-    });
-
     it('shows explicit resume and fresh ordinary-entry choices and persists the selection', async () => {
         const { SessionComposerSettingsView } = await import('./SessionComposerSettingsView');
         const screen = await renderSettingsView(React.createElement(SessionComposerSettingsView));
@@ -85,28 +60,5 @@ describe('SessionComposerSettingsView', () => {
 
         screen.pressRowByTitle('Always start fresh');
         expect(setNewSessionDraftEntryMode).toHaveBeenCalledWith('alwaysFresh');
-    });
-
-    it('renders the inactive-session resume policy dropdown and persists changes', async () => {
-        const { SessionComposerSettingsView } = await import('./SessionComposerSettingsView');
-        const screen = await renderSettingsView(React.createElement(SessionComposerSettingsView));
-        const menu = screen.findAllByType('DropdownMenu').find((candidate) => (
-            candidate.props.itemTrigger?.title === 'Automatic resume after sending'
-        ));
-
-        expect(menu?.props).toMatchObject({
-            selectedId: 'online_only',
-            itemTrigger: {
-                title: 'Automatic resume after sending',
-            },
-        });
-        expect(menu?.props.items.map((item: { id: string }) => item.id)).toEqual([
-            'when_available',
-            'online_only',
-            'manual',
-        ]);
-
-        menu?.props.onSelect('when_available');
-        expect(setSessionInactiveResumePolicy).toHaveBeenCalledWith('when_available');
     });
 });

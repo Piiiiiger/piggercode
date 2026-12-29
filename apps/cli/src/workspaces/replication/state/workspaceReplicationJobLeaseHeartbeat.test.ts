@@ -12,7 +12,6 @@ describe('workspaceReplicationJobLeaseHeartbeat', () => {
     try {
       const { createWorkspaceReplicationPaths } = await import('./workspaceReplicationPaths');
       const { tryAcquireWorkspaceReplicationJobLease } = await import('./workspaceReplicationJobLease');
-      const { renewWorkspaceReplicationJobLease } = await import('./workspaceReplicationJobLease');
       const { startWorkspaceReplicationJobLeaseHeartbeat } = await import('./workspaceReplicationJobLeaseHeartbeat');
 
       let nowMs = 1000;

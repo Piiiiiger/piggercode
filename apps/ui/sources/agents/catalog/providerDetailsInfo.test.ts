@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    buildCatalogModelList,
-    classifyRuntimeSwitchKind,
-    classifySessionModeDescriptor,
-    describeResumeSupportKind,
-} from './providerDetailsInfo';
+import { buildCatalogModelList } from './providerDetailsInfo';
 
 describe('providerDetailsInfo', () => {
     it('builds a de-duplicated catalog model list with default first', () => {
@@ -39,40 +34,5 @@ describe('providerDetailsInfo', () => {
         ]);
 
         expect(buildCatalogModelList({ defaultMode: 'default', allowedModes: ['default'] })).toEqual(['default']);
-    });
-
-    it('classifies resume support kinds', () => {
-        expect(describeResumeSupportKind({ supportsVendorResume: true, experimental: false })).toBe('supported');
-        expect(describeResumeSupportKind({ supportsVendorResume: true, experimental: true })).toBe('supportedExperimental');
-        expect(describeResumeSupportKind({ supportsVendorResume: false, experimental: false })).toBe('notSupported');
-    });
-
-    it('classifies structured session mode descriptors and runtime switching kinds', () => {
-        expect(classifySessionModeDescriptor({ source: 'none', semantics: 'none', runtimeSwitch: 'none' })).toEqual({
-            sessionModeKind: 'none',
-            runtimeSwitchKind: 'none',
-        });
-        expect(classifySessionModeDescriptor({ source: 'acp', semantics: 'policy-presets', runtimeSwitch: 'metadata-gating' })).toEqual({
-            sessionModeKind: 'acpPolicyPresets',
-            runtimeSwitchKind: 'metadataGating',
-        });
-        expect(classifySessionModeDescriptor({ source: 'acp', semantics: 'agent-modes', runtimeSwitch: 'acp-setSessionMode' })).toEqual({
-            sessionModeKind: 'acpAgentModes',
-            runtimeSwitchKind: 'acpSetSessionMode',
-        });
-        expect(classifySessionModeDescriptor({ source: 'acp', semantics: 'agent-modes', runtimeSwitch: 'acp-config-option' })).toEqual({
-            sessionModeKind: 'acpAgentModes',
-            runtimeSwitchKind: 'acpConfigOption',
-        });
-        expect(classifySessionModeDescriptor({ source: 'provider-native', semantics: 'agent-modes', runtimeSwitch: 'provider-native' })).toEqual({
-            sessionModeKind: 'staticAgentModes',
-            runtimeSwitchKind: 'providerNative',
-        });
-
-        expect(classifyRuntimeSwitchKind('none')).toBe('none');
-        expect(classifyRuntimeSwitchKind('metadata-gating')).toBe('metadataGating');
-        expect(classifyRuntimeSwitchKind('acp-setSessionMode')).toBe('acpSetSessionMode');
-        expect(classifyRuntimeSwitchKind('acp-config-option')).toBe('acpConfigOption');
-        expect(classifyRuntimeSwitchKind('provider-native')).toBe('providerNative');
     });
 });

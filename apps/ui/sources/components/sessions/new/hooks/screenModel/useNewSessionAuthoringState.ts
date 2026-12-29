@@ -48,7 +48,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
     targetFolder?: NewSessionTargetFolderV1 | null;
     agentType: AgentId;
     backendTarget: BackendTargetRefV1 | null;
-    transcriptStorage: BuildResolvedInputs['transcriptStorage'];
     useProfiles: boolean;
     selectedProfileId: string | null;
     resumeSessionId: string;
@@ -57,9 +56,7 @@ export function useNewSessionAuthoringState(params: Readonly<{
     mcpSelection: BuildResolvedInputs['mcpSelection'];
     agentNewSessionOptions: Record<string, unknown> | null;
     settings: Settings;
-    effectiveWindowsRemoteSessionLaunchMode: BuildResolvedInputs['windowsRemoteSessionLaunchMode'];
     targetServerId: BuildPersistedInputs['targetServerId'];
-    windowsRemoteSessionLaunchModeOverride: BuildPersistedInputs['windowsRemoteSessionLaunchModeOverride'];
     acpSessionModeId: string | null;
     sessionConfigOptionOverrides: BuildResolvedInputs['sessionConfigOptionOverrides'];
     automationEditId: string | null;
@@ -101,7 +98,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         ...(shouldOmitLiveDisplayText ? {} : { displayText: sessionPrompt }),
         agentId: params.agentType,
         backendTarget: params.backendTarget,
-        transcriptStorage: params.transcriptStorage ?? null,
         profileId: params.useProfiles ? (params.selectedProfileId ?? null) : null,
         environmentVariables: null,
         resumeSessionId: params.resumeSessionId,
@@ -115,8 +111,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
             settings: params.settings,
             machineId: params.selectedMachineId,
         }) ?? null,
-        windowsRemoteSessionLaunchMode: params.effectiveWindowsRemoteSessionLaunchMode ?? null,
-        windowsRemoteSessionConsole: null,
         experimentalCodexAcp: null,
         codexBackendMode: null,
         acpSessionModeId: params.acpSessionModeId ?? null,
@@ -129,7 +123,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.agentType,
         params.backendTarget,
         params.checkoutCreationDraft,
-        params.effectiveWindowsRemoteSessionLaunchMode,
         params.mcpSelection,
         params.modelMode,
         params.permissionMode,
@@ -140,7 +133,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.sessionConfigOptionOverrides,
         params.settings,
         promptStore,
-        params.transcriptStorage,
         params.useProfiles,
     ]);
 
@@ -181,7 +173,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
             sessionOnlySecretValueEncByProfileIdByEnvVarName: params.getSessionOnlySecretValueEncByProfileIdByEnvVarName(),
             agentNewSessionOptionStateByAgentId: params.agentNewSessionOptionStateByAgentId,
             targetServerId: params.targetServerId,
-            windowsRemoteSessionLaunchModeOverride: params.windowsRemoteSessionLaunchModeOverride,
             updatedAt: Date.now(),
         });
         const launchUserAttemptId = typeof params.launchUserAttemptId === 'string'
@@ -200,7 +191,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.selectedSecretId,
         params.selectedSecretIdByProfileIdByEnvVarName,
         params.targetServerId,
-        params.windowsRemoteSessionLaunchModeOverride,
     ]);
 
     const stageDraftIfEnabled = React.useCallback((draft: PersistedDraft) => {

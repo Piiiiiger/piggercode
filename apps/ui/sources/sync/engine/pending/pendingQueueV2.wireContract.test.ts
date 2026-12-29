@@ -9,7 +9,6 @@ import { storage } from '@/sync/domains/state/storage';
 import {
     enqueuePendingMessageV2,
     retryPendingOutboxOperationV2,
-    updatePendingRequestedActionV2,
 } from './pendingQueueV2';
 import { buildSession, createPendingQueueEncryption, resetPendingQueueState } from './pendingQueueV2.testHelpers';
 
@@ -137,27 +136,6 @@ describe('Pending queue HTTP wire contract', () => {
         })).resolves.toMatchObject({ accepted: true });
     });
 
-    it('sends the separate resume authorization when retrying an existing row on v2', async () => {
-        const request = vi.fn(async (_path: string, init?: RequestInit) => {
-            expect(JSON.parse(String(init?.body))).toEqual({
-                requestedAction: { v: 1, kind: 'enqueue' },
-                resumeWhenAvailable: true,
-            });
-            return Response.json({ didUpdate: true });
-        });
-
-        await updatePendingRequestedActionV2({
-            sessionId: 'session-resume-action',
-            localId: 'local-resume-action',
-            requestedAction: { v: 1, kind: 'enqueue' },
-            resumeWhenAvailable: true,
-            request,
-            outboxScope,
-            wireMode: 'pending_input_v2',
-        });
-        expect(request).toHaveBeenCalledTimes(1);
-    });
-
     it('drops the separate resume command when a durable enqueue is transported to a v1 server', async () => {
         const sessionId = 'session-resume-v1-enqueue';
         storage.getState().applySessions([buildSession({
@@ -188,26 +166,6 @@ describe('Pending queue HTTP wire contract', () => {
             requestedAction: { v: 1, kind: 'enqueue' },
             resumeWhenAvailable: true,
         })).resolves.toMatchObject({ accepted: true });
-    });
-
-    it('maps an explicit resume command to the released v1 send-now action', async () => {
-        const request = vi.fn(async (_path: string, init?: RequestInit) => {
-            expect(JSON.parse(String(init?.body))).toEqual({
-                requestedAction: { v: 1, kind: 'send_now' },
-            });
-            return Response.json({ didUpdate: true });
-        });
-
-        await updatePendingRequestedActionV2({
-            sessionId: 'session-resume-v1-action',
-            localId: 'local-resume-v1-action',
-            requestedAction: { v: 1, kind: 'enqueue' },
-            resumeWhenAvailable: true,
-            request,
-            outboxScope,
-            wireMode: 'pending_input_v1',
-        });
-        expect(request).toHaveBeenCalledTimes(1);
     });
 
     it('rejects a supplied whitespace-only localId before persistence or transport', async () => {
@@ -366,20 +324,6 @@ describe('Pending queue HTTP wire contract', () => {
             wireMode: 'released_server_v0_2_1',
         })).resolves.toEqual({ accepted: true });
         expect(request).toHaveBeenCalledTimes(1);
-    });
-
-    it('rejects requested-action mutation locally on the released wire', async () => {
-        const request = vi.fn();
-
-        await expect(updatePendingRequestedActionV2({
-            sessionId: 'session-released-action-update',
-            localId: 'local-released-action-update',
-            requestedAction: { v: 1, kind: 'send_now' },
-            request,
-            outboxScope,
-            wireMode: 'released_server_v0_2_1',
-        })).rejects.toMatchObject({ code: 'server-upgrade-required' });
-        expect(request).not.toHaveBeenCalled();
     });
 
     it('retains custody and refreshes features once after a released response-shape mismatch', async () => {

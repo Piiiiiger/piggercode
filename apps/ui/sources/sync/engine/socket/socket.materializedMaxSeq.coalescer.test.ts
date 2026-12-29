@@ -199,7 +199,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq,
             onMessageGapDetected,
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -207,7 +206,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -271,7 +269,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionTranscriptDeferred,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -279,7 +276,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -369,7 +365,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -377,7 +372,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -455,7 +449,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -463,7 +456,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -552,7 +544,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -560,7 +551,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -653,7 +643,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -661,7 +650,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -768,7 +756,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -776,7 +763,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -857,7 +843,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -865,7 +850,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -954,7 +938,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionTranscriptDeferred,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -962,7 +945,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -1056,7 +1038,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionTranscriptStale,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -1064,7 +1045,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -1131,7 +1111,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -1139,7 +1118,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -1193,7 +1171,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -1201,7 +1178,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 
@@ -1272,7 +1248,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq: vi.fn(),
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -1280,7 +1255,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             shouldContinue: () => shouldContinue,
             log: { log: vi.fn() },
         };
@@ -1350,7 +1324,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             markSessionMaterializedMaxSeq,
             onMessageGapDetected: vi.fn(),
             assumeUsers: vi.fn(async () => {}),
-            applyTodoSocketUpdates: vi.fn(async () => {}),
             invalidateMachines: vi.fn(),
             invalidateSessions: vi.fn(),
             invalidateArtifacts: vi.fn(),
@@ -1358,7 +1331,6 @@ describe('socket new-message + coalescer: materialized max seq', () => {
             invalidateFriendRequests: vi.fn(),
             invalidateFeed: vi.fn(),
             invalidateAutomations: vi.fn(),
-            invalidateTodos: vi.fn(),
             log: { log: vi.fn() },
         };
 

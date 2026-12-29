@@ -169,8 +169,6 @@ function SharingManagementContent({ sessionId }: { sessionId: string }) {
         }
     }, [sessionId, loadSharingData]);
 
-    // Handle creating public share
-
     if (!session) {
         return (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>

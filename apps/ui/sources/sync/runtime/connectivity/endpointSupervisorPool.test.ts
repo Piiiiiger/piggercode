@@ -68,11 +68,11 @@ describe('endpointSupervisorPool', () => {
         runtimeFetchMock.mockResolvedValue(okResponse());
 
         const mod = await import('./endpointSupervisorPool');
-        expect(Object.keys(mod)).toContain('acquireEndpointSupervisorForServer');
+        expect(Object.keys(mod)).toContain('acquireEndpointSupervisor');
         expect(Object.keys(mod)).toContain('resetEndpointSupervisorPoolForTests');
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = mod;
-        const first = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
-        const second = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = mod;
+        const first = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
+        const second = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
 
         expect(first.supervisor).toBe(second.supervisor);
 
@@ -86,12 +86,12 @@ describe('endpointSupervisorPool', () => {
         getCredentialsForServerUrlMock.mockResolvedValue({ token: 'token-1', secret: 'secret' });
         runtimeFetchMock.mockRejectedValue(new TypeError('Network request failed'));
 
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
-        const first = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
+        const first = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
         expect(first.supervisor.getState().phase).toBe('offline');
         const callsBefore = runtimeFetchMock.mock.calls.length;
 
-        const second = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const second = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
         expect(second.supervisor).toBe(first.supervisor);
         expect(runtimeFetchMock.mock.calls.length).toBe(callsBefore);
 
@@ -124,10 +124,10 @@ describe('endpointSupervisorPool', () => {
         });
 
         const mod = await import('./endpointSupervisorPool');
-        expect(Object.keys(mod)).toContain('acquireEndpointSupervisorForServer');
+        expect(Object.keys(mod)).toContain('acquireEndpointSupervisor');
         expect(Object.keys(mod)).toContain('resetEndpointSupervisorPoolForTests');
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = mod;
-        const lease = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = mod;
+        const lease = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
         const supervisor = lease.supervisor;
 
         supervisor.invalidate();
@@ -163,10 +163,10 @@ describe('endpointSupervisorPool', () => {
             return okResponse();
         });
 
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
-        const lease = await acquireEndpointSupervisorForServer({
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
+        const lease = await acquireEndpointSupervisor({
             serverId: 'server-a',
-            serverUrl: 'https://a.example.test',
+            endpoint: 'https://a.example.test',
             tokenOverride: 'token-override',
         });
 
@@ -212,10 +212,10 @@ describe('endpointSupervisorPool', () => {
         };
 
         const mod = await import('./endpointSupervisorPool');
-        expect(Object.keys(mod)).toContain('acquireEndpointSupervisorForServer');
+        expect(Object.keys(mod)).toContain('acquireEndpointSupervisor');
         expect(Object.keys(mod)).toContain('resetEndpointSupervisorPoolForTests');
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = mod;
-        const lease = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = mod;
+        const lease = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
 
         const callsBefore = runtimeFetchMock.mock.calls.length;
         shouldResolveOnNextCall = true;
@@ -266,8 +266,8 @@ describe('endpointSupervisorPool', () => {
             });
 
             const mod = await import('./endpointSupervisorPool');
-            const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = mod;
-            const lease = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+            const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = mod;
+            const lease = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
 
             const callsBefore = runtimeFetchMock.mock.calls.length;
             documentStub.visibilityState = 'visible';
@@ -312,8 +312,8 @@ describe('endpointSupervisorPool', () => {
         globalWithDocument.document = documentStub;
 
         try {
-            const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
-            const lease = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+            const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = await import('./endpointSupervisorPool');
+            const lease = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
             expect(lease.supervisor.getState().phase).toBe('online');
 
             documentStub.visibilityState = 'hidden';
@@ -339,10 +339,10 @@ describe('endpointSupervisorPool', () => {
         runtimeFetchMock.mockResolvedValue(okResponse());
 
         const mod = await import('./endpointSupervisorPool');
-        expect(Object.keys(mod)).toContain('acquireEndpointSupervisorForServer');
+        expect(Object.keys(mod)).toContain('acquireEndpointSupervisor');
         expect(Object.keys(mod)).toContain('resetEndpointSupervisorPoolForTests');
-        const { acquireEndpointSupervisorForServer, resetEndpointSupervisorPoolForTests } = mod;
-        const lease = await acquireEndpointSupervisorForServer({ serverId: 'server-a', serverUrl: 'https://a.example.test' });
+        const { acquireEndpointSupervisor, resetEndpointSupervisorPoolForTests } = mod;
+        const lease = await acquireEndpointSupervisor({ serverId: 'server-a', endpoint: 'https://a.example.test' });
         const supervisor = lease.supervisor;
 
         await lease.release();

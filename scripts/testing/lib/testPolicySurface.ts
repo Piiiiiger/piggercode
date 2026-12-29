@@ -2,7 +2,12 @@ import ts from 'typescript';
 
 const TEST_POLICY_FILE_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const TEST_POLICY_DIR_PATTERN = /(?:^|\/)(?:testkit|__tests__)\//;
-const CANONICAL_TEST_SPAWN_HELPER_PATH_PATTERN = /(?:^|\/)(?:packages\/tests\/src\/testkit\/process\/testSpawn\.ts|apps\/stack\/scripts\/testkit\/core\/spawn_test_process\.mjs)$/;
+/**
+ * The helper itself, and the stand-in for the systemd user manager: a program plain node runs, so it cannot load the
+ * TypeScript helper. Starting services that outlive a `systemctl` call is its job, and it stops them itself.
+ */
+const CANONICAL_TEST_SPAWN_HELPER_PATH_PATTERN =
+  /(?:^|\/)packages\/tests\/src\/testkit\/(?:process\/testSpawn\.ts|uiE2e\/desktopSetup\/fakeSystemdUser\.mjs)$/;
 const CHILD_PROCESS_MODULES = new Set(['node:child_process', 'child_process']);
 const ACTIVE_SERVER_RUNTIME_MODULES = new Set(['@/sync/domains/server/serverRuntime']);
 

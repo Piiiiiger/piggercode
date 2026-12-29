@@ -7,6 +7,8 @@ import { resolveActiveServerAuthReadiness } from '@/auth/resolveActiveServerAuth
 import { configuration } from '@/configuration';
 import { checkIfDaemonRunningAndCleanupStaleState } from '@/daemon/controlClient';
 import { printJsonEnvelope, wantsJson } from '@/cli/output/jsonEnvelope';
+import { printNoRelayYet } from '@/cli/output/noRelayYet';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { applyServerSelectionFromArgs } from '@/server/serverSelection';
 
 export async function handleAuthStatus(argv: string[] = []): Promise<void> {
@@ -18,6 +20,12 @@ export async function handleAuthStatus(argv: string[] = []): Promise<void> {
 
   if (json && !credentials) {
     await printJsonEnvelope({ ok: false, kind: 'auth_status', error: { code: 'not_authenticated', serverId: configuration.activeServerId } });
+    return;
+  }
+
+  if (!json && isUnsetRelayUrl(configuration.serverUrl)) {
+    console.log(sectionTitle('Authentication'));
+    printNoRelayYet();
     return;
   }
 

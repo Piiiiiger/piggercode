@@ -26,16 +26,6 @@ web-build/
 # Vendored by postinstall for Monaco web editor surface (do not commit).
 public/monaco/
 
-# Vendored by postinstall for optional web-only runtimes (do not commit).
-public/vendor/*
-# No trailing slash: EAS copies match directories without one, so a
-# directory-only negation would leave the kokoro folder excluded.
-!public/vendor/kokoro
-public/vendor/kokoro/*
-!public/vendor/kokoro/kokoroTtsWorker.js
-!public/vendor/kokoro/resolveKokoroVoice.js
-!public/vendor/kokoro/resolveKokoroVoice.d.ts
-
 # Vendored by postinstall for Pierre diffs worker (do not commit).
 public/pierre-diff-worker*.js
 

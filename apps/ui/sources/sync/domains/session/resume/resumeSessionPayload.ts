@@ -32,7 +32,6 @@ export type ResumeHappySessionRpcParams = {
     connectedServicesUpdatedAt?: number;
     agyAccountAssignmentV1?: AgyAccountAssignmentV1;
     terminalAccountAssignmentV1?: TerminalAccountAssignmentV1;
-    transcriptStorage?: 'direct' | 'persisted';
     attachMetadataIdentityPolicy?: SessionAttachMetadataIdentityPolicy;
     permissionMode?: PermissionMode;
     permissionModeUpdatedAt?: number;
@@ -62,7 +61,6 @@ const ResumeHappySessionRpcParamsSchema = z.object({
     connectedServicesUpdatedAt: z.number().optional(),
     agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
     terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
-    transcriptStorage: z.enum(['direct', 'persisted']).optional(),
     attachMetadataIdentityPolicy: SessionAttachMetadataIdentityPolicySchema.optional(),
     permissionMode: z.string().refine((value) => isPermissionMode(value)).optional(),
     permissionModeUpdatedAt: z.number().optional(),

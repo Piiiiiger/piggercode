@@ -19,7 +19,6 @@ export {
 export {
   MachineReplacementFieldsSchema,
   MachineReplacementReasonSchema,
-  readMachineReplacementRegistrationIntent,
   type MachineReplacementFields,
   type MachineReplacementReason,
   type MachineReplacementRegistrationIntent,

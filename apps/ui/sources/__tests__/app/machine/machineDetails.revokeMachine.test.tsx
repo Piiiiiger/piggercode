@@ -128,16 +128,10 @@ vi.mock('@/components/machines/InstallableDepInstaller', () => ({ InstallableDep
 vi.mock('@/sync/ops', () => ({
     machineSpawnNewSession: vi.fn(async () => ({ type: 'error', errorCode: 'unexpected', errorMessage: 'noop' })),
     machineStopDaemon: vi.fn(async () => ({ message: 'noop' })),
-    machineStopSession: vi.fn(async () => ({ ok: true })),
     machineUpdateMetadata: machineUpdateMetadataSpy,
-    machineExecutionRunsList: vi.fn(async () => ({ ok: true, runs: [] })),
     machineClearReplacementFromAccount: clearReplacementSpy,
     machineReplaceInAccount: replaceMachineSpy,
     machineRevokeFromAccount: revokeSpy,
-}));
-
-vi.mock('@/sync/ops/sessionExecutionRuns', () => ({
-    sessionExecutionRunStop: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock('@/hooks/session/useNavigateToSession', () => ({ useNavigateToSession: () => () => {} }));
@@ -157,18 +151,12 @@ vi.mock('@/utils/system/fireAndForget', () => ({
 }));
 vi.mock('@/utils/errors/daemonUnavailableAlert', () => ({
     tryShowDaemonUnavailableAlertForRpcError: () => false,
-    tryShowDaemonUnavailableAlertForRpcFailure: () => false,
 }));
 vi.mock('@/utils/sessions/machineUtils', () => ({
     isMachineOnline: (machine: { id?: string } | null | undefined) => Boolean(machine?.id && onlineMachineIds.has(machine.id)),
 }));
 vi.mock('@/utils/sessions/sessionUtils', () => ({ formatPathRelativeToHome: () => '', getSessionName: () => '', getSessionSubtitle: () => '' }));
 vi.mock('@/utils/path/pathUtils', () => ({ resolveAbsolutePath: () => '' }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionConsole', () => ({ resolveWindowsRemoteSessionConsoleFromMachineMetadata: () => 'visible' }));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode', () => ({
-    readMachineWindowsRemoteSessionLaunchMode: () => undefined,
-    resolveEffectiveWindowsRemoteSessionLaunchMode: () => ({ mode: 'visible' }),
-}));
 vi.mock('@/capabilities/installablesRegistry', () => ({ getInstallablesRegistryEntries: () => [] }));
 vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex'],
@@ -178,9 +166,6 @@ vi.mock('@/agents/catalog/catalog', () => ({
 }));
 vi.mock('@/components/ui/forms/dropdown/DropdownMenu', () => ({
     DropdownMenu: () => null,
-}));
-vi.mock('@/sync/domains/session/spawn/windowsRemoteSessionLaunchModeOptions', () => ({
-    WINDOWS_REMOTE_SESSION_LAUNCH_MODE_OPTIONS: [],
 }));
 vi.mock('@/sync/ops/sessionMachineTarget', () => ({
     readMachineTargetForSession: () => null,

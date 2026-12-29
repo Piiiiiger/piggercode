@@ -13,6 +13,7 @@ function fakeRenderer() {
         write: vi.fn((_data: string) => {}),
         clear: vi.fn(() => {}),
         reset: vi.fn(() => {}),
+        focus: vi.fn(() => {}),
         pasteFromClipboard: vi.fn(async () => 'pasted' as const),
     };
 }

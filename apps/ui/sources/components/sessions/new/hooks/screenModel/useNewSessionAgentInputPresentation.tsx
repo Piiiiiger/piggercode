@@ -1,18 +1,16 @@
 import * as React from 'react';
 
-import type { BackendTargetRefV1, WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
+import type { BackendTargetRefV1 } from '@piggercode/protocol';
 import type { Router } from 'expo-router';
 
 import { useNewSessionCheckoutActionChip } from '@/components/sessions/new/hooks/screenModel/useNewSessionCheckoutActionChip';
 import { useNewSessionAgentInputExtraActionChips } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentInputExtraActionChips';
 import type { AgentId } from '@/agents/catalog/catalog';
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';
-import type { HandleCreateSessionOptions } from '@/components/sessions/new/hooks/useCreateNewSession';
 import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 import type { ScmWorkingSnapshot, Machine } from '@/sync/domains/state/storageTypes';
 import type { NewSessionCheckoutChipModel } from '@/components/sessions/new/modules/newSessionCheckoutChipModel';
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
-import type { NewSessionTranscriptStorage } from '@/components/sessions/new/modules/newSessionTranscriptStorage';
 import { t } from '@/text';
 import { createAuditDiscussionModeActionChip } from '@/components/sessions/agentInput/definitions/createAuditDiscussionModeActionChip';
 import { createNewSessionLinkedFilesActionChip } from '@/components/sessions/agentInput/definitions/createLinkedFilesActionChip';
@@ -87,7 +85,6 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
     router: Router;
     promptStore: NewSessionPromptStore;
     setSessionPrompt: React.Dispatch<React.SetStateAction<string>>;
-    handleCreateSession: (opts?: HandleCreateSessionOptions) => void;
     backendTarget: BackendTargetRefV1;
     agentType: AgentId;
     agentOptionState?: Record<string, unknown> | null;
@@ -96,18 +93,6 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
     showServerPickerChip: boolean;
     targetServerId: string | null;
     targetServerName: string;
-    mcpChip?: AgentInputExtraActionChip | null;
-    /** The removable "continue from this Session" chip, when one is attached. */
-    sourceContextChip?: AgentInputExtraActionChip | null;
-    directSessionsFeatureEnabled: boolean;
-    supportsDirectTranscriptStorage: boolean;
-    transcriptStorage: NewSessionTranscriptStorage;
-    hasUserSelectedTranscriptStorageRef: React.MutableRefObject<boolean>;
-    setTranscriptStorage: React.Dispatch<React.SetStateAction<NewSessionTranscriptStorage>>;
-    selectedMachineIsWindows: boolean;
-    effectiveWindowsRemoteSessionLaunchMode: WindowsRemoteSessionLaunchMode | null;
-    windowsTerminalAvailable: boolean;
-    setWindowsRemoteSessionLaunchModeOverride: (mode: WindowsRemoteSessionLaunchMode | null) => void;
 }>): Readonly<{
     connectionStatus: Readonly<{
         text: string;
@@ -198,10 +183,6 @@ export function useNewSessionAgentInputPresentation(params: Readonly<{
         showServerPickerChip: params.showServerPickerChip,
         targetServerId: params.targetServerId,
         targetServerName: params.targetServerName,
-        selectedMachineIsWindows: params.selectedMachineIsWindows,
-        windowsRemoteSessionLaunchMode: params.effectiveWindowsRemoteSessionLaunchMode,
-        windowsTerminalAvailable: params.windowsTerminalAvailable,
-        onWindowsRemoteSessionLaunchModeChange: params.setWindowsRemoteSessionLaunchModeOverride,
     });
     const rawAuditSettings = useSetting('auditDiscussionSettingsV1');
     const defaultAuditEnabled = React.useMemo(

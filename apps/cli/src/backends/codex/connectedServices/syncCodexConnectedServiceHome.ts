@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
 import { stringify, type TomlTable, type TomlValue } from 'smol-toml';
@@ -13,9 +13,8 @@ import { codexConnectedServiceStateSharingDescriptor } from '@/backends/codex/co
 import { resolveConfiguredCodexHome } from '@/backends/codex/utils/resolveConfiguredCodexHome';
 import { isMatchingCodexRolloutFileName, normalizeCodexVendorResumeId } from '@/backends/codex/utils/codexSessionFiles';
 import { CODEX_SESSION_MCP_SERVER_NAMES, withCodexSessionMcpServers } from '@/backends/codex/utils/codexSessionMcpServers';
-import { resolveConnectedServiceHomesDir } from '@/daemon/connectedServices/homes/resolveConnectedServiceHomeDir';
-import { isConnectedServiceStateRootWithin } from '@/daemon/connectedServices/materialize/resolveConnectedServicePreviousStateRoot';
-import { ConnectedServiceSharedStateLinkUnavailableError } from '@/daemon/connectedServices/stateSharing/createSharedStateLink';
+import { isConnectedServiceAccountHome } from '@/daemon/connectedServices/homes/isConnectedServiceAccountHome';
+import type { ConnectedServicesMaterializationDiagnostic } from '@/daemon/connectedServices/materialize/providerMaterializerTypes';
 import { withConnectedServiceStateSharingLocks } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingLock';
 import {
   readConnectedServiceStateSharingManifest,
@@ -54,21 +53,11 @@ type CodexStateMode = 'shared' | 'isolated';
 // Codex keys local hook decisions by the defining file; plugin keys use stable plugin IDs.
 const CODEX_HOOK_CONFIG_ENTRIES = ['hooks.json', 'config.toml'] as const;
 
-export type CodexConnectedServiceStateSharingDiagnostic = Readonly<{
-  code: 'state_symlink_unavailable';
-  providerId: 'codex';
-  requestedStateMode: 'shared';
-  effectiveStateMode: 'isolated';
-  entryName: string;
-  reason: 'symlink_unavailable';
-  fsCode?: string;
-}>;
-
 export type SyncCodexConnectedServiceHomeResult = Readonly<{
   providerId: 'codex';
   requestedStateMode: CodexStateMode;
   effectiveStateMode: CodexStateMode;
-  diagnostics: readonly CodexConnectedServiceStateSharingDiagnostic[];
+  diagnostics: readonly ConnectedServicesMaterializationDiagnostic[];
   targetSqliteHome: string;
 }>;
 
@@ -128,35 +117,35 @@ async function readCodexProfileHookState(effectiveCodexHome: string): Promise<To
   }
 }
 
+/** Settings that send Codex's requests, and the login in them, to another provider or address (Codex 0.180.0). */
+const CODEX_LOGIN_ROUTE_SETTINGS = [
+  'model_provider',
+  'openai_base_url',
+  'chatgpt_base_url',
+  'experimental_realtime_ws_base_url',
+  'experimental_realtime_webrtc_call_base_url',
+] as const;
+
+/** An account's login goes only to OpenAI, whatever the user's own Codex is set to, in general or by its profile. */
+function dropCodexLoginRoutes(config: TomlTable): boolean {
+  const activeProfile = typeof config.profile === 'string'
+    ? asTomlTable(asTomlTable(config.profiles)?.[config.profile.trim()])
+    : null;
+  let dropped = false;
+  for (const settings of [config, activeProfile]) {
+    for (const key of CODEX_LOGIN_ROUTE_SETTINGS) {
+      if (!settings || !(key in settings)) continue;
+      delete settings[key];
+      dropped = true;
+    }
+  }
+  return dropped;
+}
+
 function mergeCodexHookState(content: string, ownState: TomlTable, sourceHome: string, effectiveHome: string): string {
   if (!content.trim() && Object.keys(ownState).length === 0) return '';
   const config = parseConnectedServiceTomlConfig(content, join(sourceHome, 'config.toml'));
-  let changed = false;
-  // Connected OpenAI Codex subscription homes must talk directly to OpenAI rather than inheriting
-  // a local proxy/provider override (e.g. `model_provider = "cpa"` or `openai_base_url`) from `~/.codex/config.toml`.
-  if ('model_provider' in config) {
-    delete config.model_provider;
-    changed = true;
-  }
-  if ('openai_base_url' in config) {
-    delete config.openai_base_url;
-    changed = true;
-  }
-  const activeProfileName = typeof config.profile === 'string' ? config.profile.trim() : '';
-  if (activeProfileName) {
-    const profilesTable = asTomlTable(config.profiles);
-    const activeProfileTable = asTomlTable(profilesTable?.[activeProfileName]);
-    if (activeProfileTable) {
-      if ('model_provider' in activeProfileTable) {
-        delete activeProfileTable.model_provider;
-        changed = true;
-      }
-      if ('openai_base_url' in activeProfileTable) {
-        delete activeProfileTable.openai_base_url;
-        changed = true;
-      }
-    }
-  }
+  let changed = dropCodexLoginRoutes(config);
   const hooks = asTomlTable(config.hooks);
   const sourceState = asTomlTable(hooks?.state);
   if (sourceState || Object.keys(ownState).length > 0) {
@@ -199,27 +188,30 @@ async function resolveCodexConfigEntryNames(sourceCodexHome: string): Promise<re
   return dedupeEntries(names);
 }
 
-function toStateSymlinkUnavailableDiagnostic(
-  error: ConnectedServiceSharedStateLinkUnavailableError,
-): CodexConnectedServiceStateSharingDiagnostic {
-  return {
-    code: 'state_symlink_unavailable',
-    providerId: 'codex',
-    requestedStateMode: 'shared',
-    effectiveStateMode: 'isolated',
-    entryName: error.entryName,
-    reason: 'symlink_unavailable',
-    ...(error.fsCode ? { fsCode: error.fsCode } : {}),
-  };
+/** For a config the home keeps for itself: it stays as the user wrote it, except for where the login goes. */
+function withoutCodexLoginRoutes(content: string, configPath: string): string {
+  const config = parseConnectedServiceTomlConfig(content, configPath);
+  return dropCodexLoginRoutes(config) ? stringify(config) : content;
 }
 
-function resolveSourceCodexHome(params: Readonly<{
-  destinationCodexHome: string;
+/**
+ * An account's settings are made from the user's own Codex, never from a folder PiggerCode keeps for an account:
+ * that one holds a copy, or what an earlier version left there. The environment names one when the daemon was
+ * started inside a session. Each of the two variables is judged by itself.
+ */
+async function resolveCodexSourceEnv(params: Readonly<{
+  activeServerDir: string;
   processEnv: NodeJS.ProcessEnv;
-}>): string | null {
-  const sourceCodexHome = resolve(resolveConfiguredCodexHome(params.processEnv));
-  if (sourceCodexHome === resolve(params.destinationCodexHome)) return null;
-  return sourceCodexHome;
+}>): Promise<NodeJS.ProcessEnv> {
+  const { activeServerDir } = params;
+  const sourceEnv = { ...params.processEnv };
+  if (await isConnectedServiceAccountHome({ activeServerDir, path: resolveConfiguredCodexHome(sourceEnv) })) {
+    delete sourceEnv.CODEX_HOME;
+  }
+  if (await isConnectedServiceAccountHome({ activeServerDir, path: resolveConfiguredCodexSqliteHome(sourceEnv) })) {
+    delete sourceEnv.CODEX_SQLITE_HOME;
+  }
+  return sourceEnv;
 }
 
 function resolveVendorResumeIdFromImportedRollout(
@@ -302,60 +294,42 @@ async function withCodexSharedStatePreflightSource<T>(params: Readonly<{
 export async function syncCodexConnectedServiceHome(params: Readonly<{
   destinationCodexHome: string;
   previousCodexHome?: string | null;
-  activeServerDir?: string;
+  activeServerDir: string;
   vendorResumeId?: string | null;
   accountSettings?: AccountSettings | Readonly<Record<string, unknown>> | null;
   processEnv?: NodeJS.ProcessEnv;
+  /** 'existing': the conversation is in the home already. Only the settings are prepared. */
+  sessionStateMode?: 'existing';
 }>): Promise<SyncCodexConnectedServiceHomeResult> {
   const settings = resolveCodexHomeSharingSettings(params.accountSettings ?? null);
-  const processEnv = params.processEnv ?? process.env;
-  const configuredSourceCodexHome = resolveSourceCodexHome({
-    destinationCodexHome: params.destinationCodexHome,
-    processEnv,
+  const leaveState = params.sessionStateMode === 'existing';
+  const sharesState = settings.stateMode === 'shared' && !leaveState;
+  const sourceEnv = await resolveCodexSourceEnv({
+    activeServerDir: params.activeServerDir,
+    processEnv: params.processEnv ?? process.env,
   });
-  const sourceCodexHome = configuredSourceCodexHome ?? resolve(params.destinationCodexHome);
-  const lockRoots = settings.stateMode === 'shared' && configuredSourceCodexHome
+  const sourceCodexHome = resolve(resolveConfiguredCodexHome(sourceEnv));
+  const lockRoots = sharesState
     ? [params.destinationCodexHome, sourceCodexHome]
     : [params.destinationCodexHome];
   return await withConnectedServiceStateSharingLocks(lockRoots, async () => {
-    const sourceSqliteHome = resolve(resolveConfiguredCodexSqliteHome(processEnv));
-    if (!configuredSourceCodexHome && settings.stateMode === 'shared') {
-      return {
-        providerId: 'codex',
-        requestedStateMode: settings.stateMode,
-        effectiveStateMode: settings.stateMode,
-        diagnostics: [],
-        targetSqliteHome: settings.stateMode === 'shared'
-          ? sourceSqliteHome
-          : params.destinationCodexHome,
-      };
-    }
-
     await mkdir(params.destinationCodexHome, { recursive: true });
     const manifest = await readConnectedServiceStateSharingManifest(params.destinationCodexHome);
     const hookState = settings.configMode === 'isolated'
       ? {}
       : await readCodexProfileHookState(params.destinationCodexHome);
     const configEntryNames = await resolveCodexConfigEntryNames(sourceCodexHome);
-    const stateEntryNames = codexConnectedServiceStateSharingDescriptor.state.entries.map((entry) => entry.path);
 
     const applyResult = await withCodexSharedStatePreflightSource({
-      enabled: settings.stateMode === 'shared',
+      enabled: sharesState,
       sourceCodexHome,
       run: async (preflightSourceCodexHome) => await applyConnectedServiceStateSharingDescriptor({
         descriptor: codexConnectedServiceStateSharingDescriptor,
-        nativeSourceContext: {
-          sourceRoot: sourceCodexHome,
-          sourceEnv: processEnv as Record<string, string>,
-        },
-        target: {
-          targetMaterializedRoot: params.destinationCodexHome,
-          targetMaterializedEnv: {},
-        },
+        sourceRoot: sourceCodexHome,
+        targetRoot: params.destinationCodexHome,
         configMode: settings.configMode,
         requestedStateMode: settings.stateMode,
         effectiveStateMode: settings.stateMode,
-        cwd: process.cwd(),
         existingManifest: manifest,
         configEntryNames,
         copyTransformByEntry: {
@@ -364,7 +338,10 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
             CODEX_SESSION_MCP_SERVER_NAMES,
           ),
         },
-        stateEntryNames,
+        ownConfigTransformByEntry: {
+          'config.toml': (content) => withoutCodexLoginRoutes(content, join(params.destinationCodexHome, 'config.toml')),
+        },
+        leaveState,
         prepareSharedStateSource: preflightSourceCodexHome ? async () => {
           await backfillCodexNonSessionState({
             destinationCodexHome: params.destinationCodexHome,
@@ -373,12 +350,8 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
           });
           await ensureNativeCodexSharedStateStore(sourceCodexHome);
         } : undefined,
-        resolveStatePreflightSourceRoot: preflightSourceCodexHome
-          ? () => preflightSourceCodexHome
-          : undefined,
-        resolveStateSourceRoot: () => sourceCodexHome,
-        mapStateSymlinkUnavailableDiagnostic: (error) => toStateSymlinkUnavailableDiagnostic(error),
-        sessionImportRoots: settings.stateMode === 'shared'
+        statePreflightSourceRoot: preflightSourceCodexHome ?? undefined,
+        sessionImportRoots: sharesState
           ? dedupeEntries([
             resolve(params.destinationCodexHome),
             ...(params.previousCodexHome ? [resolve(params.previousCodexHome)] : []),
@@ -393,33 +366,24 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
       }),
     });
 
-    if (settings.stateMode === 'isolated' && params.previousCodexHome
+    if (settings.stateMode === 'isolated' && !leaveState && params.previousCodexHome
       && resolve(params.previousCodexHome) !== resolve(params.destinationCodexHome)) {
-      let previousAccountHome: string | null = null;
-      if (params.activeServerDir) {
-        try {
-          const [accountHomesRoot, previousRoot] = await Promise.all([
-            realpath(resolveConnectedServiceHomesDir({ activeServerDir: params.activeServerDir })),
-            realpath(params.previousCodexHome),
-          ]);
-          if (isConnectedServiceStateRootWithin(accountHomesRoot, previousRoot)) previousAccountHome = previousRoot;
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
-        }
-      }
-      if (previousAccountHome) {
+      if (await isConnectedServiceAccountHome({
+        activeServerDir: params.activeServerDir,
+        path: params.previousCodexHome,
+      })) {
         const vendorResumeId = normalizeCodexVendorResumeId(params.vendorResumeId);
         if (vendorResumeId) {
           // Account-local history is not session carry-forward. Adopt only the requested
           // conversation through the same importer; archives, memories and fixed indexes stay local.
           await importConnectedServiceSessionFiles({ roots: [{
-            sourceRoot: join(previousAccountHome, 'sessions'),
+            sourceRoot: join(params.previousCodexHome, 'sessions'),
             destinationRoot: join(params.destinationCodexHome, 'sessions'),
             includeFile: path => isMatchingCodexRolloutFileName(basename(path), vendorResumeId),
           }] });
         }
       } else {
-        const entries = codexConnectedServiceStateSharingDescriptor.state.entries.map((entry) => entry.path);
+        const { entries } = codexConnectedServiceStateSharingDescriptor.state;
         // Legacy per-session homes belong to this resumed session, not another account. Canonical
         // preparation detaches borrowed state first; symlinked ambient state is never bulk-imported.
         await importConnectedServiceSessionFiles({ roots: [{
@@ -435,21 +399,20 @@ export async function syncCodexConnectedServiceHome(params: Readonly<{
         });
       }
     }
-    const configComesFromSource = configuredSourceCodexHome !== null && settings.configMode !== 'isolated'
-      && applyResult.manifest.configEntries.includes('config.toml');
+    const configComesFromSource = applyResult.manifest.configEntries.includes('config.toml');
     await writeConnectedServiceStateSharingManifest(params.destinationCodexHome, {
       ...applyResult.manifest,
-      ...(configComesFromSource ? { configSourceHome: configuredSourceCodexHome } : {}),
+      ...(configComesFromSource ? { configSourceHome: sourceCodexHome } : {}),
     });
     await removeLegacyConnectedServiceStateSharingManifest(params.destinationCodexHome);
 
     return {
       providerId: 'codex',
-      requestedStateMode: settings.stateMode,
+      requestedStateMode: applyResult.manifest.requestedStateMode,
       effectiveStateMode: applyResult.manifest.effectiveStateMode,
-      diagnostics: applyResult.diagnostics as readonly CodexConnectedServiceStateSharingDiagnostic[],
+      diagnostics: applyResult.diagnostics,
       targetSqliteHome: applyResult.manifest.effectiveStateMode === 'shared'
-        ? sourceSqliteHome
+        ? resolve(resolveConfiguredCodexSqliteHome(sourceEnv))
         : params.destinationCodexHome,
     };
   }, { providerId: 'codex' });

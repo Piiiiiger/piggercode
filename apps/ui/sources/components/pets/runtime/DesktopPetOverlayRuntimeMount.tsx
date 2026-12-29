@@ -24,8 +24,6 @@ import { useDesktopPetOverlayPetUnavailable } from '@/components/pets/desktop/br
 import { useSelectedPetPackage } from '@/components/pets/source/useSelectedPetPackage';
 import { useFeatureDecision } from '@/hooks/server/useFeatureDecision';
 import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
-import { createDefaultActionExecutor } from '@/sync/ops/actions/defaultActionExecutor';
-import { resolveServerIdForSessionIdFromLocalCache } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionIdFromLocalCache';
 import { storage, useLocalSettings, useSettings } from '@/sync/domains/state/storage';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { isTauriDesktop } from '@/utils/platform/tauri';
@@ -39,13 +37,6 @@ const EMPTY_DESKTOP_PET_ACTIVITY: PetCompanionActivityState = {
 
 function useDesktopPetOverlayMainWindowRequests(): void {
     const navigateToSession = useNavigateToSession();
-    const actionExecutor = React.useMemo(
-        () => createDefaultActionExecutor({
-            resolveServerIdForSessionId: resolveServerIdForSessionIdFromLocalCache,
-            openSession: (sessionId) => navigateToSession(sessionId),
-        }),
-        [navigateToSession],
-    );
 
     React.useEffect(() => {
         let active = true;
@@ -55,11 +46,7 @@ function useDesktopPetOverlayMainWindowRequests(): void {
             const sessionId = typeof payload.targetSessionId === 'string' ? payload.targetSessionId.trim() : '';
             if (!sessionId) return;
 
-            fireAndForget(actionExecutor.execute(
-                'session.open',
-                { sessionId },
-                { defaultSessionId: sessionId },
-            ), {
+            fireAndForget(navigateToSession(sessionId), {
                 tag: 'DesktopPetOverlayRuntimeMount.openRequestedSession',
             });
         };
@@ -80,7 +67,7 @@ function useDesktopPetOverlayMainWindowRequests(): void {
             active = false;
             unsubscribe?.();
         };
-    }, [actionExecutor]);
+    }, [navigateToSession]);
 }
 
 export function DesktopPetOverlayRuntimeMount(): React.ReactElement | null {

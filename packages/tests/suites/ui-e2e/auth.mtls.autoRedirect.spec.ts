@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { countInRelayDatabase } from '../../src/testkit/relayDatabase';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
@@ -22,10 +21,6 @@ test.describe('ui e2e: mTLS auto-redirect', () => {
   let uiBaseUrl: string | null = null;
   let proxyBaseUrl: string | null = null;
   let proxyStop: (() => Promise<void>) | null = null;
-
-  function resolveServerLightSqliteDbPath(params: { server: StartedServer }): string {
-    return resolve(join(params.server.dataDir, 'happier-server-light.sqlite'));
-  }
 
   test.beforeAll(async () => {
     test.setTimeout(600_000);
@@ -109,14 +104,6 @@ test.describe('ui e2e: mTLS auto-redirect', () => {
     await expect(page.getByTestId('session-getting-started-kind-connect_machine')).toHaveCount(1, { timeout: 120_000 });
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 120_000 }).toBe('/');
 
-    const dbPath = resolveServerLightSqliteDbPath({ server });
-    const raw = execFileSync(
-      'sqlite3',
-      ['-json', dbPath, "select count(1) as n from AccountIdentity where provider = 'mtls';"],
-      { encoding: 'utf8' },
-    );
-    const parsed = JSON.parse(raw) as Array<{ n?: unknown }>;
-    const n = parsed?.[0]?.n;
-    expect(n === 1 || n === '1').toBe(true);
+    expect(countInRelayDatabase(server, "AccountIdentity where provider = 'mtls'")).toBe(1);
   });
 });

@@ -424,15 +424,6 @@ export type ActionExecutorDeps = Readonly<{
     includeRows?: boolean;
   }>) => Promise<unknown>;
   sessionActivityGet: (args: Readonly<{ sessionId: string; windowSeconds?: number }>) => Promise<unknown>;
-  sessionRecentMessagesGet: (args: Readonly<{
-    sessionId: string;
-    defaultSessionId?: string | null;
-    limit?: number;
-    cursor?: string | null;
-    includeUser?: boolean;
-    includeAssistant?: boolean;
-    maxCharsPerMessage?: number | null;
-  }>) => Promise<unknown>;
 
   // Global voice controls
   resetGlobalVoiceAgent: () => Promise<void> | void;

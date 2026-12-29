@@ -45,7 +45,3 @@ export function createDefaultScmHostingProviderRegistry(): ScmHostingProviderReg
 }
 
 export const defaultScmHostingProviderRegistry = createDefaultScmHostingProviderRegistry();
-
-export function registerScmHostingProvider(adapter: ScmHostingProviderAdapter): void {
-    defaultScmHostingProviderRegistry.registerScmHostingProvider(adapter);
-}

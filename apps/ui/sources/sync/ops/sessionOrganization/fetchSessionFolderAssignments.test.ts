@@ -8,9 +8,9 @@ vi.mock('@/sync/http/client', () => ({
     serverFetch: mocks.serverFetch,
 }));
 
-function jsonResponse(body: unknown): Response {
+function jsonResponse(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), {
-        status: 200,
+        status,
         headers: { 'Content-Type': 'application/json' },
     });
 }
@@ -35,7 +35,7 @@ describe('fetchAndApplySessionFolderAssignments', () => {
     beforeEach(async () => {
         mocks.serverFetch.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('applies fetched assignments to the organization assignment cache', async () => {
@@ -284,5 +284,37 @@ describe('fetchAndApplySessionFolderAssignments', () => {
         }, { includeAllFolderAssignments: true, includeAllTagAssignments: true });
 
         expect(getStorage().getState().sessionOrganizationFolderAssignmentsBySessionKey['server-a:s1']).toBe('folder-later');
+    });
+
+    it('does not apply stale assignments after scope changes', async () => {
+        const { getStorage } = await import('@/sync/domains/state/storageStore');
+        const { fetchAndApplySessionFolderAssignments } = await import('./fetchSessionFolderAssignments');
+        mocks.serverFetch.mockResolvedValueOnce(jsonResponse(organizationSnapshotResponse([
+            { sessionId: 's1', folderId: 'folder-a' },
+        ])));
+
+        await fetchAndApplySessionFolderAssignments({
+            credentials: { token: 'token-a', secret: 'secret-a' },
+            serverId: 'server-a',
+            sessionIds: ['s1'],
+            shouldContinue: () => false,
+        });
+
+        expect(getStorage().getState().sessionOrganizationFolderAssignmentsBySessionKey['server-a:s1']).toBeUndefined();
+    });
+
+    it('treats a missing organization route as requested sessions being unassigned', async () => {
+        const { getStorage } = await import('@/sync/domains/state/storageStore');
+        const { fetchAndApplySessionFolderAssignments } = await import('./fetchSessionFolderAssignments');
+        mocks.serverFetch.mockResolvedValueOnce(jsonResponse({ error: 'Not found' }, 404));
+
+        await expect(fetchAndApplySessionFolderAssignments({
+            credentials: { token: 'token-a', secret: 'secret-a' },
+            serverId: 'server-a',
+            sessionIds: ['s1'],
+        })).resolves.toBeUndefined();
+
+        expect(getStorage().getState().sessionOrganizationFolderAssignmentsBySessionKey['server-a:s1']).toBeNull();
+        expect(getStorage().getState().sessionOrganizationLoadingByServerId['server-a']).toBe(false);
     });
 });

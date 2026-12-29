@@ -173,11 +173,6 @@ export function createConnectedServiceQuotaPersistenceScheduler<
       }
       return scheduler.enqueue(key, payload, opts);
     },
-    flushKey: async (key, timeoutMs) => {
-      const paused = pausedByKey.get(key);
-      if (paused) enqueuePausedPayloadForFlush(key, paused);
-      return await scheduler.flushKey(key, timeoutMs);
-    },
     flushAll: async (timeoutMs) => {
       for (const [key, paused] of pausedByKey) {
         enqueuePausedPayloadForFlush(key, paused);
@@ -192,11 +187,6 @@ export function createConnectedServiceQuotaPersistenceScheduler<
         timedOut: !drained,
         drained,
       };
-    },
-    cancelKey: (key) => {
-      pausedByKey.delete(key);
-      forceFlushKeys.delete(key);
-      scheduler.cancelKey(key);
     },
     dispose: () => {
       pausedByKey.clear();

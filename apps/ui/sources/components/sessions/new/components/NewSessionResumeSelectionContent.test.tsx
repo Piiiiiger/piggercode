@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createPassThroughComponent, createPassThroughModule } from '@/dev/testkit/mocks/components';
@@ -113,11 +112,7 @@ describe('NewSessionResumeSelectionContent', () => {
                     showInlineHeader={true}
                 />);
 
-        const textContent = screen.getTextContent();
-
         expect(screen.findAllByProps({ accessibilityLabel: 'common.close' })).toHaveLength(0);
-        expect(textContent).not.toContain('newSession.resume.pickerTitle');
-        expect(textContent).not.toContain('newSession.resume.subtitle');
     });
 
     it('caps popover height', async () => {

@@ -111,18 +111,14 @@ function registerMountedTranscriptConsumer(
     };
 }
 
-export function registerSessionRealtimeTranscriptConsumer(sessionId: string, serverId?: string | null): () => void {
-    return registerMountedTranscriptConsumer(sessionId, serverId, false);
-}
-
 /**
  * Registers a mount-lifetime transcript retention hold for `sessionId`.
  *
  * Used by transcript-rendering surfaces (`SessionView` via `useSessionSurfaceActivation`)
  * for their FULL mounted lifetime — including hidden-but-mounted back-stack screens — so
  * the transcript eviction sweep can never free a transcript that is still rendered
- * somewhere in the navigation stack. Unlike `registerSessionRealtimeTranscriptConsumer`,
- * this does NOT opt the session into realtime full-content routing.
+ * somewhere in the navigation stack. This does NOT opt the session into realtime
+ * full-content routing.
  */
 export function registerSessionTranscriptRetentionConsumer(sessionId: string, serverId?: string | null): () => void {
     return registerMountedTranscriptConsumer(sessionId, serverId, true);

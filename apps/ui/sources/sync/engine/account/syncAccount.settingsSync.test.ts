@@ -55,14 +55,14 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
         const ciphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey },
-            payload: { analyticsOptOut: true },
+            payload: { useMachinePickerSearch: true },
             randomBytes: () => new Uint8Array(24).fill(1),
         });
         const encryption = {
             hasEncryptionMaterial: () => true,
             getContentPrivateKey: () => machineKey,
             decryptRaw: vi.fn().mockResolvedValue({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
             }),
         } as any;
 
@@ -85,7 +85,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
         expect(encryption.decryptRaw).not.toHaveBeenCalled();
         expect(applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 lastUsedAgent: 'codex',
                 serverSelectionGroups: [
                     { id: 'grp-dev', name: 'Dev', serverIds: ['server-a', 'server-b'], presentation: 'grouped' },
@@ -115,7 +115,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
         await handleUpdateAccountSocketUpdate({
             accountUpdate: {
                 settingsV2: {
-                    content: { t: 'plain', v: { analyticsOptOut: true } },
+                    content: { t: 'plain', v: { useMachinePickerSearch: true } },
                     version: 3,
                 },
             },
@@ -134,7 +134,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
         expect(applySettingsForScope).toHaveBeenCalledWith(
             settingsScope,
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 lastUsedAgent: 'codex',
                 serverSelectionGroups: [
                     { id: 'grp-dev', name: 'Dev', serverIds: ['server-a', 'server-b'], presentation: 'grouped' },
@@ -159,7 +159,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
         await handleUpdateAccountSocketUpdate({
             accountUpdate: {
                 settingsV2: {
-                    content: { t: 'plain', v: { analyticsOptOut: false, sessionListDensity: 'cozy' } },
+                    content: { t: 'plain', v: { useMachinePickerSearch: false, sessionListDensity: 'cozy' } },
                     version: 4,
                 },
             },
@@ -170,7 +170,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
             applySettings,
             getLocalSettings: () => settingsState.current,
             getPendingSettings: () => ({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 sessionListDensity: 'detailed',
             }),
             log: { log: vi.fn() },
@@ -178,7 +178,7 @@ describe('handleUpdateAccountSocketUpdate settings merge', () => {
 
         expect(applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 sessionListDensity: 'detailed',
                 serverSelectionActiveTargetKind: 'group',
             }),

@@ -3,7 +3,6 @@ import { createHighlighter } from 'shiki';
 
 import { resolveShikiLanguageId } from '@/components/ui/code/highlighting/resolveShikiLanguageId';
 import {
-    clearHappierTextMateThemeRegistrationCacheForKey,
     getHappierTextMateThemeRegistration,
     resolveHappierTextMateThemeId,
 } from '@/components/ui/code/highlighting/shiki/happierTextMateTheme';
@@ -69,31 +68,6 @@ function setHighlighterCacheEntry(key: string, entry: { highlighter: ShikiHighli
 
 function getHighlighterCacheGeneration(key: string): number {
     return highlighterCacheGeneration.get(key) ?? 0;
-}
-
-function bumpHighlighterCacheGeneration(key: string): void {
-    highlighterCacheGeneration.set(key, getHighlighterCacheGeneration(key) + 1);
-}
-
-export function clearShikiCacheForKey(oldKey: string): void {
-    const affectedKeys = new Set<string>();
-    for (const key of Array.from(highlighterCache.keys())) {
-        if (!key.startsWith(`${oldKey}::`)) continue;
-        affectedKeys.add(key);
-        const entry = highlighterCache.get(key);
-        highlighterCache.delete(key);
-        if (entry) disposeHighlighter(entry.highlighter);
-    }
-    for (const key of Array.from(highlighterInflight.keys())) {
-        if (!key.startsWith(`${oldKey}::`)) continue;
-        affectedKeys.add(key);
-        highlighterInflight.delete(key);
-    }
-    for (const key of affectedKeys) {
-        bumpHighlighterCacheGeneration(key);
-    }
-    tokenizationCache.clear();
-    clearHappierTextMateThemeRegistrationCacheForKey(oldKey);
 }
 
 async function getShikiHighlighterForTheme(params: Readonly<{ themeId: string; isDark: boolean; colors?: Record<string, unknown> | null; languageId: string }>): Promise<CachedHighlighter> {

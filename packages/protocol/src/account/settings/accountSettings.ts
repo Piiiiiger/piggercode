@@ -15,7 +15,6 @@ import {
   DEFAULT_CONNECTED_SERVICES_MANAGEMENT_V1,
   DEFAULT_CONNECTED_SERVICES_PROVIDER_STATE_SHARING_SETTINGS_V1,
   type ConnectedServicesDefaultAuthByAgentIdV1,
-  type ConnectedServicesProfilePriorityByKey,
   type ConnectedServicesProviderStateSharingSettingsV1,
 } from './connectedServicesSettings.js';
 import {

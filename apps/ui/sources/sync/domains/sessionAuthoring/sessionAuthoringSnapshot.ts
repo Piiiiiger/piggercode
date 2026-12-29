@@ -1,7 +1,6 @@
 import type {
     BackendTargetRefV1,
     SessionAuthoringCodexBackendMode,
-    SessionAuthoringTerminalV1,
     SessionAuthoringValueV1,
 } from '@piggercode/protocol';
 
@@ -9,7 +8,6 @@ export type SessionAuthoringSnapshot = Readonly<{
     directory: string;
     agentId: string | null;
     backendTarget: BackendTargetRefV1 | null;
-    transcriptStorage: SessionAuthoringValueV1['transcriptStorage'];
     profileId: SessionAuthoringValueV1['profileId'];
     permissionMode: SessionAuthoringValueV1['permissionMode'];
     permissionModeUpdatedAt: SessionAuthoringValueV1['permissionModeUpdatedAt'];
@@ -20,7 +18,6 @@ export type SessionAuthoringSnapshot = Readonly<{
     mcpSelection: SessionAuthoringValueV1['mcpSelection'];
     connectedServices: SessionAuthoringValueV1['connectedServices'];
     connectedServicesUpdatedAt: SessionAuthoringValueV1['connectedServicesUpdatedAt'];
-    terminal: SessionAuthoringTerminalV1 | null;
     codexBackendMode: SessionAuthoringCodexBackendMode | null;
     existingSessionId: string;
     sessionEncryptionMode: SessionAuthoringValueV1['sessionEncryptionMode'];

@@ -15,7 +15,6 @@ const setSessionListActiveColorMode = vi.fn();
 const setSessionListAttentionPromotionMode = vi.fn();
 const setSessionListBackgroundWorkAttentionMode = vi.fn();
 const setSessionListWorkingPlacementMode = vi.fn();
-const setSessionListSeparateBackgroundWork = vi.fn();
 const setSessionListFolderSortMode = vi.fn();
 const setSessionListSectionMode = vi.fn();
 const setSessionListLayout = vi.fn();
@@ -35,7 +34,6 @@ installSessionSettingsEntryModuleMocks({
                     if (key === 'sessionListAttentionPromotionModeV1') return ['off', setSessionListAttentionPromotionMode];
                     if (key === 'sessionListBackgroundWorkAttentionModeV1') return ['keepWorking', setSessionListBackgroundWorkAttentionMode];
                     if (key === 'sessionListWorkingPlacementModeV1') return ['off', setSessionListWorkingPlacementMode];
-                    if (key === 'sessionListSeparateBackgroundWork') return [false, setSessionListSeparateBackgroundWork];
                     if (key === 'sessionListOrderingModeV1') return ['custom', setSessionListOrderingMode];
                     if (key === 'workspacePathDisplayModeV1') return ['name', setWorkspacePathDisplayMode];
                     if (key === 'workspaceFaviconsEnabled') return [true, setWorkspaceFaviconsEnabled];
@@ -48,21 +46,13 @@ installSessionSettingsEntryModuleMocks({
                     if (key === 'sessionListInactiveGroupingV1') return ['date', vi.fn()];
                     if (key === 'agentInputActionBarLayout') return ['auto', vi.fn()];
                     if (key === 'agentInputChipDensity') return ['auto', vi.fn()];
-                    if (key === 'alwaysShowContextSize') return [false, vi.fn()];
                     if (key === 'sessionUseTmux') return [false, vi.fn()];
                     if (key === 'sessionTmuxSessionName') return ['happy', vi.fn()];
                     if (key === 'sessionTmuxIsolated') return [true, vi.fn()];
                     if (key === 'sessionTmuxTmpDir') return [null, vi.fn()];
-                    if (key === 'sessionMessageSendMode') return ['agent_queue', vi.fn()];
-                    if (key === 'sessionBusySteerSendPolicy') return ['steer_immediately', vi.fn()];
                     if (key === 'agentInputEnterToSend') return [true, vi.fn()];
                     if (key === 'agentInputHistoryScope') return ['perSession', vi.fn()];
                     if (key === 'terminalConnectLegacySecretExportEnabled') return [false, vi.fn()];
-                    if (key === 'sessionReplayEnabled') return [false, vi.fn()];
-                    if (key === 'sessionReplayStrategy') return ['recent_messages', vi.fn()];
-                    if (key === 'sessionReplayRecentMessagesCount') return [250, vi.fn()];
-                    if (key === 'sessionReplayMaxSeedChars') return [120000, vi.fn()];
-                    if (key === 'sessionReplaySummaryRunnerV1') return [null, vi.fn()];
                     return [null, vi.fn()];
                 }) as any,
                 useLocalSettingMutable: ((key: string) => {
@@ -87,7 +77,6 @@ afterEach(() => {
     setSessionListAttentionPromotionMode.mockClear();
     setSessionListBackgroundWorkAttentionMode.mockClear();
     setSessionListWorkingPlacementMode.mockClear();
-    setSessionListSeparateBackgroundWork.mockClear();
     setSessionListFolderSortMode.mockClear();
     setSessionListSectionMode.mockClear();
     setSessionListLayout.mockClear();

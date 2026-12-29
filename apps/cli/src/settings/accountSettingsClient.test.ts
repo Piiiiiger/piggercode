@@ -14,7 +14,7 @@ import { decryptAccountSettingsCiphertext } from './accountSettingsClient';
 describe('accountSettingsClient', () => {
   it('decrypts protocol account-scoped v1 ciphertext for legacy credentials', async () => {
     const secret = new Uint8Array(32).fill(7);
-    const settings = { codexBackendMode: 'acp', claudeRemoteAgentSdkEnabled: true };
+    const settings = { codexBackendMode: 'acp', claudeCodeIncludeInNativeHistory: true };
     const ciphertext = sealAccountScopedBlobCiphertext({
       kind: 'account_settings',
       material: { type: 'legacy', secret },
@@ -50,7 +50,7 @@ describe('accountSettingsClient', () => {
 
   it('decrypts account settings ciphertext for legacy credentials', async () => {
     const secret = new Uint8Array(32).fill(7);
-    const settings = { codexBackendMode: 'acp', claudeRemoteAgentSdkEnabled: true };
+    const settings = { codexBackendMode: 'acp', claudeCodeIncludeInNativeHistory: true };
     const ciphertext = encodeBase64(encrypt(secret, 'legacy', settings));
 
     const decrypted = await decryptAccountSettingsCiphertext({
@@ -86,7 +86,7 @@ describe('accountSettingsClient', () => {
   it('returns null for versioned box ciphertext (unsupported cipher)', async () => {
     const machineKey = new Uint8Array(32).fill(11);
     const publicKey = libsodiumPublicKeyFromSecretKey(machineKey);
-    const settings = { claudeLocalPermissionBridgeEnabled: true, claudeRemoteDisableTodos: true };
+    const settings = { claudeCodeIncludeInNativeHistory: true, claudeDynamicModelProbeEnabled: false };
     const payload = new TextEncoder().encode(JSON.stringify(settings));
     const encrypted = libsodiumEncryptForPublicKey(payload, publicKey);
     const versioned = new Uint8Array(1 + encrypted.length);

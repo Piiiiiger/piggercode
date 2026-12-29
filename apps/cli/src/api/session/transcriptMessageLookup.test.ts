@@ -267,6 +267,9 @@ describe('waitForTranscriptEncryptedMessageByLocalId', () => {
   });
 
   it('uses direct bounded polling when no supervisor is provided', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+
     configureServerUrl();
     const waitForTranscriptEncryptedMessageByLocalId = await importWaitLookup();
     const getSpy = vi.spyOn(axios, 'get').mockRejectedValue({
@@ -275,9 +278,10 @@ describe('waitForTranscriptEncryptedMessageByLocalId', () => {
     });
 
     try {
-      await expect(
-        waitForTranscriptEncryptedMessageByLocalId(waitLookupParams({ maxWaitMs: 1 })),
-      ).resolves.toBeNull();
+      const promise = waitForTranscriptEncryptedMessageByLocalId(waitLookupParams({ maxWaitMs: 50 }));
+
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(promise).resolves.toBeNull();
       expect(getSpy).toHaveBeenCalled();
     } finally {
       getSpy.mockRestore();

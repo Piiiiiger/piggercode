@@ -1,31 +1,16 @@
 import { getActiveServerUrl } from './serverProfiles';
 import { getResetToDefaultServerId } from './serverProfiles';
 import { setActiveServer, upsertAndActivateServer } from './serverRuntime';
-import { isStackContext } from './serverContext';
 import { canonicalizeServerUrl } from './url/serverUrlCanonical';
 import { readConfiguredServerUrlEnv } from './readConfiguredServerUrlEnv';
 import { t } from '@/text';
-
-function isWebRuntime(): boolean {
-    return typeof window !== 'undefined' && typeof document !== 'undefined';
-}
 
 function normalizeUrl(raw: string): string {
     return canonicalizeServerUrl(raw);
 }
 
 function getDefaultServerUrl(): string {
-    const envUrl = normalizeUrl(readConfiguredServerUrlEnv());
-    if (envUrl) return envUrl;
-
-    if (isStackContext()) {
-        if (isWebRuntime()) {
-            const origin = normalizeUrl(String(window.location?.origin ?? ''));
-            if (origin && origin !== 'null') return origin;
-        }
-    }
-
-    return '';
+    return normalizeUrl(readConfiguredServerUrlEnv());
 }
 
 export function getServerUrl(): string {
@@ -44,28 +29,6 @@ export function setServerUrl(url: string | null): void {
 
 export function isUsingCustomServer(): boolean {
     return getServerUrl() !== getDefaultServerUrl();
-}
-
-export function getServerInfo(): { hostname: string; port?: number; isCustom: boolean } {
-    const url = getServerUrl();
-    const isCustom = isUsingCustomServer();
-    
-    try {
-        const parsed = new URL(url);
-        const port = parsed.port ? parseInt(parsed.port) : undefined;
-        return {
-            hostname: parsed.hostname,
-            port,
-            isCustom
-        };
-    } catch {
-        // Fallback if URL parsing fails
-        return {
-            hostname: url,
-            port: undefined,
-            isCustom
-        };
-    }
 }
 
 export function validateServerUrl(url: string): { valid: boolean; error?: string } {

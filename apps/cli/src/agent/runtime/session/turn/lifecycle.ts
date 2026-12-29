@@ -20,7 +20,6 @@ import type {
     EndSessionInput,
     FailTurnInput,
     MarkRollbackEligibleInput,
-    MarkRolledBackInput,
     ObserveAcpLifecycleMarkerResult,
     SessionTurnHandle,
     SessionTurnLifecycleControllerWithActiveTurnWitness,
@@ -489,18 +488,6 @@ export function createSessionTurnLifecycle(
         });
     }
 
-    async function markRolledBack(input: MarkRolledBackInput): Promise<void> {
-        const observedAt = input.observedAt ?? now();
-        await enqueue({
-            ...buildMutation({
-                action: 'mark_rolled_back',
-                turn: createTurnReference(input),
-                provider: input.provider,
-                observedAt,
-            }),
-        });
-    }
-
     function hasActiveTurn(): boolean {
         return activeTurn !== null;
     }
@@ -578,7 +565,6 @@ export function createSessionTurnLifecycle(
         cancelTurn,
         endSession,
         markRollbackEligible,
-        markRolledBack,
         hasActiveTurn,
         getActiveTurnId,
         observeAcpLifecycleMarker,

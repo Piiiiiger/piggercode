@@ -196,4 +196,42 @@ describe('resolveSessionHandoffExportMetadata', () => {
             handoffV1: remoteHandoffV1,
         }));
     });
+
+    // The local part is what the session reported at its start; `/clear` or `/resume` may have moved it on since.
+    const reportedAtStart = {
+        claudeSessionId: 'conversation-of-the-start',
+        directSessionV1: {
+            v: 1 as const,
+            providerId: 'claude' as const,
+            machineId: 'machine_target',
+            remoteSessionId: 'conversation-of-the-start',
+            source: { kind: 'claudeConfig' as const, configDir: '/tmp/claude-config', projectId: 'proj-handoff-direct' },
+            linkedAtMs: 1,
+        },
+    };
+
+    it('hands over the conversation the session shows now when the record comes from the same machine', () => {
+        const resolved = resolveSessionHandoffExportMetadata({
+            remoteMetadata: { machineId: 'machine_target', path: '/repo', flavor: 'claude', claudeSessionId: 'conversation-shown-now' },
+            localMetadata: { exportMetadata: { machineId: 'machine_target', path: '/repo' }, runtimeLocalMetadata: reportedAtStart },
+        });
+
+        expect(resolved).toMatchObject({
+            claudeSessionId: 'conversation-shown-now',
+            directSessionV1: { ...reportedAtStart.directSessionV1, remoteSessionId: 'conversation-shown-now' },
+        });
+    });
+
+    it.each([
+        ['comes from another machine', { machineId: 'machine_source', claudeSessionId: 'conversation-over-there' }],
+        ['does not say from which machine it comes', { claudeSessionId: 'conversation-over-there' }],
+        ['names no conversation', { machineId: 'machine_target', claudeSessionId: '  ' }],
+    ])('keeps the conversation this machine reported when the record %s', (_record, remoteMetadata) => {
+        const resolved = resolveSessionHandoffExportMetadata({
+            remoteMetadata: { path: '/repo', flavor: 'claude', ...remoteMetadata },
+            localMetadata: { exportMetadata: { machineId: 'machine_target', path: '/repo' }, runtimeLocalMetadata: reportedAtStart },
+        });
+
+        expect(resolved).toMatchObject(reportedAtStart);
+    });
 });

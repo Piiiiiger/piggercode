@@ -166,7 +166,6 @@ export function atomicReplaceDirSync(params: Readonly<{
 }>): void {
   const fsOps = params.fsOps ?? {};
   const exists = fsOps.existsSync ?? existsSync;
-  const mkdir = fsOps.mkdirSync ?? mkdirSync;
   const rename = fsOps.renameSync ?? renameSync;
   const rm = fsOps.rmSync ?? rmSync;
   const parentDir = dirname(params.destDir);
@@ -299,28 +298,6 @@ function removeStaleBundledWorkspaceTempDirs(targetDir: string): void {
   }
 }
 
-export function bundleWorkspacePackage(params: Readonly<{
-  packageName: string;
-  srcDir: string;
-  destDir: string;
-  includeFiles?: string[];
-}>): void {
-  const packageDetails = readWorkspacePackageDetails(params);
-
-  atomicReplaceDirSync({
-    destDir: params.destDir,
-    buildInto: (tempDir) => {
-      copyBundledWorkspacePackageContents({
-        srcDir: params.srcDir,
-        tempDir,
-        rawPackageJson: packageDetails.rawPackageJson,
-        distDir: packageDetails.distDir,
-        includeFiles: params.includeFiles,
-      });
-    },
-  });
-}
-
 function readWorkspacePackageDetails(params: Readonly<{
   packageName: string;
   srcDir: string;
@@ -417,19 +394,6 @@ export function bundleWorkspacePackageWithRuntimeDependencies(params: Readonly<{
       });
     },
   });
-}
-
-export function bundleWorkspacePackages(params: Readonly<{
-  bundles: ReadonlyArray<{ packageName: string; srcDir: string; destDir: string; includeFiles?: string[] }>;
-}>): void {
-  for (const b of params.bundles) {
-    bundleWorkspacePackage({
-      packageName: b.packageName,
-      srcDir: b.srcDir,
-      destDir: b.destDir,
-      includeFiles: b.includeFiles,
-    });
-  }
 }
 
 export function resolveWorkspaceBundlesFromPackageJson(params: Readonly<{

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     forEachRecordValue,
-    forEachRecordValueById,
 } from './sessionRecordProjection';
 
 function expectNoObjectValuesOnRecord(action: () => void, guardedRecord: object): void {
@@ -59,19 +58,4 @@ describe('sessionRecordProjection', () => {
         ]);
     });
 
-    it('visits only requested record ids', () => {
-        const record = {
-            session1: { id: 'session1' },
-            session2: { id: 'session2' },
-        };
-        const visited: Array<{ id: string }> = [];
-
-        forEachRecordValueById(record, ['missing', 'session2'], (value) => {
-            visited.push(value);
-        });
-
-        expect(visited).toEqual([
-            record.session2,
-        ]);
-    });
 });

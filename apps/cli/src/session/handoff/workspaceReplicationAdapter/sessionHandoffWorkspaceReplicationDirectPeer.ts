@@ -1,9 +1,7 @@
-import type { TransferEndpointCandidate, WorkspaceManifest } from '@piggercode/protocol';
+import type { WorkspaceManifest } from '@piggercode/protocol';
 
 import { configuration } from '@/configuration';
 import type { DirectPeerOnDemandTransferScope } from '@/machines/transfer/directPeerTransport';
-import type { TransferPayloadSource } from '@/machines/transfer/transferPayloadSource';
-import { createBufferTransferPayloadSource } from '@/machines/transfer/transferPayloadSource';
 import type { WorkspaceExportBlobProvider } from '@/scm/sourceController/workspaceExportStaging/stageWorkspaceEntries';
 import { countWorkspaceReplicationBlobPacks } from '@/workspaces/replication/transport/buildWorkspaceReplicationBlobPacks';
 import {
@@ -53,71 +51,6 @@ export function parseSessionHandoffWorkspaceDirectPeerBlobPackTransferId(transfe
     return null;
   }
   return { handoffId, packId };
-}
-
-type DirectPeerTransferPublisher = Readonly<{
-  publishTransfer: (input: Readonly<{
-    transferId: string;
-    payload: Readonly<Record<never, never>>;
-    payloadSource?: TransferPayloadSource;
-    onDemandScope?: DirectPeerOnDemandTransferScope;
-  }>) => readonly TransferEndpointCandidate[];
-}>;
-
-export type PublishedSessionHandoffWorkspaceReplicationDirectPeerTransfers = Readonly<{
-  manifestTransferPublication?: Readonly<{
-    transferId: string;
-    endpointCandidates: readonly TransferEndpointCandidate[];
-  }>;
-  payloadSources: readonly Readonly<{
-    transferId: string;
-    payloadSource: TransferPayloadSource;
-  }>[];
-}>;
-
-export async function publishSessionHandoffWorkspaceReplicationDirectPeerTransfers(input: Readonly<{
-  handoffId: string;
-  activeServerDir: string;
-  sourceRootPath?: string;
-  manifest: WorkspaceManifest;
-  directPeerTransfer: DirectPeerTransferPublisher;
-  blobProvider?: WorkspaceExportBlobProvider;
-}>): Promise<PublishedSessionHandoffWorkspaceReplicationDirectPeerTransfers> {
-  const manifestTransferId = buildSessionHandoffWorkspaceManifestTransferId({
-    handoffId: input.handoffId,
-  });
-
-  // Publish a tiny token carrier. The manifest and blob packs are served on-demand under the same
-  // direct-peer token so the source never prepublishes a full manifest payload.
-  const tokenCarrierPayloadSource = createBufferTransferPayloadSource(Buffer.from('{}', 'utf8'));
-
-  const endpointCandidates = [
-    ...input.directPeerTransfer.publishTransfer({
-      transferId: manifestTransferId,
-      payload: {},
-      payloadSource: tokenCarrierPayloadSource,
-      onDemandScope: createSessionHandoffWorkspaceReplicationDirectPeerOnDemandScope({
-        handoffId: input.handoffId,
-        activeServerDir: input.activeServerDir,
-        sourceRootPath: input.sourceRootPath,
-        manifest: input.manifest,
-        blobProvider: input.blobProvider,
-      }),
-    }),
-  ];
-
-  return {
-    manifestTransferPublication: {
-      transferId: manifestTransferId,
-      endpointCandidates,
-    },
-    payloadSources: [
-      {
-        transferId: manifestTransferId,
-        payloadSource: tokenCarrierPayloadSource,
-      },
-    ],
-  };
 }
 
 export function createSessionHandoffWorkspaceReplicationDirectPeerOnDemandScope(input: Readonly<{

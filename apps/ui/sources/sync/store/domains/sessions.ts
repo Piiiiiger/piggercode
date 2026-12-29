@@ -5,7 +5,6 @@ import type {
     Machine,
     Session,
 } from '../../domains/state/storageTypes';
-import type { NormalizedMessage } from '../../typesRaw';
 import type { SessionListGroupingV1, SessionListViewItem } from '../../domains/session/listing/sessionListViewData';
 import { readSessionArchivePending, type SessionArchiveOperation, type SessionArchiveOperations } from '../../domains/session/listing/sessionArchiveState';
 import { readStoredSessionMessagesFromStateLike } from '../../domains/messages/readStoredSessionMessages';
@@ -29,7 +28,6 @@ import {
     type SessionListAttentionPromotionMode,
     type SessionListWorkingPlacementMode,
 } from '../../domains/session/listing/attentionPromotion/sessionListAttentionPromotionTypes';
-import { nowServerMs } from '../../runtime/time';
 import { clearSessionTranscriptDerivedCachesForSession } from '../../runtime/sessionTranscriptDerivedCaches';
 import {
     loadSessionLastViewed,
@@ -63,9 +61,7 @@ import {
 import { projectManager } from '../../runtime/orchestration/projectManager';
 import { syncPerformanceTelemetry } from '../../runtime/syncPerformanceTelemetry';
 import { isModelMode, type PermissionMode } from '@/sync/domains/permissions/permissionTypes';
-import { isModelSelectableForSession, type SessionModelOptionsContext } from '@/sync/domains/models/modelOptions';
-import { resolveAgentIdFromFlavor } from '@/agents/registry/registryCore';
-import { parsePermissionIntentAlias, resolveMetadataStringOverrideStateV1, resolvePermissionIntentFromSessionMetadata } from '@piggercode/agents';
+import { resolveMetadataStringOverrideStateV1, resolvePermissionIntentFromSessionMetadata } from '@piggercode/agents';
 import {
     applyReachableTargetsToSessionListRenderables,
 } from '../buildSessionListViewDataWithServerScope';
@@ -81,14 +77,11 @@ import { getActiveServerSnapshot } from '../../domains/server/serverRuntime';
 import { areScmWorkingSnapshotsEquivalentIgnoringFetchedAt } from '@/scm/sync/snapshotDiff';
 import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
 import type { SessionActionDraft } from '@/sync/domains/sessionActions/sessionActionDraftTypes';
-import type { SessionActionDraftStatus } from '@/sync/domains/sessionActions/sessionActionDraftTypes';
 
 import type { StoreGet, StoreSet } from './_shared';
 import { areSessionValuesDeepEqual, areStoredSessionsEqual } from './areStoredSessionsEqual';
 import { applyAgentStateUpdateToSessionMessages } from './messages';
 import type { SessionMessages } from './messages';
-import { persistSessionModelData } from './sessionModelPersistence';
-import { persistSessionPermissionData } from './sessionPermissionPersistence';
 import { resolveMergedSessionPermissionMode } from './resolveMergedSessionPermissionMode';
 import {
     applySessionListRenderableCommitPlan,
@@ -101,7 +94,6 @@ import {
     planSessionListRenderableReplacementCommit,
     shouldRebuildOnSessionPlacementFieldsChange,
 } from './sessionListRenderableCommit';
-import { clearAgentInputLocalUiStateForSession } from '@/sync/domains/input/draftValues/agentInputLocalUiStateStore';
 import { deleteSessionDraft } from '@/sync/ops/sessionDrafts/sessionDraftRepository';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { hasRecordValues } from '../sessionRecordProjection';
@@ -110,7 +102,6 @@ import {
     WARM_CACHE_PROGRESS_SAVE_DEBOUNCE_MS,
 } from './warmCacheSaveScheduler';
 
-type SessionModelMode = NonNullable<Session['modelMode']>;
 type ScmOperationLogEntry = import('../../runtime/orchestration/projectManager').ScmProjectOperationLogEntry;
 type ScmInFlightOperation = import('../../runtime/orchestration/projectManager').ScmProjectInFlightOperation;
 type BeginScmOperationResult = import('../../runtime/orchestration/projectManager').BeginScmProjectOperationResult;
@@ -156,7 +147,6 @@ export type SessionsDomain = {
      */
     deletedSessionIds: Record<string, true>;
     sessionListRenderableDelta: import('./sessionListRenderableCommit').SessionListRenderableDelta;
-    sessionsData: (string | Session)[] | null;
     sessionListViewData: SessionListViewItem[] | null;
     sessionListViewDataByServerId: Record<string, SessionListViewItem[] | null>;
     sessionArchiveOperations: SessionArchiveOperations;
@@ -173,7 +163,6 @@ export type SessionsDomain = {
 
     activateSessionLocalStateScope: (scope: ServerAccountScope, legacyScopes?: readonly ServerAccountScope[]) => void;
     clearSessionLocalStateScope: () => void;
-    getActiveSessions: () => Session[];
     applySessions: (sessions: (Omit<Session, 'presence'> & { presence?: 'online' | number })[]) => void;
     replaceSessionListRenderables: (
         sessions: SessionListRenderableSession[],
@@ -188,13 +177,11 @@ export type SessionsDomain = {
         }>>,
         serverId?: string | null,
     ) => void;
-    applyLoaded: () => void;
     applyReady: () => void;
 
     applyScmStatus: (sessionId: string, status: ScmStatus | null) => void;
     getSessionRepositoryTreeExpandedPaths: (sessionId: string) => string[];
     setSessionRepositoryTreeExpandedPaths: (sessionId: string, paths: string[]) => void;
-    clearSessionRepositoryTreeExpandedPaths: (sessionId: string) => void;
     markSessionOptimisticThinking: (sessionId: string) => void;
     clearSessionOptimisticThinking: (sessionId: string) => void;
     markSessionResuming: (sessionId: string) => void;
@@ -202,35 +189,15 @@ export type SessionsDomain = {
     clearSessionResuming: (sessionId: string) => void;
     clearSessionThinkingGrace: (sessionId: string) => void;
     markSessionViewed: (sessionId: string) => void;
-    updateSessionPermissionMode: (sessionId: string, mode: PermissionMode) => void;
-    updateSessionModelMode: (sessionId: string, mode: SessionModelMode, context?: SessionModelOptionsContext) => void;
-    upsertSessionReviewCommentDraft: (sessionId: string, draft: ReviewCommentDraft) => void;
-    setSessionReviewCommentDraftIncluded: (sessionId: string, commentId: string, included: boolean) => void;
-    deleteSessionReviewCommentDraft: (sessionId: string, commentId: string) => void;
-    clearSessionReviewCommentDrafts: (sessionId: string) => void;
     upsertWorkspaceReviewCommentDraft: (workspaceCacheKey: string, draft: ReviewCommentDraft) => void;
-    setWorkspaceReviewCommentDraftIncluded: (workspaceCacheKey: string, commentId: string, included: boolean) => void;
     deleteWorkspaceReviewCommentDraft: (workspaceCacheKey: string, commentId: string) => void;
     clearWorkspaceReviewCommentDrafts: (workspaceCacheKey: string) => void;
-    createSessionActionDraft: (
-        sessionId: string,
-        draft: Readonly<{ actionId: string; input?: Record<string, unknown> }>,
-    ) => SessionActionDraft;
-    updateSessionActionDraftInput: (sessionId: string, draftId: string, patch: Record<string, unknown>) => void;
-    setSessionActionDraftStatus: (sessionId: string, draftId: string, status: SessionActionDraftStatus, error?: string | null) => void;
-    deleteSessionActionDraft: (sessionId: string, draftId: string) => void;
-    clearSessionActionDrafts: (sessionId: string) => void;
 
-    getProjects: () => import('../../runtime/orchestration/projectManager').Project[];
-    getProject: (projectId: string) => import('../../runtime/orchestration/projectManager').Project | null;
     getProjectForSession: (sessionId: string) => import('../../runtime/orchestration/projectManager').Project | null;
     getProjectSessions: (projectId: string) => string[];
 
-    getProjectScmStatus: (projectId: string) => ScmStatus | null;
     getSessionProjectScmStatus: (sessionId: string) => ScmStatus | null;
     updateSessionProjectScmStatus: (sessionId: string, status: ScmStatus | null) => void;
-    getProjectScmSnapshot: (projectId: string) => ScmWorkingSnapshot | null;
-    getProjectScmSnapshotError: (projectId: string) => ProjectScmSnapshotError | null;
     getSessionProjectScmSnapshot: (sessionId: string) => ScmWorkingSnapshot | null;
     getSessionProjectScmSnapshotError: (sessionId: string) => ProjectScmSnapshotError | null;
     updateSessionProjectScmSnapshot: (sessionId: string, snapshot: ScmWorkingSnapshot | null) => void;
@@ -303,12 +270,6 @@ const thinkingGraceTimeouts = createKeyedTimeoutScheduler();
 // first post-attach activity; a bounded decay timer guarantees a crashed/never-settling resume
 // cannot latch the indicator forever.
 const resumingTimeouts = createKeyedTimeoutScheduler();
-
-let actionDraftIdCounter = 0;
-function createActionDraftId(nowMs: number): string {
-    actionDraftIdCounter += 1;
-    return `action_draft_${nowMs}_${actionDraftIdCounter}`;
-}
 
 function measureSessionApplyPhase<T>(
     name: string,
@@ -521,7 +482,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
             removedSessionIds: [],
             rebuiltSessionListViewData: false,
         },
-        sessionsData: null,  // Legacy - to be removed
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionArchiveOperations: {},
@@ -601,10 +561,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
                 };
             });
         },
-        getActiveSessions: () => {
-            const state = get();
-            return Object.values(state.sessions).filter(s => s.active);
-        },
         getSessionRepositoryTreeExpandedPaths: (sessionId: string) => {
             const state = get();
             return state.sessionRepositoryTreeExpandedPathsBySessionId[sessionId] ?? emptySessionRepositoryTreeExpandedPaths;
@@ -616,12 +572,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
             };
             sessionRepositoryTreeExpandedPathsBySessionId = next;
             return { ...state, sessionRepositoryTreeExpandedPathsBySessionId: next };
-        }),
-        clearSessionRepositoryTreeExpandedPaths: (sessionId: string) => set((state) => {
-            if (!(sessionId in state.sessionRepositoryTreeExpandedPathsBySessionId)) return state;
-            const { [sessionId]: _removed, ...rest } = state.sessionRepositoryTreeExpandedPathsBySessionId;
-            sessionRepositoryTreeExpandedPathsBySessionId = rest;
-            return { ...state, sessionRepositoryTreeExpandedPathsBySessionId: rest };
         }),
         applySessions: (sessions: (Omit<Session, 'presence'> & { presence?: "online" | number })[]) => syncPerformanceTelemetry.measure(
             'sync.store.sessions.apply',
@@ -1170,7 +1120,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
 
             const nextState = {
                 ...nextStateBase,
-                sessionsData: null,
                 sessionListViewData,
                 sessionListViewDataByServerId: (needsSessionListViewDataRebuild || sessionListViewData !== state.sessionListViewData) && sessionListViewData
                     ? setActiveServerSessionListCache(
@@ -1410,13 +1359,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
             }
             return nextState;
         }),
-        applyLoaded: () => set((state) => {
-            const result = {
-                ...state,
-                sessionsData: null
-            };
-            return result;
-        }),
         applyReady: () => set((state) => ({
             ...state,
             isDataReady: true
@@ -1433,45 +1375,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
                 }
             };
         }),
-        upsertSessionReviewCommentDraft: (sessionId: string, draft: ReviewCommentDraft) => set((state) => {
-            const existing = state.reviewCommentsDraftsBySessionId[sessionId] ?? [];
-            const next = existing.some((d) => d.id === draft.id)
-                ? existing.map((d) => (d.id === draft.id ? draft : d))
-                : [...existing, draft];
-
-            const merged = { ...state.reviewCommentsDraftsBySessionId, [sessionId]: next };
-            reviewCommentsDraftsBySessionId = merged;
-            saveSessionReviewCommentsDrafts(merged, sessionLocalStateScope);
-            return { ...state, reviewCommentsDraftsBySessionId: merged };
-        }),
-        setSessionReviewCommentDraftIncluded: (sessionId: string, commentId: string, included: boolean) => set((state) => {
-            const existing = state.reviewCommentsDraftsBySessionId[sessionId] ?? [];
-            const next = existing.map((draft) => (
-                draft.id === commentId ? { ...draft, includeInPrompt: included } : draft
-            ));
-            const merged = { ...state.reviewCommentsDraftsBySessionId, [sessionId]: next };
-            reviewCommentsDraftsBySessionId = merged;
-            saveSessionReviewCommentsDrafts(merged, sessionLocalStateScope);
-            return { ...state, reviewCommentsDraftsBySessionId: merged };
-        }),
-        deleteSessionReviewCommentDraft: (sessionId: string, commentId: string) => set((state) => {
-            const existing = state.reviewCommentsDraftsBySessionId[sessionId] ?? [];
-            const next = existing.filter((d) => d.id !== commentId);
-            const merged = { ...state.reviewCommentsDraftsBySessionId };
-            if (next.length > 0) merged[sessionId] = next;
-            else delete merged[sessionId];
-            reviewCommentsDraftsBySessionId = merged;
-            saveSessionReviewCommentsDrafts(merged, sessionLocalStateScope);
-            return { ...state, reviewCommentsDraftsBySessionId: merged };
-        }),
-        clearSessionReviewCommentDrafts: (sessionId: string) => set((state) => {
-            if (!(sessionId in state.reviewCommentsDraftsBySessionId)) return state;
-            const merged = { ...state.reviewCommentsDraftsBySessionId };
-            delete merged[sessionId];
-            reviewCommentsDraftsBySessionId = merged;
-            saveSessionReviewCommentsDrafts(merged, sessionLocalStateScope);
-            return { ...state, reviewCommentsDraftsBySessionId: merged };
-        }),
         upsertWorkspaceReviewCommentDraft: (workspaceCacheKey: string, draft: ReviewCommentDraft) => set((state) => {
             const key = String(workspaceCacheKey ?? '').trim();
             if (!key) return state;
@@ -1480,19 +1383,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
                 ? existing.map((d) => (d.id === draft.id ? draft : d))
                 : [...existing, draft];
 
-            const merged = { ...state.reviewCommentsDraftsByWorkspaceCacheKey, [key]: next };
-            reviewCommentsDraftsByWorkspaceCacheKey = merged;
-            saveWorkspaceReviewCommentsDrafts(merged, sessionLocalStateScope);
-            return { ...state, reviewCommentsDraftsByWorkspaceCacheKey: merged };
-        }),
-        setWorkspaceReviewCommentDraftIncluded: (workspaceCacheKey: string, commentId: string, included: boolean) => set((state) => {
-            const key = String(workspaceCacheKey ?? '').trim();
-            if (!key) return state;
-            const existing = state.reviewCommentsDraftsByWorkspaceCacheKey[key] ?? [];
-            if (existing.length === 0) return state;
-            const next = existing.map((draft) => (
-                draft.id === commentId ? { ...draft, includeInPrompt: included } : draft
-            ));
             const merged = { ...state.reviewCommentsDraftsByWorkspaceCacheKey, [key]: next };
             reviewCommentsDraftsByWorkspaceCacheKey = merged;
             saveWorkspaceReviewCommentsDrafts(merged, sessionLocalStateScope);
@@ -1512,7 +1402,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
         }),
         clearWorkspaceReviewCommentDrafts: (workspaceCacheKey: string) => set((state) => {
             const key = String(workspaceCacheKey ?? '').trim();
-            if (!key) return state;
             if (!(key in state.reviewCommentsDraftsByWorkspaceCacheKey)) return state;
             const merged = { ...state.reviewCommentsDraftsByWorkspaceCacheKey };
             delete merged[key];
@@ -1521,80 +1410,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
             return { ...state, reviewCommentsDraftsByWorkspaceCacheKey: merged };
         }),
 
-        createSessionActionDraft: (sessionId: string, draft) => {
-            const nowMs = nowServerMs();
-            const created: SessionActionDraft = {
-                id: createActionDraftId(nowMs),
-                sessionId,
-                actionId: String(draft.actionId),
-                createdAt: nowMs,
-                status: 'editing',
-                input: { ...(draft.input ?? {}) },
-                error: null,
-            };
-            set((state) => {
-                const existing = state.actionDraftsBySessionId[sessionId] ?? [];
-                const next = [...existing, created];
-                const merged = { ...state.actionDraftsBySessionId, [sessionId]: next };
-                actionDraftsBySessionId = merged;
-                saveSessionActionDrafts(merged, sessionLocalStateScope);
-                return { ...state, actionDraftsBySessionId: merged };
-            });
-            return created;
-        },
-        updateSessionActionDraftInput: (sessionId: string, draftId: string, patch: Record<string, unknown>) =>
-            set((state) => {
-                const existing = state.actionDraftsBySessionId[sessionId] ?? [];
-                const idx = existing.findIndex((d) => d.id === draftId);
-                if (idx < 0) return state;
-                const prev = existing[idx]!;
-                const updated: SessionActionDraft = {
-                    ...prev,
-                    input: { ...(prev.input ?? {}), ...(patch ?? {}) },
-                };
-                const next = [...existing.slice(0, idx), updated, ...existing.slice(idx + 1)];
-                const merged = { ...state.actionDraftsBySessionId, [sessionId]: next };
-                actionDraftsBySessionId = merged;
-                saveSessionActionDrafts(merged, sessionLocalStateScope);
-                return { ...state, actionDraftsBySessionId: merged };
-            }),
-        setSessionActionDraftStatus: (sessionId: string, draftId: string, status: SessionActionDraftStatus, error?: string | null) =>
-            set((state) => {
-                const existing = state.actionDraftsBySessionId[sessionId] ?? [];
-                const idx = existing.findIndex((d) => d.id === draftId);
-                if (idx < 0) return state;
-                const prev = existing[idx]!;
-                const updated: SessionActionDraft = {
-                    ...prev,
-                    status,
-                    ...(typeof error !== 'undefined' ? { error: error ?? null } : {}),
-                };
-                const next = [...existing.slice(0, idx), updated, ...existing.slice(idx + 1)];
-                const merged = { ...state.actionDraftsBySessionId, [sessionId]: next };
-                actionDraftsBySessionId = merged;
-                saveSessionActionDrafts(merged, sessionLocalStateScope);
-                return { ...state, actionDraftsBySessionId: merged };
-            }),
-        deleteSessionActionDraft: (sessionId: string, draftId: string) =>
-            set((state) => {
-                const existing = state.actionDraftsBySessionId[sessionId] ?? [];
-                const next = existing.filter((d) => d.id !== draftId);
-                const merged = { ...state.actionDraftsBySessionId };
-                if (next.length > 0) merged[sessionId] = next;
-                else delete merged[sessionId];
-                actionDraftsBySessionId = merged;
-                saveSessionActionDrafts(merged, sessionLocalStateScope);
-                return { ...state, actionDraftsBySessionId: merged };
-            }),
-        clearSessionActionDrafts: (sessionId: string) =>
-            set((state) => {
-                if (!(sessionId in state.actionDraftsBySessionId)) return state;
-                const merged = { ...state.actionDraftsBySessionId };
-                delete merged[sessionId];
-                actionDraftsBySessionId = merged;
-                saveSessionActionDrafts(merged, sessionLocalStateScope);
-                return { ...state, actionDraftsBySessionId: merged };
-            }),
         markSessionOptimisticThinking: (sessionId: string) => set((state) => {
             const session = state.sessions[sessionId];
             if (!session) return state;
@@ -1753,88 +1568,11 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
                 sessionLastViewed: { ...sessionLastViewed }
             }));
         },
-        updateSessionPermissionMode: (sessionId: string, mode: PermissionMode) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            const now = nowServerMs();
-            const canonicalMode = (typeof mode === 'string' ? (parsePermissionIntentAlias(mode) as PermissionMode | null) : null) ?? 'default';
-
-            // Update the session with the new permission mode
-            const updatedSessions = {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    permissionMode: canonicalMode,
-                    // Mark as locally updated so older message-based inference cannot override this selection.
-                    // Newer user messages (from any device) will still take over.
-                    permissionModeUpdatedAt: now
-                }
-            };
-
-            const persisted = persistSessionPermissionData(updatedSessions, sessionLocalStateScope, {
-                modes: sessionPermissionModes,
-                updatedAts: sessionPermissionModeUpdatedAts,
-            });
-            if (persisted) {
-                sessionPermissionModes = persisted.modes;
-                sessionPermissionModeUpdatedAts = persisted.updatedAts;
-            }
-
-            // No need to rebuild sessionListViewData since permission mode doesn't affect the list display
-            return {
-                ...state,
-                sessions: updatedSessions
-            };
-        }),
-	        updateSessionModelMode: (sessionId: string, mode: SessionModelMode, context?: SessionModelOptionsContext) => set((state) => {
-	            const session = state.sessions[sessionId];
-	            if (!session) return state;
-	
-	            const now = nowServerMs();
-                const normalized = typeof mode === 'string' ? mode.trim() : '';
-                const candidate: SessionModelMode = (normalized || 'default') as any;
-                const resolvedAgentId = resolveAgentIdFromFlavor(session.metadata?.flavor);
-                const effectiveMode: SessionModelMode =
-                    resolvedAgentId && candidate !== 'default' && !isModelSelectableForSession(resolvedAgentId, session.metadata, candidate, context)
-                        ? 'default'
-                        : candidate;
-	
-	            // Update the session with the new model mode
-	            const updatedSessions = {
-	                ...state.sessions,
-	                [sessionId]: {
-	                    ...session,
-	                    modelMode: effectiveMode,
-	                    modelModeUpdatedAt: now,
-	                }
-	            };
-
-            const persisted = persistSessionModelData(updatedSessions, sessionLocalStateScope, {
-                modes: sessionModelModes,
-                updatedAts: sessionModelModeUpdatedAts,
-            });
-            if (persisted) {
-                sessionModelModes = persisted.modes;
-                sessionModelModeUpdatedAts = persisted.updatedAts;
-            }
-
-            // No need to rebuild sessionListViewData since model mode doesn't affect the list display
-            return {
-                ...state,
-                sessions: updatedSessions
-            };
-        }),
-        // Project management methods
-        getProjects: () => projectManager.getProjects(),
-        getProject: (projectId: string) => projectManager.getProject(projectId),
         getProjectForSession: (sessionId: string) => {
             ensureProjectManagerSession(sessionId);
             return projectManager.getProjectForSession(sessionId);
         },
         getProjectSessions: (projectId: string) => projectManager.getProjectSessions(projectId),
-        // Project source-control methods
-        getProjectScmStatus: (projectId: string) => projectManager.getProjectScmStatus(projectId),
         getSessionProjectScmStatus: (sessionId: string) => {
             ensureProjectManagerSession(sessionId);
             return projectManager.getSessionProjectScmStatus(sessionId);
@@ -1845,8 +1583,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
             // Trigger a state update to notify hooks
             set((state) => ({ ...state }));
         },
-        getProjectScmSnapshot: (projectId: string) => projectManager.getProjectScmSnapshot(projectId),
-        getProjectScmSnapshotError: (projectId: string) => projectManager.getProjectScmSnapshotError(projectId),
         getSessionProjectScmSnapshot: (sessionId: string) => {
             ensureProjectManagerSession(sessionId);
             return projectManager.getSessionProjectScmSnapshot(sessionId);
@@ -2044,7 +1780,6 @@ export function createSessionsDomain<S extends SessionsDomain & SessionsDomainDe
                     { tag: 'sessions.sessionDeleted.deleteSessionDraft' },
                 );
             }
-            clearAgentInputLocalUiStateForSession(sessionLocalStateScope, sessionId);
             
             const modes = loadSessionPermissionModes(sessionLocalStateScope);
             delete modes[sessionId];

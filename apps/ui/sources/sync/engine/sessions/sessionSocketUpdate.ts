@@ -5,7 +5,6 @@ import type { Session } from '@/sync/domains/state/storageTypes';
 import type { ApiMessage } from '@/sync/api/types/apiTypes';
 import { isRecoveredHistoryTranscriptObservationProvenance } from '@piggercode/protocol';
 import { readStoredSessionMessage } from '@/sync/runtime/readStoredSessionContent';
-import { markStreamingMessagesAppliedForSessionUiTelemetry } from '@/sync/runtime/performance/sessionUiTelemetry';
 import { recordRealtimeFanoutSocketMessageRoute } from '@/sync/runtime/performance/realtimeFanoutTelemetry';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
 import {
@@ -634,13 +633,6 @@ async function handleSessionMessageSocketUpdate(params: HandleSessionMessageSock
                 }
 
                 let hasMutableTool = false;
-                if (!enqueueMessages) {
-                    markStreamingMessagesAppliedForSessionUiTelemetry({
-                        sessionId,
-                        messages: [normalizedMessage],
-                        source: 'socketMessage',
-                    });
-                }
                 if (
                     lastMessage.role === 'agent' &&
                     Array.isArray(lastMessage.content) &&

@@ -2,6 +2,7 @@ import { test, expect, type Page, type Response } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
+import { upsertPlainAccountSettingsV2 } from '../../src/testkit/accountSettings';
 import { createTestAuthMtls } from '../../src/testkit/auth';
 import { registerMachineIdentity } from '../../src/testkit/machineIdentity';
 import { repoRootDir } from '../../src/testkit/paths';
@@ -16,6 +17,7 @@ import {
   importSessionOrganization,
   readPinnedSessionIdsFromOrganizationSnapshot,
 } from '../../src/testkit/uiE2e/sessionOrganization';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 
 const run = createRunDirs({ runLabel: 'ui-e2e-session-organization-pinned-bootstrap' });
@@ -198,6 +200,8 @@ test.describe('ui e2e: session organization pinned bootstrap', () => {
       machineId: SEEDED_MACHINE_ID,
       metadata: 'session-organization-pinned-bootstrap-machine',
     });
+    // Only the grouped list has a section for pins.
+    await upsertPlainAccountSettingsV2({ baseUrl: server.baseUrl, token, settings: { sessionListLayoutV1: 'list' } });
 
     ui = await startUiWeb({
       testDir: suiteDir,
@@ -267,6 +271,6 @@ test.describe('ui e2e: session organization pinned bootstrap', () => {
       pinnedSessionIds,
     });
     await expect(page.getByTestId('session-list-header:pinned-v1')).toHaveCount(1, { timeout: 120_000 });
-    await expect(page.getByTestId(`session-list-item-${pinnedSessionIds[0]}`)).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionListRow(page, pinnedSessionIds[0]!)).toHaveCount(1, { timeout: 120_000 });
   });
 });

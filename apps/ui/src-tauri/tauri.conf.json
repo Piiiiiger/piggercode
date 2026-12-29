@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "PiggerCode",
   "mainBinaryName": "piggercode-desktop",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "identifier": "dev.piggercode.app",
   "build": {
     "frontendDist": "../dist",
@@ -59,22 +59,7 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0",
-      "entitlements": "../../../scripts/pipeline/release/bun-standalone.entitlements.plist",
-      "dmg": {
-        "background": "./dmg/dmg-background.png",
-        "windowSize": {
-          "width": 623,
-          "height": 602
-        },
-        "appPosition": {
-          "x": 169,
-          "y": 305
-        },
-        "applicationFolderPosition": {
-          "x": 451,
-          "y": 305
-        }
-      }
+      "entitlements": "../../../scripts/pipeline/release/bun-standalone.entitlements.plist"
     }
   },
   "plugins": {

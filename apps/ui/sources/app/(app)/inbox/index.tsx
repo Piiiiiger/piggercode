@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { InboxView } from '@/components/navigation/shell/InboxView';
 import { useRequireInboxAvailable } from '@/hooks/inbox/useRequireInboxAvailable';
 

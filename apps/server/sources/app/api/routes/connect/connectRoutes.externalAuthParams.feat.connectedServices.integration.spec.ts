@@ -5,7 +5,6 @@ import tweetnacl from "tweetnacl";
 import * as privacyKit from "privacy-kit";
 
 import { connectRoutes } from "./connectRoutes";
-import { auth } from "@/app/auth/auth";
 import { db } from "@/storage/db";
 
 function createTestApp() {

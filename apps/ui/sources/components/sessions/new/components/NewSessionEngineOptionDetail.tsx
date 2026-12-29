@@ -174,7 +174,6 @@ export function NewSessionEngineOptionDetail(props: NewSessionEngineOptionDetail
     });
 
     const [selectedModelId, setSelectedModelId] = React.useState(() => normalizeSelectedOptionId(props.selectedModelId));
-    const [selectedSessionModeId, setSelectedSessionModeId] = React.useState(() => normalizeSelectedOptionId(props.selectedSessionModeId));
     const [selectedConfigOverrides, setSelectedConfigOverrides] = React.useState<Readonly<Record<string, string>>>(() => props.selectedConfigOverrides ?? {});
     const selectionRef = React.useRef<Readonly<{
         modelId: string;
@@ -201,7 +200,6 @@ export function NewSessionEngineOptionDetail(props: NewSessionEngineOptionDetail
             ...selectionRef.current,
             sessionModeId: nextSessionModeId,
         };
-        setSelectedSessionModeId((current) => current === nextSessionModeId ? current : nextSessionModeId);
     }, [props.selectedSessionModeId]);
 
     React.useEffect(() => {
@@ -227,7 +225,6 @@ export function NewSessionEngineOptionDetail(props: NewSessionEngineOptionDetail
         }
         selectionRef.current = nextSelection;
         setSelectedModelId((current) => current === nextSelection.modelId ? current : nextSelection.modelId);
-        setSelectedSessionModeId((current) => current === nextSelection.sessionModeId ? current : nextSelection.sessionModeId);
         setSelectedConfigOverrides((current) => {
             return areSelectedConfigOverridesEqual(current, nextSelection.configOverrides)
                 ? current

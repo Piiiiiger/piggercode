@@ -45,7 +45,3 @@ export function getHappierTextMateThemeRegistration(params: Readonly<{ isDark: b
     });
     return touchCachedRegistration(id, registration);
 }
-
-export function clearHappierTextMateThemeRegistrationCacheForKey(key: string): void {
-    themeCache.delete(key);
-}

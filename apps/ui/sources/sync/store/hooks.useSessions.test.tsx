@@ -111,7 +111,7 @@ describe('useSessions', () => {
         }
     });
 
-    it('returns loaded sessions from the canonical sessions map when legacy sessionsData is absent', async () => {
+    it('returns loaded sessions from the canonical sessions map', async () => {
         const previousState = storage.getState();
         try {
             const session: Session = {
@@ -135,7 +135,6 @@ describe('useSessions', () => {
                 ...state,
                 isDataReady: true,
                 sessions: { 's-1': session },
-                sessionsData: null,
             }));
 
             const hook = await renderHook(() => useSessions(), {
@@ -1218,7 +1217,6 @@ describe('useSessions', () => {
                 ...state,
                 isDataReady: true,
                 sessions: { 's-1': session },
-                sessionsData: null,
             }));
 
             const seen: boolean[] = [];

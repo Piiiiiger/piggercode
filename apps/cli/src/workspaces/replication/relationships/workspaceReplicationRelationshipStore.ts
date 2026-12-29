@@ -53,10 +53,7 @@ export type WorkspaceReplicationRelationshipStore = Readonly<{
   }>) => Promise<WorkspaceReplicationRelationshipRecord>;
   ensureRelationship: (scope: WorkspaceReplicationDirectionScope) => Promise<WorkspaceReplicationRelationshipRecord>;
   read: (relationshipId: string) => Promise<WorkspaceReplicationRelationshipRecord | null>;
-  readByScope: (scope: WorkspaceReplicationDirectionScope) => Promise<WorkspaceReplicationRelationshipRecord | null>;
-  readById: (relationshipId: string) => Promise<WorkspaceReplicationRelationshipRecord | null>;
   resolveFilePath: (relationshipId: string) => string;
-  resolveRelationshipDirectory: (relationshipId: string) => string;
   resolveBaselinePath: (scope: WorkspaceReplicationDirectionScope) => string;
 }>;
 
@@ -143,10 +140,6 @@ export function createWorkspaceReplicationRelationshipStore(input: Readonly<{
     return nextRecord;
   }
 
-  async function readByScope(scope: WorkspaceReplicationDirectionScope): Promise<WorkspaceReplicationRelationshipRecord | null> {
-    return await read(buildWorkspaceReplicationRelationshipId(scope));
-  }
-
   function resolveBaselinePath(scope: WorkspaceReplicationDirectionScope): string {
     return resolveWorkspaceReplicationBaselinePath({
       relationshipDirectory: resolveRelationshipDirectoryById(buildWorkspaceReplicationRelationshipId(scope)),
@@ -162,10 +155,7 @@ export function createWorkspaceReplicationRelationshipStore(input: Readonly<{
       });
     },
     read,
-    readByScope,
-    readById: read,
     resolveFilePath,
-    resolveRelationshipDirectory: resolveRelationshipDirectoryById,
     resolveBaselinePath,
   };
 }

@@ -1,6 +1,5 @@
 export {
     createWorkspaceCheckoutWithSourceController,
-    materializeWorkspaceCheckoutWithSourceController,
     realizeWorkspaceCheckoutWithSourceController,
 } from './sourceController/workspaceCheckoutOperations';
 export {
@@ -14,10 +13,6 @@ export {
     resolveWorkspaceTransferMetadataWithSourceController,
     resolveWorkspaceTransferWithSourceController,
 } from './sourceController/workspaceTransferResolution';
-export {
-    inspectWorkspaceLocationWithSourceController,
-    type ScmSourceControllerWorkspaceLocationResult,
-} from './sourceController/workspaceLocationInspection';
 export {
     reconcilePostMaterializationWithSourceController,
 } from './sourceController/workspacePostMaterialization';

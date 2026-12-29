@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -156,12 +156,15 @@ async function withFakeClaudeBackend(
     modelId?: string;
     includeLogPath?: boolean;
     env?: Record<string, string>;
+    /** Whether the user has said that they trust the folder of the run: to any of the agents, here to agy. */
+    folderIsTrusted?: boolean;
   }>,
   run: (ctx: BackendRunContext) => Promise<void>,
 ): Promise<void> {
   let dir: string | null = null;
   let backend: BackendRunContext['backend'] | null = null;
   const logPath = params.includeLogPath === false ? '' : 'argv.jsonl';
+  const home = process.env.HOME;
 
   try {
     dir = await mkdtemp(join(tmpdir(), params.dirPrefix));
@@ -192,15 +195,20 @@ async function withFakeClaudeBackend(
     process.env.FAKE_CLAUDE_EMIT_DIFF_FLOW = params.emitDiffFlow ? '1' : '0';
     process.env.FAKE_CLAUDE_EMIT_USAGE = params.emitUsage ? '1' : '0';
 
+    process.env.HOME = dir;
+    await mkdir(join(dir, '.gemini', 'antigravity-cli'), { recursive: true });
+    await writeFile(join(dir, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({
+      trustedWorkspaces: params.folderIsTrusted ? [await realpath(dir)] : [],
+    }));
+
     const { ClaudeSdkAgentBackend } = await import('./ClaudeSdkAgentBackend');
     backend = new ClaudeSdkAgentBackend({
       cwd: dir,
       modelId: params.modelId ?? 'chat-model',
       permissionHandler: createExecutionRunPermissionHandler({
-        backendId: 'claude',
         permissionMode: params.permissionPolicy,
       }),
-      env: params.env,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir, ...params.env },
     });
 
     await run({
@@ -216,6 +224,7 @@ async function withFakeClaudeBackend(
         // Best-effort dispose in tests.
       }
     }
+    process.env.HOME = home;
     if (dir) {
       await rm(dir, { recursive: true, force: true });
     }
@@ -311,13 +320,30 @@ describe('ClaudeSdkAgentBackend', () => {
     });
   });
 
+  it('hands on the input and the reason that come with a decision', async () => {
+    const handleToolCall = vi.fn()
+      .mockResolvedValueOnce({ decision: 'approved' as const, updatedInput: { command: 'git --no-optional-locks status' } })
+      .mockResolvedValueOnce({ decision: 'denied' as const, reason: 'Use Read instead.' });
+    const { ClaudeSdkAgentBackend } = await import('./ClaudeSdkAgentBackend');
+    const backend = new ClaudeSdkAgentBackend({ cwd: process.cwd(), modelId: 'chat-model', permissionHandler: { handleToolCall } });
+    const ask = (command: string) => (backend as any).buildCanCallTool()('Bash', { command }, {
+      signal: new AbortController().signal,
+      toolUseId: `toolu_${command}`,
+    });
+
+    await expect(ask('git status')).resolves.toEqual({
+      behavior: 'allow',
+      updatedInput: { command: 'git --no-optional-locks status' },
+    });
+    await expect(ask('cat a.txt')).resolves.toEqual({ behavior: 'deny', message: 'Use Read instead.', interrupt: false });
+  });
+
   it('holds provider membership until the exact typed session/task terminal and ignores tool-result inference', async () => {
     const { ClaudeSdkAgentBackend } = await import('./ClaudeSdkAgentBackend');
     const backend = new ClaudeSdkAgentBackend({
       cwd: process.cwd(),
       modelId: 'chat-model',
       permissionHandler: createExecutionRunPermissionHandler({
-        backendId: 'claude',
         permissionMode: 'no_tools',
       }),
     });
@@ -423,6 +449,23 @@ describe('ClaudeSdkAgentBackend', () => {
         expect(await argvLog).toContain('chat-model');
 
         expect(statuses.filter((s) => s === 'running')).toHaveLength(1);
+      },
+    );
+  });
+
+  it.each([
+    { folderIsTrusted: false, sources: ['user'] },
+    { folderIsTrusted: true, sources: [] },
+  ])('lets the folder\'s own settings in only when the user has trusted it ($folderIsTrusted)', async ({ folderIsTrusted, sources }) => {
+    await withFakeClaudeBackend(
+      { dirPrefix: 'happier-claude-sdk-trust-', permissionPolicy: 'read_only', folderIsTrusted },
+      async ({ backend, logPath }) => {
+        const { sessionId } = await backend.startSession();
+        await backend.sendPrompt(sessionId, 'hi');
+        await (backend as any).waitForResponseComplete?.();
+
+        const { argv } = JSON.parse((await readFile(logPath, 'utf8')).split('\n')[0] ?? '') as { argv: string[] };
+        expect(argv.flatMap((arg, index) => (arg === '--setting-sources' ? [argv[index + 1]] : []))).toEqual(sources);
       },
     );
   });
@@ -1004,10 +1047,8 @@ describe('ClaudeSdkAgentBackend', () => {
         dirPrefix: 'happier-claude-sdk-exit-',
         permissionPolicy: 'no_tools',
       },
-      async ({ backend, dir }) => {
-        const crashingEntry = join(dir, 'fake-claude-crash.cjs');
-        await writeFile(crashingEntry, "process.exit(17);\n", 'utf8');
-        process.env.PIGGERCODE_CLAUDE_PATH = crashingEntry;
+      async ({ backend }) => {
+        await writeFile(process.env.PIGGERCODE_CLAUDE_PATH!, "process.exit(17);\n", 'utf8');
 
         const { sessionId } = await backend.startSession();
         await backend.sendPrompt(sessionId, 'hi');

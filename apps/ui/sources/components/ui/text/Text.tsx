@@ -16,7 +16,6 @@ import { useNativeTextSelectable } from './nativeTextSelection';
 import { hasOwnFontToInherit, resolveSkinTextFont } from './skinTextFont';
 import { scaleTextStyle } from './uiFontScale';
 
-const TextSelectabilityContext = React.createContext<boolean>(false);
 /** True inside a text that names its own font, where text without a family inherits that one. */
 const InheritedFontContext = React.createContext<boolean>(false);
 const WEB_INPUT_NO_OUTLINE_STYLE = {
@@ -35,14 +34,6 @@ function useTextScales(disabled: boolean): Readonly<{ ownScale: number; pageScal
     const setting = useLocalSetting('uiFontScale');
     if (Platform.OS === 'web') return { ownScale: 1, pageScale: setting };
     return { ownScale: disabled ? 1 : setting, pageScale: 1 };
-}
-
-export function TextSelectabilityScope(props: Readonly<{ selectable: boolean; children: React.ReactNode }>) {
-    return (
-        <TextSelectabilityContext.Provider value={props.selectable}>
-            {props.children}
-        </TextSelectabilityContext.Provider>
-    );
 }
 
 export type AppTextProps = RNTextProps & Readonly<{
@@ -69,8 +60,7 @@ export const Text = React.memo(
         ref
     ) {
         const { ownScale, pageScale } = useTextScales(disableUiFontScaling);
-        const selectableFromScope = React.useContext(TextSelectabilityContext);
-        const effectiveSelectable = useNativeTextSelectable(selectable ?? selectableFromScope);
+        const effectiveSelectable = useNativeTextSelectable(selectable ?? false);
         const { accessibilityLabel, testID, ...restProps } = props;
 
         const skin = useThemeSkin();

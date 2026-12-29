@@ -32,7 +32,6 @@ async function importFresh(options: Readonly<{ resetModules?: boolean }> = {}) {
 
 describe('serverProfiles', () => {
     const previousScope = process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;
-    const previousServerContext = process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
     const previousCanonicalServerUrl = process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
     const previousServerUrl = process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
     const previousLegacyGenericServerUrl = process.env.EXPO_PUBLIC_SERVER_URL;
@@ -42,8 +41,6 @@ describe('serverProfiles', () => {
         vi.unstubAllGlobals();
         if (previousScope === undefined) delete process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;
         else process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = previousScope;
-        if (previousServerContext === undefined) delete process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
-        else process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = previousServerContext;
         if (previousCanonicalServerUrl === undefined) delete process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
         else process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL = previousCanonicalServerUrl;
         if (previousServerUrl === undefined) delete process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
@@ -291,14 +288,14 @@ describe('serverProfiles', () => {
                         lastUsedAt: 999,
                         source: 'manual',
                     },
-                    'stack-id': {
-                        id: 'stack-id',
-                        name: 'Stack Seeded',
+                    'seeded-id': {
+                        id: 'seeded-id',
+                        name: 'Seeded',
                         serverUrl: 'https://api.example.test',
                         createdAt: 150,
                         updatedAt: 250,
                         lastUsedAt: 0,
-                        source: 'stack-env',
+                        source: 'preconfigured',
                     },
                 },
             }),
@@ -309,23 +306,6 @@ describe('serverProfiles', () => {
         expect(profiles.getActiveServerUrl()).toBe('https://api.example.test');
         expect(profiles.getActiveServerId()).toBe('manual-id');
     });
-
-    it.each(['https://cloud.happier.dev', 'https://app.happier.dev'])(
-        'seeds api.happier.dev on the hosted web origin %s when no preconfigured env exists',
-        async (webOrigin) => {
-            const scope = randomScope();
-            process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-            delete process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
-            delete process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS;
-            stubWebRuntime(webOrigin);
-
-            const profiles = await importFresh();
-            const all = profiles.listServerProfiles();
-            expect(all.some((p) => p.serverUrl === 'https://api.happier.dev')).toBe(true);
-            expect(all.some((p) => p.serverUrl === webOrigin)).toBe(false);
-            expect(profiles.getActiveServerUrl()).toBe('https://api.happier.dev');
-        },
-    );
 
     it('never treats the desktop webview origin as a relay', async () => {
         // The desktop app's page is its own bundle (http://tauri.localhost on Windows, the Metro
@@ -385,32 +365,6 @@ describe('serverProfiles', () => {
         const list = profiles.listServerProfiles();
         const updated = list.find((p) => p.id === created.id);
         expect(updated?.name).toBe('After');
-    });
-
-    it('uses a stored server identity as the active durable scope id while preserving the profile id', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-
-        const profiles = await importFresh();
-        const created = profiles.upsertServerProfile({ serverUrl: 'https://relay.example.test', name: 'Relay' });
-        profiles.setActiveServerId(created.id, { scope: 'device' });
-
-        expect(profiles.getActiveServerSnapshot().serverId).toBe(created.id);
-
-        profiles.setServerProfileIdentityForUrl('https://relay.example.test', 'srv_identity_123');
-
-        expect(profiles.getActiveServerSnapshot()).toMatchObject({
-            serverId: 'srv_identity_123',
-            serverUrl: 'https://relay.example.test',
-        });
-        expect(profiles.getActiveServerId()).toBe('srv_identity_123');
-        expect(profiles.getDeviceDefaultServerScopeId()).toBe('srv_identity_123');
-        expect(profiles.resolveServerProfileScopeIdForIdentifier(created.id)).toBe('srv_identity_123');
-        expect(profiles.resolveServerProfileScopeIdForIdentifier('srv_identity_123')).toBe('srv_identity_123');
-        expect(profiles.areServerProfileIdentifiersEquivalent(created.id, 'srv_identity_123')).toBe(true);
-        expect(profiles.areServerProfileIdentifiersEquivalent(created.id, 'missing-server')).toBe(false);
-        expect(profiles.getServerProfileById('srv_identity_123')?.id).toBe(created.id);
-        expect(profiles.getServerProfileLegacyServerIds('srv_identity_123')).toContain(created.id);
     });
 
     it('preserves a previous server identity as a legacy alias when the same profile learns a new identity', async () => {
@@ -537,43 +491,6 @@ describe('serverProfiles', () => {
         expect(profiles.getActiveServerUrl()).toBe('http://localhost:3999');
     });
 
-    it('preserves the stack-env server profile id when rewriting a private IP URL to a loopback hostname on web', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
-        delete process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
-        delete process.env.EXPO_PUBLIC_SERVER_URL;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://172.20.10.4:53288';
-        stubWebRuntime('http://happier-dev.localhost:19364');
-
-        const profiles = await importFresh();
-        const all = profiles.listServerProfiles();
-
-        expect(all.some((p) => p.id === '172.20.10.4-53288' && p.serverUrl === 'http://happier-dev.localhost:53288')).toBe(true);
-        expect(profiles.getActiveServerUrl()).toBe('http://happier-dev.localhost:53288');
-    });
-
-    it('updates an existing stack-env server profile URL without changing its id when the web loopback hostname changes', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
-        delete process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
-        delete process.env.EXPO_PUBLIC_SERVER_URL;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://172.20.10.4:53288';
-
-        stubWebRuntime('http://172.20.10.4:19364');
-        const initial = await importFresh();
-        expect(initial.listServerProfiles().some((p) => p.id === '172.20.10.4-53288' && p.serverUrl === 'http://172.20.10.4:53288')).toBe(true);
-
-        stubWebRuntime('http://happier-dev.localhost:19364');
-        const updated = await importFresh();
-        const all = updated.listServerProfiles();
-
-        expect(all.filter((p) => p.id.startsWith('172.20.10.4-53288')).length).toBe(1);
-        expect(all.some((p) => p.id === '172.20.10.4-53288' && p.serverUrl === 'http://happier-dev.localhost:53288')).toBe(true);
-        expect(updated.getActiveServerUrl()).toBe('http://happier-dev.localhost:53288');
-    });
-
     it('seeds from EXPO_PUBLIC_PIGGERCODE_SERVER_URL and prefers it over legacy aliases', async () => {
         const scope = randomScope();
         process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
@@ -631,45 +548,6 @@ describe('serverProfiles', () => {
         expect(profiles.listServerProfiles().some((p) => p.id === remote.id)).toBe(false);
     });
 
-    it('treats a happier-*.localhost web origin as stack context even if EXPO_PUBLIC_HAPPY_SERVER_CONTEXT is unset', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        delete process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
-        delete process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
-
-        stubWebRuntime('http://happier-qa-agent-2.localhost:8085');
-
-        const profiles = await importFresh();
-        const all = profiles.listServerProfiles();
-        expect(all.some((p) => p.serverUrl === 'https://api.happier.dev')).toBe(false);
-    });
-
-    it('treats a happier-*.localhost web origin as stack context even if EXPO_PUBLIC_HAPPY_SERVER_CONTEXT is an unknown value', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'dev';
-        delete process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
-
-        stubWebRuntime('http://happier-qa-agent-2.localhost:8085');
-
-        const profiles = await importFresh();
-        const all = profiles.listServerProfiles();
-        expect(all.some((p) => p.serverUrl === 'https://api.happier.dev')).toBe(false);
-    });
-
-    it('does not let an unknown EXPO_PUBLIC_HAPPY_SERVER_CONTEXT disable localhost stack inference', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'custom-env';
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://localhost:3013';
-
-        stubWebRuntime('http://happier-qa-agent-2.localhost:8085');
-
-        const profiles = await importFresh();
-        const seeded = profiles.listServerProfiles().find((p) => p.serverUrl === 'http://localhost:3013');
-        expect(seeded?.source).toBe('stack-env');
-    });
-
     it('does not re-seed removed preconfigured servers after initial load', async () => {
         const scope = randomScope();
         process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
@@ -722,55 +600,24 @@ describe('serverProfiles', () => {
         expect(profiles.listServerProfiles().filter((p) => p.id === first.id)).toHaveLength(1);
     });
 
-    it('reset-to-default targets the stack env server in stack context', async () => {
+    it('reset-to-default targets the build-configured relay', async () => {
         const scope = randomScope();
         process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://localhost:3013';
-
-        const profiles = await importFresh();
-        const other = profiles.upsertServerProfile({ serverUrl: 'http://localhost:3012', name: 'other' });
-        profiles.setActiveServerId(other.id, { scope: 'device' });
-
-        const resetId = profiles.getResetToDefaultServerId();
-        expect(resetId).toBeTruthy();
-
-        profiles.setActiveServerId(resetId, { scope: 'device' });
-        expect(profiles.getActiveServerUrl()).toBe('http://localhost:3013');
-    });
-
-    it('reset-to-default targets the build-configured relay outside stack context', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        delete process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
         process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL = 'https://relay.example.test';
 
         const profiles = await importFresh();
         const cloud = profiles.listServerProfiles().find((p) => p.serverUrl === 'https://relay.example.test');
         expect(cloud).toBeTruthy();
 
-        const one = profiles.upsertServerProfile({ serverUrl: 'https://one.example.test', name: 'one' });
+        profiles.upsertServerProfile({ serverUrl: 'https://one.example.test', name: 'one' });
         const two = profiles.upsertServerProfile({ serverUrl: 'https://two.example.test', name: 'two' });
         profiles.setActiveServerId(two.id, { scope: 'device' });
         expect(profiles.getResetToDefaultServerId()).toBe(cloud!.id);
     });
 
-    it('seeds the stack env server profile on load in stack context', async () => {
-        const scope = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://localhost:3013';
-
-        const profiles = await importFresh();
-        const all = profiles.listServerProfiles();
-        expect(all.some((p) => p.serverUrl === 'http://localhost:3013')).toBe(true);
-        expect(profiles.getActiveServerUrl()).toBe('http://localhost:3013');
-    });
-
     it('does not throw when setting active server id to an unknown value (ignores request)', async () => {
         const scope = randomScope();
         process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = scope;
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
         process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://localhost:3013';
 
         const profiles = await importFresh();

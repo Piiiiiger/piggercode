@@ -6,7 +6,6 @@ import {
 import {
   ConnectedServiceCredentialRevisionV1Schema,
   type AccountSettings,
-  type ConnectedServiceCredentialRecordV1,
   type ConnectedServiceCredentialRevisionV1,
   type ConnectedServiceExecutionAuthorityV1,
   type ConnectedServiceId,

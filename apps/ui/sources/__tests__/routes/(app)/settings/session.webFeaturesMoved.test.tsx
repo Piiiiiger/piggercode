@@ -22,12 +22,7 @@ installSessionSettingsEntryModuleMocks({
 sessionSettingsEntryState.settingsState = {
     agentInputEnterToSend: false,
     agentInputHistoryScope: 'perSession',
-    sessionMessageSendMode: 'agent_queue',
-    sessionBusySteerSendPolicy: 'steer_immediately',
     terminalConnectLegacySecretExportEnabled: false,
-    sessionReplayEnabled: false,
-    sessionReplayStrategy: 'recent_messages',
-    sessionReplayRecentMessagesCount: 100,
     sessionUseTmux: false,
     sessionTmuxSessionName: null,
     sessionTmuxIsolated: false,

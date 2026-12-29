@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ChangeEntrySchema, ChangesResponseSchema } from '@piggercode/protocol/changes';
+import { ChangeEntrySchema } from '@piggercode/protocol/changes';
 import {
     SessionMessageAttentionImpactSchema,
     SessionMessageDeliveryResolutionV1Schema,
@@ -7,7 +7,7 @@ import {
     SessionStoredMessageContentSchema,
     SessionTranscriptObservationProvenanceV1Schema,
 } from '@piggercode/protocol';
-import { EphemeralUpdateSchema, type EphemeralUpdate, UpdateBodySchema, UpdateContainerSchema } from '@piggercode/protocol/updates';
+import { type EphemeralUpdate, UpdateContainerSchema } from '@piggercode/protocol/updates';
 
 //
 // Session message
@@ -45,17 +45,11 @@ export const ApiSessionMessagesResponseSchema = z.object({
 export const ApiChangeEntrySchema = ChangeEntrySchema;
 export type ApiChangeEntry = z.infer<typeof ApiChangeEntrySchema>;
 
-export const ApiChangesResponseSchema = ChangesResponseSchema;
-export type ApiChangesResponse = z.infer<typeof ApiChangesResponseSchema>;
-
 export type ApiSessionMessagesResponse = z.infer<typeof ApiSessionMessagesResponseSchema>;
 
 //
 // Updates
 //
-
-export const ApiUpdateSchema = UpdateBodySchema;
-export type ApiUpdate = z.infer<typeof ApiUpdateSchema>;
 
 //
 // API update container
@@ -68,7 +62,6 @@ export type ApiUpdateContainer = z.infer<typeof ApiUpdateContainerSchema>;
 // Ephemeral update
 //
 
-export const ApiEphemeralUpdateSchema = EphemeralUpdateSchema;
 export type ApiEphemeralUpdate = EphemeralUpdate;
 export type ApiEphemeralActivityUpdate = Extract<ApiEphemeralUpdate, { type: 'activity' }>;
 

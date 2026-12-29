@@ -4,7 +4,6 @@ import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLo
 import type { ACPProvider } from '../sessionMessageTypes';
 import type { StreamedTranscriptWriterSession } from './types';
 import type { StreamedTranscriptSegmentRuntime, StreamedTranscriptSegmentState } from './segmentRuntime';
-import type { SessionMessageCommitResult } from '../sessionMessageCommitResult';
 import {
   buildStreamedTranscriptSegmentSnapshotBody,
   buildStreamedTranscriptSegmentSnapshotMeta,
@@ -44,7 +43,7 @@ export function commitStreamedTranscriptSegmentSnapshot(params: {
   const body = buildStreamedTranscriptSegmentSnapshotBody(segment);
   const meta = buildStreamedTranscriptSegmentSnapshotMeta({ segment, state, interruptedReason, nowMs });
 
-  const markDurablyPersisted = (commitResult: SessionMessageCommitResult | null) => {
+  const markDurablyPersisted = () => {
     // Admission may overlap an earlier checkpoint ACK. That checkpoint must not
     // downgrade an already acknowledged terminal snapshot.
     if (state === 'streaming' && segment.lastCommittedState !== null && segment.lastCommittedState !== 'streaming') return;
@@ -56,7 +55,6 @@ export function commitStreamedTranscriptSegmentSnapshot(params: {
     segment.lastCommittedTextVersion = commitVersion;
     segment.lastCommittedState = state;
     segment.lastCommitError = null;
-    segment.lastCommitResult = commitResult;
     segment.durableRetryNotBeforeMs = 0;
     const recovered = segment.durableCommitFailure;
     segment.durableCommitFailure = null;
@@ -72,48 +70,15 @@ export function commitStreamedTranscriptSegmentSnapshot(params: {
     }
   };
 
-  let committedSnapshotPromise: Promise<Readonly<{
-    persisted: boolean;
-    commitResult: SessionMessageCommitResult | null;
-  }>>;
+  let committedSnapshotPromise: Promise<void>;
   try {
-    // The causal outbox is opt-in at the producer boundary: only a producer that supplied
-    // explicit provenance may enter it. Unmigrated producers keep their established direct
-    // commit path instead of accumulating permanently blocked outbox records.
-    if (segment.commitMode === 'exact') {
-      if (typeof session.sendAgentMessageCommittedExact !== 'function') {
-        throw new Error('sendAgentMessageCommittedExact unavailable for exact transcript segment');
-      }
-      committedSnapshotPromise = session
-        .sendAgentMessageCommittedExact(provider, body, {
-          localId: durableLocalId,
-          meta,
-        })
-        .then((commitResult) => {
-          if (commitResult.localId !== durableLocalId) {
-            throw new Error(`Exact transcript segment ACK localId mismatch for ${durableLocalId}`);
-          }
-          return { persisted: true, commitResult };
-        });
-    } else if (segment.provenance && typeof session.enqueueAgentMessageCommitted === 'function') {
-      committedSnapshotPromise = session
-        .enqueueAgentMessageCommitted(provider, body, {
-          localId: durableLocalId,
-          meta,
-          provenance: segment.provenance,
-        })
-        .then((result) => ({ persisted: result.persisted, commitResult: null }));
-    } else if (typeof session.sendAgentMessageCommitted === 'function') {
-      committedSnapshotPromise = session
-        .sendAgentMessageCommitted(provider, body, {
-          localId: durableLocalId,
-          meta,
-          ...(segment.provenance ? { provenance: segment.provenance } : {}),
-        })
-        .then(() => ({ persisted: true, commitResult: null }));
-    } else {
+    if (typeof session.sendAgentMessageCommitted !== 'function') {
       throw new Error('sendAgentMessageCommitted unavailable');
     }
+    committedSnapshotPromise = session.sendAgentMessageCommitted(provider, body, {
+      localId: durableLocalId,
+      meta,
+    });
   } catch (error) {
     committedSnapshotPromise = Promise.reject(error);
   }
@@ -140,9 +105,7 @@ export function commitStreamedTranscriptSegmentSnapshot(params: {
       suppressedCount: 0,
     };
     logger.debug(
-      segment.commitMode === 'exact'
-        ? '[StreamedTranscriptWriter] Exact durable snapshot commit failed'
-        : '[StreamedTranscriptWriter] Durable snapshot commit failed (non-fatal)',
+      '[StreamedTranscriptWriter] Durable snapshot commit failed (non-fatal)',
       {
         error: serializedError,
         localId: durableLocalId,
@@ -160,9 +123,7 @@ export function commitStreamedTranscriptSegmentSnapshot(params: {
   };
 
   return committedSnapshotPromise
-    .then((result) => {
-      if (result.persisted) markDurablyPersisted(result.commitResult);
-    })
+    .then(markDurablyPersisted)
     .catch(observeCommitFailure)
     .finally(() => {
       if (params.admissionOnly === true) return;

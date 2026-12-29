@@ -57,10 +57,6 @@ vi.mock('@/auth/context/AuthContext', () => ({
     useAuth: () => ({ credentials: { token: 't', secret: 's' } }),
 }));
 
-vi.mock('@/track', () => ({
-    trackFriendsConnect: () => {},
-}));
-
 vi.mock('@/components/friends/RequireFriendsIdentityForFriends', () => ({
     RequireFriendsIdentityForFriends: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

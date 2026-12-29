@@ -5,11 +5,6 @@ import type { ImportLegacySessionOrganizationRequest } from '@piggercode/protoco
 import { fetchAndApplySessionOrganizationSnapshot } from './fetchSessionOrganizationSnapshot';
 import { prepareSessionOrganizationDisplayEnvelopeForWrite } from './sessionOrganizationDisplayEnvelope';
 
-export type LegacySessionTagAssignmentImport = Readonly<{
-    sessionId: string;
-    tagIds: readonly string[];
-}>;
-
 export async function importLegacySessionOrganization(params: Readonly<{
     credentials: AuthCredentials;
     serverId: string;

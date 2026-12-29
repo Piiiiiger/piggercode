@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isServerFeatureEnabledForRequest } from "@/app/features/catalog/serverFeatureGate";
 
 import { computeNextDueAtForAutomation } from "./automationSchedulingService";
 

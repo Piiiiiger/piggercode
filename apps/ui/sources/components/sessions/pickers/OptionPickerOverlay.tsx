@@ -15,7 +15,6 @@ import {
     resolveBooleanConfigOptionValue,
     shouldRenderConfigOptionAsBooleanSwitch,
 } from '@/sync/domains/sessionControl/configOptionsControl';
-import { shadowLevelStyle } from '@/shadowElevation';
 import { t } from '@/text';
 import { describeOptionPickerProbeFailure } from './mergeOptionPickerProbes';
 import { readNonBlankSessionControlIdentifier } from '@/sync/domains/sessionControl/opaqueIdentifiers';

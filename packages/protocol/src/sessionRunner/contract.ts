@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-export const SESSION_RUNNER_RUNTIME_STATE_FIELD_ID = 'runtime.sessionRunner' as const;
-
 const SessionRunnerSessionIdV1Schema = z.string().trim().min(1);
 const SessionRunnerIdentityV1Schema = z.string().trim().min(1);
 const SessionRunnerPidV1Schema = z.number().int().positive();

@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { createSessionActionDropdownItem } from '@/components/sessions/actions/sessionActionPresentation';
 import {

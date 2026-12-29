@@ -15,10 +15,16 @@ import { addAwaySharedFolder } from '@/testkit/fs/awaySharedFolder';
 class FakePty implements PtyProcess {
   private static nextPid = 7100;
   public readonly pid = FakePty.nextPid++;
-  write(): void { }
+  public readonly writes: string[] = [];
+  /** What the launched program puts on the screen. */
+  public draw: (data: string) => void = () => { };
+  write(data: string): void { this.writes.push(data); }
   resize(): void { }
   kill(): void { }
-  onData(_listener: (data: string) => void): { dispose: () => void } { return { dispose: () => { } }; }
+  onData(listener: (data: string) => void): { dispose: () => void } {
+    this.draw = listener;
+    return { dispose: () => { } };
+  }
   onExit(_listener: (e: { exitCode: number; signal?: number | undefined }) => void): { dispose: () => void } {
     return { dispose: () => { } };
   }
@@ -26,10 +32,13 @@ class FakePty implements PtyProcess {
 
 class FakePtyProvider implements PtyProvider {
   public readonly spawned: PtySpawnParams[] = [];
+  public readonly ptys: FakePty[] = [];
 
   spawn(params: PtySpawnParams): PtyProcess {
     this.spawned.push(params);
-    return new FakePty();
+    const pty = new FakePty();
+    this.ptys.push(pty);
+    return pty;
   }
 }
 
@@ -100,6 +109,64 @@ describe('registerMachineTerminalRpcHandlers', () => {
     await expect(repaint({ terminalId: zellij.terminalId })).resolves.toMatchObject({ ok: false, errorCode: 'terminal_repaint_unsupported' });
     await expect(repaint({ terminalId: unknown.terminalId })).resolves.toMatchObject({ ok: false, errorCode: 'terminal_repaint_unsupported' });
     expect(signalled).toHaveLength(1);
+  });
+
+  it('hands what is typed into a session before its attach has drawn over then, in one piece, and to a shell at once', async () => {
+    const provider = new FakePtyProvider();
+    const registered = new Map<string, (params: any) => Promise<any>>();
+    registerMachineTerminalRpcHandlers({
+      rpcHandlerManager: {
+        registerHandler: (method: string, handler: (params: any) => Promise<any>) => registered.set(method, handler),
+      } as unknown as RpcHandlerManager,
+      deps: {
+        env: { PIGGERCODE_DAEMON_TERMINAL_ENABLED: '1' },
+        platform: 'linux',
+        workingDirectory: tmpdir(),
+        sessionManager: createTerminalPtySessionManager({
+          ptyProvider: provider,
+          env: { SHELL: '/bin/bash' } as any,
+          platform: 'linux',
+          now: () => 0,
+          config: {
+            maxSessions: 10,
+            idleTimeoutMs: 60_000,
+            bufferMaxBytes: 1_000_000,
+            bufferMaxEvents: 1000,
+            urlParseBufferLimit: 32_768,
+            maxWriteChunkBytes: 16_384,
+            defaultCols: 80,
+            defaultRows: 24,
+          },
+        }),
+        buildHappyCliSubprocessLaunchSpecFn: (args) => ({ runtime: 'binary' as const, filePath: '/opt/piggercode', args }),
+        readTerminalAttachmentInfoFn: async () => null,
+      },
+    });
+    const type = async (terminalId: string, data: string) => {
+      expect(await registered.get(RPC_METHODS.DAEMON_TERMINAL_INPUT)!({ terminalId, data })).toEqual({ ok: true });
+    };
+    const attachLaunch = { launch: { kind: 'session_attach', sessionId: 'session-1' }, cols: 80, rows: 24 };
+    const attach = await registered.get(RPC_METHODS.DAEMON_TERMINAL_ENSURE)!(attachLaunch);
+    const shell = await registered.get(RPC_METHODS.DAEMON_TERMINAL_ENSURE)!({ terminalKey: 'shell', cols: 80, rows: 24 });
+    const [attachPty, shellPty] = provider.ptys;
+
+    await type(attach.terminalId, 'typed early');
+    await type(attach.terminalId, '\r');
+    await type(shell.terminalId, 'ls\r');
+    expect(attachPty!.writes).toEqual([]);
+    expect(shellPty!.writes).toEqual(['ls\r']);
+
+    attachPty!.draw('the session');
+    attachPty!.draw('more of it');
+    await type(attach.terminalId, 'typed later\r');
+    expect(attachPty!.writes).toEqual(['typed early\r', 'typed later\r']);
+
+    // Attached afresh, it takes a moment again.
+    const again = await registered.get(RPC_METHODS.DAEMON_TERMINAL_RESTART)!(attachLaunch);
+    await type(again.terminalId, 'typed at once\r');
+    expect(provider.ptys[2]!.writes).toEqual([]);
+    provider.ptys[2]!.draw('the session');
+    expect(provider.ptys[2]!.writes).toEqual(['typed at once\r']);
   });
 
   it('launches a typed PiggerCode CLI intent through the daemon current-runtime resolver', async () => {

@@ -2,27 +2,6 @@ import type { ConnectedServiceId } from '@piggercode/protocol';
 import type { ConnectedServiceChildSelection } from '../connectedServiceChildEnvironment';
 import type { ConnectedServiceRuntimeTarget } from '../runtimeRegistry/registry';
 
-/**
- * Wire shape a bridge caller (SDK callback / broker plugin) may send. It is retained for schema
- * compatibility ONLY: the daemon no longer trusts it for identity. The authoritative selection is
- * always re-resolved daemon-side from the CURRENT live runtime binding (see
- * `resolveCurrentBridgeSelectionForTarget`), so a caller's captured generation/profile can never
- * authorize a refresh nor pick which credential is rotated (R3-3 / R3-6).
- */
-export type BridgeRefreshSelection =
-  | Readonly<{
-    serviceId: ConnectedServiceId;
-    kind: 'profile';
-    profileId: string;
-  }>
-  | Readonly<{
-    serviceId: ConnectedServiceId;
-    kind: 'group';
-    groupId: string;
-    activeProfileId: string;
-    generation: number;
-  }>;
-
 export const CONNECTED_SERVICE_BRIDGE_SELECTION_NOT_AUTHORIZED =
   'connected_service_bridge_selection_not_authorized';
 

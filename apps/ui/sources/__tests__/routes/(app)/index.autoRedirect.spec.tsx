@@ -38,7 +38,6 @@ vi.mock('react-native-reanimated', async () => {
     return createReanimatedModuleMock();
 });
 vi.mock('react-native-typography', () => ({ iOSUIKit: { title3: {} } }));
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({ HomeHeaderNotAuth: () => null }));
 vi.mock('@/components/navigation/shell/MainView', () => ({ MainView: () => null }));
 vi.mock('@/components/ui/buttons/RoundButton', () => ({ RoundButton: () => null }));
 vi.mock('@/agents/registry/AgentIcon', async () => {
@@ -266,7 +265,7 @@ describe('/ (welcome) auto redirect', () => {
             });
             await flushHookEffects();
 
-            expect(shared.openURL).toHaveBeenCalledWith('https://server.test/v1/auth/mtls/start?returnTo=happier%3A%2F%2F%2Fmtls');
+            expect(shared.openURL).toHaveBeenCalledWith('https://server.test/v1/auth/mtls/start?returnTo=piggercode%3A%2F%2F%2Fmtls');
         } finally {
             delete process.env.EXPO_PUBLIC_PIGGERCODE_WELCOME_SERVER_CHECK_RETRY_DELAY_MS;
         }
@@ -293,7 +292,7 @@ describe('/ (welcome) auto redirect', () => {
         });
 
         await renderWelcomeScreen();
-        expect(shared.openURL).toHaveBeenCalledWith('https://server.test/v1/auth/mtls/start?returnTo=happier%3A%2F%2F%2Fmtls');
+        expect(shared.openURL).toHaveBeenCalledWith('https://server.test/v1/auth/mtls/start?returnTo=piggercode%3A%2F%2F%2Fmtls');
     }, testTimeoutMs);
 
     it('uses the configured app scheme for the mTLS returnTo deep link', async () => {

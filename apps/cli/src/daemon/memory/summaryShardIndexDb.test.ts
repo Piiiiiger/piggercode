@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { openSummaryShardIndexDb } from './summaryShardIndexDb';
 
 describe('summaryShardIndexDb', () => {
+
   it('indexes summary shards and returns session/seq windows via FTS search', async () => {
     const dir = await mkdtemp(join(os.tmpdir(), 'happier-memory-db-'));
     try {
@@ -62,14 +63,11 @@ describe('summaryShardIndexDb', () => {
       expect(scoped2.length).toBe(1);
       expect(scoped2[0]?.sessionId).toBe('sess_2');
 
-      expect(db.getLatestShardSeqTo({ sessionId: 'sess_1' })).toBe(10);
-
       db.close();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
-
   it('returns [] for empty/whitespace queries', async () => {
     const dir = await mkdtemp(join(os.tmpdir(), 'happier-memory-db-empty-'));
     try {

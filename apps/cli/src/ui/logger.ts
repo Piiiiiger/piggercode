@@ -514,16 +514,6 @@ class Logger {
     this.logToFile(`[${this.localTimezoneTimestamp()}]`, message, ...args)
   }
 
-  infoDeveloper(message: string, ...args: unknown[]): void {
-    // Developer diagnostics are debug-level file entries.
-    this.debug(message, ...args)
-
-    // Write to info if DEBUG mode is on
-    if (process.env.DEBUG) {
-      this.logToConsole('info', '[DEV]', message, ...args)
-    }
-  }
-
   warnFile(message: string, ...args: unknown[]): void {
     if (!this.warnFileEnabled) return
     this.logToFile(`[${this.localTimezoneTimestamp()}]`, `[WARN] ${message}`, ...args)

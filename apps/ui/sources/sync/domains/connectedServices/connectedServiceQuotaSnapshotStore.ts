@@ -419,14 +419,6 @@ async function runLoad(
     return promise;
 }
 
-export function ensureQuotaSnapshotLoaded(key: string, ctx: QuotaSnapshotLoadContext): void {
-    activeCredentialScope = ctx.credentialScope;
-    const entry = getOrCreateEntry(key);
-    if (entry.loadAttempted || entry.loadPromise) return;
-    entry.loadAttempted = true;
-    void runLoad(key, ctx);
-}
-
 export function retainQuotaSnapshotPolling(key: string, ctx: QuotaSnapshotLoadContext): () => void {
     activeCredentialScope = ctx.credentialScope;
     const entry = getOrCreateEntry(key);

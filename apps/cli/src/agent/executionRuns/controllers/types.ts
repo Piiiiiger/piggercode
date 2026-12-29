@@ -67,11 +67,6 @@ export function resetExecutionRunBackendOutput(ctrl: ExecutionRunBackendControll
   ctrl.sidechainStreamKey = '';
 }
 
-export function readBackendChildSessionId(ctrl: ExecutionRunController | null): SessionId | null {
-  if (!ctrl) return null;
-  return ctrl.kind === 'backend' ? ctrl.childSessionId : null;
-}
-
 export function readBackendResumableChildSessionId(ctrl: ExecutionRunController | null): SessionId | null {
   if (!ctrl || ctrl.kind !== 'backend' || ctrl.backendSupportsResume !== true) return null;
   return ctrl.childSessionId;

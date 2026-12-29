@@ -8,7 +8,6 @@ export type ModalModuleMockOptions = Readonly<{
         show: IModal['show'];
         hide: IModal['hide'];
         update: IModal['update'];
-        hideAll: IModal['hideAll'];
         alert: IModal['alert'];
         alertAsync: IModal['alertAsync'];
         prompt: IModal['prompt'];
@@ -21,7 +20,6 @@ export function createModalModuleMock(options: ModalModuleMockOptions = {}) {
     const showImplementation = options.spies?.show ?? (() => 'modal-id');
     const hideImplementation = options.spies?.hide ?? (() => {});
     const updateImplementation = options.spies?.update ?? (() => {});
-    const hideAllImplementation = options.spies?.hideAll ?? (() => {});
     const alertImplementation = options.spies?.alert;
     const alertAsyncImplementation = options.spies?.alertAsync ?? (async (...args: Parameters<IModal['alertAsync']>) => {
         alertImplementation?.(...args);
@@ -32,7 +30,6 @@ export function createModalModuleMock(options: ModalModuleMockOptions = {}) {
         show: vi.fn<IModal['show']>(showImplementation),
         hide: vi.fn<IModal['hide']>(hideImplementation),
         update: vi.fn<IModal['update']>(updateImplementation),
-        hideAll: vi.fn<IModal['hideAll']>(hideAllImplementation),
         alert: alertImplementation ? vi.fn<IModal['alert']>(alertImplementation) : vi.fn<IModal['alert']>(),
         alertAsync: vi.fn<IModal['alertAsync']>(alertAsyncImplementation),
         prompt: vi.fn<IModal['prompt']>(promptImplementation),
@@ -46,7 +43,6 @@ export function createModalModuleMock(options: ModalModuleMockOptions = {}) {
                 show: spies.show,
                 hide: spies.hide,
                 update: spies.update,
-                hideAll: spies.hideAll,
                 alert: spies.alert,
                 alertAsync: spies.alertAsync,
                 prompt: spies.prompt,
@@ -59,7 +55,6 @@ export function createModalModuleMock(options: ModalModuleMockOptions = {}) {
                 state: { modals: [] },
                 showModal: spies.show,
                 hideModal: spies.hide,
-                hideAllModals: spies.hideAll,
                 updateCustomModalProps: spies.update,
             }),
         },

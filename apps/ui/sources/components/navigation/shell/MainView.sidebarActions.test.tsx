@@ -9,7 +9,6 @@ import { installNavigationShellCommonModuleMocks } from './navigationShellTestHe
 
 const routerPushSpy = vi.hoisted(() => vi.fn());
 const routerReplaceSpy = vi.hoisted(() => vi.fn());
-const setSessionsListStorageTabSpy = vi.hoisted(() => vi.fn());
 
 const sessionListState = vi.hoisted(() => ({
     data: [] as any[] | null,
@@ -35,9 +34,6 @@ const directSessionsFeatureState = vi.hoisted(() => ({
     enabled: false,
 }));
 
-const localSettingsState = vi.hoisted(() => ({
-    sessionsListStorageTab: 'persisted' as 'persisted' | 'direct',
-}));
 const platformState = vi.hoisted(() => ({
     isTablet: true,
 }));
@@ -84,11 +80,7 @@ installNavigationShellCommonModuleMocks({
         return createPartialStorageModuleMock(importOriginal, {
             useFriendRequests: () => [],
             useSocketStatus: () => ({ status: 'connected' }),
-            useRealtimeStatus: () => ({ status: 'idle' }),
             useLocalSettingMutable: (name: string) => {
-                if (name === 'sessionsListStorageTab') {
-                    return [localSettingsState.sessionsListStorageTab, setSessionsListStorageTabSpy] as const;
-                }
                 if (name === 'sessionListAgentFilterV1') return [null, vi.fn()] as const;
                 if (name === 'sessionListExplorerModeV1') return ['sessions', vi.fn()] as const;
                 throw new Error(`Unexpected local setting: ${name}`);
@@ -131,9 +123,6 @@ vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
             hasHiddenInactiveSessions: emptyStateState.hasHiddenInactiveSessions,
         };
     },
-    countVisibleSessionListSessions: (data: Array<{ type?: string }> | null) => (
-        data?.reduce((count, item) => count + (item.type === 'session' ? 1 : 0), 0) ?? 0
-    ),
 }));
 
 vi.mock('@/utils/platform/responsive', () => ({
@@ -240,10 +229,6 @@ vi.mock('@/sync/domains/server/serverConfig', () => ({
     isUsingCustomServer: () => false,
 }));
 
-vi.mock('@/track', () => ({
-    trackFriendsSearch: () => {},
-}));
-
 vi.mock('@/components/navigation/ConnectionStatusControl', () => ({
     ConnectionStatusControl: 'ConnectionStatusControl',
 }));
@@ -256,7 +241,6 @@ describe('MainView sidebar actions', () => {
         routerReplaceSpy.mockReset();
         tabState.activeTab = 'sessions';
         tabState.setActiveTab.mockClear();
-        setSessionsListStorageTabSpy.mockReset();
         sessionListState.data = [];
         sessionListHookState.useVisibleSessionListViewDataCalls = 0;
         sessionListHookState.useVisibleSessionListPaneStateCalls = 0;
@@ -265,7 +249,6 @@ describe('MainView sidebar actions', () => {
         sessionListHookState.visibleSessionListPaneStateOptions = [];
         emptyStateState.hasHiddenInactiveSessions = false;
         directSessionsFeatureState.enabled = false;
-        localSettingsState.sessionsListStorageTab = 'persisted';
         platformState.isTablet = true;
         routerState.pathname = '/';
         routerState.listeners.clear();

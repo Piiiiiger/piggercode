@@ -640,6 +640,8 @@ export function createAgySessionSwitcher(params: Readonly<{
         request = null;
         publish({ state: 'none' });
         if (decision.continuationPrompt) await typeContinuation(decision.continuationPrompt);
+        // The account goes on by hand: this limit is done with. (Nothing looks at the screen while the daemon answers.)
+        else child.latch = null;
         return;
       case 'all_exhausted':
         request = null;

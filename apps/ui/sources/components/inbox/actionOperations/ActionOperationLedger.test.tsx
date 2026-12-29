@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { ActionOperationSnapshotV1 } from '@piggercode/protocol';
@@ -33,12 +32,9 @@ vi.mock('@/text', async () => {
             'inbox.actionOperations.status.cancelled': 'Cancelled',
             'inbox.actionOperations.dismiss': 'Dismiss',
             'inbox.actionOperations.openHint': 'Opens operation details',
-            'inbox.actionOperations.detail.status': 'Status',
-            'inbox.actionOperations.detail.progress': 'Progress',
             'inbox.actionOperations.detail.error': 'Error',
             'inbox.actionOperations.detail.warning': 'Warning',
             'inbox.actionOperations.detail.result': 'Result',
-            'inbox.actionOperations.detail.recoveryReference': 'Recovery reference',
             'common.done': 'Done',
             'common.collapse': 'Collapse',
             'common.status.running': 'Running',

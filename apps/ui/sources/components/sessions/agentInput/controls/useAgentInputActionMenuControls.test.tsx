@@ -20,16 +20,10 @@ vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex', 'claude'],
     DEFAULT_AGENT_ID: 'codex',
     getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
 }));
 
 describe('useAgentInputActionMenuControls', () => {
     it('opens the collapsed Agent picker when Agent options are available', async () => {
-        const onAgentPickerIntent = vi.fn();
         const hook = await renderHook(() => {
             const controller = useAgentInputSelectionOverlayController({
                 shouldRenderSessionModeChip: false,
@@ -52,7 +46,6 @@ describe('useAgentInputActionMenuControls', () => {
                     resetSelectionOverlays: controller.resetSelectionOverlays,
                     inputRef: { current: { blur: vi.fn() } } as React.RefObject<{ blur?: () => void } | null>,
                     hasAgentPickerOptions: true,
-                    onAgentPickerIntent,
                     actionBarIsCollapsed: true,
                     hasAnyActions: true,
                     tint: '#fff',
@@ -64,8 +57,6 @@ describe('useAgentInputActionMenuControls', () => {
                     sessionModeLabel: null,
                     sessionModeChipInteraction: null,
                     shouldExposeSessionModeAction: false,
-                    canStop: false,
-                    onStop: () => {},
                     hasProfile: false,
                     hasEnvVars: false,
                     hasAgent: true,
@@ -78,7 +69,6 @@ describe('useAgentInputActionMenuControls', () => {
         });
 
         expect(hook.getCurrent().activeSelectionOverlay).toEqual({ id: 'agent', anchor: 'actionMenu' });
-        expect(onAgentPickerIntent).toHaveBeenCalledTimes(1);
         await hook.unmount();
     });
 
@@ -119,8 +109,6 @@ describe('useAgentInputActionMenuControls', () => {
                 sessionModeLabel: null,
                 sessionModeChipInteraction: null,
                 shouldExposeSessionModeAction: false,
-                canStop: false,
-                onStop: () => {},
                 onMachineClick: undefined,
                 onResumeClick: undefined,
                 onFileViewerPress: undefined,

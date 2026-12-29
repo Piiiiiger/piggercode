@@ -5,7 +5,6 @@ import type {
   RestartSessionRunnerStatusV1,
   SessionRunnerRestartDisabledReason,
   SessionRunnerRestartModeV1,
-  SessionRunnerRestartReasonV1,
 } from '@piggercode/protocol';
 
 import type { TrackedSession } from '@/daemon/types';
@@ -29,7 +28,6 @@ export type PlannedRunnerRestartPolicy =
 export type PlannedRunnerRestartSource = 'manual' | 'automatic';
 
 export type PlannedRunnerRestartMode = SessionRunnerRestartModeV1;
-export type PlannedRunnerRestartRequestReason = SessionRunnerRestartReasonV1;
 
 export type PlannedRunnerRestartSignalResult = Readonly<{
   status:

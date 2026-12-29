@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { ScmBranchListEntry } from '@piggercode/protocol';
 
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';

@@ -5,7 +5,6 @@ import {
     resolveScmSourceControllerWorkspaceCheckoutMaterializationBaseRef,
     resolveScmSourceControllerWorkspaceCheckoutMaterializationDisplayName,
     resolveScmSourceControllerWorkspaceCheckoutMaterializationKind,
-    resolveScmSourceControllerWorkspaceCheckoutMaterializationSourcePath,
     resolveScmSourceControllerWorkspaceCheckoutMaterializationTargetPath,
 } from './workspaceCheckoutMaterialization';
 
@@ -22,7 +21,6 @@ describe('workspaceCheckoutMaterialization', () => {
         });
 
         expect(resolveScmSourceControllerWorkspaceCheckoutMaterializationKind(request)).toBe('git_worktree');
-        expect(resolveScmSourceControllerWorkspaceCheckoutMaterializationSourcePath(request)).toBe('/repo');
         expect(resolveScmSourceControllerWorkspaceCheckoutMaterializationTargetPath(request)).toBe('/repo/.worktrees/feature-auth');
         expect(resolveScmSourceControllerWorkspaceCheckoutMaterializationDisplayName(request)).toBe('feature-auth');
         expect(resolveScmSourceControllerWorkspaceCheckoutMaterializationBaseRef(request)).toBe('origin/main');

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   SESSION_WORKFLOW_RUN_SNAPSHOT_PROJECTION_VERSION,
   SessionWorkflowRunSnapshotV1Schema,
-  resolveWorkflowAgentPhaseTitle,
   type SessionWorkflowRunSnapshotV1,
 } from './index.js';
 
@@ -120,26 +119,5 @@ describe('SessionWorkflowRunSnapshotV1Schema', () => {
     expect(SessionWorkflowRunSnapshotV1Schema.safeParse(baseRun({
       agents: [{ id: 'a', title: 'a', status: 'pending' }],
     })).success).toBe(false); // missing agent.updatedAt
-  });
-});
-
-describe('resolveWorkflowAgentPhaseTitle', () => {
-  it('treats phases[] as authoritative over agent-level phaseTitle', () => {
-    const snapshot = {
-      phases: [{ id: 'phase:1', title: 'Research', order: 1, agentIds: ['a1'] }],
-    } as const;
-    expect(resolveWorkflowAgentPhaseTitle(snapshot, { id: 'a1', phaseIndex: 1, phaseTitle: 'STALE' })).toBe('Research');
-  });
-
-  it('falls back to the agent phaseTitle when no phase row matches', () => {
-    const snapshot = { phases: [] } as const;
-    expect(resolveWorkflowAgentPhaseTitle(snapshot, { id: 'a1', phaseIndex: 1, phaseTitle: 'Implementation' })).toBe('Implementation');
-  });
-
-  it('matches by phase order when membership is not recorded', () => {
-    const snapshot = {
-      phases: [{ id: 'phase:2', title: 'Review', order: 2, agentIds: [] }],
-    } as const;
-    expect(resolveWorkflowAgentPhaseTitle(snapshot, { id: 'a9', phaseIndex: 2, phaseTitle: 'STALE' })).toBe('Review');
   });
 });

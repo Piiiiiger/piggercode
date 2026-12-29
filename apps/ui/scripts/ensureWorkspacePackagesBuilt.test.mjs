@@ -18,7 +18,7 @@ test('ensureUiWorkspacePackagesBuilt calls stack workspace build helper for apps
   assert.deepEqual(calls[0][1], { quiet: false, env });
 });
 
-test('ensureUiWorkspacePackagesBuilt throws when apps/ui is not inside a Happier monorepo checkout', async () => {
+test('ensureUiWorkspacePackagesBuilt throws when apps/ui is not inside a checkout', async () => {
   const ensureWorkspacePackagesBuiltForComponent = async () => ({ ok: true, built: [], skipped: ['not-monorepo'] });
   const { ensureUiWorkspacePackagesBuilt } = await import('./ensureWorkspacePackagesBuilt.mjs');
 

@@ -1,7 +1,6 @@
 import { readFlagValue } from '@/cli/commands/shared/argvFlags';
 
 export const PIGGERCODE_AUDIT_ENDPOINT_URL_ENV_VAR = 'PIGGERCODE_AUDIT_ENDPOINT_URL' as const;
-export const PIGGERCODE_AUDIT_PROMPT_FILE_ENV_VAR = 'PIGGERCODE_AUDIT_PROMPT_FILE' as const;
 
 const ALLOWED_AUDIT_OPS = new Set(['start', 'wait', 'reply', 'status', 'ack']);
 

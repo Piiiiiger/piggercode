@@ -21,7 +21,6 @@ import {
 function createHarness() {
   let state: Record<string, unknown> = {
     sessions: {},
-    sessionsData: null,
     sessionListViewData: null,
     sessionListViewDataByServerId: {},
     sessionScmStatus: {},

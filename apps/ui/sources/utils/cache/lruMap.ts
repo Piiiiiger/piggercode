@@ -53,12 +53,6 @@ export class LruMap<K, V> {
         return this.map.values();
     }
 
-    setMaxEntries(maxEntries: number): void {
-        const next = Number.isFinite(maxEntries) ? Math.max(0, maxEntries) : 0;
-        this.maxEntries = next;
-        this.evictIfNeeded();
-    }
-
     private evictIfNeeded(): void {
         while (this.map.size > this.maxEntries) {
             const oldestKey = this.map.keys().next().value as K | undefined;

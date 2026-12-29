@@ -3,7 +3,6 @@ import type { Router } from 'expo-router';
 import { setActiveServerAndSwitch } from '@/sync/domains/server/activeServerSwitch';
 
 import { resolveServerIdForSessionIdFromLocalCache } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionIdFromLocalCache';
-import { markSessionOpenRequestedForSessionUiTelemetry } from '@/sync/runtime/performance/sessionUiTelemetry';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 import { buildScopedSessionRouteHref } from './sessionRouteServerScope';
@@ -44,10 +43,6 @@ export function navigateToSessionRoute(params: Readonly<{
         sessionId: params.sessionId,
         serverId: targetServerId || null,
         ...(params.query ? { query: params.query } : null),
-    });
-    markSessionOpenRequestedForSessionUiTelemetry({
-        sessionId: params.sessionId,
-        source: 'navigate-hook',
     });
     params.router.navigate(href, {
         dangerouslySingular() {

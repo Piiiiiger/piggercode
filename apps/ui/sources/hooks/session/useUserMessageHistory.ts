@@ -397,8 +397,6 @@ export function useUserMessageHistory(opts: {
     });
     const roleQuerySupported = serverFeaturesSnapshot.status === 'ready'
         && isSessionMessageRoleQuerySupported(serverFeaturesSnapshot.features);
-    const turnProjectionSupported = serverFeaturesSnapshot.status === 'ready'
-        && isSessionMessageTurnProjectionSupported(serverFeaturesSnapshot.features);
     const remoteHistoryState = useUserMessageHistoryRemoteEntries({
         enabled: opts.scope === 'perSession',
         initialBeforeSeq: null,

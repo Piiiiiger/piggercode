@@ -39,6 +39,7 @@ import { useMountedRef } from '@/hooks/ui/useMountedRef';
 import { useSessionFileDetailsLoading } from './sessionFileDetails/useSessionFileDetailsLoading';
 import { useSessionFileEditorState } from './sessionFileDetails/useSessionFileEditorState';
 import { useMarkdownFileEditMode } from './sessionFileDetails/useMarkdownFileEditMode';
+import { ReviewDraftSummary } from '@/components/sessions/reviews/comments/ReviewDraftSummary';
 import { useWorkspaceReviewCommentDraftHandlers } from '@/components/sessions/reviews/comments/useWorkspaceReviewCommentDraftHandlers';
 import type { ScmFileStatus } from '@/scm/scmStatusFiles';
 import { resolveShowDiffToggle } from './sessionFileDetails/resolveShowDiffToggle';
@@ -290,9 +291,6 @@ export function SessionFileDetailsView(props: SessionFileDetailsViewProps) {
     const fileName = filePath.split('/').pop() || filePath;
     const filePathDir = filePath.split('/').slice(0, -1).join('/');
     const language = getFileLanguageFromPath(filePath);
-    const markdownPreviewAvailable = (language === 'markdown' || language === 'mdx')
-        && fileContent?.isBinary !== true
-        && typeof fileContent?.content === 'string';
     const syntaxHighlighting = useCodeLinesSyntaxHighlighting(filePath);
     const reviewCommentsEnabled = reviewCommentsFeatureEnabled === true && Boolean(reviewScope);
     const reviewCommentDrafts = useWorkspaceReviewCommentsDrafts(reviewScope);
@@ -508,7 +506,6 @@ export function SessionFileDetailsView(props: SessionFileDetailsViewProps) {
                         scmWriteEnabled={scmWriteEnabled}
                         commitStrategy={scmCommitStrategy}
                         file={fileStatusForHeaderActions}
-                        surface="file"
                         onAfterDiscard={refreshAll}
                     />
                 ) : null}
@@ -523,6 +520,7 @@ export function SessionFileDetailsView(props: SessionFileDetailsViewProps) {
                     ...(constrainWidth ? { maxWidth: layout.maxWidth, alignSelf: 'center' } : { maxWidth: '100%' }),
                 }}
             >
+                <ReviewDraftSummary sessionId={sessionId} />
                 <FileActionToolbar
                     theme={theme}
                     fileName={fileName}

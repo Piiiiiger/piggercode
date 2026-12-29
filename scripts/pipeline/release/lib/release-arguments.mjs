@@ -1,6 +1,8 @@
 // @ts-check
 
-import { normalizePublicReleaseChannel } from './public-release-rings.mjs';
+import { createRequire } from 'node:module';
+
+const { normalizePublicReleaseRingId } = createRequire(import.meta.url)('../../../../packages/release-runtime/releaseRings.cjs');
 
 export function parseArgs(argv) {
   const kv = new Map();
@@ -31,7 +33,7 @@ export function parseArgs(argv) {
 export function normalizeChannel(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return 'stable';
-  const normalized = normalizePublicReleaseChannel(value);
+  const normalized = normalizePublicReleaseRingId(value);
   if (!normalized) {
     throw new Error(`[release] invalid channel: ${value} (expected stable|preview|dev)`);
   }

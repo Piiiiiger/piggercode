@@ -93,4 +93,3 @@ export function createBackoff(
 }
 
 export let backoff = createBackoff();
-export let backoffForever = createBackoff({ maxFailureCount: Number.POSITIVE_INFINITY });

@@ -1,12 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SPAWN_SESSION_ERROR_CODES } from '@piggercode/protocol';
 import { createMachineFixture } from '@/dev/testkit/fixtures/machineFixtures';
-import { createSessionFixture } from '@/dev/testkit/fixtures/sessionFixtures';
 
-import {
-    readForkSessionRpcTimeoutMsFromEnv,
-    readSpawnSessionRpcTimeoutMsFromEnv,
-} from '../domains/session/spawn/spawnSessionRpcTimeout';
+import { readSpawnSessionRpcTimeoutMsFromEnv } from '../domains/session/spawn/spawnSessionRpcTimeout';
 import { storage } from '../domains/state/storage';
 
 const machineRpcWithServerScopeMock = vi.hoisted(() => vi.fn());
@@ -74,32 +70,6 @@ describe('sessions ops server-scoped routing', () => {
             profileScope: { serverId: 'server-b', accountId: 'account-a' },
             machines: createTerminalMachines(['machine-1', 'reachable-machine', 'requested-machine', 'stale-machine']),
         });
-    });
-
-    it.each([false, true])('does not unarchive or start an archived pending-input consumer (active: %s)', async (active) => {
-        storage.setState({
-            sessions: { 'session-1': createSessionFixture({ active, archivedAt: 123 }) },
-        });
-        apiRequestMock.mockResolvedValue(makeResponse({ ok: true, json: { success: true, archivedAt: null } }));
-        machineRpcWithServerScopeMock.mockResolvedValue({ type: 'success', sessionId: 'session-1' });
-        const markSessionResumingSpy = vi.spyOn(storage.getState(), 'markSessionResuming');
-        try {
-            const { ensureSessionRuntimeForPendingInput } = await sessionsModulePromise;
-            const result = await ensureSessionRuntimeForPendingInput({
-                sessionId: 'session-1',
-                machineId: 'machine-1',
-                directory: '/tmp',
-                backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            });
-
-            expect(result).toMatchObject({ type: 'error', errorCode: SPAWN_SESSION_ERROR_CODES.INVALID_REQUEST });
-            expect(storage.getState().sessions['session-1'].archivedAt).toBe(123);
-            expect(apiRequestMock).not.toHaveBeenCalled();
-            expect(machineRpcWithServerScopeMock).not.toHaveBeenCalled();
-            expect(markSessionResumingSpy).not.toHaveBeenCalled();
-        } finally {
-            markSessionResumingSpy.mockRestore();
-        }
     });
 
     it('restores an archived session before issuing its resume spawn', async () => {
@@ -203,85 +173,6 @@ describe('sessions ops server-scoped routing', () => {
         } finally {
             armSessionResumingFallbackSpy.mockRestore();
         }
-    });
-
-    it('checks an active session runtime without presenting the session as resuming', async () => {
-        storage.setState({
-            sessions: {
-                'session-1': { id: 'session-1', active: true, archivedAt: null } as any,
-            },
-        });
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ type: 'success', sessionId: 'session-1' });
-        const markSessionResumingSpy = vi.spyOn(storage.getState(), 'markSessionResuming');
-        const armSessionResumingFallbackSpy = vi.spyOn(storage.getState(), 'armSessionResumingFallback');
-        const clearSessionResumingSpy = vi.spyOn(storage.getState(), 'clearSessionResuming');
-        try {
-            const { ensureSessionRuntimeForPendingInput } = await sessionsModulePromise;
-
-            const result = await ensureSessionRuntimeForPendingInput({
-                sessionId: 'session-1',
-                machineId: 'machine-1',
-                directory: '/tmp',
-                backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            });
-
-            expect(result).toEqual({ type: 'success', sessionId: 'session-1' });
-            expect(machineRpcWithServerScopeMock).toHaveBeenCalledTimes(1);
-            expect(markSessionResumingSpy).not.toHaveBeenCalled();
-            expect(armSessionResumingFallbackSpy).not.toHaveBeenCalled();
-            expect(clearSessionResumingSpy).not.toHaveBeenCalled();
-        } finally {
-            markSessionResumingSpy.mockRestore();
-            armSessionResumingFallbackSpy.mockRestore();
-            clearSessionResumingSpy.mockRestore();
-        }
-    });
-
-    it('presents a runtime ensure as resuming when the session is known inactive', async () => {
-        storage.setState({
-            sessions: {
-                'session-1': { id: 'session-1', active: false, archivedAt: null } as any,
-            },
-        });
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ type: 'success', sessionId: 'session-1' });
-        const markSessionResumingSpy = vi.spyOn(storage.getState(), 'markSessionResuming');
-        const armSessionResumingFallbackSpy = vi.spyOn(storage.getState(), 'armSessionResumingFallback');
-        try {
-            const { ensureSessionRuntimeForPendingInput } = await sessionsModulePromise;
-
-            const result = await ensureSessionRuntimeForPendingInput({
-                sessionId: 'session-1',
-                machineId: 'machine-1',
-                directory: '/tmp',
-                backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            });
-
-            expect(result).toEqual({ type: 'success', sessionId: 'session-1' });
-            expect(markSessionResumingSpy).toHaveBeenCalledWith('session-1');
-            expect(armSessionResumingFallbackSpy).toHaveBeenCalledWith('session-1');
-        } finally {
-            markSessionResumingSpy.mockRestore();
-            armSessionResumingFallbackSpy.mockRestore();
-        }
-    });
-
-    it('passes transcriptStorage through resumeSession when requested', async () => {
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ type: 'success', sessionId: 'sess-1' });
-        const { resumeSession } = await sessionsModulePromise;
-        await resumeSession({
-            sessionId: 'session-1',
-            machineId: 'machine-1',
-            directory: '/tmp',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            transcriptStorage: 'direct',
-            serverId: 'server-b',
-        } as any);
-
-        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
-            payload: expect.objectContaining({
-                transcriptStorage: 'direct',
-            }),
-        }));
     });
 
     it('passes attachMetadataIdentityPolicy through resumeSession when requested', async () => {
@@ -542,109 +433,6 @@ describe('sessions ops server-scoped routing', () => {
         expect(result.errorMessage.length).toBeGreaterThan(0);
     });
 
-    it('routes session fork through server-scoped machine rpc with requested server id', async () => {
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, childSessionId: 'sess-child' });
-        const { forkSession } = await sessionsModulePromise;
-        const replaySummaryRunner = {
-            v: 1,
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            modelId: 'default',
-            permissionMode: 'no_tools',
-        } as const;
-
-        const result = await forkSession({
-            machineId: 'machine-1',
-            parentSessionId: 'sess-parent',
-            forkPoint: { type: 'seq', upToSeqInclusive: 12 },
-            replaySummaryRunner,
-            replayMaxSeedChars: 55_000,
-            serverId: 'server-b',
-        } as any);
-
-        expect(result).toEqual({ ok: true, childSessionId: 'sess-child' });
-        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
-            machineId: 'machine-1',
-            method: 'session.fork',
-            serverId: 'server-b',
-            timeoutMs: readForkSessionRpcTimeoutMsFromEnv(),
-            payload: expect.objectContaining({ replaySummaryRunner, replayMaxSeedChars: 55_000 }),
-        }));
-    });
-
-    it('omits fork requestId for older daemons and preserves it for the first supporting daemon', async () => {
-        const setDaemonVersion = (version: string) => {
-            storage.setState((state) => ({
-                profileScope: { serverId: 'server-a', accountId: 'account-a' },
-                machines: {
-                    ...state.machines,
-                    'machine-1': { id: 'machine-1', daemonState: { startedWithCliVersion: version } } as any,
-                },
-                machineListByServerId: {
-                    ...state.machineListByServerId,
-                    'server-b': [{ id: 'machine-1', daemonState: { startedWithCliVersion: version } } as any],
-                },
-            }));
-        };
-        const { forkSession } = await sessionsModulePromise;
-
-        setDaemonVersion('0.2.0');
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, childSessionId: 'child-old' });
-        await forkSession({
-            machineId: 'machine-1',
-            parentSessionId: 'sess-parent',
-            forkPoint: { type: 'latest' },
-            serverId: 'server-b',
-            requestId: 'retryable-replay-attempt',
-        });
-        expect((machineRpcWithServerScopeMock.mock.calls[0]?.[0] as any).payload)
-            .not.toHaveProperty('requestId');
-
-        setDaemonVersion('0.2.10-dev.41');
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, childSessionId: 'child-new' });
-        await forkSession({
-            machineId: 'machine-1',
-            parentSessionId: 'sess-parent',
-            forkPoint: { type: 'latest' },
-            serverId: 'server-b',
-            requestId: 'retryable-replay-attempt',
-        });
-        expect((machineRpcWithServerScopeMock.mock.calls[1]?.[0] as any).payload)
-            .toHaveProperty('requestId', 'retryable-replay-attempt');
-    });
-
-    it('prefers reachable machine target from parent session for forkSession', async () => {
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({ ok: true, childSessionId: 'sess-child' });
-        readMachineTargetForSessionMock.mockReturnValueOnce({ machineId: 'reachable-machine', basePath: '/tmp' });
-        const { forkSession } = await sessionsModulePromise;
-        const result = await forkSession({
-            machineId: 'stale-machine',
-            parentSessionId: 'sess-parent',
-            forkPoint: { type: 'latest' },
-            serverId: 'server-b',
-        } as any);
-
-        expect(result).toEqual({ ok: true, childSessionId: 'sess-child' });
-        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
-            machineId: 'reachable-machine',
-            method: 'session.fork',
-            serverId: 'server-b',
-        }));
-    });
-
-    it('maps RPC method-not-available to DAEMON_RPC_UNAVAILABLE for forkSession', async () => {
-        machineRpcWithServerScopeMock.mockRejectedValueOnce(Object.assign(new Error('RPC method not available'), { rpcErrorCode: 'RPC_METHOD_NOT_AVAILABLE' }));
-        const { forkSession } = await sessionsModulePromise;
-        const result = await forkSession({
-            machineId: 'machine-1',
-            parentSessionId: 'sess-parent',
-            forkPoint: { type: 'latest' },
-            serverId: 'server-b',
-        } as any);
-
-        expect(result.ok).toBe(false);
-        expect((result as any).errorCode).toBe('DAEMON_RPC_UNAVAILABLE');
-    });
-
     it('maps RPC method-not-available to DAEMON_RPC_UNAVAILABLE for resumeSession', async () => {
         machineRpcWithServerScopeMock.mockRejectedValueOnce(Object.assign(new Error('RPC method not available'), { rpcErrorCode: 'RPC_METHOD_NOT_AVAILABLE' }));
         const { resumeSession } = await sessionsModulePromise;
@@ -659,5 +447,4 @@ describe('sessions ops server-scoped routing', () => {
         expect(result.type).toBe('error');
         expect((result as any).errorCode).toBe('DAEMON_RPC_UNAVAILABLE');
     });
-
 });

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-import { ensureWorkspacePackagesBuiltForComponent as ensureWorkspacePackagesBuiltForComponentDefault } from '../../stack/scripts/utils/proc/pm.mjs';
+import { ensureWorkspacePackagesBuiltForComponent as ensureWorkspacePackagesBuiltForComponentDefault } from '../../../scripts/workspaces/ensureWorkspacePackagesBuilt.mjs';
 
 function normalizeTargetTriple(rawValue) {
   const value = String(rawValue ?? '').trim().toLowerCase();

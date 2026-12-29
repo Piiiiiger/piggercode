@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { Fastify } from "../../../types";
-import { db } from "@/storage/db";
 import { inTx } from "@/storage/inTx";
 import { ConnectedServiceIdSchema, type ConnectedServiceId } from "@piggercode/protocol";
 

@@ -10,13 +10,6 @@ export type ScmUiPolicy = {
     supportedDiffAreas: ScmDiffArea[];
 };
 
-export type ScmStatusSummary = {
-    changedFiles: number;
-    includedFiles: number;
-    pendingFiles: number;
-    untrackedFiles: number;
-};
-
 export type ScmRemoteTarget = {
     remote: string;
     branch: string | null;
@@ -35,14 +28,7 @@ export type ScmUiBackendPlugin = {
         supportsPathScopedCommit: boolean;
         supportsLineSelection: boolean;
     };
-    remoteActionConfig: (snapshot: ScmWorkingSnapshot | null) => {
-        fetch: boolean;
-        pull: boolean;
-        push: boolean;
-        confirmationCopy: string;
-    };
     inferRemoteTarget: (snapshot: ScmWorkingSnapshot | null) => ScmRemoteTarget;
-    statusSummaryMapper: (snapshot: ScmWorkingSnapshot | null) => ScmStatusSummary | null;
 };
 
 /** The words for committing: a repository with a staging area commits what is staged, any other all changes. */

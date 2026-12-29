@@ -58,20 +58,6 @@ function noopSelectionAction(): void {
     // Optional hooks are intentionally inert outside a provider.
 }
 
-const INERT_SELECTION_ACTIONS: SessionListSelectionActions = Object.freeze({
-    enter: noopSelectionAction,
-    exit: noopSelectionAction,
-    clear: noopSelectionAction,
-    replaceWith: noopSelectionAction,
-    toggle: noopSelectionAction,
-    selectRange: noopSelectionAction,
-    addRange: noopSelectionAction,
-    selectAllVisible: noopSelectionAction,
-    setSelectedKeys: noopSelectionAction,
-    setFocusedKey: noopSelectionAction,
-    isSelected: () => false,
-});
-
 function createSnapshot(state: SessionListSelectionState): SessionListSelectionSnapshot {
     return {
         isSelectionMode: state.isSelectionMode,
@@ -196,12 +182,6 @@ export function SessionListSelectionStoreProvider(props: React.PropsWithChildren
     );
 }
 
-export function SessionListSelectionBoundary(props: SessionListSelectionProviderProps): React.ReactElement {
-    const parentStore = React.useContext(SessionListSelectionContext);
-    if (parentStore) return <>{props.children}</>;
-    return <SessionListSelectionProvider {...props} />;
-}
-
 function useSessionListSelectionStore(): SessionListSelectionStore {
     const store = React.useContext(SessionListSelectionContext);
     if (!store) throw new Error('Session list selection hooks must be used inside SessionListSelectionProvider');
@@ -230,10 +210,6 @@ export function useOptionalSessionListSelectionActions(): SessionListSelectionAc
     return React.useContext(SessionListSelectionContext);
 }
 
-export function useInertSessionListSelectionActions(): SessionListSelectionActions {
-    return INERT_SELECTION_ACTIONS;
-}
-
 function useSessionListSelectionRowFromStore(
     key: SessionListSelectionKey,
     store: SessionListSelectionStore | null,
@@ -245,7 +221,6 @@ function useSessionListSelectionRowFromStore(
     toggle: () => void;
     selectRange: () => void;
     addRange: () => void;
-    setFocused: () => void;
 }> {
     const rowSnapshot = React.useSyncExternalStore(
         store?.subscribe ?? subscribeInertSelection,
@@ -261,12 +236,7 @@ function useSessionListSelectionRowFromStore(
         toggle: store ? () => store.toggle(key) : noopSelectionAction,
         selectRange: store ? () => store.selectRange(key) : noopSelectionAction,
         addRange: store ? () => store.addRange(key) : noopSelectionAction,
-        setFocused: store ? () => store.setFocusedKey(key) : noopSelectionAction,
     }), [focusedFlag, key, modeFlag, selectedFlag, store]);
-}
-
-export function useSessionListSelectionRow(key: SessionListSelectionKey): ReturnType<typeof useSessionListSelectionRowFromStore> {
-    return useSessionListSelectionRowFromStore(key, useSessionListSelectionStore());
 }
 
 export function useOptionalSessionListSelectionRow(key: SessionListSelectionKey): ReturnType<typeof useSessionListSelectionRowFromStore> {

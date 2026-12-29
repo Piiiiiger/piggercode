@@ -25,7 +25,6 @@ export type PetsDomain = {
     applyAccountPets: (pets: AccountPetMetadata[]) => void;
     applyAccountPetsForScope: (scope: ServerAccountScope, pets: AccountPetMetadata[]) => void;
     upsertAccountPet: (pet: AccountPetMetadata) => void;
-    removeAccountPet: (petId: string) => void;
     upsertLocalPetSource: (source: LocalPetSourceMetadata) => void;
     removeLocalPetSource: (sourceKey: string) => void;
     /** The local pet library merged with another desktop window's changes; not saved (`desktop/window/desktopLocalStateSync.ts`). */
@@ -164,22 +163,6 @@ export function createPetsDomain<S extends PetsDomain>({
                     ...state,
                     accountPetsById: nextPets,
                     _accountPetsByScopeKey: upsertScopedPets(state._accountPetsByScopeKey, state.petsScope, nextPets),
-                };
-            }),
-        removeAccountPet: (petId) =>
-            set((state) => {
-                const next = { ...state.accountPetsById };
-                delete next[petId];
-                if (!state.petsScope) {
-                    return {
-                        ...state,
-                        accountPetsById: next,
-                    };
-                }
-                return {
-                    ...state,
-                    accountPetsById: next,
-                    _accountPetsByScopeKey: upsertScopedPets(state._accountPetsByScopeKey, state.petsScope, next),
                 };
             }),
         upsertLocalPetSource: (source) =>

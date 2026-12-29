@@ -12,11 +12,8 @@ const mcpServersUxTranslationExtension = {
   mcpServersHeroSubtitle: ({ configuredCount }: { configuredCount: number }) => `已在 Happier 中配置 ${configuredCount} 个服务器`,
   mcpServersHeroSubtitleEmpty: '创建服务器，或导入其他工具中已有的配置。',
   mcpServersSegmentConfigured: '已配置',
-  mcpServersSegmentConfiguredSubtitle: '已添加到 Happier 的服务器',
   mcpServersSegmentDetected: '已检测到',
-  mcpServersSegmentDetectedSubtitle: '在提供商配置文件中找到',
   mcpServersSegmentPreview: '预览',
-  mcpServersSegmentPreviewSubtitle: '会话中可用的服务器',
   mcpServersAdvancedTitle: '高级',
   mcpServersDetectedDirectoryTitle: '项目目录',
   mcpServersDetectedDirectorySubtitle: '可选。填写后一并检测项目中的配置。',
@@ -45,22 +42,15 @@ const mcpServersUxTranslationExtension = {
   mcpServersDeleteAction: '移除',
   mcpServersAddServerFlowSubtitle: '手动配置、导入 JSON，或使用预设。',
   mcpServersAddFlowConfigureTitle: '配置',
-  mcpServersAddFlowConfigureSubtitle: '手动设置',
   mcpServersAddFlowImportJsonTitle: '导入 JSON',
-  mcpServersAddFlowImportJsonSubtitle: '粘贴主机配置',
   mcpServersAddFlowQuickInstallTitle: '快速安装',
-  mcpServersAddFlowQuickInstallSubtitle: '精选预设',
   mcpServersFieldCommandLine: '命令行',
   mcpServersFieldCommandLinePlaceholder: 'npx -y @modelcontextprotocol/server-playwright',
   mcpServersTransportLocalTitle: '本地命令',
-  mcpServersTransportLocalSubtitle: '在所选机器上运行',
   mcpServersTransportHttpTitle: '远程 HTTP',
-  mcpServersTransportHttpSubtitle: '通过 HTTP 连接',
   mcpServersTransportSseTitle: '远程 SSE',
-  mcpServersTransportSseSubtitle: '通过 SSE 连接',
   mcpServersAdvancedCommandEditorTitle: '高级命令编辑器',
   mcpServersAdvancedCommandEditorSubtitle: '手动拆分命令和参数',
-  mcpServersCancelSubtitle: '放弃更改并返回',
   mcpServersImportJsonTitle: '粘贴 MCP 配置 JSON',
   mcpServersImportJsonSubtitle: '支持 README 和桌面应用中常见的格式。',
   mcpServersImportJsonPlaceholder: '{"mcpServers":{"测试":{"command":"npx","args":["-y","@playwright/mcp@latest"]}}}',
@@ -116,39 +106,6 @@ const mcpServersUxTranslationExtension = {
   mcpServersDeliveryShellBridgeSubtitle: '此代理通过 piggercode tools 命令使用 Happier 工具。',
   mcpServersDeliveryUnsupportedTitle: '不支持',
   mcpServersDeliveryUnsupportedSubtitle: '此代理暂不能使用 Happier 工具。',
-} as const;
-
-const newSessionMcpTranslationExtension = {
-  mcpChipLabel: 'MCP',
-  mcpChipLabelWithCount: ({ count }: { count: number }) => `MCP ${count}`,
-  mcpModalTitle: 'MCP 服务器',
-  mcpModalSubtitle: ({ machineName, directory }: { machineName: string; directory: string }) =>
-    `预览 ${machineName} 上 ${directory} 可用的 MCP 服务器。`,
-  mcpManagedToggleTitle: '托管 MCP 服务器',
-  mcpManagedToggleSubtitle: '在此会话可用时，包含托管 MCP 服务器。',
-  mcpOpenSettingsTitle: '打开 MCP 设置',
-  mcpOpenSettingsSubtitle: '管理已配置的服务器、绑定和导入选项。',
-  mcpUnavailableNoContextTitle: '请先选择机器和目录',
-  mcpUnavailableNoContextSubtitle: 'MCP 预览需要同时提供目标机器和工作区目录。',
-  mcpSelectedSectionTitle: '已选择',
-  mcpAvailableSectionTitle: '可用',
-  mcpUnavailableSectionTitle: '不可用',
-  mcpDetectedSectionTitle: '在提供商配置中检测到',
-  mcpDetectedSectionTitleForAgent: ({ agentName }: { agentName: string }) => `在 ${agentName} 配置中检测到`,
-  mcpDetectedEmptyTitle: '未检测到 MCP 服务器',
-  mcpDetectedEmptySubtitle: '刷新以扫描此机器上的提供商配置文件。',
-  mcpDetectedUnsupportedTitle: '检测到的 MCP 服务器不可用',
-  mcpDetectedUnsupportedSubtitle: '请更新此机器上的 Happier 后重试。',
-  mcpHappierSectionTitle: 'Happier MCP 服务器',
-  mcpHappierEmptyTitle: 'Happier 中没有 MCP 服务器',
-  mcpHappierEmptySubtitle: '在设置中添加 MCP 服务器后，即可在会话中使用。',
-  mcpReasonActiveByDefault: '默认包含',
-  mcpReasonForcedIncluded: '由配置强制包含',
-  mcpReasonForcedExcluded: '已被配置排除',
-  mcpReasonManagedDisabled: '托管 MCP 服务器已停用',
-  mcpReasonBindingDisabled: '已在服务器绑定中停用',
-  mcpReasonAvailablePortable: '适用于此会话',
-  mcpReasonNotPortable: '不适用于此会话',
 } as const;
 
 const settingsAppearanceTranslationExtension = {
@@ -950,14 +907,6 @@ const settingsAppearanceTranslationExtension = {
   },
 } as const;
 
-const zhHansAcpCatalogSettingsExtension = {
-} as const;
-
-const acpCatalogTranslationExtension = {
-  settings: zhHansAcpCatalogSettingsExtension,
-  newSession: {},
-} as const;
-
 const memoryEmbeddingsTranslationExtension = {
   status: {
     embeddingsTitle: '嵌入状态',
@@ -1028,188 +977,7 @@ const memoryEmbeddingsTranslationExtension = {
 
 const promptLibraryUxRefinementTranslationExtension = {
   zhHans: {
-    promptsSubtitle: '可复用的提示词文档',
-    skillsSubtitle: '可复用的技能包',
-    addPrompt: '添加新提示词',
-    addPromptSubtitle: '创建新的提示词文档',
-    addSkill: '添加新技能',
-    addSkillSubtitle: '创建新的技能包',
-    newTemplateSubtitle: '创建可复用的斜杠模板',
-    noPrompts: '还没有提示词',
-    noPromptsSubtitle: '创建一个提示词，开始构建模板和系统提示补充内容。',
-    noSkills: '还没有技能',
-    noSkillsSubtitle: '创建一个技能包，以复用 SKILL.md 指令。',
-    imported: '已导入',
-    builtIn: '内置',
-    general: '常规',
-    promptNameLabel: '提示词名称',
-    promptContent: '提示词内容',
-    skillNameLabel: '技能名称',
-    skillContent: 'SKILL.md 内容',
-    supportingFiles: '支持文件',
-    supportingFilesEmptyTitle: '还没有支持文件',
-    supportingFilesEmptySubtitle: '添加可复用文件，以便随此技能一起导出。',
-    supportingFilesSaveFirstTitle: '请先保存此技能',
-    supportingFilesSaveFirstSubtitle: '先创建技能，再添加支持文件。',
-    addSupportingFile: '添加支持文件',
-    addSupportingFileSubtitle: '在此技能包中创建另一个文件',
-    editSupportingFile: '编辑支持文件',
-    newSupportingFile: '新建支持文件',
-    supportingFilePathLabel: '文件路径',
-    supportingFilePathPlaceholder: 'templates/review.md',
-    supportingFileContent: '文件内容',
-    supportingFileTextSubtitle: '文本文件',
-    supportingFileBinarySubtitle: '二进制文件 · 仅导出',
-    deleteSupportingFileTitle: '删除支持文件？',
-    deleteSupportingFileConfirm: '这会从技能包中移除此文件。',
-    linkedAssetsCount: ({ count }: { count: number }) => `${count} 个导出`,
-    manageExternalAssets: '管理外部资源',
-    deleteLibraryItemTitle: '删除资料库条目？',
-    deleteLibraryItemBody: '将从资料库中移除此条目，并取消模板和系统提示补充内容对该条目的引用。',
-    folders: '文件夹',
-    foldersSubtitle: '用命名文件夹整理提示词和技能',
-    addFolder: '添加文件夹',
-    addFolderSubtitle: '为资料库条目创建可复用文件夹',
-    foldersEmptyTitle: '还没有文件夹',
-    foldersEmptySubtitle: '创建文件夹来整理提示词和技能。',
-    renameFolder: '重命名文件夹',
-    deleteFolderTitle: '删除文件夹？',
-    deleteFolderBody: '这会移除当前使用此文件夹的提示词和技能上的文件夹关联。',
-    folderUsageCount: ({ count }: { count: number }) => `${count} 个条目`,
-    folderLabel: '文件夹',
     folderPlaceholder: '文件夹名称',
-    tagsLabel: '标签',
-    tagsPlaceholder: '标签一, 标签二',
-    addToStackSubtitle: '选择要添加的提示词或技能',
-    externalAssetsImportAction: '导入',
-    externalAssetsLinkedTo: ({ title }: { title: string }) => `已链接到 ${title}`,
-    externalAssetsExportTarget: '目标',
-    externalAssetsInstallMethod: '安装方式',
-    externalAssetsInstallMethodCopy: '复制文件',
-    externalAssetsInstallMethodCopySubtitle: '将独立副本写入所选目标位置',
-    externalAssetsInstallMethodSymlink: '符号链接（推荐）',
-    externalAssetsInstallMethodSymlinkSubtitle: '将目标链接到 Happier 管理的副本，便于后续更新',
-    registriesAddGitSourceSubtitle: '添加 Git 仓库或本地检出作为注册表来源',
-    registriesSourceTitleLabel: '来源标题',
-    registriesSourceUrlLabel: '仓库 URL 或本地路径',
-    registriesSearchLabel: '搜索注册表',
-    registriesSearchPlaceholder: '搜索技能（例如：design）',
-    registriesItemSource: '来源仓库',
-    registriesItemPath: '注册表路径',
-    registriesItemFiles: '支持文件',
-    registriesItemPreview: 'SKILL.md 预览',
-    registriesItemPreviewUnavailable: '此注册表条目没有可用的 SKILL.md 预览。',
-    registriesItemImportSubtitle: '将此技能包导入 Happier 资料库',
-    registriesItemInstallAction: '安装到机器',
-    registriesItemInstallConfirmTitle: '安装此注册表条目？',
-    registriesItemInstallConfirmBody: '这会先把技能导入你的资料库，再安装到所选机器目标。',
-    templateTargetPromptLabel: '提示词',
-    templateTargetPromptPlaceholder: '选择一个提示词',
-    editSelectedPrompt: '编辑所选提示词',
-    editSelectedPromptDisabled: '请先选择一个提示词',
-    templateNameLabel: '模板名称',
-    templateTokenLabel: '斜杠命令',
-    templatesEmptyTitle: '还没有模板',
-    templatesEmptySubtitle: '创建一个斜杠模板以便快速插入提示词。',
-    librarySearchPlaceholder: '搜索资料库',
-  },
-} as const;
-
-const sessionHandoffTranslationExtensions = {
-  'zh-Hans': {
-    transferSessionData: {
-      title: "传输会话数据",
-      subtitle: "将此会话的对话记录复制到目标机器。如果目标机器已有记录，请关闭此选项。",
-      checking: "正在检查两台机器是否支持…",
-      agentRequiresTransfer: "此代理需要在机器之间传输会话数据。",
-      updateRequired: "请更新两台机器上的 Happier 以关闭此选项。",
-      sessionMissing: "目标机器上没有此会话的对话记录。请开启“传输会话数据”后重试。",
-      workspaceRequiresTransfer: "请开启“传输会话数据”以复制或同步工作区文件。",
-    },
-    activeWarning: {
-      title: '此会话仍在此机器上运行',
-      message: '移交前将停止此会话，然后转移到所选机器。',
-      confirm: '停止并移交',
-    },
-    progress: {
-      title: '正在移交会话',
-      message: '正在准备目标机器并迁移会话状态。',
-      planned: '已计划',
-      transferred: '已传输',
-      remaining: '剩余',
-      timeline: {
-        scanSource: '扫描源',
-        plan: '规划更改',
-        transferBlobs: '传输文件',
-        stageTarget: '准备目标',
-        apply: '应用更改',
-        importSession: '导入会话',
-        finalize: '完成',
-      },
-    },
-    failure: {
-      title: '会话移交失败',
-      message: '移交未完成，可以重试。',
-    },
-    recovery: {
-      title: '移交未完成，会话已停止',
-      messageAfterSourceStop:
-        '此会话已在此机器上停止，但未能在目标机器上启动。可以在此机器上重新启动，或保持停止，待目标机器恢复后再处理。',
-      restartOnSource: '在此机器上重新启动',
-      keepStopped: '保持停止',
-    },
-  },
-} as const;
-
-const settingsSessionHandoffTranslationExtensions = {
-  'zh-Hans': {
-    title: '会话移交',
-    groupTitle: '会话移交',
-    groupFooter: '选择在机器之间移动会话时使用的默认选项。',
-    entrySubtitle: '打开移交默认设置',
-    workspaceTransfer: {
-      groupTitle: '工作区传输',
-      groupFooter: '决定移交时是否复制工作区，以及默认如何处理冲突。',
-      title: '传输工作区',
-      enabledSubtitle: '默认将工作区复制到目标机器。',
-      disabledSubtitle: '默认保持目标工作区不变。',
-      strategy: {
-        title: '工作区传输策略',
-        subtitle: '选择传输完整快照，或只同步变更。',
-        transferSnapshotTitle: '传输快照',
-        transferSnapshotSubtitle: '传输整个工作区。',
-        syncChangesTitle: '只传输更改',
-        syncChangesSubtitle: '比较两边的工作区，只传输有差异的部分。',
-      },
-    },
-    conflictPolicy: {
-      title: '工作区冲突策略',
-      subtitle: '选择当目标路径已存在时要执行的操作。',
-      createSiblingCopyTitle: '另建副本',
-      createSiblingCopySubtitle: '保留现有文件夹，在旁边新建副本。',
-      replaceExistingTitle: '替换现有文件夹',
-      replaceExistingSubtitle: '确认后替换现有文件夹。',
-    },
-    includeIgnoredMode: {
-      title: '已忽略文件',
-      subtitle: '选择在传输工作区时如何处理被 git 忽略的文件。',
-      excludeTitle: '不包含已忽略的文件',
-      excludeSubtitle: '跳过已忽略的文件。',
-      includeSelectedTitle: '包含部分已忽略的文件',
-      includeSelectedSubtitle: '只复制符合设定规则的已忽略文件。',
-      globsTitle: '已忽略文件包含 glob',
-      globsPlaceholder: 'dist/**, .env.local',
-    },
-    directTargetMode: {
-      title: '直接会话目标模式',
-      subtitle: '选择移交直接会话时应执行的操作。',
-      groupTitle: '直接会话移交',
-      groupFooter: '仅在源会话当前为直接会话时适用。',
-      keepDirectTitle: '保持直连',
-      keepDirectSubtitle: '提供商支持时，继续使用直连会话。',
-      convertToPersistedTitle: '转为 Happier 会话',
-      convertToPersistedSubtitle: '导入对话记录，作为 Happier 会话继续。',
-    },
   },
 } as const;
 
@@ -1276,10 +1044,8 @@ export const zhHans: TranslationStructure = {
         setShortcutInvalidMessage: '请至少输入一个非修饰键，可与 Mod、Ctrl、Shift 或 Alt 组合。',
         resetCommandAccessibility: ({ command }: { command: string }) => `重置“${command}”的快捷键`,
         commands: {
-            composerAbortConfirm: '中断本轮（按两次）',
             composerFocus: '聚焦输入框',
             composerSendImmediate: '立即发送',
-            composerSendPending: '加入待发送队列',
             commandPaletteOpen: '打开命令面板',
             modeCycle: '切换模式',
             shortcutsHelpOpen: '显示键盘快捷键',
@@ -1298,10 +1064,6 @@ export const zhHans: TranslationStructure = {
             sessionsSelectionSelectAll: '选择所有可见会话',
             sessionsSelectionClear: '清除选择',
             settingsOpen: '打开设置',
-            transcriptScrollBottom: '滚动到对话记录底部',
-            transcriptScrollPageDown: '对话记录向下翻页',
-            transcriptScrollPageUp: '对话记录向上翻页',
-            transcriptScrollTop: '滚动到对话记录顶部',
         },
     },
 
@@ -1313,94 +1075,10 @@ export const zhHans: TranslationStructure = {
     settings: "设置",
   },
 
-  transcript: {
-
-    selection: {
-
-      enterA11y: '进入选择模式',
-
-      exitA11y: '退出选择模式',
-
-      rowA11y: ({ role, preview }: { role: string; preview: string }) => `${role}: ${preview}`,
-
-      selectedCount: ({ count }: { count: number }) => count === 1 ? '已选择 1 条消息' : `已选择 ${count} 条消息`,
-
-      selectAll: '全选',
-
-      deselectAll: '取消全选',
-
-      cancel: '取消',
-
-      copy: '复制',
-
-      copyA11y: ({ count }: { count: number }) => count === 1 ? '复制 1 条消息' : `复制 ${count} 条消息`,
-
-      send: '发送',
-
-      sendA11y: ({ count }: { count: number }) => count === 1 ? '将 1 条消息发送到另一个会话' : `将 ${count} 条消息发送到另一个会话`,
-
-      copySuccess: '已复制',
-
-      copyFailed: '复制失败',
-
-      sendTo: {
-
-        modalTitle: '发送到会话',
-
-        modalSubtitle: '将所选消息追加到另一个会话草稿',
-
-        newSession: '新会话',
-
-        newSessionSubtitle: '追加到新会话草稿',
-
-        searchPlaceholder: '搜索会话…',
-
-        noResults: '没有匹配的会话',
-
-        currentExcluded: '当前会话未显示',
-
-        preview: '预览',
-
-        previewNote: '这将显示在目标输入框中',
-
-        addNote: '添加备注（可选）',
-
-        addNotePlaceholder: '输入要添加到开头的备注…',
-
-        send: '发送',
-
-        cancel: '取消',
-
-        sendFailed: '发送失败',
-
-        sendSuccessNavigating: '已发送 — 正在打开会话',
-
-      },
-
-    },
-
-    progress: {
-
-      catchingUp: '正在同步…',
-
-    },
-
-    unsupportedContent: {
-      unparsedUserMessage: '无法解析的用户消息',
-      unparsedAgentMessage: '无法解析的助手消息',
-      unsupportedAgentOutput: '不支持的输出',
-      unsupportedTranscriptRecord: '不支持的记录',
-    },
-
-  },
-
-
   inbox: {
     // Inbox screen
     emptyTitle: "全部已处理",
     emptyDescription: "目前没有待处理的请求或更新。",
-    approvals: "审批",
-    permissions: "权限",
     errors: "错误",
     markAllRead: "全部标为已读",
     openInbox: "打开收件箱",
@@ -1414,7 +1092,7 @@ export const zhHans: TranslationStructure = {
       stop: "停止",
       dismiss: "隐藏",
       stopFailed: "无法停止此操作，操作可能仍在运行。",
-      detail: { status: "状态", progress: "进度", error: "错误", warning: "警告", result: "结果", recoveryReference: "恢复标识" },
+      detail: { error: "错误", warning: "警告", result: "结果", },
       steps: {
           creating: "正在创建会话",
           custody_confirmed: "会话已创建",
@@ -1446,204 +1124,31 @@ export const zhHans: TranslationStructure = {
   },
 
   approvals: {
-    title: "审批",
-    untitled: "未命名审批",
-    details: "详情",
-    fieldStatus: "状态",
-    fieldAction: "动作",
+    title: "批准请求",
+    arguments: "操作参数",
+    argumentsUnavailable: "无法加载操作参数。",
+    instruction: "在发起请求的机器上打开终端，运行以下一条命令；批准后立即执行操作。",
     approve: "批准",
     reject: "拒绝",
-    loadError: "加载审批失败。",
-    decisionError: "更新审批失败。",
-    confirmApproveTitle: "批准请求？",
-    confirmApproveBody: "批准后将执行该操作。",
-    confirmRejectTitle: "拒绝请求？",
-    confirmRejectBody: "这将拒绝该请求。",
-    status: {
-      open: "待处理",
-      approved: "已批准",
-      rejected: "已拒绝",
-      executed: "已执行",
-      failed: "失败",
-      canceled: "已取消",
-    },
+    turnedOff: "命令行已停用“处理批准请求”，启用后才能处理此请求。",
+    openSettings: "打开设置",
   },
 
   promptLibrary: {
-    sections: "分区",
-    library: "资料库",
-    librarySubtitle: "管理提示词与技能",
-    create: "创建",
-    newPrompt: "新建提示词",
-    newSkill: "新建技能",
-    prompts: "提示词",
-    skills: "技能",
-    untitledPrompt: "未命名提示词",
-    untitledSkill: "未命名技能",
-    origin: "来源",
-    schema: "结构",
-    editPrompt: "编辑提示词",
-    editSkill: "编辑技能",
-    titlePlaceholder: "标题",
-	    saveError: "保存失败。",
-	    templates: "模板",
-	    templatesSubtitle: "创建和管理斜杠模板",
-	    newTemplate: "新建模板",
-	    stacks: "堆栈",
-	    stacksSubtitle: "将提示词与技能附加到会话和个人资料",
-        externalAssets: "外部资源",
-        externalAssetsSubtitle: "从已连接的机器导入技能和提示词资源",
-        externalAssetsContext: "发现范围",
         externalAssetsMachine: "机器",
-        externalAssetsScope: "范围",
-        externalAssetsProjectScope: "项目",
-        externalAssetsProjectScopeSubtitle: "在工作区路径中发现资源",
-        externalAssetsUserScope: "用户",
-        externalAssetsUserScopeSubtitle: "在用户级文件夹中发现资源",
         externalAssetsProjectDirectory: "项目目录",
-        externalAssetsProjectDirectoryRequired: "导入或导出项目范围资源前，请先选择项目目录。",
-        externalAssetsRefresh: "刷新外部资源",
-        externalAssetsRefreshSubtitle: "为所选机器和范围发现提示词资源",
-        externalAssetsTypes: "资源类型",
-        externalAssetsNoMachine: "选择一台机器以继续。",
-        externalAssetsNoTypes: "没有外部资源类型",
-        externalAssetsNoTypesSubtitle: "此机器尚未暴露任何提示词资源适配器。",
-        externalAssetsNoItems: "未找到外部资源",
-        externalAssetsNoItemsSubtitle: "选择机器、范围或目录后请刷新。",
-        externalAssetsUnsupportedImport: "此处仅支持导入技能包类型的提示词资源。",
-        externalAssetsExportTitle: "导出外部资源",
-        externalAssetsExportOptions: "导出选项",
-        externalAssetsExportType: "资源类型",
-        externalAssetsExportAction: "导出",
-        externalAssetsExportConfirmTitle: "导出外部资源？",
-        externalAssetsExportConfirmBody: "这会将所选提示资源写入外部位置。",
-        externalAssetsExportTargetPathPlaceholder: "目标路径（例如 review/code.md）",
-        externalAssetsExportTargetNamePlaceholder: "目标名称（例如 reviewer）",
-        externalAssetsDeleteConfirmTitle: "删除外部资源？",
-        externalAssetsDeleteConfirmBody: "这会从磁盘删除已链接的外部资源。",
-        externalAssetsLinkedTitle: "已链接的外部资源",
-        registries: "注册表",
-        registriesSubtitle: "浏览技能注册表并将 bundle 导入库中",
-        registriesContext: "注册表范围",
-        registriesNoMachine: "选择一台机器以继续。",
-        registriesRefresh: "刷新注册表",
-        registriesRefreshSubtitle: "为所选机器加载内置和已配置的注册表来源",
-        registriesAddGitSource: "添加 Git 来源",
-        registriesAddGitSourceAction: "保存 Git 来源",
-        registriesAddGitSourceActionSubtitle: "将此仓库保存为注册表来源",
-        registriesAddGitSourceError: "请同时填写标题和仓库 URL。",
-        registriesSourceTitlePlaceholder: "来源标题",
-        registriesSourceUrlPlaceholder: "仓库 URL 或本地路径",
-        registriesSources: "来源",
-        registriesNoSources: "未加载任何注册表来源",
-        registriesNoSourcesSubtitle: "添加 Git 来源或刷新以加载内置来源。",
-        registriesItems: "注册表条目",
-        registriesNoItems: "没有注册表条目",
-        registriesNoItemsSubtitle: "选择一个来源以扫描可用技能。",
-	    editTemplate: "编辑模板",
-    tokenPlaceholder: "标记（例如 /daily）",
-    codingStack: "编码堆栈",
-    codingStackSubtitle: "应用于编码会话",
-    voiceStack: "语音堆栈",
-    voiceStackSubtitle: "应用于 Happier Voice",
-    profileStacks: "个人资料堆栈",
-    profileStacksSubtitle: ({ count }: { count: number }) => `${count} 个个人资料`,
-    profileStackCount: ({ count }: { count: number }) => `${count} 项`,
-    noProfilesTitle: "没有个人资料",
-    noProfilesSubtitle: "创建个人资料以使用个人资料堆栈。",
-    stackEntries: "堆栈条目",
-    stackPlacementSkill: "技能说明",
-    stackPlacementComposer: "插入到编辑器",
-    stackPlacementSystem: "追加到系统提示词",
-    stackEmptyTitle: "此堆栈为空",
-    stackEmptySubtitle: "添加提示词或技能以开始。",
-    actions: "操作",
-    addToStack: "添加到堆栈",
-    stackAlreadyContainsPrompt: "此堆栈已包含该项。",
-    stackPickerNoPrompts: "暂无提示词。",
-    stackPickerNoSkills: "暂无技能。",
-    removeFromStack: "从堆栈移除？",
-    removeFromStackConfirm: "这将从堆栈移除该项。",
-    deleteTemplate: "删除模板？",
-    deleteTemplateConfirm: "这将删除该模板。",
-    templateTokenReserved: "该标记已保留。",
-    templateTokenConflictsWithAction: "该标记与内置操作冲突。",
-    templateTokenDuplicate: "该标记已被使用。",
-    templateTarget: "目标提示词",
-    templateBehavior: "行为",
-    templateBehaviorInsert: "插入",
-    templateBehaviorInsertOnSend: "发送时插入",
-    templateBehaviorInsertAndSend: "插入并发送",
-    templateAllowArgs: "允许参数",
-    templateAllowArgsSubtitle: "启用后，标记后的文本会作为 $args 传入。",
         ...promptLibraryUxRefinementTranslationExtension.zhHans,
   },
 
   runs: {
-    title: "子代理",
-    empty: "暂无运行记录。",
-    groupLabel: ({ groupId }: { groupId: string }) => `组 ${groupId}`,
-    showFinished: "显示已完成",
-    unknownMachine: "未知机器",
-    failedToLoad: "加载运行失败",
-    noMachinesAvailable: "没有可用的机器。",
-    serverTitle: ({ serverId }: { serverId: string }) => `Relay ${serverId}`,
-    machinesSubtitle: "机器",
-    openMachine: "打开机器",
-    a11y: {
-      toggleFinished: "切换已完成运行",
-      refresh: "刷新运行",
-    },
     openSession: "打开会话",
-    sessionTitle: ({ sessionId }: { sessionId: string }) => `会话 ${sessionId}`,
-    runLabel: ({ runId }: { runId: string }) => `运行 ${runId}`,
-    detail: {
-      pid: ({ pid }: { pid: number }) => `PID ${pid}`,
-      cpu: ({ percent }: { percent: string }) => `${percent}% CPU`,
-      memory: ({ megabytes }: { megabytes: number }) => `${megabytes} MB`,
-    },
-    runDetails: {
-      failedToLoad: "加载运行失败",
-      latestToolResultTitle: "最新工具结果",
-      a11y: {
-        refreshRun: "刷新运行",
-      },
-    },
     stop: {
-      stopRunA11y: "停止运行",
-      stopLabel: "停止运行",
       stoppingLabel: "正在停止…",
-      stopRunFailedTitle: "停止运行失败",
-      stopRunFailedBody:
-        "无法停止此运行。是否停止整个会话进程？会话中的所有运行都将停止。",
-      stopSession: "停止会话",
-      failedToStopRun: "无法停止运行",
-      failedToStopSession: "无法停止会话",
-    },
-    send: {
-      placeholder: "发送到运行…",
-      a11y: {
-        sendToRun: "发送到运行",
-      },
-      sendLabel: "发送",
-      sendingLabel: "正在发送…",
-      failedToSend: "发送失败",
-    },
-    delivery: {
-      title: "发送方式",
-      cardDelivery: ({ label }: { label: string }) => `发送方式：${label}`,
-      steerLabel: "引导",
-      steerHelp: "在运行忙碌时发送引导消息（若支持）。",
-      interruptLabel: "中断",
-      interruptHelp: "取消当前回合，然后作为新回合发送你的消息。",
-      promptLabel: "提示",
     },
   },
 
   sessionLog: {
     title: "会话日志",
-    devModeRequiredTitle: "需要开发者模式",
-    devModeRequiredBody: "要查看会话日志，请在设置中启用开发者模式。",
     logPathTitle: "日志路径",
     unavailable: "不可用",
     logPathCopyLabel: "会话日志路径",
@@ -1653,7 +1158,6 @@ export const zhHans: TranslationStructure = {
     copyVisibleTitle: "复制日志",
     copyVisibleSubtitleLoaded: "复制当前显示的内容",
     copyVisibleSubtitleEmpty: "未加载日志内容",
-    copyLogLabel: "会话日志",
     statusTitle: "日志状态",
     readErrorTitle: "读取错误",
     tailTitle: "日志尾部",
@@ -1663,164 +1167,10 @@ export const zhHans: TranslationStructure = {
   },
 
   automations: {
-    openA11y: "打开自动化",
-    gate: {
-      disabledTitle: "自动化已禁用",
-      disabledBody: "请在设置中启用，然后开启实验功能与自动化。",
-    },
     edit: {
-      title: "编辑自动化",
       saveAutomationLabel: "保存自动化",
-      messageLabel: "消息",
-      messagePlaceholder: "要发送的消息",
-      messageHelpText: "该消息将作为待发送的用户消息排入会话队列。",
-      updateFailed: "更新自动化失败。",
-      loadTemplateFailed: "加载自动化模板失败。",
-    },
-    form: {
-      groupAutomationTitle: "自动化",
-      groupScheduleTitle: "计划",
-      toggleEnableTitle: "启用自动化",
-      toggleEnableSubtitle:
-        "将此新会话模板创建为计划自动化，而不是立即开始。",
-      toggleEnabledTitle: "已启用",
-      toggleEnabledSubtitle: "禁用后，将不会执行任何计划运行。",
-      labels: {
-        name: "名称",
-        descriptionOptional: "描述（可选）",
-        everyMinutes: "每隔（分钟）",
-        cronExpression: "CRON 表达式",
-        timezoneOptional: "时区（可选）",
-      },
-      placeholders: {
-        name: "总结最近活动",
-        description: "给自己的备注",
-        everyMinutes: "60",
-        cronExpression: "*/5 * * * *",
-        timezone: "UTC 或 America/New_York",
-      },
-      schedule: {
-        intervalTitle: "间隔",
-        intervalSubtitle: "每 N 分钟运行一次。",
-        cronTitle: "Cron 表达式",
-        cronSubtitle: "高级计划表达式。",
-        manualTitle: "手动",
-        manualSubtitle: "仅在应用、API 或 CLI 触发时运行。",
-        cronHelpText: "标准 5 段 cron：分钟 小时 月日 月 星期。",
-      },
-      sentence: {
-        run: "运行",
-        every: "每隔",
-        onSchedule: "按计划",
-        runEvery: "运行间隔",
-        minutes: "分钟",
-        presets: "预设",
-        intervalUnits: {
-          minutes: "分钟",
-          hours: "小时",
-          days: "天",
-        },
-        cronFieldGuide: {
-          minute: "分钟",
-          hour: "小时",
-          dayOfMonth: "日期",
-          month: "月份",
-          weekday: "星期",
-        },
-        useCron: "改用 cron 表达式",
-        useInterval: "切换到间隔",
-        addNotes: "添加备注",
-        notes: "备注",
-        localTimezone: "本地时间",
-        scheduleControlA11y: "编辑自动化计划",
-        intervalValue: ({ minutes }: { minutes: number }) => {
-          if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)} 天`;
-          if (minutes === 60) return "1 小时";
-          if (minutes % 60 === 0) return `${minutes / 60} 小时`;
-          return `${minutes} 分钟`;
-        },
-        intervalCadence: ({ minutes }: { minutes: number }) => {
-          if (minutes % (24 * 60) === 0) return `每 ${minutes / (24 * 60)} 天`;
-          if (minutes === 60) return "每小时";
-          if (minutes % 60 === 0) return `每 ${minutes / 60} 小时`;
-          return `每 ${minutes} 分钟`;
-        },
-        cronPresets: {
-          weekdays9am: "工作日 9:00",
-          hourly: "每小时",
-          monday9am: "周一 9:00",
-          dailyMidnight: "每天午夜",
-        },
-        cronCadences: {
-          weekdays9am: "工作日 9:00",
-          hourly: "每小时",
-          monday9am: "每周一 9:00",
-          dailyMidnight: "每天午夜",
-        },
-        cronCadenceExpression: ({ expression }: { expression: string }) => `按 cron 计划 ${expression}`,
-        timezone: ({ timezone }: { timezone: string }) => `时区：${timezone}`,
-      },
-    },
-    session: {
-      emptyTitle: "暂无自动化",
-      emptyBody: "添加一个自动化，将计划消息排入此会话队列。",
-      addAutomation: "添加自动化",
-      failedToLoad: "加载自动化失败。",
-    },
-    screen: {
-      emptyTitle: "暂无自动化",
-      emptyBody: "可在“新建会话”流程中创建，以在机器上运行计划会话。",
-      createAutomationA11y: "创建自动化",
-    },
-    detail: {
-      invalidId: "无效的自动化 ID。",
-      notFound: "未找到自动化。",
-      unknownDate: "未知",
-      notScheduled: "未计划",
-      overviewGroupTitle: "概览",
-      overview: {
-        nameTitle: "名称",
-        scheduleTitle: "计划",
-        statusTitle: "状态",
-        nextRunTitle: "下次运行",
-      },
-      status: {
-        active: "启用",
-        paused: "已暂停",
-      },
-      actionsGroupTitle: "操作",
-      runNowTitle: "立即运行",
-      runNowQueuedBadge: "已排队",
-      runNowQueuedLine: "已排队。",
-      runNowQueuedSubtitle: "已排队。分配的守护进程将在可用时执行。",
-      pauseAutomation: "暂停自动化",
-      resumeAutomation: "恢复自动化",
-      editAutomation: "编辑自动化",
-      deleteAutomation: "删除自动化",
-      deleteConfirmTitle: "删除自动化",
-      deleteConfirmMessage: "此自动化及其计划将被移除。",
-      deleteConfirmButton: "删除",
-      machineAssignmentsTitle: "机器分配",
-      machineAssignmentsFooter: "至少启用一台机器，自动化才能运行。",
-      refreshFailed: "刷新自动化失败。",
-      runFailed: "运行自动化失败。",
-      deleteFailed: "删除自动化失败。",
-      assignmentsUpdateFailed: "更新机器分配失败。",
-      recentRunsTitle: "最近运行",
-      runMeta: {
-        scheduled: ({ time }: { time: string }) => `计划：${time}`,
-        updated: ({ time }: { time: string }) => `更新：${time}`,
-        error: ({ message }: { message: string }) => `错误：${message}`,
-      },
     },
     create: {
-      defaultName: "定时消息",
-      createFailed: "创建自动化失败。",
-      unavailableGroupTitle: "不可用",
-      cannotCreateForSession: "无法为此会话创建自动化",
-      sessionNotFound: "未找到会话。",
-      missingMachineId: "此会话缺少机器 ID。",
-      missingResumeKey: "此会话尚未加载用于恢复的加密密钥。",
       createButtonTitle: "创建自动化",
     },
   },
@@ -1852,7 +1202,6 @@ export const zhHans: TranslationStructure = {
     // Simple string constants
     add: "添加",
     edit: "编辑",
-    duplicate: "复制",
     actions: "操作",
     moreActions: "更多操作",
     moreActionsHint: "打开包含更多操作的菜单",
@@ -1870,7 +1219,6 @@ export const zhHans: TranslationStructure = {
 		    error: "错误",
 		    success: "成功",
 		    info: "信息",
-		    comingSoon: "即将推出",
 		    ok: "确定",
 		    continue: "继续",
 		    back: "返回",
@@ -1881,18 +1229,13 @@ export const zhHans: TranslationStructure = {
     rename: "重命名",
     remove: "移除",
     update: "更新",
-    commit: "提交",
     history: "历史",
-      applied: "已应用",
-      signOut: "退出登录",
       keep: "保留",
       use: "使用",
       reset: "重置",
       logout: "退出登录",
       yes: "是",
       no: "否",
-    on: "开启",
-    off: "关闭",
     discard: "放弃",
     discardChanges: "放弃更改",
     unsavedChangesWarning: "你有未保存的更改。",
@@ -1909,18 +1252,13 @@ export const zhHans: TranslationStructure = {
     scanning: "扫描中…",
     urlPlaceholder: "https://example.com",
     home: "主页",
-    message: "消息",
     send: "发送",
     linkFile: "链接文件",
     files: "文件",
     path: "路径",
-    fileViewer: "文件查看器",
     loading: "加载中…",
     retry: "重试",
-    or: "或",
     delete: "删除",
-    deleted: "已删除",
-    optional: "可选",
     noMatches: "无匹配结果",
     all: "全部",
     machine: "机器",
@@ -1930,7 +1268,6 @@ export const zhHans: TranslationStructure = {
     enabled: "已启用",
     disabled: "已停用",
     done: "完成",
-    reorder: "重新排序",
     moveUp: "上移",
     moveDown: "下移",
     none: "—",
@@ -1958,10 +1295,6 @@ export const zhHans: TranslationStructure = {
   },
 
   profile: {
-    userProfile: "用户资料",
-    details: "详情",
-    firstName: "名",
-    lastName: "姓",
     username: "用户名",
     status: "状态",
   },
@@ -1979,13 +1312,11 @@ export const zhHans: TranslationStructure = {
     unread: "未读",
     archiving: "正在归档…",
     backgroundActive: ({ count }: { count: number }) => `后台运行 ${count} 项`,
-    activityUnknown: "活动状态不可用",
     readyForReview: "待查阅",
     reviewed: "已查阅",
     offline: "离线",
     lastSeen: ({ time }: { time: string }) => `最后活动：${time}`,
     actionRequired: "需要操作",
-    waitingForYourResponse: "等待你的回复",
     permissionRequired: "需要权限",
     activeNow: "在线",
     unknown: "未知",
@@ -2043,7 +1374,6 @@ export const zhHans: TranslationStructure = {
 
   selectionList: {
     emptyMatch: "无匹配项",
-    clearInput: "清除",
     backTo: ({ label }: { label: string }) => `返回 ${label}`,
     dynamicSectionError: "出错了",
     pathNotFound: "未找到路径",
@@ -2059,7 +1389,6 @@ export const zhHans: TranslationStructure = {
     scanComputerQrUnavailableBody:
       "此 Relay 已停用该登录方式。请使用下方的其他方式。",
     scanComputerQrInstructions: "扫描电脑上的二维码（设置 → 添加手机）。",
-    scanComputerQrButton: "扫描二维码登录",
     waitingForApproval: "等待确认…",
     showQrInstead: "显示二维码",
     addPhoneQrInstructions: "用手机上的 Happier 扫描此二维码。",
@@ -2076,9 +1405,7 @@ export const zhHans: TranslationStructure = {
     approveButton: "批准",
     generateNewQrCode: "生成新的二维码",
     pairingQrExpired: "此二维码已过期。请生成新的二维码。",
-    openMachine: "打开机器",
     terminalUrlPlaceholder: "piggercode://terminal?...",
-    accountUrlPlaceholder: "piggercode:///account?...",
     restoreQrInstructions: "在已登录的设备上前往 设置 → 账号 并扫描此二维码。",
     externalAuthVerifiedTitle: ({ provider }: { provider: string }) =>
       `${provider} 验证完成`,
@@ -2099,8 +1426,6 @@ export const zhHans: TranslationStructure = {
     secretKeyPlaceholder: "XXXXX-XXXXX-XXXXX...",
     linkNewDeviceTitle: "链接新设备",
     linkNewDeviceSubtitle: "扫描新设备上显示的二维码以将其链接到此账号",
-    linkNewDeviceQrInstructions: "在新设备上打开 Happier 并显示二维码",
-    scanQrCodeOnDevice: "扫描二维码",
     unsupported: {
       connectTitle: ({ name }: { name: string }) => `连接 ${name}`,
       runCommandInTerminal: "在终端中运行以下命令：",
@@ -2109,7 +1434,6 @@ export const zhHans: TranslationStructure = {
       command: ({ name }: { name: string }) => `piggercode connect ${name}`,
     },
   },
-
 
   memorySearchSettings: {
     disabled: {
@@ -2161,8 +1485,6 @@ export const zhHans: TranslationStructure = {
       readyDeep: "此机器上的深度索引已就绪",
       unavailableLight: "此机器上的轻量索引尚未就绪",
       unavailableDeep: "此机器上的深度索引尚未就绪",
-      diskUsage: ({ lightMb, deepMb }: { lightMb: number; deepMb: number }) =>
-        `轻量 ${lightMb} MB · 深度 ${deepMb} MB`,
       diskUsageFormatted: ({ light, deep }: { light: string; deep: string }) => `轻量 ${light} · 深度 ${deep}`,
       diskUsageUnavailable: "无法读取磁盘使用情况",
       ...memoryEmbeddingsTranslationExtension.status,
@@ -2242,8 +1564,6 @@ export const zhHans: TranslationStructure = {
       reasoningSubtitle: "推理摘要（需守护进程支持）",
       toolSummariesTitle: "工具摘要",
       toolSummariesSubtitle: "工具调用摘要",
-      toolOutputsTitle: "原始工具输出",
-      toolOutputsSubtitle: "保持关闭，除非你有意让本地索引包含原始工具输出文本",
     },
     hints: {
       title: "摘要生成",
@@ -2278,138 +1598,8 @@ export const zhHans: TranslationStructure = {
 
   subAgentGuidance: {
     ruleEditor: {
-      header: {
-        newRule: "新规则",
-        editRule: "编辑规则",
-      },
-      enabled: {
-        title: "启用",
-      },
-      enabledState: {
-        enabled: "已启用",
-        disabled: "已禁用",
-      },
-      common: {
-        noPreference: "无偏好",
-      },
-      titleField: {
-        label: "标题（可选）",
-        placeholder: "例如：UI 工作",
-      },
-      descriptionField: {
-        label: "何时应让代理进行委派？",
-        placeholder: "描述何时/如何委派…",
-      },
       backendPicker: {
-        title: "目标后端（可选）",
         searchPlaceholder: "搜索代理",
-        noPreference: {
-          subtitle: "让代理选择后端。",
-        },
-      },
-      modelPicker: {
-        title: "目标模型（可选）",
-        searchPlaceholder: "搜索模型",
-        noPreference: {
-          subtitle: "让后端选择默认模型。",
-        },
-      },
-      intent: {
-        title: "建议意图（可选）",
-        noPreference: {
-          subtitle: "让代理决定意图。",
-        },
-        options: {
-          review: {
-            title: "审查",
-            subtitle: "代码审查与问题排查。",
-          },
-          plan: {
-            title: "规划",
-            subtitle: "规划 / 架构。",
-          },
-          delegate: {
-            title: "委派",
-            subtitle: "委派 / 执行。",
-          },
-        },
-      },
-      exampleToolCalls: {
-        label: "示例工具调用（可选，每行一个）",
-        placeholder: "例如：execution.run.start …",
-      },
-    },
-        settings: {
-      groupTitle: "子代理",
-      disabled: {
-        footer:
-          "Execution runs 已禁用。请在 设置 → 功能 中启用 Execution Runs 以使用委派指引。",
-        enableExecutionRuns: {
-          title: "启用 Execution Runs",
-          subtitle: "打开功能设置",
-        },
-      },
-      footer:
-        "规则会追加到系统提示词中，让主代理知道你希望何时以及如何启动子代理运行。",
-      overview: {
-        groupTitle: "概览",
-        footer: "使用此页面配置子代理指导，并跳转到相关的提供商、后端和会话设置。",
-        explainerTitle: "此页面的作用",
-        explainerSubtitle: "子代理的委派指导，以及指向各提供商子代理设置的链接。",
-        happierStatusTitle: "子代理",
-        happierStatusEnabledSubtitle: "已启用。你可以从受支持的会话中启动子代理。",
-        happierStatusDisabledSubtitle: "已禁用。请在“功能”设置中启用子代理。",
-      },
-      related: {
-        groupTitle: "相关设置",
-        footer: "子代理启动和控制也取决于会话行为、提供商和已配置后端。",
-        sessionTitle: "会话行为",
-        sessionSubtitle: "消息发送、运行中的引导和回放/恢复行为。",
-        providersTitle: "提供商",
-        providersSubtitle: "提供商相关的认证、运行时和代理设置。",
-        backendsTitle: "ACP 代理",
-        backendsSubtitle: "已配置的代理和自定义启动方式。",
-      },
-      enableInjection: {
-        title: "Happier 运行指令",
-        subtitle: "关闭后，编码代理的系统提示词中将移除原生优先路由说明和 Happier 运行机制。",
-      },
-      notifyParentOnCompletion: { title: '运行完成时通知父代理', subtitle: '向父代理发送结构化的完成事件。' },
-      characterBudget: {
-        title: "自定义规则字符上限",
-        subtitle: ({ value }: { value: string }) => `${value} 个字符`,
-        promptTitle: "自定义规则字符上限",
-        promptBody: "系统提示词中自定义运行规则的最大字符数。",
-      },
-      rules: {
-        groupTitle: "指引规则",
-        footerEnabled: "点击规则以编辑。代理会将其作为委派提示。",
-        footerDisabled: "启用注入以激活规则。",
-        emptyTitle: "还没有规则",
-        emptySubtitle: "添加规则以指导委派。",
-        addRuleTitle: "添加规则",
-        addRuleSubtitle: "创建新的指引规则",
-        untitled: "未命名规则",
-        descriptionFallback: "描述何时委派。",
-        tapToEdit: "点击编辑",
-        meta: {
-          target: ({ value }: { value: string }) => `目标：${value}`,
-          model: ({ value }: { value: string }) => `模型：${value}`,
-          intent: ({ value }: { value: string }) => `意图：${value}`,
-        },
-      },
-      preview: {
-        title: "预览",
-        footer: "这是追加到系统提示词中的（截断后的）文本。",
-        systemPromptLabel: "系统提示词（已追加）",
-      },
-      providers: {
-        claude: {
-          title: "Claude 团队代理",
-          footer: "提供商特定的子代理行为仍由提供商设置页面负责。",
-          openTitle: "Claude 子代理选项",
-          openSubtitle: "Agent Teams 与其他 Claude 子代理设置。",
-        },
       },
     },
   },
@@ -2427,21 +1617,17 @@ export const zhHans: TranslationStructure = {
 
     // Renamed / promoted items
     sessions: '会话',
-    transcript: '会话记录',
-    transcriptSubtitle: '思考过程、工具调用和代码的显示方式',
     permissions: '权限',
     permissionsSubtitle: '权限模式与批准方式',
     filesSourceControl: '文件与源代码管理',
     filesSourceControlSubtitle: '编辑器、差异视图与源代码管理',
-    workspaces: '工作区',
-    workspacesSubtitle: '管理已关联的工作区、位置和签出',
 
     connectedAccounts: "已连接账号",
     connectedAccountsDisabled: "账号功能已关闭。",
     connectAccount: "连接账号",
     machines: "机器",
+    machineCount: ({ count }: { count: number }) => `${count} 台机器`,
     features: "功能",
-    social: "社交",
     account: "账号",
     accountSubtitle: "管理账号详情",
     addYourPhone: "添加手机",
@@ -2459,7 +1645,6 @@ export const zhHans: TranslationStructure = {
     machineSetupStageConnect: "连接并检查权限",
     machineSetupStageInstall: "安装 Happier 并配对机器",
     machineSetupStageFinish: "在内置终端中完成设置",
-    machineSetupComingSoon: "机器初始化功能即将推出。",
     machineSetupTaskWaitingForInput: "等待输入",
     machineSetupRemoteSshTargetLabel: "SSH 目标",
     machineSetupRemoteSshAgentAuthLabel: "使用 ssh-agent",
@@ -2542,8 +1727,6 @@ export const zhHans: TranslationStructure = {
     systemTaskFailed: "系统任务未完成。",
     appearance: "外观",
     appearanceSubtitle: "自定义应用外观",
-    voiceAssistant: "语音助手",
-    voiceAssistantSubtitle: "配置语音交互偏好",
     memorySearch: "本地记忆搜索",
     memorySearchSubtitle: "在机器上搜索以往对话",
     notifications: "通知",
@@ -2551,14 +1734,8 @@ export const zhHans: TranslationStructure = {
     attachments: "附件",
     attachmentsSubtitle: "文件上传",
     sourceControl: "源代码管理",
-    sourceControlSubtitle: "提交方式与源代码管理工具",
-    automations: "自动化",
-    automationsSubtitle: "管理定时会话与周期性运行",
-    executionRunsSubtitle: "查看各机器上的子代理运行",
     connectedServices: "账号与额度",
     connectedServicesSubtitle: "Codex、Claude、Gemini 的登录与用量",
-    channelBridges: "频道桥接",
-    channelBridgesSubtitle: "将外部聊天（Telegram）桥接到会话",
     featuresTitle: "功能",
     featuresSubtitle: "启用或停用应用功能",
     pets: "宠物",
@@ -2566,16 +1743,6 @@ export const zhHans: TranslationStructure = {
     developer: "开发者",
     developerTools: "开发者工具",
     about: "关于",
-    actionsSettingsAboutSubtitle:
-      "可全局启用或禁用操作，也可按界面（UI、语音、MCP）或展示位置分别设置。被禁用的操作在运行时会被阻止。",
-    whatsNew: "更新日志",
-    whatsNewSubtitle: "查看版本更新内容",
-    rateUs: "给 Happier 评分",
-    rateUsSubtitle: "在应用商店为 Happier 评分",
-    scanQrCodeToAuthenticate: "扫描二维码连接终端",
-    githubConnected: ({ login }: { login: string }) => `已连接为 @${login}`,
-    connectGithubAccount: "连接 GitHub 账号",
-    claudeAuthSuccess: "成功连接到 Claude",
     exchangingTokens: "正在登录…",
     usage: "用量",
     usageSubtitle: "API 用量与费用",
@@ -2584,34 +1751,24 @@ export const zhHans: TranslationStructure = {
     secrets: "密钥",
     secretsSubtitle: "管理已保存的密钥（保存后不再显示）",
     terminal: "终端",
-    session: "会话",
-    sessionSubtitleTmuxEnabled: "已启用 Tmux",
-    sessionSubtitleMessageSendingAndTmux: "消息发送与 tmux",
+    sessionSubtitle: "新会话、会话列表、输入、额度与终端",
     actionsSubtitle: "选择每个操作在应用、语音和集成中的显示位置。",
-    prompts: "提示词与技能",
-    promptsSubtitle: "提示词库、模板和堆栈",
     servers: "Relay",
     serversSubtitle: "已保存的 Relay、分组和默认设置",
     systemStatus: "系统状态",
     systemStatusSubtitle: "Relay、账号、机器、守护进程",
     mcpServers: "MCP 服务器",
     mcpServersSubtitle: "管理 MCP 服务器和绑定",
-    mcpServersComingSoon: "MCP 服务器设置即将推出。",
     mcpServersStrictMode: "严格模式",
     mcpServersStrictModeSubtitle: "MCP 服务器设置无效时阻止加载。",
-    mcpServersCatalogTitle: "服务器",
     mcpServersUnnamed: "未命名服务器",
     mcpServersEmptyTitle: "暂无 MCP 服务器",
-    mcpServersEmptySubtitle: "添加 MCP 服务器后即可在会话中使用。",
     mcpServersAddServer: "添加服务器",
     mcpServersAddServerSubtitle: "创建新的 MCP 服务器",
     mcpServersEditorTitle: "MCP 服务器",
     mcpServersPickSecretTitle: "选择密钥",
     mcpServersPickSecretNoneSubtitle: "未选择密钥",
     mcpServersEditorBasics: "基础",
-    mcpServersEditorStdio: "标准输入输出",
-    mcpServersEditorRemote: "远程",
-    mcpServersEditorBindings: "绑定",
     mcpServersFieldName: "名称",
     mcpServersFieldTitle: "标题",
     mcpServersFieldTitlePlaceholder: "显示名称（可选）",
@@ -2619,7 +1776,6 @@ export const zhHans: TranslationStructure = {
     mcpServersFieldCommand: "命令",
     mcpServersFieldArgs: "参数",
     mcpServersFieldUrl: "URL",
-    mcpServersBindingTitle: "绑定",
     mcpServersBindingEnabled: "启用",
     mcpServersBindingEnabledSubtitle: "启用或停用此绑定",
     mcpServersBindingTarget: "目标",
@@ -2640,12 +1796,8 @@ export const zhHans: TranslationStructure = {
     mcpServersServerNotFound: "未找到服务器。",
     mcpServersBindingsEmptyTitle: "暂无绑定",
     mcpServersBindingsEmptySubtitle: "添加绑定后才能使用此服务器。",
-    mcpServersAddBinding: "添加绑定",
-    mcpServersAddBindingSubtitle: "为机器或工作区启用此服务器",
-    mcpServersSaveDisabledSubtitle: "没有可保存的更改。",
     mcpServersDeleteTitle: "删除 MCP 服务器？",
 		    mcpServersDeleteConfirm: ({ name }: { name: string }) => `删除“${name}”？`,
-    mcpServersDeleteSubtitle: "从 Happier 中移除此服务器",
     mcpServersNoMachineSelected: "未选择机器",
     mcpServersDetectedTitle: "从提供商配置中检测到",
     mcpServersDetectedMachineTitle: "机器",
@@ -2668,9 +1820,6 @@ export const zhHans: TranslationStructure = {
     mcpServersSaveFailed: "无法保存 MCP 服务器。",
     mcpServersNameTaken: "已有同名服务器。请使用其他名称。",
     mcpServersBindingSummaryAllMachines: "所有机器",
-		    mcpServersBindingSummaryMachines: ({ count }: { count: number }) => `${count} 台机器`,
-		    mcpServersBindingSummaryWorkspaces: ({ count }: { count: number }) => `${count} 个工作区`,
-    mcpServersBindingSummaryNone: "未绑定",
     mcpServersPickWorkspaceTitle: "选择工作区根目录",
     mcpServersBindingWorkspaceRootTitle: "工作区根目录",
     mcpServersBindingOverridesTitle: "单独设置",
@@ -2760,25 +1909,8 @@ export const zhHans: TranslationStructure = {
       mcp_list_tools_failed: "无法获取工具列表。",
     },
         ...mcpServersUxTranslationExtension,
-        ...acpCatalogTranslationExtension.settings,
 
 		    // Dynamic settings messages
-		    accountConnected: ({ service }: { service: string }) =>
-		      `已连接 ${service} 账号`,
-    machineStatus: ({
-      name,
-      status,
-    }: {
-      name: string;
-      status: "online" | "offline";
-    }) => `${name} ${status === "online" ? "在线" : "离线"}`,
-		  featureToggled: ({
-		      feature,
-		      enabled,
-		    }: {
-		      feature: string;
-		      enabled: boolean;
-		    }) => `${feature} 已${enabled ? "启用" : "禁用"}`,
     mcpServersPresets: {
         playwright: "浏览器自动化与测试。",
         context7: "查找库和框架的文档。",
@@ -2809,7 +1941,6 @@ export const zhHans: TranslationStructure = {
     },
     ui: {
       dataReady: "数据已加载",
-      realtime: "实时",
       socket: "实时连接",
       socketLastError: ({ error }: { error: string }) => `最近错误：${error}`,
       lastSync: "最近同步",
@@ -2914,9 +2045,9 @@ export const zhHans: TranslationStructure = {
     },
     findings: {
       notRun: "运行诊断以查看结果",
-      notRunSubtitle: "检查内容已脱敏。仅在问题报告中附上诊断时才会上传日志。",
+      notRunSubtitle: "检查内容已脱敏，不会上传日志。",
       none: "未发现问题",
-      noneSubtitle: "如果问题仍然存在，请提交问题报告并附上诊断。",
+      noneSubtitle: "如果问题仍然存在，请在该机器上运行 piggercode bug-report。",
       code: ({ code }: { code: string }) => `代码：${code}`,
       generic: {
         subtitle: ({ code }: { code: string }) => `代码：${code}`,
@@ -2988,26 +2119,13 @@ export const zhHans: TranslationStructure = {
   connectedServices: {
       subscription: {
           title: "订阅",
-          currentPeriod: "当前周期",
-          renewal: "续订",
           renewalOn: "开启",
           renewalOff: "关闭",
           renewalUnknown: "未知",
-          renews: ({ date }: { date: string }) => `${date}续订`,
           ends: ({ date }: { date: string }) => `${date}结束`,
-          renewsInDays: ({ days }: { days: number }) => `${days}天后续订`,
           endsInDays: ({ days }: { days: number }) => `${days}天后结束`,
-          periodEnds: ({ date }: { date: string }) => `当前周期于${date}结束`,
-          period: ({ start, end }: { start: string; end: string }) => `${start} – ${end}`,
-          periodStarted: ({ date }: { date: string }) => `${date}开始`,
-          accessUntil: ({ date }: { date: string }) => `访问权限保留至${date}`,
-          checked: ({ time }: { time: string }) => `检查时间：${time}`,
-          lastKnown: ({ summary }: { summary: string }) => `上次已知信息：${summary}`,
           unavailable: "无法读取订阅信息",
-          refreshFailed: "无法刷新订阅详情。正在显示上次获取的信息。",
-          outdated: "订阅详情可能已过期。",
           none: "无订阅",
-          active: "订阅有效",
       },
     fallbackName: "账号",
     serviceNames: {
@@ -3019,54 +2137,14 @@ export const zhHans: TranslationStructure = {
     },
     title: "账号与额度",
     authChip: {
-      label: "认证",
-      labelWithCount: ({ count }: { count: number }) => `认证：${count}`,
       automaticLabel: "自动分配",
       connectedCountLabel: ({ count }: { count: number }) => `${count} 个已连接`,
-    },
-    authSwitch: {
-      activeTurnDisabled: "请先完成或停止当前回合，然后再切换认证。",
-      readOnlyDisabled: "你需要编辑权限才能切换认证。",
-      switchFailed: "无法切换此会话的账号。",
-            errors: {
-                groupGenerationConflict: '切换期间账号池发生了更改。请刷新账号列表后重试。',
-                providerStateSharingUnavailable: '无法检查此机器上的会话共享设置。请刷新守护进程连接后重试。',
-                profileDisconnected: '所选账号需要重新登录后才能使用。',
-                profileMissing: '所选账号已不可用。请刷新账号列表，选择其他账号。',
-                groupMissing: '所选账号池已不可用。请刷新账号列表，选择其他账号池。',
-                metadataUpdateFailed: '会话无法保存所选账号。请在会话同步完成后重试。',
-                restartDisallowedByExecutionPolicy: '切换账号需要重启会话。请先停止会话，再切换账号。',
-                restartFailed: '无法使用新账号重启会话。请停止会话后重试。',
-                hotApplyFailed: '运行中的会话无法切换账号。请重启会话后重试。',
-                agentMismatch: '所选账号不适用于此会话的代理。',
-                sessionNotFound: '此会话在所选机器上不再可用。',
-                unsupportedService: '此代理不支持所选的账号类型。',
-                accountSettingsRefreshFailed: '守护进程无法在切换认证前刷新账号设置。重新连接后重试。',
-            },
-      confirmTitle: "切换会话认证？",
-      confirmBody: "会话将在下一轮开始前重启，或更新账号凭据。",
-      confirmAction: "切换认证",
-      status: {
-        liveApplied: "已在运行中的会话中切换认证",
-        credentialsRefreshed: "认证已刷新",
-        restarting: "正在重启会话",
-        appliesOnNextResume: "下次恢复时应用",
-        partialApplication: "身份验证已部分切换",
-        partialApplicationForService: ({ service }: { service: string }) => `${service} 认证未完全切换`,
-      },
-      partialApply: {
-        title: '认证部分切换',
-        body: '新账号已保存，但未能完全应用到当前运行的会话。请重试，或恢复为之前的账号。',
-        retry: '重试应用到此会话',
-        revert: '还原到之前的账号',
-      },
     },
       management: {
         title: "订阅账号",
         footer: "订阅登录的令牌会在每次使用时更新，因此同一账号只能由一台机器管理。选择机器前，会话无法使用订阅登录启动。",
         machineTitle: "管理机器",
         notSet: "未设置",
-        choose: "选择机器",
         poolsPausedTitle: "暂停账号池",
         poolsPausedSubtitle: "暂停期间，会话无法使用订阅登录启动。",
         refused: {
@@ -3089,10 +2167,10 @@ export const zhHans: TranslationStructure = {
       agentDetailFooter: "与“账号与额度”页面使用相同的默认值。",
       rowDetail: "默认",
       warning: {
-        connected_profile_unavailable: "默认账号不可用，将使用 CLI 自带的登录。",
-        connected_group_unavailable: "默认账号池不可用，将使用 CLI 自带的登录。",
-        connected_group_disabled: "账号池已停用，将使用 CLI 自带的登录。",
-        connected_service_unsupported: "此代理不支持这种账号，将使用 CLI 自带的登录。",
+        connected_profile_unavailable: "默认账号不可用，将自动分配账号。",
+        connected_group_unavailable: "默认账号池不可用，将自动分配账号。",
+        connected_group_disabled: "账号池已停用，将自动分配账号。",
+        connected_service_unsupported: "此代理不支持这种账号。",
       },
       poolSuggestion: {
         body: ({ pool }: { pool: string }) => `使用账号池 ${pool}，在额度用完时自动切换账号。`,
@@ -3101,10 +2179,7 @@ export const zhHans: TranslationStructure = {
       },
     },
     list: {
-      empty: "暂无账号。",
-      connectedCount: ({ count }: { count: number }) => `${count} 个已连接`,
       needsReauth: "需要重新登录",
-      notConnected: "未连接",
       addServiceTitle: "添加账号",
       addServiceMessage: "选择要添加的账号类型。",
     },
@@ -3112,7 +2187,6 @@ export const zhHans: TranslationStructure = {
       metaAccounts: ({ count }: { count: number }) => `${count} 个账号`,
       metaAttention: ({ count }: { count: number }) => `${count} 个待处理`,
       refreshAll: "刷新全部",
-      refresh: "刷新",
       manage: "管理",
       refreshAccount: ({ account }: { account: string }) => `刷新 ${account} 的额度`,
       reauthAccount: ({ account }: { account: string }) => `重新登录 ${account}`,
@@ -3149,7 +2223,6 @@ export const zhHans: TranslationStructure = {
     agyUsage: {
       machineNote: ({ machine, status }: { machine: string; status: string }) => `${machine} · ${status}`,
       unknownAccount: "Google 账号",
-      namedAccount: ({ name }: { name: string }) => `Google 账号 ${name}`,
       noReadingOnMachine: ({ machine }: { machine: string }) => `暂无数据，点击刷新 · ${machine}`,
       unavailableOnMachine: ({ machine }: { machine: string }) => `暂不可用 · ${machine}`,
       refreshFailed: "无法读取额度。请确认此账号已在此机器上登录 agy。",
@@ -3198,18 +2271,8 @@ export const zhHans: TranslationStructure = {
         weekly: "每周",
       },
       refreshing: "正在刷新额度…",
-      loading: "加载中…",
-      error: ({ message }: { message: string }) => `错误：${message}`,
-      lastUpdated: ({ time }: { time: string }) => `最后更新：${time}`,
-      lastUpdatedStale: ({ time }: { time: string }) =>
-        `最后更新：${time} • 过期`,
       loadFailed: "无法读取额度。",
-      noData: "暂无额度数据",
       planLabel: ({ plan }: { plan: string }) => `套餐：${plan}`,
-      recoveryCreditTitle: ({ count }: { count: number }) => `可用重置次数：${count}`,
-      recoveryCreditSubtitle: "使用一次重置，立即恢复额度。",
-      recoveryCreditExpires: ({ time }: { time: string }) => `到期时间：${time}`,
-      recoveryCreditApplying: "正在重置…",
       recoveryCreditMachineUnavailable: "没有在线的机器，无法重置。",
       recoveryCreditNothingToReset: "当前没有需要重置的额度。",
       recoveryCreditFailed: "无法重置额度。",
@@ -3217,8 +2280,6 @@ export const zhHans: TranslationStructure = {
       remaining: ({ percent }: { percent: string }) => `剩余 ${percent}`,
       remainingWithReset: ({ percent, reset }: { percent: string; reset: string }) =>
         `剩余 ${percent} · ${reset} 后重置`,
-      usageCount: ({ used, limit }: { used: number; limit: number }) =>
-        `${used}/${limit} 已用`,
       duration: {
         now: "现在",
         outdated: "已过期",
@@ -3235,12 +2296,10 @@ export const zhHans: TranslationStructure = {
       usageCaption: "用量",
       resetsCaption: "额度重置",
       usedDetail: ({ used, limit }: { used: string; limit: string }) => `已用 ${used}/${limit}`,
-      capacity: ({ percent }: { percent: number }) => `容量 ${percent}%`,
       memberEnabledLabel: "在账号池中启用",
       poolsLabel: "账号池",
       planEmailSubtitle: ({ plan, email }: { plan: string; email: string }) => `${plan} · ${email}`,
       poolsCount: ({ count }: { count: number }) => `${count} 个账号池`,
-      defaultStarA11y: "默认账号",
       setActiveA11y: "设为当前账号",
       activeMemberA11y: "当前账号",
       resets: {
@@ -3284,6 +2343,7 @@ export const zhHans: TranslationStructure = {
         requiresEncryption: "此电脑未启用端到端加密，无法在应用中添加 Gemini 账号。请在该电脑的终端中登录 agy。",
         unsupportedPlatform: "仅 Linux 电脑支持多个 Gemini 账号。",
         agyNotInstalled: "此电脑未安装 agy。",
+        namespaceUnavailable: "此电脑无法使用用户命名空间，不能在应用中添加 Gemini 账号（Ubuntu 24.04 及更高版本默认限制）。解除限制的方法见部署文档。",
         updateCli: "此电脑上的 PiggerCode CLI 版本过低，请更新后重试。",
         noSignInPage: "未能打开 Google 登录页面，请重新开始。",
         codeNotAccepted: "授权码无效，请重新开始并获取新的授权码。",
@@ -3373,9 +2433,6 @@ export const zhHans: TranslationStructure = {
     },
     deviceAuth: {
       invalidConfig: "账号配置无效。",
-      title: "连接（设备）",
-      description:
-        "打开验证页面，输入代码，并保持此页面打开，直到连接完成。",
       openVerificationUrl: "打开验证页面",
       userCode: "设备码",
       securityHint:
@@ -3384,9 +2441,7 @@ export const zhHans: TranslationStructure = {
         "如果验证页面提示未允许设备码登录，请在 ChatGPT 设置中开启“Enable device code authorization for Codex”，然后重试。",
       preparing: "正在准备…",
       waiting: "等待确认…",
-      polling: "正在等待批准…",
       usePasteInstead: "改用粘贴方式",
-      useBrowserInstead: "改用应用内浏览器",
       alerts: {
         connectedTitle: "已连接",
         connectedBody: ({ serviceId, profileId }: { serviceId: string; profileId: string }) =>
@@ -3507,11 +2562,6 @@ export const zhHans: TranslationStructure = {
         accounts: "账号",
         pools: "账号池",
       },
-      setDefaultProfileTitle: "设置默认配置",
-      setDefaultProfileSubtitleDefault: ({ profileId }: { profileId: string }) =>
-        `默认：${profileId}`,
-      setDefaultProfileSubtitleChoose: "选择默认使用的配置",
-      setProfileLabelTitle: "设置配置标签",
       setProfileLabelSubtitle: "显示在账号选择列表中（可选）",
       addOauthProfileTitle: "添加 OAuth 账号",
       addOauthProfileSubtitle: "连接新的账号",
@@ -3587,80 +2637,28 @@ export const zhHans: TranslationStructure = {
       profiles: {
         empty: "暂无账号。",
         connected: "已连接",
-        defaultBadge: "默认",
         needsReauth: "需要重新登录",
         refreshing: "正在刷新",
         refreshFailedRetryable: "刷新失败，稍后重试",
       },
       groups: {
-        title: "池",
-        empty: "暂无池。",
         activeMember: ({ member }: { member: string }) => `当前：${member}`,
-        memberIdentity: ({ label, id }: { label: string; id: string }) => `${label} (${id})`,
         enabledMembers: ({ enabled, total }: { enabled: number; total: number }) => `${enabled}/${total} 已启用`,
-        autoFallbackEnabled: "自动切换已开启",
-        autoFallbackDisabled: "自动切换已关闭",
         strategyPriority: "按优先级",
         strategyLeastLimited: "剩余额度多的优先",
         strategyExpiryFirst: "即将到期的额度优先",
         strategyManual: "手动切换",
-        priority: ({ priority }: { priority: string }) => `优先级 ${priority}`,
-        statusReady: "就绪",
-        statusExhausted: "额度已用完",
-        statusNeedsMembers: "没有已启用的账号",
-        cooldown: ({ time }: { time: string }) => `冷却至 ${time}`,
-        memberActive: "当前账号",
-        memberEnabled: "已启用",
-        memberDisabled: "已停用",
-        memberPriority: ({ priority }: { priority: number }) => `优先级 ${priority}`,
-        memberExhaustedUntil: ({ time }: { time: string }) => `额度已用完，${time} 重置`,
-        memberQuotaExhaustedUntil: ({ time }: { time: string }) => `额度已用完，${time} 重置`,
-        memberRateLimitedUntil: ({ time }: { time: string }) => `请求过于频繁，${time} 重试`,
-        memberCapacityLimitedUntil: ({ time }: { time: string }) => `提供商繁忙，${time} 重试`,
-        memberAuthInvalidUntil: ({ time }: { time: string }) => `登录失效，${time} 重试`,
-        memberPlanUnavailableUntil: ({ time }: { time: string }) => `套餐不可用，${time} 重试`,
-        memberValidationBlockedUntil: ({ time }: { time: string }) => `账号需要验证，${time} 重试`,
-        memberLastFailure: ({ reason }: { reason: string }) => `上次错误：${reason}`,
-        memberAutoDisabledModelNotEntitled: "已自动停用：不支持所选模型",
-        warningNoEnabledMembers: "没有已启用的账号，无法自动切换。",
-        warningNoFallbackMember: "没有其他已启用的账号，无法自动切换。",
       },
       groupActions: {
-        title: "池操作",
         createTitle: "创建账号池",
         createSubtitle: "将多个账号放在一起，额度用完时自动切换。",
-        groupIdTitle: "池 ID",
-        groupIdBody: "输入账号池的简短 ID。",
-        groupIdPlaceholder: "team-pool-cn",
         invalidGroupIdTitle: "账号池 ID 无效",
         invalidGroupIdBody: "只能使用字母、数字、点、连字符和下划线，最多 64 个字符。",
-        displayNameTitle: "池显示名称",
-        displayNameBody: "可选。显示在身份选择器和设置中。",
         displayNamePlaceholder: "团队账号池",
-        editTitle: "编辑显示名称",
-        deleteTitle: "删除池",
-        deleteConfirmTitle: "删除池",
-        deleteConfirmBody: ({ group }: { group: string }) => `删除“${group}”？使用此池的会话将需要选择另一个账号。`,
-        enableFallback: "开启自动切换",
-        disableFallback: "关闭自动切换",
         accountFallbackDisabled: "此 Relay 已关闭自动切换。",
         runtimeFallbackUnsupported: "此类账号不支持自动切换。",
-        useManualStrategy: "使用手动切换",
-        usePriorityStrategy: "使用优先级顺序",
-        addMember: "添加成员",
-        addMemberSubtitle: "将现有已连接配置文件添加到此池。",
-        noProfilesAvailable: "所有已连接配置文件都已是成员。",
-        memberProfileTitle: "成员配置文件",
-        memberProfileBody: "输入要添加到此池的配置文件 ID。",
         makeActive: "设为当前",
         activeMember: "当前账号",
-        enableMember: "启用成员",
-        disableMember: "禁用成员",
-        editPriority: "编辑优先级",
-        priorityTitle: "成员优先级",
-        priorityBody: "数字越小越先尝试。",
-        invalidPriorityTitle: "优先级无效",
-        invalidPriorityBody: "请输入整数。",
         removeMember: "移除账号",
         removeMemberConfirmTitle: "移除账号",
         removeMemberConfirmBody: ({ profileId }: { profileId: string }) => `从账号池移除“${profileId}”？`,
@@ -3668,17 +2666,12 @@ export const zhHans: TranslationStructure = {
         manageMembersTitle: '管理账号',
         manageMembersSubtitle: ({ count, total }: { count: number; total: number }) => `已选 ${count}/${total} 个账号`,
         searchMembersPlaceholder: "搜索账号",
-        membersTitle: "成员",
-        membersSubtitle: "勾选要包含在此池中的配置文件。",
       },
       groupDetail: {
         routeTitle: "账号池",
         nameTitle: "账号池名称",
         namePromptBody: "此名称显示在设置和账号选择列表中。",
-        groupIdTitle: "池 ID",
-        membersTitle: "成员",
         membersSubtitle: ({ enabled, total }: { enabled: number; total: number }) => `${enabled}/${total} 已启用`,
-        optionsTitle: "选项",
         autoSwitchTitle: "自动切换",
         autoQuotaResetTitle: "自动使用重置次数",
         autoQuotaResetSubtitle: "仅在账号池中没有可用账号、且额度可以重置时，使用已保存的重置次数。默认关闭。",
@@ -3724,8 +2717,6 @@ export const zhHans: TranslationStructure = {
       title: "账号池",
       autoBadge: "自动",
       manualBadge: "手动",
-      capacity: ({ percent }: { percent: number }) => `容量 ${percent}%`,
-      avatarOverflowA11y: ({ count }: { count: number }) => `另有 ${count} 名成员`,
       memberWarningsA11y: ({ count }: { count: number }) => `${count} 个账号待处理`,
       create: {
         title: "创建账号池",
@@ -3750,7 +2741,6 @@ export const zhHans: TranslationStructure = {
         membersTitle: "账号",
         moveUp: "上移",
         moveDown: "下移",
-        activeBadge: "当前",
         noMembersTitle: "暂无账号",
         noMembersSubtitle: "将已连接的账号添加到此账号池。",
         behaviorTitle: "切换方式",
@@ -3768,15 +2758,6 @@ export const zhHans: TranslationStructure = {
         quotaLimitProviderDetails: ({ id, windowCount, windowSummary, accountCount, totalAccountCount }: { id: string; windowCount: number; windowSummary: string | null; accountCount: number; totalAccountCount: number }) => `${windowSummary ? `${windowSummary} · ` : windowCount > 1 ? `${windowCount} 个窗口 · ` : ''}${totalAccountCount} 个已启用账号中有 ${accountCount} 个报告 · ID：${id}`,
         advancedTitle: "高级",
         advancedSubtitle: "切换账号的时机和方式",
-                manualApplyDivergenceTitle: "已在 Relay 上切换，但未在运行中的会话中生效",
-                manualApplyDivergenceSubtitle: ({ detail }: { detail: string }) => `活动账号已在 Relay 上更改，但未能应用到运行中的会话（${detail}）。请重试，或还原到上一个账号。`,
-                manualApplyRetry: "重试应用到运行中的会话",
-                manualApplyRevert: "还原到上一个账号",
-                machineTarget: {
-                  title: "无法应用到运行中的会话",
-                  noBoundSession: "当前没有运行中的会话在使用此池，因此无法实时应用切换。请在此池上启动一个会话后重试。",
-                  offline: "运行此池会话的机器已离线，切换无法送达。请让该机器重新上线后重试。",
-                },
       },
       behavior: {
         autoRestorePrimaryTitle: "重置后切回首选账号",
@@ -3801,19 +2782,15 @@ export const zhHans: TranslationStructure = {
       status: "状态",
       email: "邮箱",
       accountId: "账号 ID",
-      quotaTitle: "额度",
       defaultSubtitle: "默认使用此账号",
       setDefaultSubtitle: "新建会话时使用此账号",
       disconnectSubtitle: "移除此账号的登录信息",
       reconnectSubtitle: "重新登录此账号",
-      replaceTokenSubtitle: "替换此配置的凭据",
       connectionGroupTitle: "连接",
       connectedVia: "连接方式",
       connectedViaToken: "访问令牌",
       connectedViaOauth: "OAuth",
       lastRefreshed: "上次刷新",
-      refreshQuotaNow: "立即刷新额度",
-      refreshQuotaNowSubtitle: "获取此账号的最新用量。",
       poolsGroupTitle: "账号池",
       pools: {
         emptyTitle: "未加入账号池",
@@ -3834,21 +2811,12 @@ export const zhHans: TranslationStructure = {
       groupSwitchingSubtitle: "正在切换账号",
       groupErrorSubtitle: "账号池需要处理",
       groupUnknownSubtitle: "正在同步状态",
-      groupUnsupportedSubtitle: "此代理不支持切换账号池",
-      connectedServicesTitle: "使用账号",
-      connectedServicesSubtitle: "从 Happier 云获取并生成",
       notConnectedTitle: "暂无账号",
       notConnectedSubtitle: "点击打开设置",
-      profileLabel: "配置文件",
     },
     enrollmentErrors: {
         duplicate: ({ name }: { name: string }) => `此账号已连接为“${name}”。请在该账号中重新登录。`,
         unidentified: "无法识别登录的账号。请重新登录。",
-    },
-  },
-
-  attachments: {
-    alerts: {
     },
   },
 
@@ -3968,7 +2936,6 @@ export const zhHans: TranslationStructure = {
   },
 
   settingsSourceControl: {
-  title: '文件与源代码管理',
   editor: '编辑器',
   editorFooter: '文件编辑器的设置。',
   editorAutoSave: '自动保存',
@@ -4067,14 +3034,6 @@ export const zhHans: TranslationStructure = {
       backendPromptMessage: "输入代理 ID",
       instructionsPlaceholder: "提交信息要求",
     },
-    commitAttribution: {
-      title: "提交署名",
-      footer:
-        "启用后，AI 生成的提交信息将包含 Co-Authored-By 署名。",
-      includeCoAuthoredBy: {
-        title: "包含 Co-Authored-By",
-      },
-    },
     filesDisplay: {
       title: "文件显示",
       footer: "语法高亮为实验功能，差异过大时可能会停用。",
@@ -4116,18 +3075,6 @@ export const zhHans: TranslationStructure = {
           advanced: {
             title: "语法高亮：高级",
             subtitle: "网页和桌面端高亮更准确，手机端使用简单模式。",
-          },
-        },
-      },
-      changedFilesDensity: {
-        options: {
-          comfortable: {
-            title: "文件列表密度：舒适",
-            subtitle: "行高更大，路径和状态更清晰。",
-          },
-          compact: {
-            title: "文件列表密度：紧凑",
-            subtitle: "行高更小，适合更改较多时。",
           },
         },
       },
@@ -4218,7 +3165,6 @@ export const zhHans: TranslationStructure = {
 
   settingsPets: {
     title: '宠物',
-    previewSubtitle: '用于显示会话状态和审阅提醒。',
     disabledTitle: '宠物已停用',
     disabledSubtitle: '在功能设置中启用宠物后，即可在此设备上使用。',
     disabledByServerTitle: '此 Relay 已停用宠物',
@@ -4231,7 +3177,6 @@ export const zhHans: TranslationStructure = {
     companionSizeValue: ({ percent }: { percent: number }) => `${percent}%`,
     deviceOverrideTitle: '在此设备上使用',
     deviceOverrideSubtitle: '此设备使用单独的宠物设置。',
-    sourceTitle: '宠物来源',
     localLibraryTitle: '此设备',
     localLibraryFooter: '本地宠物仅保存在此设备上，导入账号后可在其他设备使用。',
     localLibraryEmptyTitle: '此设备上暂无宠物',
@@ -4266,11 +3211,7 @@ export const zhHans: TranslationStructure = {
     overlayStatusWaiting: '等待中',
     overlayStatusFailed: '失败',
     overlayStatusRunning: '运行中',
-    overlayQuickReplyPlaceholder: '快速回复',
-    overlayReplyAction: '回复',
-    overlayQuickReplyAction: '发送快速回复',
     overlayDismissAction: '忽略活动',
-    overlayTuckAction: '收起',
     overlayClosePetAction: '关闭宠物',
     desktopOverlayEnabledTitle: '在桌面上显示宠物',
     desktopOverlayEnabledSubtitle: '宠物悬浮在其他窗口上方。',
@@ -4302,8 +3243,6 @@ export const zhHans: TranslationStructure = {
       permissionRequestsSubtitle: "等待批准的会话",
       userActionsTitle: "操作请求",
       userActionsSubtitle: "等待回答或确认的会话",
-      queuedTitle: "待发送的消息",
-      queuedSubtitle: "统计有待发送消息的会话",
       friendRequestsTitle: "好友请求",
       friendRequestsSubtitle: "收到的好友请求",
       desktopDotTitle: "桌面 Dock 圆点",
@@ -4545,9 +3484,7 @@ export const zhHans: TranslationStructure = {
     footer: "各提供商的专属选项，可能会影响会话。",
       configuration: '配置',
       cliConnection: 'CLI 连接',
-      capabilities: '功能',
       models: '模型',
-    providerSubtitle: "提供商专属设置",
     stateEnabled: "已启用",
     stateDisabled: "已停用",
     channelStable: "稳定版",
@@ -4559,27 +3496,6 @@ export const zhHans: TranslationStructure = {
     notAvailable: "不可用",
     enabledTitle: "启用",
     enabledSubtitle: "在新建会话和配置文件中使用此代理",
-    releaseChannelTitle: "发布渠道",
-    capabilitiesTitle: "能力",
-    resumeSupportTitle: "恢复支持",
-    sessionModeSupportTitle: "会话模式支持",
-    runtimeModeSwitchingTitle: "运行中切换模式",
-    localControlTitle: "本地控制",
-    resumeSupportSupported: "支持",
-    resumeSupportSupportedExperimental: "支持（实验）",
-    resumeSupportNotSupported: "不支持",
-    sessionModeNone: "不支持",
-    sessionModeAcpPolicyPresets: "ACP 预设",
-    sessionModeAcpAgentModes: "ACP 代理模式",
-    sessionModeDynamicPolicyModes: "动态策略模式",
-    sessionModeDynamicAgentModes: "动态代理模式",
-    sessionModeStaticAgentModes: "固定的代理模式",
-    runtimeSwitchNone: "不支持",
-    runtimeSwitchMetadataGating: "取决于会话信息",
-    runtimeSwitchAcpSetSessionMode: "ACP：setSessionMode",
-    runtimeSwitchSessionModeApi: "会话模式 API",
-    runtimeSwitchProviderNative: "由提供商支持",
-    modelsTitle: "模型",
     modelSelectionTitle: "模型选择",
     freeformModelIdsTitle: "自定义模型 ID",
     defaultModelTitle: "默认模型",
@@ -4588,32 +3504,21 @@ export const zhHans: TranslationStructure = {
     dynamicModelProbeTitle: "自动获取模型",
     dynamicModelProbeAuto: "自动",
     dynamicModelProbeStaticOnly: "仅使用内置列表",
-    nonAcpApplyScopeTitle: "更改模型的生效时机",
-    nonAcpApplyScopeSpawnOnly: "新建会话时",
-    nonAcpApplyScopeNextPrompt: "从下一条消息起",
-    acpApplyBehaviorTitle: "更改模型的方式（ACP）",
-    acpApplyBehaviorSetModel: "立即切换",
-    acpApplyBehaviorRestartSession: "重启会话",
-    acpConfigOptionTitle: "ACP 模型配置选项 ID",
-    cliConnectionTitle: "CLI 与连接",
     targetMachineTitle: "目标机器",
     detectedCliTitle: "检测到的 CLI",
     installSetupTitle: "安装 / 设置",
-    installInfoSeeSetupGuide: "查看设置指南",
     installInfoUseProviderCliInstaller: "使用提供商的安装程序",
     setup: {
-        selectionFooter: '选择一个或多个提供商，在所选机器上依次设置。',
-        startTitle: '设置提供商',
-        startDescription: '依次安装并登录所选提供商。',
-        queueTitle: '待设置的提供商',
-        queueDescription: ({ provider }: { provider: string }) => `完成 ${provider} 后，继续设置队列中的下一个提供商。`,
-        activeDescription: '正在设置此提供商',
-        activeStatus: '进行中',
-        completedStatus: '已完成',
-        skippedStatus: '已跳过',
-        skipAction: '跳过此提供商',
-        completedTitle: '提供商设置完成',
-        completedDescription: '所选提供商已全部设置完成。',
+        title: '安装 CLI',
+        footer: '在目标机器上安装所选提供商的 CLI。',
+        startTitle: '安装所选提供商',
+        startDescription: '将在目标机器上运行所选提供商的安装命令。请确认你信任这些提供商。',
+        confirmTitle: '安装所选提供商？',
+        installedTitle: '提供商已安装',
+        installedDescription: '登录账号后即可使用。',
+        signInAction: '登录账号',
+        failedTitle: ({ count }: { count: number }) => `${count} 个提供商安装失败`,
+        failedDescription: '点击安装失败的提供商重试。',
     },
     cliSourcePreference: {
       title: "优先使用的 CLI",
@@ -4647,284 +3552,70 @@ export const zhHans: TranslationStructure = {
       installNotSupported: "此机器不支持安装。",
       installFailed: "安装失败。",
       installed: "已安装。",
+      installing: "正在安装…",
+      queued: "等待中",
       logPath: ({ logPath }: { logPath: string }) => `日志：${logPath}`,
     },
     setupGuideUrlTitle: "设置指南 URL",
     authentication: {
-      title: "登录",
-      footer: "查看此机器上 CLI 的登录状态，也可以在此登录。",
-      terminalTitle: "登录终端",
-      loginEndsTitle: "登录到期",
-      loginEnds: ({ remaining, date }: { remaining: string; date: string }) => `剩余 ${remaining}（${date}）`,
-      loginEnded: ({ date }: { date: string }) => `已于 ${date} 到期`,
-      linkLogin: {
-        actionSubtitle: "打开登录链接，然后粘贴授权码",
-        title: "登录",
-        starting: "正在启动登录…",
-        openStep: "1. 打开链接并登录。",
-        open: "打开链接",
-        copy: "复制链接",
-        codeStep: "2. 粘贴网页上显示的授权码。",
-        codePlaceholder: "粘贴授权码",
-        submit: "提交",
-        verifying: "正在验证授权码…",
-        ended: "登录已结束。输出内容：",
-        done: "完成",
-        restart: "重新开始",
-        cancel: "取消",
-        failed: "无法在此电脑上启动登录。",
-        retry: "重试",
-      },
-      logInTitle: "登录",
-      logInSubtitle: "在此机器上打开终端并登录。",
-      reauthenticateTitle: "重新登录",
-      reauthenticateSubtitle: "在此机器上打开终端并重新登录。",
-      deviceCodeTitle: "使用设备码",
-      deviceCodeSubtitle: "在无界面或远程机器上使用设备码登录。",
-      checkNowTitle: "立即检查",
-      checkNowSubtitle: "重新读取登录状态。",
-      statusTitle: "状态",
-      loggedInAsTitle: "登录账号",
-      methodTitle: "登录方式",
-      sourceTitle: "凭据来源",
-      reasonTitle: "问题",
       lastCheckedTitle: "上次检查",
-      stateUnknown: "未知",
-      stateLoggedIn: "已登录",
-      stateLoggedOut: "已退出登录",
-      methods: {
-        apiKeyEnv: "API 密钥环境变量",
-        authTokenEnv: "访问令牌环境变量",
-        credentialsFile: "凭据文件",
-        oauthCli: "CLI OAuth 登录",
-        configFile: "配置文件",
-        gcloudAdc: "Google Cloud 应用默认凭据",
-        unknown: "未知",
-      },
-      reasons: {
-        missingCredentials: "缺少凭据",
-        expired: "凭据已过期",
-        cliMissing: "未安装 CLI",
-        probeFailed: "状态检查失败",
-        timeout: "状态检查超时",
-        unsupported: "不支持检查登录状态",
-        interactiveBlocked: "无法进行交互式登录",
-        notConfigured: "未配置",
-      },
-      sources: {
-        environment: "环境",
-        file: "文件",
-        command: "命令",
-        mixed: "混合",
-      },
     },
     connectedServiceTitle: "账号",
+    connectedServiceSubtitle: "在“账号与额度”中登录并查看额度",
     notFoundTitle: "未找到提供商",
     notFoundSubtitle: "该提供商没有设置页面。",
     noOptionsAvailable: "没有可用选项",
-    invalidNumber: "无效数字",
-    invalidJson: "无效 JSON",
     plugins: {
-            claude: {
-                title: "Claude Code",
-                sections: {
-                    claudeModelDiscovery: {
-                        title: "模型发现",
-                        footer: "控制 Happier 是否向 Anthropic 查询所选 Claude 账号可用的模型。"
-                    },
-                    claudeUnifiedTerminal: {
-                        title: "统一终端",
-                        footer: "启用后，提示词会发送到同一个 Claude Code 终端会话，不再单独启动 Agent SDK 运行器。"
-                    },
-                    claudeCodeExperiments: {
-                        title: "Claude Code 实验功能",
-                        footer: "对终端会话和 Agent SDK 会话都生效。"
-                    },
-                    claudeRemoteSdk: {
-                        title: "Agent SDK（备用）",
-                        footer: "统一终端关闭或不可用时，使用 Agent SDK。"
-                    }
-                },
-                fields: {
-                    claudeDynamicModelProbeEnabled: {
-                        title: "发现可用模型",
-                        subtitle: "使用所选 Claude 账号向 Anthropic 查询可用模型。关闭后使用内置模型列表，且不读取 Claude Code 的凭据。"
-                    },
-                    claudeUnifiedTerminalEnabled: {
-                        title: "使用统一终端",
-                        subtitle: "在终端中运行 Claude，应用与终端使用同一个 Claude Code。"
-                    },
-                    claudeUnifiedTerminalHost: {
-                        title: "终端程序",
-                        subtitle: "选择用来运行 Claude 的终端程序。",
-                        options: {
-                            auto: {
-                                title: "自动",
-                                subtitle: "可用时使用 tmux，否则使用内置 zellij。"
-                            },
-                            tmux: {
-                                title: "tmux",
-                                subtitle: "使用系统安装的 tmux。"
-                            },
-                            zellij: {
-                                title: "zellij",
-                                subtitle: "使用 Happier 内置的 zellij。"
-                            }
-                        }
-                    },
-                    claudeUnifiedTerminalResumeChoice: {
-                        title: "大型会话的恢复方式",
-                        subtitle: "Claude 询问如何恢复大型会话时的处理方式。",
-                        options: {
-                            ask_every_time: {
-                                title: "每次询问",
-                                subtitle: "Claude 询问时在会话中提示。"
-                            },
-                            resume_from_summary: {
-                                title: "从摘要恢复",
-                                subtitle: "使用 Claude 的摘要，让大型会话更快恢复。"
-                            },
-                            resume_full_session: {
-                                title: "恢复完整会话",
-                                subtitle: "加载完整的会话上下文。"
-                            }
-                        }
-                    },
-                    claudeUnifiedTerminalWorkspaceTrust: {
-                        title: "工作区信任",
-                        subtitle: "Claude 询问是否信任工作区时的处理方式。",
-                        options: {
-                            ask_every_time: {
-                                title: "每次询问",
-                                subtitle: "在会话中显示工作区信任提示。"
-                            },
-                            always_trust_happier_workspaces: {
-                                title: "始终信任 Happier 工作区",
-                                subtitle: "自动信任由 Happier 打开的工作区。"
-                            },
-                            always_reject_happier_workspaces: {
-                                title: "始终拒绝 Happier 工作区",
-                                subtitle: "自动拒绝信任由 Happier 打开的工作区。"
-                            }
-                        }
-                    },
-                    claudeCodeIncludeInNativeHistory: {
-                        title: "在 Claude Code 中显示会话",
-                        subtitle: "新的会话会标记为由 Happier 启动。关闭时使用默认设置。"
-                    },
-                    claudeCodeExperimentalAgentTeamsEnabled: {
-                        title: "启用 Agent Teams",
-                        subtitle: "在 Happier 启动的所有 Claude 会话中启用（Claude Code 实验功能）。"
-                    },
-                    claudeRemoteAgentSdkEnabled: {
-                        title: "使用 Agent SDK（备用）",
-                        subtitle: "统一终端关闭时，通过 Agent SDK 运行 Claude 会话。"
-                    },
-                    claudeRemoteDebugEnabled: {
-                        title: "调试模式",
-                        subtitle: "启用 Claude Code 调试日志（等同于 --debug）。"
-                    },
-                    claudeRemoteVerboseEnabled: {
-                        title: "详细",
-                        subtitle: "启用详细日志（等同于 --verbose）。"
-                    },
-                    claudeRemoteDebugCategories: {
-                        title: "调试类别",
-                        subtitle: "可选。留空时输出所有类别。",
-                        options: {
-                            api: {
-                                title: "API",
-                                subtitle: "HTTP/API 请求与响应。"
-                            },
-                            mcp: {
-                                title: "MCP",
-                                subtitle: "MCP 服务器连接与工具流量。"
-                            },
-                            hooks: {
-                                title: "钩子",
-                                subtitle: "钩子生命周期与命令执行。"
-                            },
-                            file: {
-                                title: "文件",
-                                subtitle: "文件读写操作。"
-                            },
-                            '1p': {
-                                title: "1p",
-                                subtitle: "第一方内部类别。"
-                            }
-                        }
-                    },
-                    claudeRemoteSettingSourcesV2: {
-                        title: "设置来源",
-                        subtitle: "选择加载哪些 Claude 设置。",
-                        options: {
-                            user: {
-                                title: "用户",
-                                subtitle: "加载用户的全局设置。"
-                            },
-                            project: {
-                                title: "项目",
-                                subtitle: "加载仓库中的设置（包括 CLAUDE.md）。"
-                            },
-                            local: {
-                                title: "本地",
-                                subtitle: "加载仅在本机生效的设置。"
-                            }
-                        }
-                    },
-                    claudeLocalPermissionBridgeEnabled: {
-                        title: "转发本地权限请求（实验）",
-                        subtitle: "将 Claude 本地模式的权限请求转发到 Happier，可在应用中批准或拒绝。"
-                    },
-                    claudeLocalPermissionBridgeWaitIndefinitely: {
-                        title: "一直等待处理",
-                        subtitle: "权限请求会一直保留，直到在应用中批准或拒绝。"
-                    },
-                    claudeLocalPermissionBridgeTimeoutSeconds: {
-                        title: "权限请求超时（秒）",
-                        subtitle: "关闭“一直等待处理”时生效。超时后，改为在 Claude 的终端中询问。"
-                    },
-                    claudeRemoteEnableFileCheckpointing: {
-                        title: "文件检查点与 /rewind",
-                        subtitle: "可以恢复文件，不回退对话。使用 /checkpoints 查看，使用 /rewind --confirm 恢复。占用更多资源。"
-                    },
-                    claudeRemoteMaxThinkingTokens: {
-                        title: "思考 token 上限",
-                        subtitle: "限制 Claude 的思考 Token 数。留空使用默认值。"
-                    },
-                    claudeRemoteDisableTodos: {
-                        title: "停用待办列表",
-                        subtitle: "阻止 Claude 在远程模式下创建待办事项。"
-                    },
-                    claudeRemoteStrictMcpServerConfig: {
-                        title: "严格检查 MCP 配置",
-                        subtitle: "任一 MCP 服务器配置无效时，会话无法启动。"
-                    },
-                    claudeRemoteAdvancedOptionsJson: {
-                        title: "高级选项（JSON）",
-                        subtitle: "以 JSON 设置其他 Agent SDK 选项。"
-                    }
-                }
+      claude: {
+        title: "Claude Code",
+        sections: {
+          options: {
+            title: "选项",
+          },
+        },
+        fields: {
+          claudeDynamicModelProbeEnabled: {
+            title: "发现可用模型",
+            subtitle: "使用所选 Claude 账号向 Anthropic 查询可用模型。关闭后使用内置模型列表，且不读取 Claude Code 的凭据。",
+          },
+          claudeRemoteSettingSourcesV2: {
+            title: "命令建议的来源",
+            subtitle: "新建会话时输入“/”，建议的命令从这些 Claude 设置中读取。会话本身始终加载全部设置。",
+            options: {
+              user: {
+                title: "用户",
+                subtitle: "加载用户的全局设置。",
+              },
+              project: {
+                title: "项目",
+                subtitle: "加载仓库中的设置。",
+              },
+              local: {
+                title: "本地",
+                subtitle: "加载仅在本机生效的设置。",
+              },
             },
-            agy: {
+          },
+          claudeCodeIncludeInNativeHistory: {
+            title: "在 Claude Code 中显示后台运行",
+            subtitle: "模型审阅等后台运行会出现在 Claude Code 的历史记录中。终端会话不受此选项影响。",
+          },
+        },
+      },
+      agy: {
         title: "Antigravity",
-            },
-            codex: {
+      },
+      codex: {
         title: "Codex",
         sections: {
           backendMode: {
             title: "连接方式",
-            footer:
-              "选择 Codex 的运行方式。推荐使用 App Server，支持本地/远程切换和恢复。ACP 仅用于兼容旧版。",
-          },
-          installOverrides: {
-            title: "安装源覆盖",
-            footer: "可选。留空以使用默认安装源。",
+            footer: "用于可以修改文件的后台运行。模型审阅固定使用 App Server，终端会话不受此选项影响。",
           },
         },
         fields: {
           codexBackendMode: {
-            title: "Codex 连接方式",
+            title: "后台运行连接 Codex 的方式",
             subtitle: "选择 App Server、ACP 或 MCP。",
             options: {
               appServer: {
@@ -5024,25 +3715,14 @@ export const zhHans: TranslationStructure = {
       preview: "预览标签页",
       persistent: "固定标签页",
     },
-    inlineToolCalls: "内联工具调用",
-    inlineToolCallsDescription: "在聊天消息中直接显示工具调用",
-    expandTodoLists: "展开待办列表",
-    expandTodoListsDescription: "显示全部待办事项，而不只是有更改的部分",
-    showLineNumbersInDiffs: "在差异中显示行号",
-    showLineNumbersInDiffsDescription: "在代码差异中显示行号",
-    showLineNumbersInToolViews: "在工具视图中显示行号",
-    showLineNumbersInToolViewsDescription: "在工具视图差异中显示行号",
     chatCodeBlocks: {
-        title: '聊天代码块',
+        title: 'Markdown 代码块',
         showWrapControls: '显示换行开关',
         showWrapControlsDescription: '在每个代码块上显示自动换行开关',
         wrapByDefault: '默认自动换行',
         wrapByDefaultDescription: '代码块中的长行自动换行，已单独设置的代码块除外',
     },
     wrapLinesInDiffs: "在代码视图中自动换行",
-    wrapLinesInDiffsDescription: "在代码预览和编辑器中自动换行显示长行，而不是水平滚动",
-    alwaysShowContextSize: "始终显示上下文大小",
-    alwaysShowContextSizeDescription: "未接近上限时也显示上下文用量",
     agentInputActionBarLayout: "输入操作栏",
     agentInputActionBarLayoutDescription: "输入框上方操作标签的显示方式",
     agentInputActionBarLayoutOptions: {
@@ -5131,10 +3811,6 @@ export const zhHans: TranslationStructure = {
     },
     showFlavorIcons: "显示 AI 提供商图标",
     showFlavorIconsDescription: "在会话头像上显示 AI 提供商图标",
-    compactSessionView: "紧凑会话视图",
-    compactSessionViewDescription: "以更紧凑的布局显示活跃会话",
-    compactSessionViewMinimal: "极简紧凑视图",
-    compactSessionViewMinimalDescription: "使用最窄的会话行布局",
     text: "文本",
     textDescription: "应用内文字大小",
     textSize: "文字大小",
@@ -5171,15 +3847,6 @@ export const zhHans: TranslationStructure = {
     },
   },
 
-  settingsChannelBridges: {
-    unsupported: "此环境不支持频道桥接。",
-    enableInFeatures: "启用频道桥接",
-    enableInFeaturesSubtitle: "频道桥接为实验功能，默认关闭。",
-    description: "频道桥接可将外部聊天（Telegram）附加到会话，并将消息转发给代理。",
-    telegramTitle: "Telegram",
-    telegramFooter: "请通过 CLI 配置 Telegram，然后在 Telegram 中使用 /sessions、/attach、/detach、/help 管理绑定。",
-  },
-
   settingsFeatures: {
     // Features settings screen
     experiments: "实验功能",
@@ -5208,14 +3875,6 @@ export const zhHans: TranslationStructure = {
         code: string;
       }) => `${state}（blockedBy=${blockedBy ?? "null"}, code=${code}）`,
     },
-    expAutomations: "自动化",
-    expAutomationsSubtitle: "自动化与定时任务",
-    expExecutionRuns: "子代理",
-    expExecutionRunsSubtitle:
-      "显示子代理（审阅、委派）管理界面",
-    expAttachmentsUploads: "附件上传",
-    expAttachmentsUploadsSubtitle:
-      "上传文件和图片，供代理读取",
     expUsageReporting: "用量报告",
     expUsageReportingSubtitle: "用量与 Token 统计页面",
     expScmOperations: "源代码管理操作",
@@ -5223,7 +3882,7 @@ export const zhHans: TranslationStructure = {
       "暂存、提交、推送和拉取（实验）",
     expFilesReviewComments: "文件审阅评论",
     expFilesReviewCommentsSubtitle:
-      "为文件和差异添加行级评论，随消息发送给代理",
+      "为文件和差异添加行级评论，再复制给代理",
     expFilesDiffSyntaxHighlighting: "差异语法高亮",
     expFilesDiffSyntaxHighlightingSubtitle:
       "在差异和代码视图中显示语法高亮",
@@ -5239,24 +3898,10 @@ export const zhHans: TranslationStructure = {
     expEmbeddedTerminal: "内嵌终端",
     expEmbeddedTerminalSubtitle:
       "在会话中打开终端",
-    expSessionType: "会话类型选择器",
-    expSessionTypeSubtitle:
-      "显示会话类型选择器（简单 vs 工作树）",
-    expZen: "Zen",
-    expZenSubtitle: "在导航中显示 Zen",
-    expVoiceAuthFlow: "语音认证流程",
-    expVoiceAuthFlowSubtitle:
-      "使用带认证的语音 token 流程（支持付费墙）",
-    voice: "语音",
-    voiceSubtitle: "语音功能",
-    expVoiceAgent: "语音代理",
-    expVoiceAgentSubtitle: "由守护进程运行的语音助手（需启用子代理）",
     expConnectedServices: "账号",
     expConnectedServicesSubtitle: "添加账号，并在会话中使用",
     expConnectedServicesQuotas: "账号额度",
     expConnectedServicesQuotasSubtitle: "显示账号的额度和用量",
-    expChannelBridges: "聊天渠道",
-    expChannelBridgesSubtitle: "将 Telegram 等聊天渠道连接到会话（实验）",
     expMemorySearch: "记忆搜索",
     expMemorySearchSubtitle: "在机器上搜索以往对话",
     expSessionsDirect: "直连会话",
@@ -5275,9 +3920,6 @@ export const zhHans: TranslationStructure = {
     historyScope: "消息历史",
     historyScopePerSession: "只浏览当前会话的历史",
     historyScopeGlobal: "浏览所有会话的历史",
-    historyScopeModalTitle: "消息历史",
-    historyScopeModalMessage:
-      "选择方向键上/下是仅在此会话发送的消息间循环，还是在所有会话间循环。",
     historyScopePerSessionOption: "按会话",
     historyScopeGlobalOption: "全局",
       commandPalette: "命令面板",
@@ -5288,7 +3930,6 @@ export const zhHans: TranslationStructure = {
       hiddenInactiveSessionsEmptyStateTitle: "没有活动会话",
       hiddenInactiveSessionsEmptyStateSubtitle: "已隐藏非活动会话",
       hiddenInactiveSessionsSectionTitle: "非活动会话",
-      hiddenInactiveSessionsSectionSubtitle: "主列表仅显示活跃会话，其他会话已隐藏",
     sessionListActiveGrouping: "活动会话分组",
     sessionListActiveGroupingSubtitle: "选择侧边栏中活动会话的分组方式",
     sessionListInactiveGrouping: "非活动会话分组",
@@ -5299,23 +3940,14 @@ export const zhHans: TranslationStructure = {
       dateTitle: "日期",
       dateSubtitle: "按最近活动日期分组",
     },
-    groupInactiveSessionsByProject: "按项目分组非活跃会话",
-    groupInactiveSessionsByProjectSubtitle: "按项目整理非活跃聊天",
     environmentBadge: "环境徽标",
     environmentBadgeSubtitle:
       "在标题旁显示当前环境",
-    enhancedSessionWizard: "增强会话向导",
-    enhancedSessionWizardEnabled: "配置文件优先启动器已激活",
-    enhancedSessionWizardDisabled: "使用标准会话启动器",
     profiles: "AI 配置文件",
     profilesEnabled: "新建会话时可选择配置文件",
     profilesDisabled: "已停用配置文件选择",
-    pickerSearch: "选择器搜索",
-    pickerSearchSubtitle: "在机器和路径选择器中显示搜索框",
     machinePickerSearch: "机器搜索",
     machinePickerSearchSubtitle: "在机器选择器中显示搜索框",
-    pathPickerSearch: "路径搜索",
-    pathPickerSearchSubtitle: "选择路径时显示搜索框",
   },
 
   errors: {
@@ -5327,14 +3959,9 @@ export const zhHans: TranslationStructure = {
     connectionTimeout: "连接超时",
     authenticationFailed: "登录失败",
     permissionDenied: "权限被拒绝",
-    permissionDeniedReadOnlyMode: "只读模式不允许写入。",
-    permissionCanceled: "权限已取消",
-    permissionCanceledSessionInactive: "会话未运行，无法批准此权限请求。",
-      fileNotFound: "文件未找到",
       invalidFormat: "格式无效",
       operationFailed: "操作失败",
       signupDisabled: "此 Relay 已关闭注册。请使用现有账号登录，或联系管理员。",
-      failedToForkSession: "分叉会话失败",
       daemonUnavailableTitle: "无法连接守护进程",
       daemonUnavailableBody:
         "无法连接此机器上的守护进程。机器可能已离线、正在启动，或已与 Relay 断开连接。",
@@ -5343,22 +3970,9 @@ export const zhHans: TranslationStructure = {
       errorCode: ({ code }: { code: string }) => `错误代码：${code}`,
       relayStatus: ({ status }: { status: string }) => `Relay 返回错误（${status}）。`,
       tryAgain: "请重试",
-      contactSupport: "如果问题持续存在，请联系支持",
       sessionNotFound: "未找到会话",
-      voiceSessionFailed: "启动语音会话失败",
-      voiceServiceUnavailable: "语音服务暂时不可用",
-      voiceSessionLimitStarted: ({ duration }: { duration: string }) =>
-      `语音会话时长上限：约 ${duration}。`,
-      voiceSessionLimitExpiring: ({ duration }: { duration: string }) =>
-      `语音会话将于约 ${duration} 后结束。`,
-      voiceSessionLimitExpired:
-      "语音会话已达到当前时长上限并结束。",
-    voiceAlreadyStarting: "语音已在另一个会话中启动",
     oauthInitializationFailed: "无法开始登录",
-    tokenStorageFailed: "存储认证令牌失败",
     oauthStateMismatch: "安全验证失败。请重试",
-    providerAlreadyLinked: ({ provider }: { provider: string }) =>
-      `${provider} 已关联到现有的 Happier 账号。要在此设备上登录，请从已登录的设备中将此设备进行关联。`,
     tokenExchangeFailed: "登录失败，授权码无效",
     oauthAuthorizationDenied: "授权被拒绝",
     webViewLoadFailed: "无法加载登录页面",
@@ -5368,52 +3982,12 @@ export const zhHans: TranslationStructure = {
     sessionDeletedDescription: "会话可能已被删除，或你没有访问权限。",
 
     // Error functions with context
-    fieldError: ({ field, reason }: { field: string; reason: string }) =>
-      `${field}: ${reason}`,
-    validationError: ({
-      field,
-      min,
-      max,
-    }: {
-      field: string;
-      min: number;
-      max: number;
-    }) => `${field} 必须在 ${min} 和 ${max} 之间`,
-    retryIn: ({ seconds }: { seconds: number }) => `${seconds} 秒后重试`,
-    errorWithCode: ({
-      message,
-      code,
-    }: {
-      message: string;
-      code: number | string;
-    }) => `${message} (错误 ${code})`,
-    disconnectServiceFailed: ({ service }: { service: string }) =>
-      `断开连接 ${service} 失败`,
     connectServiceFailed: ({ service }: { service: string }) =>
       `连接 ${service} 失败。请重试。`,
-    failedToLoadFriends: "加载好友列表失败",
-    failedToAcceptRequest: "接受好友请求失败",
-    failedToRejectRequest: "拒绝好友请求失败",
-    failedToRemoveFriend: "删除好友失败",
     searchFailed: "搜索失败。请重试。",
     failedToSendRequest: "发送好友请求失败",
-    failedToResumeSession: "恢复会话失败",
     failedToSendMessage: "发送消息失败",
-    failedToSwitchControl: "切换控制模式失败",
-    cannotShareWithSelf: "不能与自己分享",
-    canOnlyShareWithFriends: "只能与好友分享",
-    shareNotFound: "未找到分享",
-    publicShareNotFound: "公开分享未找到或已过期",
-    consentRequired: "需要同意才能访问",
-    maxUsesReached: "已达到最大使用次数",
     invalidShareLink: "共享链接无效或已过期",
-    missingPermissionId: "缺少权限请求 ID",
-    codexResumeNotInstalledTitle: "此机器未安装 Codex 恢复服务器",
-    codexResumeNotInstalledMessage:
-      "要恢复 Codex 对话，请在目标机器上安装 Codex resume 服务器（机器详情 → Installables）。",
-    codexAcpNotInstalledTitle: "此机器未安装 Codex ACP",
-    codexAcpNotInstalledMessage:
-      "要使用 Codex ACP 实验功能，请在目标机器上安装 codex-acp（机器详情 → Installables），或关闭实验开关。",
     serverUnreachable: "无法连接 Relay。请检查网络后重试。",
     signInRequired: "请重新登录。",
     invalidResponse: "Relay 返回的内容无效。请稍后重试。",
@@ -5438,9 +4012,6 @@ export const zhHans: TranslationStructure = {
             title: "Difftastic",
             description: "安装 Difftastic，以查看基于语法的代码差异。",
         },
-      codexResume: {
-        title: "Codex 恢复服务器",
-      },
       codexAcp: {
         title: "Codex ACP 适配器",
       },
@@ -5468,29 +4039,21 @@ export const zhHans: TranslationStructure = {
         `${version}（标签：${tag}）`,
       registryCheck: "注册表检查",
       registryCheckFailed: ({ error }: { error: string }) => `失败：${error}`,
-      installSource: "安装来源",
-      installSourceDefault: "（默认）",
       lastInstallLog: "上次安装日志",
       installLogTitle: "安装日志",
     },
   },
 
   newSession: {
-    terminalHostUnavailableTitle: "终端程序不可用",
     firstPromptPlaceholder: "输入首条消息（可选）",
     imageUploadFailed: "图片上传失败",
     imagesOnly: "仅支持图片，已忽略其他文件。",
-    terminalHostUnavailableBody: ({ host }: { host: string }) => `请在此机器上安装或更新 ${host} 并重启其服务器，或选择其他终端程序。草稿已保留。`,
-    ...newSessionMcpTranslationExtension,
-    ...acpCatalogTranslationExtension.newSession,
     // Used by new-session screen and launch flows
     title: "新建会话",
     selectAiProfileTitle: "选择 AI 配置文件",
     selectAiProfileDescription:
       "选择 AI 配置文件，将其环境变量和默认值应用到会话。",
     changeProfile: "更改配置文件",
-    aiBackendSelectedByProfile:
-      "代理由所选配置文件决定。如需更改，请选择其他配置文件。",
     selectAiBackendTitle: "选择代理",
     aiBackendLimitedByProfileAndMachineClis:
       "受所选配置文件和此机器上可用的 CLI 限制。",
@@ -5510,65 +4073,21 @@ export const zhHans: TranslationStructure = {
     checkout: {
       selectTitle: "选择工作树",
       noWorktree: "当前文件夹",
-      noWorktreeSubtitle: "使用所选文件夹，不关联工作树。",
-      noWorktreeSectionTitle: "当前文件夹",
       existingWorktreesSectionTitle: "已关联的工作树",
       actionsSectionTitle: "操作",
       newWorktree: "新建工作树",
       newWorktreeSubtitle: "为此会话创建并使用一个新的 Git 工作树。",
       pendingWorktreeSubtitle: ({ branch, path }: { branch: string; path: string }) => `来自 ${branch} · ${path}`,
-      existingWorktree: "现有工作树",
-      existingWorktreeSubtitle: "为此会话选择一个现有的 Git 工作树。",
-      existingWorktreeEmptyTitle: "没有现有工作树",
-      existingWorktreeEmptySubtitle: "请先创建一个 Git 工作树，或选择新建工作树。",
-      newWorktreeDetailWorkspace: "在此工作区中创建新的工作树。",
-      newWorktreeDetailBranch: "从当前仓库状态开始，并设置新的分支和工作树名称。",
-      branchPickerTitle: "起始分支",
-      branchPickerCurrentHead: "当前分支",
-      branchPickerCurrentHeadDescription: "从当前在此仓库中检出的分支开始。",
-      branchPickerEmpty: "此仓库没有可用分支。",
-      branchPickerSearchPlaceholder: "搜索分支…",
-      branchPickerRefreshA11y: "刷新分支",
-      branchPickerLoadingA11y: "正在加载分支",
-      branchPickerRefreshingA11y: "正在刷新分支",
-      primaryDetailDescription: "在所选机器上使用此 workspace 的主已链接 checkout。",
-      gitWorktreeDetailDescription: "为此会话使用现有的 Git 工作树。",
-      existingBranchWorktreeDescription: "此分支已有一个工作树。可直接复用，或基于此分支创建新分支。",
-      existingBranchDescription: "此分支可直接用于新的工作树，也可以基于此分支创建新分支。",
-      createNewBranchFromBranchHint: "使用“应用”即可基于此分支创建新分支和工作树。",
-      useExistingBranchAction: "使用现有分支",
-      useExistingWorktreeAction: "使用现有工作树",
       detailBranch: ({ branch }: { branch: string }) => `分支：${branch}`,
-      detailPath: ({ path }: { path: string }) => `路径：${path}`,
-      detailLinkedWorkspace: "已链接到当前工作区。",
     },
-    selectSessionTypeTitle: "选择会话类型",
-    selectSessionTypeDescription: "选择简单会话或与 Git 工作树关联的会话。",
-    searchPathsPlaceholder: "搜索路径…",
     noMachinesFound: "未找到机器。请先在电脑上启动 Happier 会话。",
-    allMachinesOffline: "所有机器均已离线",
     machineOfflineInlineTitle: "机器离线",
     machineOfflineInlineBody:
       "请在此机器上启动守护进程，或在创建会话前选择另一台机器。",
     machineOfflineCannotStartStatus: "离线（无法启动会话）",
-    nativeTerminalChip: {
-      label: "打开终端",
-      a11y: "打开终端，不发送消息",
-    },
-    automationChip: {
-      default: "自动化",
-      interval: ({ minutes }: { minutes: number }) => `每 ${minutes} 分钟`,
-      cron: "Cron 计划",
-    },
-    machineDetails: "查看机器详情 →",
     directoryDoesNotExist: "目录不存在",
     createDirectoryConfirm: ({ directory }: { directory: string }) =>
       `目录 ${directory} 不存在。是否创建？`,
-    sessionStarted: "会话已启动",
-    sessionStartedMessage: "会话已成功启动。",
-    sessionSpawningFailed: "会话启动失败：未返回会话 ID。",
-    startingSession: "正在启动会话…",
-    startNewSessionInFolder: "在此文件夹中启动新会话",
     startFailed: "无法启动会话。",
     failedToStart: "启动会话失败。请确认守护进程正在目标机器上运行。",
     sessionTimeout: "会话启动超时。机器可能运行缓慢或守护进程可能无响应。",
@@ -5582,9 +4101,6 @@ export const zhHans: TranslationStructure = {
     launchStillPendingBody:
       "Happier 尚未确认新会话，启动请求已保留。可以重试，不会重复创建会话。",
     connectedServiceSwitchUnavailable: {
-      title: "无法切换",
-      body: ({ reason, agentId }: { reason: string; agentId: string }) =>
-        `此会话无法在新账号下继续，因为之前的 ${agentId} 对话无法迁移 (${reason})。\n\n你可以改为在新账号下重新开始 — 这会开始一个不含之前历史的新对话。`,
       startFreshAction: "在新账号下重新开始",
     },
     noMachineSelected: "请选择一台机器以启动会话",
@@ -5599,17 +4115,11 @@ export const zhHans: TranslationStructure = {
     pathPicker: {
       enterPathTitle: "输入路径",
       enterPathPlaceholder: "输入路径…",
-      customPathTitle: "自定义路径",
       truncatedDirectoryInfo: ({ count }: { count: number }) => `显示前 ${count} 项`,
       recentTitle: "最近",
       favoritesTitle: "收藏",
       sharedFoldersTitle: "共享文件夹",
-      suggestedTitle: "推荐",
-      allTitle: "全部",
-      emptyRecent: "没有最近的路径",
-      emptyFavorites: "没有收藏的路径",
       emptySuggested: "没有推荐的路径",
-      emptyAll: "没有路径",
       inThisFolderTitle: "此文件夹内",
       openInTreeBrowserLabel: "在文件夹树中打开",
       openFolderLabel: "显示文件夹内容",
@@ -5623,34 +4133,11 @@ export const zhHans: TranslationStructure = {
         walkUp: "上一级",
       },
     },
-    sessionType: {
-      title: "会话类型",
-      simple: "简单",
-      worktree: "工作树（Git）",
-      comingSoon: "即将推出",
-    },
     profileAvailability: {
       requiresAgent: ({ agent }: { agent: string }) => `需要 ${agent}`,
       cliNotDetected: ({ cli }: { cli: string }) => `未检测到 ${cli} CLI`,
     },
-    profileSelection: {
-      workspaceDefault: "工作区默认",
-    },
-    cliBanners: {
-      cliNotDetectedTitle: ({ cli }: { cli: string }) => `未检测到 ${cli} CLI`,
-      dontShowFor: "不再显示此提示：",
-      thisMachine: "此机器",
-      anyMachine: "所有机器",
-      installCommand: ({ command }: { command: string }) =>
-        `安装：${command} •`,
-      installCliIfAvailable: ({ cli }: { cli: string }) =>
-        `请安装 ${cli} CLI •`,
-      viewInstallationGuide: "查看安装指南 →",
-    },
     worktree: {
-      creating: ({ name }: { name: string }) =>
-        `正在创建工作树 '${name}'…`,
-      success: "工作树创建成功",
       createTitle: "从分支新建工作树",
       backToRoot: "工作树",
       searchPlaceholder: "搜索工作树",
@@ -5673,9 +4160,7 @@ export const zhHans: TranslationStructure = {
         title: "命名工作树",
         backLabel: "分支",
         placeholder: "为此工作树命名",
-        emptyHint: "这将成为新分支和工作树的名称。",
         suggestedSectionTitle: "建议",
-        suggestedSubtitle: "使用生成的名称",
         useSuggested: ({ name }: { name: string }) => `使用建议的名称：${name}`,
         createNamed: ({ name }: { name: string }) => `创建工作树：${name}`,
         customHint: "或在上方输入名称以自定义工作树",
@@ -5697,40 +4182,13 @@ export const zhHans: TranslationStructure = {
       },
     },
     resume: {
-      title: "恢复会话",
-      optional: "恢复：可选",
       chipOptional: ({ agent }: { agent: string }) => `恢复 ${agent} 会话`,
-      pickerTitle: "恢复会话",
-      subtitle: ({ agent }: { agent: string }) =>
-        `粘贴 ${agent} 会话 ID 以恢复`,
       placeholder: ({ agent }: { agent: string }) => `粘贴 ${agent} 会话 ID…`,
       browse: "浏览会话",
       paste: "粘贴",
       save: "保存",
       clearAndRemove: "清除",
       helpText: "可在“会话信息”页面查看会话 ID。",
-      cannotApplyBody: "此恢复 ID 当前无法应用。Happier 将改为启动一个新会话。",
-    },
-    codexResumeBanner: {
-      title: "Codex 恢复服务器",
-      updateAvailable: "有可用更新",
-      systemCodexVersion: ({ version }: { version: string }) =>
-        `系统 codex：${version}`,
-      resumeServerVersion: ({ version }: { version: string }) =>
-        `Codex resume 服务器：${version}`,
-      notInstalled: "未安装",
-      latestVersion: ({ version }: { version: string }) => `(最新 ${version})`,
-      registryCheckFailed: ({ error }: { error: string }) =>
-        `注册表检查失败：${error}`,
-      install: "安装",
-      update: "更新",
-      reinstall: "重新安装",
-    },
-    codexResumeInstallModal: {
-      installTitle: "安装 Codex 恢复服务器？",
-      updateTitle: "更新 Codex 恢复服务器？",
-      reinstallTitle: "重新安装 Codex 恢复服务器？",
-      description: "这将安装一个仅用于恢复操作的实验性 Codex MCP 服务器封装。",
     },
     codexAcpBanner: {
       title: "Codex ACP",
@@ -5783,13 +4241,11 @@ export const zhHans: TranslationStructure = {
   },
 
   sessionHistory: {
-    // Used by session history screen
-    title: "会话历史",
+    // The empty archive, and the day headings of session lists
     empty: "暂无会话",
     today: "今天",
     yesterday: "昨天",
     daysAgo: ({ count }: { count: number }) => `${count} 天前`,
-    viewAll: "查看所有会话",
   },
 
   sessionTrash: {
@@ -5816,733 +4272,53 @@ export const zhHans: TranslationStructure = {
     emptyPartiallyFailed: ({ count, reason }: { count: number; reason: string }) => `${count} 个会话删除失败：${reason}`,
   },
 
-  sessionHandoff: sessionHandoffTranslationExtensions['zh-Hans'],
-
   session: {
     inputPlaceholder: "输入消息…",
-    transcriptNavigation: {
-      title: "导航",
-      modeAll: "全部",
-      modePinned: "已固定",
-      entryCount: ({ count }: { count: number }) => `${count} 条`,
-      pinnedCount: ({ count }: { count: number }) => `${count} 条已固定`,
-      emptyPinnedTitle: "没有固定消息",
-      emptyPinnedBody: "固定的消息将显示在此处。",
-      emptyAllTitle: "没有导航条目",
-      emptyAllBody: "用户消息和固定消息将显示在此处。",
-      entryA11y: ({ label }: { label: string }) => `跳转到 ${label}`,
-      entryPinnedA11y: ({ label }: { label: string }) => `跳转到固定消息：${label}`,
-      fallbackPinnedAssistant: "已固定的助手消息",
-      fallbackPinnedTool: "已固定的工具消息",
-      fallbackPinnedMessage: "已固定消息",
-      pinMessageA11y: "固定消息",
-      unpinMessageA11y: "取消固定消息",
-      pinToolCallA11y: "固定工具调用",
-      unpinToolCallA11y: "取消固定工具调用",
-      jumpFailed: "无法跳转到此消息。",
-      emptyPinnedHint: "将光标悬停在消息上并选择固定图标即可固定。",
-      emptyPinnedPrivacy: "固定内容仅保存在此设备上。",
-      awaitingReply: "正在等待回复",
-      replyNotLoaded: "回复尚未加载",
-      loadingBody: "正在构建此会话的时间线",
-      railScrollUpA11y: "向上滚动导航",
-      railScrollDownA11y: "向下滚动导航",
-    },
-    usageLimitRecovery: {
-        overloadTitle: "模型过载",
-        overloadWaiting: "等待重试。",
-        overloadDispatching: "正在重试。",
-        overloadAwaiting: "正在等待模型响应。",
-        overloadStopped: "自动重试已停止。准备好后可重试。",
-        overloadExhausted: "自动重试次数已用尽。准备好后可重试。",
-        overloadOffline: "请重新连接会话所在机器以查看重试状态。",
-        stopRetrying: "停止重试",
-        overloadCountdown: ({ seconds, attempt }: { seconds: number; attempt: number }) => `模型过载 — ${seconds}秒后重试 · 第${attempt}次`,
-        overloadAttempt: ({ attempt }: { attempt: number }) => `第${attempt}次`,
-      title: "已达到使用限制",
-      readyTitle: "使用限制已重置",
-      resetBody: ({ time }: { time: string }) =>
-        `此提供商要求会话等到 ${time} 后再继续。`,
-      genericBody: "此提供商要求会话等待后再继续。",
-      resetCreditBody: ({ count }: { count: number }) =>
-        `${count} 次使用重置可用。`,
-      resetCreditExpiresBody: ({ count, time }: { count: number; time: string }) =>
-        `${count} 次使用重置可用；下一个将于 ${time} 过期。`,
-      readyBody: "你现在可以恢复此会话。",
-      enableAction: "限制重置后恢复",
-      cancelAction: "停止等待",
-      checkNowAction: "立即检查限制",
-      consumeResetCreditAction: "使用重置",
-      resumeNowAction: "立即恢复",
-      switchFallbackNowAction: "立即切换到备用账号",
-      switchAccountNowAction: "立即切换账号",
-      retryTemporaryThrottleAction: "立即重试",
-      rememberAction: "始终等待并恢复",
-      forgetAction: "每次询问",
-      hideBannerAction: "隐藏使用限制横幅",
-      showBannerAction: "显示使用限制横幅",
-      statusLimitReached: "已达到限制",
-      statusTemporaryThrottle: "暂时受限",
-      statusReady: "可恢复",
-      statusWaiting: "等待限制重置",
-      statusWaitingUntil: ({ time }: { time: string }) => `等待到 ${time}`,
-      statusWaitingResetUntil: ({ time }: { time: string }) => `等待额度重置（重置时间 ${time}）`,
-      statusAccountRotationPending: "账号轮换待处理",
-      statusChecking: "正在检查限制",
-      statusPaused: "等待已暂停",
-      statusExhausted: "账号池额度已用完",
-    },
     workState: {
       commandDescription: "设置或查看会话目标",
-      unsupportedTitle: "目标不可用",
-      unsupportedMessage: "此后端尚不支持可编辑的会话目标。",
-      notReadyTitle: "目标控件尚未就绪",
-      notReadyMessage: "此会话仍在启动中。请稍后再尝试设置目标。",
-      noCurrentGoalTitle: "没有可更新的目标",
-      noCurrentGoalMessage: "请先设置目标，再暂停或继续。",
-      dirtyCloseTitle: "放弃目标编辑？",
-      dirtyCloseBody: "未保存的目标更改将会丢失。",
-      emptyPlaceholder: "暂无内容",
-      badge: {
-        goal: ({ title }: { title: string }) => `目标：${title}`,
-        goalPaused: "目标已暂停",
-        goalBlocked: "目标已阻塞",
-        goalBudgetLimited: "目标已达预算上限",
-        goalComplete: "目标已完成",
-        item: ({ title }: { title: string }) => title,
-      },
-      group: {
-        active: "进行中",
-        pending: "待处理",
-        blockedPaused: "已阻塞或已暂停",
-        done: "已完成或已取消",
-      },
-    activity: {
-        sectionTitle: "正在运行",
-        openFullRoster: "打开所有代理",
-    },
-    workflow: {
-        join: ({ left, right }: { left: string; right: string }) => `${left} · ${right}`,
-    },
-      goal: {
-        title: "目标",
-        placeholder: "此会话应专注于什么？",
-        set: "设置目标",
-        setTitle: "设定目标",
-        setSubtitle: "为该会话设定一个重点，让代理保持专注。",
-        addBudget: "+ 添加预算上限（可选）",
-        removeBudget: "移除预算",
-        noUsageYet: "暂无使用",
-        tokensSuffix: ({ count }: { count: string }) => `${count} token`,
-        pause: "暂停",
-        resume: "继续",
-        clear: "清除",
-        clearTitle: "清除目标？",
-        clearBody: "这会从此会话中移除可编辑目标。",
-        statusActive: "进行中",
-        statusPaused: "已暂停",
-        statusComplete: "已完成",
-        statusBudgetLimited: "已达预算上限",
-        budgetReachedBody: "此目标已达到 Token 预算。移除预算后即可继续。",
-        removeBudgetAndResume: "移除预算并继续",
-        statusInterrupted: "已中断",
-        tokenBudget: "Token 预算",
-        budgetProgress: ({ used, budget }: { used: string; budget: string }) => `${used} / ${budget}`,
-        budgetCaption: ({ budget }: { budget: string }) => `预算共 ${budget}`,
-        budgetPlaceholder: "Token 限制",
-        invalidBudget: "请输入正数 token 预算。",
-        pending: "正在设置目标…",
-        stillWaiting: "仍在等待确认…",
-        accessibilityCurrent: ({ objective }: { objective: string }) => `当前目标：${objective}`,
-        errorUnsupportedResponse: "会话 RPC 返回了不受支持的响应",
-        errorUnknown: "未知错误",
-        errorCannotResume: "无法恢复会话以更新原生目标",
-      },
     },
     rightPanel: {
       tabs: {
         git: "Git",
       },
     },
-    toolCalls: "工具调用",
-    toolCallsCollapsedPreviewMore: ({ count }: { count: number }) => `+${count} 更多…`,
-    agentContinuation: {
-      currentAgentAccessibilityLabel: ({ agent }: { agent: string }) => `${agent}。正在运行此会话。`,
-      currentAgentLastUsedAccessibilityLabel: ({ agent }: { agent: string }) => `${agent}。此会话上次使用。`,
-      currentAgentLastReportedAccessibilityLabel: ({ agent }: { agent: string }) => `${agent}。此会话上次报告。`,
-      armedAccessibilityLabel: ({ agent }: { agent: string }) => `${agent}。已选择用于你的下一条消息。`,
-      detailTitle: ({ agent }: { agent: string }) => `改用 ${agent}`,
-      sendLabel: ({ agent }: { agent: string }) => `改用 ${agent}`,
-      detailDescription: '最近的对话会以文本形式保留；图片和文件不会。在你发送下一条消息前不会发送任何内容。',
-      detailDescriptionEmpty: '目前还没有可保留的对话。在你发送下一条消息前不会发送任何内容。',
-      announcement: ({ agent }: { agent: string }) => `已选择 ${agent} 用于下一条消息，尚未发送任何内容。`,
-      dividerTitle: ({ from: from_, to }: { from: string; to: string }) => `此会话已从 ${from_} 转由 ${to} 继续`,
-      handedOver: {
-          open: "查看在此处移交的上下文",
-          title: "移交的上下文",
-          reconstructed: "这是现在根据本会话的对话记录重新构建的，并非当时保存的内容，因此可能与实际发送的内容不同。上一个代理正在跟踪的工作及其自身日志无法重建，因此未包含在内。",
-          loading: "正在重建…",
-          empty: "没有移交任何内容。当时没有可重放的早期对话。",
-          unavailableOperation: "请更新或重新连接此机器上的 CLI 以重建此内容。",
-          notRebuildable: "对话记录中已没有当时移交的上下文，无法显示。",
-          unavailableSource: "Happier 无法读取本会话的对话记录，因此无法重建此内容。",
-          unreachable: "Happier 无法连接到托管本会话的机器。",
-          retryAction: "重试",
-          jumpAction: "跳到包含的最后一条消息",
-      },
-      checking: "正在检查可用性…",
-      unavailable: {
-        unsupportedSession: ({ agent }: { agent: string }) => `此会话无法由 ${agent} 继续。`,
-        updateCli: "请更新此机器上的 CLI 以切换代理。",
-        updateOrReconnect: "请更新或重新连接 CLI 以切换代理。",
-        targetNotProven: ({ agent }: { agent: string }) => `尚不支持切换到 ${agent}。`,
-        targetUnavailable: ({ agent }: { agent: string }) => `${agent} 在此机器上不可用。`,
-      },
-      transition: {
-        rejected: {
-          unsupportedOperation: '此会话不支持切换代理。尚未发送任何内容。',
-          forbidden: '你没有权限切换此会话的代理。尚未发送任何内容。',
-          sameTarget: ({ agent }: { agent: string }) => `此会话已经在运行 ${agent}。尚未发送任何内容。`,
-          staleSelection: '你选择时此会话发生了变化。尚未发送任何内容，请重试。',
-          targetUnavailable: ({ agent }: { agent: string }) => `${agent} 在此机器上不可用。尚未发送任何内容。`,
-          sourceNotIdle: ({ agent }: { agent: string }) => `${agent} 仍在运行，内容未发送。请在运行结束后重试。`,
-          sourceStopFailed: ({ agent }: { agent: string }) => `无法停止 ${agent}，因此没有任何变化。尚未发送任何内容。`,
-        },
-        conflictingDestination: ({ agent }: { agent: string }) => `尚未发送任何内容。这条消息已经有另一个目标，因此不能同时把此会话切换到 ${agent}。请去掉其中之一后重新发送。`,
-        sourceStopped: ({ source, agent }: { source: string; agent: string }) => `${source} 已停止，但切换到 ${agent} 未完成。你的消息未发送。`,
-        switched: ({ agent }: { agent: string }) => `此会话现在是 ${agent}，但你的消息未发送。请重新发送。`,
-        /** Compact status for the collapsed composer banner badge. */
-        badgeLabel: '切换 Agent',
-        /** Delegates to the Session’s existing resume owner; never a second start path. */
-        resumeAction: '恢复会话',
-        unknown: '无法确认结果。请先检查此会话，再重新发送。',
-      },
-    },
-    sourceContext: {
-        chipLabel: ({ session }: { session: string }) => `来自${session}`,
-        unknownSession: "另一个会话",
-        detailTitle: "从另一个会话继续",
-        detailBodyLatest: ({ session }: { session: string }) => `${session}中的对话将作为上下文带入新会话。`,
-        detailBodyAtMessage: ({ session }: { session: string }) => `${session}中截至所选消息的对话将作为上下文带入新会话。`,
-        carriedOver: "将带入对话",
-        removeAction: "移除",
-        removeA11y: "移除来源对话",
-        keepAction: "保留",
-        serverMismatch: "来源对话位于另一个 Relay。请切换到该 Relay，或移除来源对话。",
-    },
     forking: {
-      dividerTitle: "从较早的上下文分叉",
-      dividerTitleWithParent: ({ parent }: { parent: string }) => `从${parent}分叉`,
-      dividerSubtitle: "较早上下文（只读）",
-      openParent: "打开",
-      openParentA11y: "打开父会话",
-      forkFromMessageA11y: "从此消息分叉",
       strategy: {
           title: "分叉此会话",
-          subtitleLatest: "从这段对话当前的位置分叉。",
-          subtitleFromMessage: "从对话的这个位置分叉。",
-          recommended: "推荐",
           native: {
               title: "原生分叉",
-              subtitle: "由代理自行分叉对话，最接近原始状态。",
           },
           replay: {
               title: "回放分叉",
-              subtitle: "将当前对话回放为新会话的上下文。",
-          },
-          configure: {
-              title: "配置新会话",
-              subtitle: "选择其他代理、模型、机器或文件夹，并带入此对话。",
-          },
-          unavailable: {
-              nativeAgent: "此代理无法分叉自己的对话。",
-              nativeFromMessage: "此代理可以分叉整段对话，但无法从较早的消息分叉。",
-              replayOff: "Replay 已在设置中关闭。",
-              replaySettingsAction: "Replay 设置",
-          },
-          progress: {
-              creatingNative: "正在创建原生分叉…",
-              creatingReplay: "正在创建 Replay 分叉…",
-              opening: "正在打开分叉…",
-              stalledTitle: "分叉已创建",
-              stalledBody: "尚未显示，请重新打开。",
-              openAction: "打开分叉",
-          },
-          unknown: {
-              title: "无法确认是否已分叉",
-              body: "请求已发出，分叉可能已创建。请先查找，避免重复创建。",
-              checkAction: "查找分叉",
-              checking: "正在查找分叉…",
-              noneFound: "未找到分叉，可能仍在启动。请稍后重试。",
-              ambiguous: "找到多个匹配的分叉。请在会话列表中选择。",
-          },
-          failure: {
-              updateRequired: "请更新或重新连接此机器上的 CLI，才能分叉此会话。",
-              generic: "Happier 无法创建分叉。",
           },
       },
-	    },
-	    transcriptGap: {
-	      earlierMessages: "更早的消息",
-	      laterMessages: "更晚的消息",
-	    },
-	    transcriptReadFailure: {
-	      title: "无法加载对话",
-	      body: "无法读取会话的历史记录。请重试；如果问题仍然存在，请更新该机器上的 Happier。",
-	      offlineBody: "会话所在的机器已离线。请在机器上线后重试。",
-	      hideDetails: "收起详情",
-	    },
-	    rollback: {
-	      latestTurnA11y: '回退最新一轮',
-	      beforeUserMessageA11y: '回退到这条消息之前',
 	    },
 	    resuming: "正在恢复…",
 	    resumeFailed: "恢复会话失败",
-	    permissionPrompt: {
-	      switchedToYolo: "已切换到 YOLO，正在自动批准。也可以手动处理。",
-	    },
-        pendingActivation: {
-            waiting_offline: { title: '消息已加入此机器的队列', body: '此机器及其守护进程恢复在线后，消息将被处理。' },
-            waiting: { title: '等待恢复', body: '守护进程恢复此会话时，你的消息会安全地保留在队列中。' },
-            failed: { title: '无法恢复会话', body: '消息仍在队列中，请重试。' },
-            queued: { title: '消息已加入队列', body: '此会话未运行，有一条排队消息。请恢复会话。' },
-            queued_offline: { title: '消息等待手动恢复', body: '在你恢复此会话之前，消息会一直留在队列中。' },
-            actions: { retry: '重试', resume: '恢复', process_when_online: '在线后处理', keepQueued: '保留在队列中', autoResumeOptions: '自动恢复选项' },
-        },
-        composerBanners: {
-            showBannerAction: '显示横幅',
-            hideBannerAction: '隐藏横幅',
-	    },
-	    runnerRestartBackgroundWork: {
-	        title: '后台任务正在运行',
-	        body: ({ count }: { count: number }) => `${count} 个后台任务正在运行，重启后将停止。`,
-	        confirmAction: '停止并重启',
-	    },
-	    staleRunner: {
-	      title: "会话仍在旧版 CLI 上运行",
-	      body: "重启此会话运行器，以继续使用已更新的守护进程 CLI。Happier 会话本身保持不变。",
-	      busyBody: "会话运行器正忙。请在当前活动结束后重试。",
-	      failureBody: "Happier 无法重启此会话运行器。请在会话刷新后重试。",
-	      identityChangedBody: "请求重启时会话运行器已发生变化。请刷新会话后重试。",
-	      ineligibleBody: "此会话运行器不再符合计划重启条件。",
-	      unsupportedBody: "此守护进程尚不支持重启会话运行器。",
-	      versionUnknownBody: "Happier 还无法确认此运行器正在使用哪个 CLI 版本。",
-	      restartAction: "重启运行器",
-	      restartPendingAction: "正在重启…",
-	      statusBadge: "旧版 CLI",
-	      showBannerAction: "显示旧版 CLI 通知",
-	      hideBannerAction: "隐藏旧版 CLI 通知",
-	      errorTitle: "运行器重启不可用",
-	      errorBody: "守护进程无法重启此会话运行器。此会话仍可使用。",
-	    },
-	    mcpRestartRequired: {
-	        title: "重启以应用 MCP 服务器更改",
-	        body: "MCP 服务器会在会话启动时应用。请重启此运行器以使用更新后的选择。",
-	        failureBody: "Happier 无法重启此运行器。你的 MCP 选择已保存，并会在下次启动时应用。",
-	        restartAction: "重启会话",
-	        restartPendingAction: "正在重启…",
-	        badgeLabel: "MCP 更改",
-	        showBannerAction: "显示 MCP 重启提示",
-	        hideBannerAction: "隐藏 MCP 重启提示",
-	        errorTitle: "无法重启会话",
-	        errorBody: "无法重启运行器。你的 MCP 选择已保存，并会在下次会话启动时应用。",
-	    },
 	    invalidLinkTitle: "无效的会话链接",
 	    invalidLinkDescription: "会话链接缺失或无效。请检查 URL 并重试。",
-	    resumeSupportNoteChecking:
-	      "注意：Happier 仍在检查此机器是否可以恢复提供商会话。",
-	    resumeSupportNoteUnverified: "注意：Happier 无法验证此机器的恢复支持情况。",
-	    resumeSupportDetails: {
-      cliNotDetected: "未在机器上检测到 CLI。",
-      capabilityProbeFailed: "功能检查失败。",
-      acpProbeFailed: "ACP 检查失败。",
-      loadSessionFalse: "代理不支持加载会话。",
-    },
     inactiveResumable: "非活动（可恢复）",
     inactiveMachineOffline: "非活动（机器离线）",
-    inactiveNotResumable: "未激活",
-    inactiveNotResumableNoticeTitle: "此会话无法恢复",
-    inactiveNotResumableNoticeBody: ({ provider }: { provider: string }) =>
-      `此会话已结束，${provider} 不支持在此恢复。请新建会话。`,
-    machineOfflineNoticeTitle: "机器离线",
-      machineOfflineNoticeBody: ({ machine }: { machine: string }) =>
-        `“${machine}” 处于离线状态。你现在可以将消息加入队列；机器恢复在线后，Happier 将继续处理。`,
     machineOfflineCannotResume: "机器已离线。请在机器上线后恢复此会话。",
-      openRuns: "打开会话运行",
-      openAutomations: "打开会话自动化",
-      openSubagents: ({ count }: { count: number }) => (count > 0 ? `打开代理 (${count})` : '打开代理'),
-      openTranscriptNavigation: "打开对话记录导航",
-      participants: {
-        to: '发送给',
-        lead: '主助手',
-        sendToTitle: '发送给',
-        broadcast: ({ teamId }: { teamId: string }) => `广播：${teamId}`,
-        executionRun: ({ runId }: { runId: string }) => `运行 ${runId}`,
-        cardTo: ({ label }: { label: string }) => `发送给：${label}`,
-        unsupportedAttachmentsOrReviewComments: '发送给指定对象目前不支持附件或评审评论。',
-      },
-      // Agent-activity row vocabulary. Status is rendered as a translated word, never as a raw
-      // enum, so colour is never the only carrier of an abnormal state.
-      agentActivity: {
-          composer: {
-              workflowsWithAgents: ({ workflows, agents }: { workflows: number; agents: number }) =>
-                `${workflows} 个工作流，${agents} 个代理`,
-              workflowsRunning: ({ count }: { count: number }) => `${count} 个工作流正在运行`,
-              subagentsWorking: ({ count }: { count: number }) => `${count} 个子代理运行中`,
-              backgroundTasksRunning: ({ count }: { count: number }) => `${count} 个后台命令正在运行`,
-          },
-        untitled: "未命名代理",
-        screenTitle: "代理",
-        transcriptScreenTitle: "代理记录",
-        menuTitle: "代理操作",
-        row: {
-          a11yLabel: ({ title, status }: { title: string; status: string }) => `${title}，${status}`,
-            expand: ({ title }: { title: string }) => `显示 ${title} 的最近活动`,
-            collapse: ({ title }: { title: string }) => `隐藏 ${title} 的最近活动`,
-        },
-        staleness: {
-          quiet: "近期无更新",
-          stale: ({ minutes }: { minutes: number }) => `超过 ${minutes} 分钟无更新`,
-        },
-        sessionNotice: {
-          stopped: "此会话已停止，显示的内容可能已不再运行。",
-          stoppedAuth: "登录已过期，此会话已停止，显示的内容可能已不再运行。",
-          unobserved: "已停止监测此会话，显示的内容可能已过时。",
-        },
-        backgroundTask: {
-            title: "后台命令",
-            statusWithDuration: ({ status, duration }: { status: string; duration: string }) => `${status} · ${duration}`,
-            openCommand: "在记录中打开该命令",
-        },
-        preview: {
-            openDetails: '打开详情',
-            empty: '还没有任何记录',
-        },
-        status: {
-          queued: "排队中",
-          starting: "启动中",
-          running: "运行中",
-          waiting: "等待批准",
-          blocked: "已阻塞",
-          succeeded: "已完成",
-          failed: "已失败",
-          timedOut: "已超时",
-          cancelled: "已取消",
-          unknown: "未知",
-        },
-        time: {
-          staleA11y: ({ duration }: { duration: string }) => `已用时 ${duration}，近期无更新`,
-          hoursMinutes: ({ hours, minutes }: { hours: number; minutes: string }) => `${hours} 小时 ${minutes} 分`,
-          elapsedA11y: ({ duration }: { duration: string }) => `已运行 ${duration}`,
-          totalA11y: ({ duration }: { duration: string }) => `用时 ${duration}`,
-        },
-        action: {
-          openFull: "打开完整视图",
-          openAdvanced: "高级详情",
-          send: "发送消息",
-          stop: "停止",
-          delete: "删除",
-          deleteConfirmTitle: "要删除此代理吗？",
-          deleteConfirmMessage: ({ title }: { title: string }) => `${title} 将从此会话中移除。`,
-          deleteConfirmAction: "删除",
-          deleteTeam: "删除团队",
-          deleteTeamConfirmTitle: "要删除此团队吗？",
-          deleteTeamConfirmMessage: "此团队的所有成员都将停止。此操作无法撤销。",
-          deleteTeamConfirmAction: "删除团队",
-        },
-        section: {
-          working: "进行中",
-          finished: "已完成",
-        },
-        list: {
-          showAllFinished: ({ count }: { count: number }) => `查看全部（${count}）`,
-        },
-        empty: {
-          firstUseTitle: "暂无代理",
-          firstUseSubtitle: "启动代理后，可在此查看其状态、用时和待处理事项。",
-        },
-      },
-      subagents: {
-        messages: {
-          teamLabel: ({ teamId }: { teamId: string }) => `团队：${teamId}`,
-          memberLabel: ({ memberLabel, teamId }: { memberLabel: string; teamId: string }) =>
-            `${memberLabel} · ${teamId}`,
-          launch: {
-            createTeamTitle: "创建团队",
-            createMemberTitle: "启动队友",
-          },
-          command: {
-            deleteTeamTitle: "删除团队",
-            deleteMemberTitle: "停止队友",
-          },
-        },
-                panel: {
-          title: "代理",
-          active: "活跃",
-          recent: "最近",
-          emptyActive: "没有活跃代理。",
-          emptyRecent: "还没有最近的代理。",
-          tabWithRunningCount: ({ count }: { count: number }) => `代理，${count} 个运行中`,
-          openFull: "打开完整视图",
-          openAdvancedRun: "运行详情",
-          send: "发送消息",
-          delete: "删除",
-          launchSectionTitle: "启动",
-          launchSectionSubtitle: "从此会话启动代理和子代理。",
-          sectionCount: ({ count }: { count: number }) => `${count}`,
-          groupCount: ({ count }: { count: number }) => `${count} 个代理`,
-          launchExecutionRunsTitle: "启动子代理",
-          launchExecutionRunsSubtitle: "以审查、计划或委派预设打开运行启动器。",
-          launchExecutionRunsAdvanced: "高级…",
-          launchClaudeTeamsTitle: "启动 Claude 团队",
-          launchClaudeTeamsSubtitle: "使用结构化的 Claude 团队命令创建团队或启动队友。",
-          teamIdLabel: "团队 ID",
-          teamIdPlaceholder: "团队-id",
-          teamDescriptionPlaceholder: "这个团队负责什么？",
-          launchClaudeTeamA11y: "创建 Claude 团队",
-          launchClaudeTeamAction: "创建团队",
-          teammateTeamIdLabel: "队友所属团队",
-          teammateLabelPlaceholder: "队友标签",
-          teammateInstructionsPlaceholder: "这个队友应该做什么？",
-          launchTeammateA11y: "启动队友",
-          launchTeammateAction: "启动队友",
-          typeFact: ({ value }: { value: string }) => `类型：${value}`,
-          nativeTypeFact: ({ value }: { value: string }) => `原生类型：${value}`,
-          modelFact: ({ value }: { value: string }) => `模型：${value}`,
-          agentIdFact: ({ value }: { value: string }) => `代理 ID：${value}`,
-          durationFact: ({ value }: { value: string }) => `时长：${value}`,
-          providerFact: ({ value }: { value: string }) => `提供商：${value}`,
-          backendFact: ({ value }: { value: string }) => `后端：${value}`,
-          intentFact: ({ value }: { value: string }) => `意图：${value}`,
-          errors: {
-            teamIdRequired: "请先输入团队 ID。",
-            memberTeamIdRequired: "请先输入队友所属团队的 ID。",
-            memberLabelRequired: "请先输入队友标签。",
-            memberInstructionsRequired: "请先输入队友说明。",
-          },
-        },
-        details: {
-          unavailable: "此代理对话记录已不可用。",
-        },
-        kind: {
-          execution_run: "执行",
-          agent_team_member: "团队代理",
-          subagent_sidechain: "子代理",
-        },
-        intent: {
-          review: "审查",
-          plan: "规划",
-          delegate: "委派",
-        },
-      },
       actionMenu: {
         openA11y: "打开会话操作",
       },
     detailsPanel: {
       emptyHint: "从右侧面板打开文件或差异。",
       unsupportedTab: "不支持的详情标签页。",
-      transcriptFromOtherSession: "此对话记录属于其他会话。",
       closeA11y: "关闭详情",
       openRightSidebarA11y: "打开右侧边栏",
       closeRightSidebarA11y: "关闭右侧边栏",
       openTabA11y: ({ title }: { title: string }) => `打开标签页 ${title}`,
       pinTabA11y: "固定标签页",
       unpinTabA11y: "取消固定标签页",
-      pinnedTabA11y: "已固定标签页",
       closeTabA11y: "关闭标签页",
       enterFocusModeA11y: "进入面板专注模式",
       exitFocusModeA11y: "退出面板专注模式",
     },
 
-    actionsDraft: {
-      noInputHints: "此操作没有输入提示。",
-      validation: {
-        requiredField: ({ field }: { field: string }) => `必须填写${field}。`,
-      },
-    },
-
-    planOutput: {
-      title: "计划",
-      recommendedBackend: "推荐后端",
-      risks: "风险",
-      milestones: "里程碑",
-      adoptPlan: "采用计划",
-      sending: "正在发送…",
-      failedToAdopt: "采用计划失败",
-      a11y: {
-        adoptPlan: "采用计划",
-      },
-    },
-
-    reviewFindings: {
-      title: ({ count }: { count: number }) => `审查发现 (${count})`,
-      questionsTitle: "审查者问题",
-      assumptionsTitle: "假设",
-      findingTitle: ({
-        status,
-        severity,
-        category,
-        title,
-      }: {
-        status: string;
-        severity: string;
-        category: string;
-        title: string;
-      }) => `[${status}] [${severity}/${category}] ${title}`,
-      status: {
-        untriaged: "待处理",
-        accept: "实现修复",
-        reject: "忽略",
-        defer: "稍后决定",
-        needsRefinement: "请求澄清",
-      },
-      refinementPlaceholder: "需要澄清什么？",
-      actions: {
-        applyTriage: "应用审查操作",
-        applying: "正在应用…",
-        askReviewer: "询问审查者",
-        answerQuestion: "回复审查者",
-        applyAcceptedFindings: "实现所选修复",
-        sendFollowUp: "发送跟进",
-        sending: "正在发送…",
-      },
-      errors: {
-        applyTriageFailed: "应用审查操作失败。",
-        followUpFailed: "发送审查跟进失败。",
-        applyAcceptedFailed: "发送所选修复失败。",
-      },
-    },
-
       pendingMessages: {
-        title: "待发送消息",
-        indicator: ({ count }: { count: number }) => `待发送 (${count})`,
-        badgeLabel: ({ count }: { count: number }) =>
-          count > 0 ? `待发送 (+${count})` : "待发送",
-        deliveryStatus: {
-          blocked: "已阻止",
-          deliveryUncertain: '投递状态不确定',
-          delivering: "投递中",
-          queuedInClaude: "已在 Claude 中排队",
-          queued: '已排队',
-          sending: '正在发送…',
-          sendFailed: '未发送',
-          waitingForTurn: '等待中',
-        },
-        deliveryBlockedReasons: {
-          terminalComposerDraft: "终端输入框中的草稿阻止了投递",
-          runtimeConfigBlocked: "运行时设置阻止了投递",
-          unsupportedAction: "此消息使用了不受支持的投递操作",
-          providerUnavailableBeforeAcceptance: "提供商暂时不可用",
-          ambiguousTerminalDelivery: "投递状态不明确",
-          terminalHostUnreachable: "无法连接到终端主机",
-          runtimeDisposedBeforeDelivery: "运行时在投递前已关闭",
-          invalidPromptText: "消息文本无法投递",
-          manualUserHandled: "已标记为已处理",
-          attemptExpiredBeforeWrite: "投递尝试在写入前已过期",
-          providerRejectedBeforeAcceptance: "提供商拒绝了该消息",
-          steeringUnavailable: "无法引导当前轮次",
-          payloadTooLarge: "消息过大",
-          unknown: "需要检查投递状态",
-        },
-	        empty: "没有待发送消息。",
 	        decryptFailed: "无法解密这条待发送消息。",
-	        sendFailedNotice: '消息未发送。请检查网络连接后重试。',
-	        waitingForTurnNotice: ({ minutes }: { minutes: number }) =>
-	            minutes > 0
-	                ? `等待当前任务完成 · 已运行 ${minutes} 分钟`
-	                : '等待当前任务完成',
-	        waitingForPredecessorNotice: '正在等待前一条待发送消息',
-	        waitingForRuntimeActivityNotice: '正在等待运行时活动结束',
-	        runtimeActivityUnknownNotice: '正在等待运行时活动状态',
-	        waitingForRuntimeNotice: '正在等待运行时重新连接',
-	        nonSteerableNotice: "切换模式后，本轮无法再插入消息。消息将在下一轮发送；如需中断本轮，请使用“立即发送”。",
-	        steerBlockedTerminalDraftNotice: '等待中：终端输入框中的草稿阻止了消息送达。请在终端中清除草稿或中断本轮。',
-	        clearTerminalComposer: {
-	          action: "清空输入框",
-	          confirmTitle: "清空终端输入框？",
-	          confirmBody: "这会丢弃当前在终端中输入但尚未发送的文本。之后队列中的消息可以继续发送。",
-	          confirmButton: "清空输入框",
-	        },
-	        actions: {
-          up: "上移",
-          down: "下移",
-          edit: "编辑",
-            viewMore: "查看更多",
-            viewLess: "收起",
-          steerNow: "立即插入",
-          sendNow: "立即发送",
-          sendToAgentNow: "立即发送给代理",
-          sendNowInterrupt: "立即发送（中断）",
-          interruptAndRunNow: "中断并立即运行",
-          continueWaiting: "继续等待",
-          dismiss: "忽略",
-          sendAsNew: "作为新消息发送",
-          retryDelivery: "重试",
-          retrySend: '重试发送',
-          markHandled: "标记为已处理",
-          requeue: "重新入队",
-        },
-        editPrompt: {
-          title: "编辑待发送消息",
-        },
-        removeConfirm: {
-          title: "移除待发送消息？",
-          body: "这将删除待发送消息。",
-        },
-        discardConfirm: {
-          title: "丢弃待发送消息？",
-          body: "这会保留一份已丢弃副本，并阻止 Happier 投递这条待发送消息。",
-        },
-        markHandledConfirm: {
-          title: "将待发送消息标记为已处理？",
-          body: "仅在提供商已处理该消息，或不再需要 Happier 发送时使用。",
-        },
-        dismissDeliveryConfirm: {
-          title: "忽略结果不确定的投递？",
-          body: "这会归档原消息，不会再次发送。如果提供商之后确认已投递，Happier 仍可将原消息加入对话记录。",
-        },
-        sendAsNewConfirm: {
-          title: "将此消息作为新消息发送？",
-          body: "这会归档结果不确定的投递，并将新副本加入队列。提供商可能已经收到原消息，因此消息可能会被处理两次。",
-        },
-        sendConfirm: {
-          title: "立即发送？",
-          interruptTitle: "立即发送（中断）？",
-          backgroundTitle: "立即发送给代理？",
-          body: "这会停止当前轮次并立即发送此消息。",
-          backgroundBody: "代理将立即收到此消息。后台工作将继续。",
-          resumeBody: "这将恢复会话并立即发送此消息。",
-        },
-        discarded: {
-          title: "已丢弃消息",
-          subtitle: "这些消息已不在队列中。投递结果可能不确定；重新发送前请检查对话记录。",
-          label: "已丢弃",
-          removeConfirm: {
-            title: "移除已丢弃消息？",
-            body: "这将删除已丢弃消息。",
-          },
-        },
-        errors: {
-          updateFailed: "更新待发送消息失败",
-          deleteFailed: "删除待发送消息失败",
-          discardFailed: "丢弃待发送消息失败",
-          sendFailed: "发送待发送消息失败",
-          restoreFailed: "恢复已丢弃消息失败",
-          deleteDiscardedFailed: "删除已丢弃消息失败",
-          sendDiscardedFailed: "发送已丢弃消息失败",
-          reorderFailed: "重新排序待发送消息失败",
-          retryDeliveryFailed: "重试待投递消息失败",
-          actionConflict: "操作期间，这条待发送消息的状态已改变。请查看后重试。",
-          retrySendFailed: '重试发送消息失败',
-          markHandledFailed: "将待投递消息标记为已处理失败",
-          clearTerminalComposerFailed: "清空终端输入框失败",
-          clearTerminalComposerUnsupported: "此会话不支持从 Happier 清空终端输入框。",
-          clearTerminalComposerUnsafe: "现在无法安全地清空终端输入框。",
-        },
-        unsupported: "此会话不支持待发送队列。请更新代理，或立即发送此消息。",
-        supportUnknown: "无法确认此会话是否支持待发送队列。请稍后重试，或立即发送此消息。",
-        supportUnknownDetail: ({ message }: { message: string }) => `无法确认此会话是否支持待发送队列：${message}`,
-        canceled: "待发送消息已取消",
       },
       sharing: {
         title: "共享",
@@ -6554,8 +4330,6 @@ export const zhHans: TranslationStructure = {
       noShares: "未共享",
       viewOnly: "仅查看",
       viewOnlyDescription: "可查看会话，但无法发送消息。",
-      viewOnlyMode: "仅查看（共享会话）",
-      noEditPermission: "你只有此会话的只读权限。",
       canEdit: "可编辑",
       canEditDescription: "可发送消息。",
       canManage: "可管理",
@@ -6568,53 +4342,6 @@ export const zhHans: TranslationStructure = {
       allowPermissionApprovals: "允许批准权限请求",
       allowPermissionApprovalsDescription:
         "允许此用户批准权限请求（可能授予对你的机器的访问权限）。",
-      permissionApprovalsDisabledTitle: "无法批准权限请求",
-      permissionApprovalsDisabledPublic: "公开链接为只读，不能批准权限请求。",
-      permissionApprovalsDisabledReadOnly: "只读访问不能批准权限请求。",
-      permissionApprovalsDisabledInactive: "会话处于非活动状态。",
-      permissionApprovalsDisabledNotGranted:
-        "所有者未授予你批准权限请求的权限。",
-      publicReadOnlyTitle: "只读（公开链接）",
-      publicReadOnlyBody:
-        "此会话通过公开链接共享。你可以查看内容，但不能发送消息或批准权限。",
-
-      publicLink: "公开链接",
-      publicLinkActive: "公开链接已启用",
-      publicLinkDescription: "任何拥有此链接的人都可以匿名查看会话。删除或重新生成链接可撤销所有人的访问权限。",
-      createPublicLink: "创建公开链接",
-      regeneratePublicLink: "重新生成公开链接",
-      deletePublicLink: "删除公开链接",
-      linkToken: "链接令牌",
-      tokenNotRecoverable: "令牌不可用",
-      tokenNotRecoverableDescription:
-        "为了安全，链接创建后无法再次查看。请重新生成链接。",
-
-      expiresIn: "有效期",
-      expiresOn: "到期日期",
-      days7: "7 天",
-      days30: "30 天",
-      never: "永不过期",
-
-      maxUsesLabel: "最大使用次数",
-      unlimited: "无限制",
-      uses10: "10 次使用",
-      uses50: "50 次使用",
-      usageCount: "使用次数",
-      usageCountWithMax: ({ used, max }: { used: number; max: number }) =>
-        `${used}/${max} 次使用`,
-      usageCountUnlimited: ({ used }: { used: number }) => `${used} 次使用`,
-
-      requireConsent: "需要同意",
-      requireConsentDescription: "在记录访问前请求同意。",
-      consentRequired: "需要同意",
-      consentDescription: "打开此链接前，需要同意记录 IP 地址和用户代理信息。",
-      acceptAndView: "同意并查看",
-      sharedBy: ({ name }: { name: string }) => `由 ${name} 共享`,
-
-      shareNotFound: "共享链接无效或已过期",
-      failedToDecrypt: "无法解密会话",
-      noMessages: "暂无消息",
-      session: "会话",
     },
   },
 
@@ -6631,8 +4358,6 @@ export const zhHans: TranslationStructure = {
             sessionsCategory: '会话',
             navigationCategory: '导航',
             recentSessionsCategory: '最近会话',
-            runsCategory: '运行',
-            voiceCategory: '语音',
             systemCategory: '系统',
             developerCategory: '开发者',
             newSessionTitle: '新建会话',
@@ -6649,17 +4374,6 @@ export const zhHans: TranslationStructure = {
             memorySearchSubtitle: '搜索历史对话',
             sessionFallbackTitle: ({ id }: { id: string }) => `会话 ${id}`,
             sessionFallbackSubtitle: '切换到此会话',
-            sessionRequiredTitle: '未打开会话',
-            sessionRequiredBody: '请先打开一个会话，再执行此命令。',
-            startReviewRunTitle: '启动审阅',
-            startPlanRunTitle: '启动规划',
-            startDelegationRunTitle: '启动委派',
-            executionRunsSubtitle: '子代理',
-            openSessionRunsTitle: '打开会话的运行',
-            runsForCurrentSessionSubtitle: '当前会话的运行',
-            runsAcrossMachinesSubtitle: '所有机器的运行',
-            resetVoiceAgentTitle: '重置语音代理',
-            voiceSubtitle: '语音',
             signOutTitle: '退出登录',
             signOutSubtitle: '退出当前账号',
             developerMenuTitle: '开发者菜单',
@@ -6680,17 +4394,6 @@ export const zhHans: TranslationStructure = {
     },
   },
 
-  commandView: {
-    completedWithNoOutput: "[命令完成且无输出]",
-  },
-
-  delegation: {
-    output: {
-      title: "委派",
-      deliverablesTitle: "交付物",
-    },
-  },
-
   modelPickerOverlay: {
     refreshModelsA11y: "刷新模型",
     loadingModelsA11y: "正在加载模型…",
@@ -6702,120 +4405,18 @@ export const zhHans: TranslationStructure = {
     loadFailed: "无法加载模型列表，请刷新重试。",
   },
 
-  voiceAssistant: {
-    connecting: "连接中…",
-    active: "语音助手已启用",
-    connectionError: "连接错误",
-    label: "语音助手",
-    tapToEnd: "点击结束",
-  },
-
-  voiceSurface: {
-    start: "开始",
-    stop: "停止",
-    selectSessionToStart: "请选择一个会话以开始语音",
-    targetSession: "目标会话",
-    noTarget: "未选择会话",
-    clearTarget: "清除目标",
-    errors: {
-        sendFailed: "无法将你的消息发送到会话。",
-        sttFailed: "无法转写你说的内容。请重试。",
-        sttTimeout: "语音识别超时。请检查网络连接后重试。",
-        sttAuthFailed: "语音识别拒绝了 API 密钥。请在 设置 → 语音 中检查密钥及其限制。",
-        sttRateLimited: "语音识别已达到速率限制。请稍等片刻后重试。",
-        missingSttBaseUrl: "请在 设置 → 语音 中设置语音识别服务器 URL。",
-        missingSttApiKey: "请在 设置 → 语音 中添加语音识别 API 密钥。",
-        recordingStartFailed: "无法启动麦克风。请确认其他应用未占用麦克风。",
-        recordingStopFailed: "无法完成录音。请重试。",
-        deviceSttUnavailable: "此设备不支持语音识别。请在 设置 → 语音 中选择其他语音识别提供商。",
-        speechPermissionDenied: "麦克风或语音识别权限被拒绝。请在设备设置中允许。",
-        deviceSttStartFailed: "无法启动语音识别。请重试。",
-        localNeuralSttUnavailable: "此版本不支持设备端语音识别。请在 设置 → 语音 中选择其他语音识别提供商。",
-        localNeuralPackNotInstalled: "请在 设置 → 语音 中下载语音模型。",
-        localNeuralSttStartFailed: "无法启动设备端语音识别。请重试。",
-        localNeuralAudioCaptureFailed: "麦克风意外停止。请重试。",
-        ttsFailed: "无法播放语音回复。请在 设置 → 语音 中检查语音合成。",
-        voiceAgentRequiresFeature: ({ feature }: { feature: string }) => `代理模式需要在 设置 → 功能 中开启“${feature}”。`,
-        voiceAgentUnavailable: "此 Relay 不支持语音代理。",
-        generic: "语音出现问题。",
-    },
-    a11y: {
-      teleport: "迁移语音代理",
-      toggleActivity: "切换语音活动",
-      clearActivity: "清除语音活动",
-      bargeIn: "打断",
-      cancelTurn: "取消回复",
-    },
-  },
-
-  voiceActivity: {
-    title: "语音活动",
-    empty: "暂无语音活动。",
-    clear: "清除",
-    format: {
-      voiceAgent: "语音代理",
-      you: "你",
-      assistant: "助手",
-      assistantStreaming: "助手…",
-      action: "操作",
-      error: "错误",
-      status: "状态",
-      started: "已开始",
-      stopped: "已停止",
-      errorFallback: "错误",
-      eventFallback: "事件",
-    },
-  },
-
-  devVoiceQa: {
-    menuTitle: "语音 QA 测试台",
-    menuSubtitle: "使用文本提示驱动真实语音代理",
-    title: "语音 QA 测试台",
-    subtitle: "启动已配置的语音运行时，并在不使用麦克风的情况下发送提示。",
-    instructions: "使用此界面通过确定性的文本提示来测试真实的本地语音代理或 ElevenLabs 会话。将会话 ID 留空即可使用当前语音目标或全局语音代理会话。",
-    configurationTitle: "配置",
-    configuredProvider: "已配置的提供商",
-    qaProvider: "当前 QA 提供商",
-    qaStatus: "QA 状态",
-    targetSession: "当前目标会话",
-    runtimeSession: "当前运行时会话",
-    inputsTitle: "输入",
-    sessionIdLabel: "会话 ID 覆盖",
-    sessionIdPlaceholder: "留空以使用当前语音目标",
-    initialContextLabel: "初始上下文",
-    initialContextPlaceholder: "QA 会话启动时发送的可选上下文",
-    promptLabel: "提示",
-    promptPlaceholder: "输入要发送给语音代理的文本",
-    contextUpdateLabel: "上下文更新",
-    contextUpdatePlaceholder: "可选的后续上下文更新",
-    actionsTitle: "操作",
-    sendContext: "发送上下文",
-    usesCurrentProvider: "此测试台始终使用你当前的语音设置和真实的运行时集成。",
-    localModeHint: "本地 QA 需要将 Local voice 的对话模式设置为 Agent。",
-    elevenLabsHint: "ElevenLabs QA 需要先配置 ElevenLabs 提供商，并且实时会话能够成功连接。",
-    transcriptTitle: "QA 转录",
-    transcriptEmpty: "暂无 QA 转录。",
-    activityTitle: "语音活动",
-    activityEmpty: "当前 QA 会话尚未捕获到语音活动。",
-  },
-
   server: {
     // Used by Server Configuration screen (app/(app)/server.tsx)
     serverConfiguration: "Relay 设置",
     enterServerUrl: "请输入 Relay 地址",
-    notValidHappyServer: "不是有效的 Happier Relay",
     changeServer: "更改 Relay",
-    continueWithServer: "继续使用此 Relay？",
     resetToDefault: "重置为默认",
     resetServerDefault: "重置 Relay 为默认值？",
     validating: "验证中…",
     validatingServer: "正在验证 Relay…",
     serverReturnedError: "Relay 返回错误",
     failedToConnectToServer: "连接 Relay 失败",
-    currentlyUsingCustomServer: "当前使用自定义 Relay",
     customServerUrlLabel: "自定义 Relay 地址",
-    advancedFeatureFooter:
-      "这是高级功能。仅在了解其作用时更改 Relay。更改后需要重新登录。",
     useThisServer: "使用此 Relay",
     autoConfigHint:
       "自托管时，请先配置 Relay，再登录或创建账号，然后连接终端。",
@@ -6825,7 +4426,6 @@ export const zhHans: TranslationStructure = {
     renameServerGroup: "重命名 Relay 组",
     renameServerGroupPrompt: "请输入此 Relay 组的新名称。",
     serverNamePlaceholder: "Relay 名称",
-    cannotRenameCloud: "无法重命名云 Relay。",
     removeServer: "移除 Relay",
     removeServerFailed: "无法移除 Relay。",
     removeServerConfirm: ({ name }: { name: string }) =>
@@ -6841,10 +4441,6 @@ export const zhHans: TranslationStructure = {
     removeServerGroup: "移除 Relay 组",
     removeServerGroupConfirm: ({ name }: { name: string }) =>
       `从已保存的 Relay 组中移除“${name}”？`,
-    cannotRemoveCloud: "无法移除云 Relay。",
-    signOutThisServer: "同时从此 Relay 退出登录？",
-    signOutThisServerPrompt:
-      "在此设备上找到了此 Relay 的已保存凭据。",
     savedServersTitle: "已保存的 Relay",
     signedIn: "已登录",
     signedOut: "未登录",
@@ -6853,7 +4449,6 @@ export const zhHans: TranslationStructure = {
     active: "当前",
     default: "默认",
     addServerTitle: "添加 Relay",
-    switchForThisTab: "仅为此标签页切换",
     makeDefaultOnDevice: "设为此设备默认",
     serverNameLabel: "Relay 名称",
     addAndUse: "添加并使用",
@@ -6903,11 +4498,9 @@ export const zhHans: TranslationStructure = {
     },
     retention: {
         title: "数据保留策略",
-        summary: "摘要",
         keepForever: "不自动删除",
         automaticDeletionEnabled: "已启用自动删除",
         detailsUnavailable: "已启用自动删除。请更新应用以查看全部规则。",
-        singlePolicySummary: ({ domain, policy }: { domain: string; policy: string }) => `${domain}：${policy}`,
         relayCleanupSummary: ({ policies }: { policies: string }) => `此 Relay 会清理${policies}。`,
         relayCleanupAfterDays: ({ domain, count }: { domain: string; count: number }) => `${domain}（${count} 天后）`,
         relayCleanupInactiveSessionsAfterDays: ({ count }: { count: number }) => `非活动会话（${count} 天后）`,
@@ -6949,18 +4542,13 @@ export const zhHans: TranslationStructure = {
   sessionTags: {
     searchOrAddPlaceholder: "搜索或添加标签",
     editTagsLabel: "编辑标签",
-    noTagsFound: "未找到标签",
-    newTagItem: "新建标签…",
-    newTagTitle: "新建标签",
-    newTagMessage: "请输入新标签名称。",
-    newTagConfirm: "添加",
   },
 
   sessionDrafts: {
     badge: '草稿', continueEditing: '继续编辑', startAnother: '新建草稿',
-    status: { offline: '离线', syncing: '同步中', conflict: '冲突', machineUnavailable: '机器不可用', startInterrupted: '启动中断' },
-    new: { action: '新建草稿' }, delete: { action: '删除草稿', confirmTitle: '删除草稿？', confirmDescription: '此草稿将从你的设备中移除。' },
-    conflict: { title: '草稿冲突', description: '此内容已在另一台设备上更改。', mine: '此设备', synced: '已同步', useSynced: '使用同步版本', keepDevice: '保留设备版本', copyMine: '复制我的版本', copied: '已复制', copyFailed: '无法复制', field: { text: '文本', mentions: '提及', attachments: '附件', recipient: '接收者', agentContinuation: '代理', executionRunDelivery: '运行结果发送' } },
+    status: { offline: '离线', syncing: '同步中', conflict: '冲突', },
+delete: { action: '删除草稿', confirmTitle: '删除草稿？', confirmDescription: '此草稿将从你的设备中移除。' },
+    conflict: { title: '草稿冲突', description: '此内容已在另一台设备上更改。', mine: '此设备', synced: '已同步', useSynced: '使用同步版本', keepDevice: '保留设备版本', copyMine: '复制我的版本', copied: '已复制', copyFailed: '无法复制', },
   },
   sessionsList: {
     explorerTitle: '项目',
@@ -7004,7 +4592,6 @@ export const zhHans: TranslationStructure = {
     agentPickerPlaceholder: '选择 CLI',
     agentPickerEmpty: '未找到 CLI',
     serverHeader: ({ server }: { server: string }) => `Relay：${server}`,
-    storagePersistedTab: "Happier",
     storageDirectTab: "直连",
     renameWorkspace: '重命名工作区',
     renameWorkspacePromptTitle: '重命名工作区',
@@ -7043,8 +4630,6 @@ export const zhHans: TranslationStructure = {
     moveToWorkspaceRoot: '工作区根目录',
         sessionFallbackLabel: '会话',
         moveSheetTitle: ({ item }: { item: string }) => `移动“${item}”`,
-        moveSheetDestinationLabel: '目标位置',
-        moveSheetSubmit: '移动',
         moveSheetSearchPlaceholder: '搜索文件夹…',
         moveSheetEmpty: '没有可用的目标位置',
         moveSheetDestinations: '目标位置',
@@ -7052,7 +4637,6 @@ export const zhHans: TranslationStructure = {
         moveSheetDisabledMaxDepth: '超出文件夹层级上限。',
         moveSheetDisabledCurrent: '已在此位置。',
         moveSheetDisabledUnavailable: '此位置不可用。',
-        dragHandleA11yLabel: '拖动手柄',
         dragA11yPickedUp: ({ item }: { item: string }) => `已拾取“${item}”。`,
         dragA11yDroppedReorder: ({ item, destination }: { item: string; destination: string }) => `已将“${item}”移动到“${destination}”旁。`,
         dragA11yDroppedNest: ({ item, destination }: { item: string; destination: string }) => `已将“${item}”移入“${destination}”。`,
@@ -7078,8 +4662,6 @@ export const zhHans: TranslationStructure = {
         selectionAddTags: '添加标签',
         selectionRemoveTags: '移除标签',
         selectionSetTags: '设置标签',
-        selectionKeepInAttention: '保留在“待处理”',
-        selectionRemoveFromAttention: '从“待处理”中移除',
         selectionAddTagsPromptTitle: '添加标签',
         selectionRemoveTagsPromptTitle: '移除标签',
         selectionSetTagsPromptTitle: '设置标签',
@@ -7111,7 +4693,7 @@ export const zhHans: TranslationStructure = {
       title: '提醒我', inOneHour: '1 小时后', inThreeHours: '3 小时后',
       tomorrowMorning: '明天早上', nextWeek: '下周', custom: '选择日期和时间…',
       customTitle: '选择日期和时间', customMessage: '输入本地日期和时间',
-      customPlaceholder: '2026-09-08 09:00', futureTimeRequired: '请选择未来的时间。',
+futureTimeRequired: '请选择未来的时间。',
       dateLabel: '日期', timeLabel: '时间', addToPresets: '添加到预设',
       datePlaceholder: '年-月-日', hourLabel: '时', minuteLabel: '分',
       setReminder: '设置提醒',
@@ -7167,43 +4749,14 @@ export const zhHans: TranslationStructure = {
     deleteCandidateFailed: "无法删除提供商会话。",
   },
 
-    workspacePresentation: {
-        checkoutKinds: {
-            primary: '主工作树',
-            git_worktree: 'Git 工作树',
-        },
-    },
-    sourceControlWorkspace: {
-        createTitle: '创建已链接工作区',
-        createSubtitle: '将此 checkout 添加到已链接工作区并打开其设置。',
-        otherCheckoutsTitle: '其他检出',
-        unlinkedWorktreesTitle: '未链接的工作树',
-        createSessionInWorktreeTitle: '在此创建会话',
-        adoptWorktreeTitle: '将工作树添加到工作区',
-    },
-
 	  sessionInfo: {
 	    // Used by Session Info screen (app/(app)/session/[id]/info.tsx)
 	    title: "会话信息",
-	    killSession: "终止会话",
-    killSessionConfirm: "确定要终止此会话吗？",
     stopSession: "停止会话",
     stopSessionConfirm: "停止此会话？",
     stopSessionControlUnavailable: "无法连接会话。请确认会话所在的机器和守护进程在线后重试。",
     archiveSession: "归档会话",
     archiveSessionConfirm: "归档此会话？",
-    workspaceTitle: "工作区",
-    workspaceLabel: "工作区",
-    linkWorkspaceTitle: "链接此工作区",
-    linkWorkspaceSubtitle: "根据此会话路径创建一个已链接工作区并打开其设置。",
-    openWorkspaceTitle: "打开工作区",
-    openWorkspaceSubtitle: "打开已链接工作区的详细信息和设置。",
-    createWorktreeTitle: "创建工作树",
-    createWorktreeSubtitle: "启动一个新会话，在此已链接工作区中创建 Git 工作树。",
-    locationLabel: "位置",
-    checkoutLabel: "检出",
-    happySessionIdCopied: "Happier 会话 ID 已复制到剪贴板",
-    failedToCopySessionId: "复制 Happier 会话 ID 失败",
     happySessionId: "Happier 会话 ID",
     agyAccount: "Gemini 账号",
     sessionAccount: "会话账号",
@@ -7213,21 +4766,16 @@ export const zhHans: TranslationStructure = {
     accountAutoSubtitle: "按优先级选择账号，额度用完后自动切换，恢复后自动切回",
     accountNative: "本机登录",
     accountManage: "管理账号…",
-    accountSavedForReopen: "已保存，重新打开会话后生效",
     accountSwitchFailed: "切换账号失败，请重试。",
     claudeCodeSessionId: "Claude Code 会话 ID",
     claudeCodeSessionIdCopied: "Claude Code 会话 ID 已复制到剪贴板",
     aiProfile: "AI 配置文件",
     aiProvider: "AI 提供商",
-    failedToCopyClaudeCodeSessionId: "复制 Claude Code 会话 ID 失败",
     codexSessionId: "Codex 会话 ID",
     codexSessionIdCopied: "Codex 会话 ID 已复制到剪贴板",
     agySessionId: "Antigravity 会话 ID",
     agySessionIdCopied: "Antigravity 会话 ID 已复制到剪贴板",
-    failedToCopyCodexSessionId: "复制 Codex 会话 ID 失败",
-    metadataCopied: "元数据已复制到剪贴板",
     failedToCopyMetadata: "复制元数据失败",
-    failedToKillSession: "终止会话失败",
     failedToStopSession: "停止会话失败",
     failedToArchiveSession: "归档会话失败",
     connectionStatus: "连接状态",
@@ -7243,9 +4791,6 @@ export const zhHans: TranslationStructure = {
     keepInAttentionSubtitle: "已读后仍保留",
     removeFromAttention: "从“待处理”中移除",
     removeFromAttentionSubtitle: "已读后不再保留",
-    executionRunsSubtitle: "查看此会话的运行",
-    automationsTitle: "自动化",
-    automationsSubtitle: "管理此会话的计划消息",
     viewSessionLogTitle: "查看会话日志",
     viewSessionLogSubtitle: "查看此会话的实时日志",
     pinSession: "置顶会话",
@@ -7255,7 +4800,6 @@ export const zhHans: TranslationStructure = {
     resumeCommand: ({ sessionId }: { sessionId: string }) => `piggercode resume ${sessionId}`,
     viewMachine: "查看机器",
     viewMachineSubtitle: "查看机器详情和会话",
-    killSessionSubtitle: "立即终止会话",
     stopSessionSubtitle: "停止会话进程",
     archiveSessionSubtitle: "将此会话移到已归档会话",
     archivedSessions: "已归档会话",
@@ -7275,7 +4819,6 @@ export const zhHans: TranslationStructure = {
     tmuxFallback: "未使用 tmux 的原因",
     copyMetadata: "复制元数据",
     copyDebugInformation: "复制调试信息",
-    debugInformationCopyLabel: "信息",
     providerSessionLogs: ({ provider }: { provider: string }) => `${provider} 会话日志`,
     agentState: "代理状态",
     rawJsonDevMode: "原始 JSON（开发者模式）",
@@ -7286,20 +4829,9 @@ export const zhHans: TranslationStructure = {
     activity: "活动",
     thinking: "思考中",
     thinkingSince: "思考开始时间",
-    thinkingLevel: "思考级别",
     cliVersion: "CLI 版本",
-    cliVersionOutdated: "需要更新 CLI",
-    cliVersionOutdatedMessage: ({
-      currentVersion,
-      requiredVersion,
-    }: {
-      currentVersion: string;
-      requiredVersion: string;
-    }) =>
-      `已安装版本 ${currentVersion}。请更新到 ${requiredVersion} 或更高版本`,
     deleteSession: "删除会话",
     deleteSessionSubtitle: "移到回收站，保留 7 天",
-    deleteSessionConfirm: "永久删除会话？",
     deleteSessionWarning:
       "会话将移到回收站，并在 7 天后永久删除。在此之前可从回收站恢复。",
     deleteRunningSessionWarning: '会话正在运行，将先停止再移到回收站，并在 7 天后永久删除。在此之前可从回收站恢复。',
@@ -7307,58 +4839,28 @@ export const zhHans: TranslationStructure = {
     deleteSessionStopFailed: ({ reason }: { reason: string }) => `无法停止会话：${reason}\n\n仍要删除？在机器重新连接前，会话可能继续运行。`,
     deleteLinkedSessionNotLoaded: '无法读取此直连会话，未删除。请重试。',
     failedToDeleteSession: "删除会话失败",
-    sessionDeleted: "会话删除成功",
     manageSharing: "管理共享",
-    manageSharingSubtitle: "与好友共享此会话或创建公开链接",
+    manageSharingSubtitle: "与好友共享此会话",
     renameSession: "重命名会话",
     renameSessionSubtitle: "更改此会话的显示名称",
     renameSessionPlaceholder: "输入会话名称…",
-    forkSession: "分叉会话",
-    forkSessionSubtitle: "从最新上下文创建新会话",
     newSessionSameSetup: "使用相同设置新建会话",
     newSessionSameSetupSubtitle: "沿用此会话的机器、文件夹、代理、模型和选项。",
     failedToRenameSession: "重命名会话失败",
     failedToMarkSessionRead: "将会话标为已读失败",
     failedToMarkSessionUnread: "将会话标为未读失败",
-    sessionRenamed: "会话重命名成功",
   },
 
   components: {
     emptyMainScreen: {
       // Used by SessionGettingStartedGuidance component
       readyToCode: "开始编程",
-      installCli: "安装 Happier CLI",
-      runIt: "运行 Happier CLI",
-      scanQrCode: "扫描二维码",
       openCamera: "打开相机",
-      runCommand: "$ piggercode",
-    },
-    emptyMessages: {
-      noMessagesYet: "暂无消息",
-      created: ({ time }: { time: string }) => `创建于 ${time}`,
     },
     emptySessionsTablet: {
       noActiveSessions: "没有活动会话",
       startNewSessionDescription: "可在任意已连接的机器上新建会话。",
       startNewSessionButton: "新建会话",
-      openTerminalToStart: "在电脑上打开终端即可开始会话。",
-    },
-  },
-
-  zen: {
-    title: "Zen",
-    add: {
-      placeholder: "输入任务",
-    },
-    home: {
-      noTasksYet: "暂无任务。点击 + 添加。",
-    },
-    view: {
-      workOnTask: "处理任务",
-      clarify: "完善",
-      delete: "删除",
-      linkedSessions: "已关联的会话",
-      tapTaskTextToEdit: "点击文字编辑",
     },
   },
 
@@ -7373,43 +4875,7 @@ export const zhHans: TranslationStructure = {
       skills: '技能',
       commands: '命令',
     },
-    nonSteerableSend: {
-      title: '代理正忙',
-      modeChangeMessage: '权限模式更改无法应用到正在进行的回合。',
-      providerConfigMessage: '此提供商设置更改无法应用到正在进行的回合。',
-      specialCommandMessage: '此命令无法在活动回合中执行。',
-      interruptAndSend: '中断并立即发送',
-      applySettingAndSteer: '应用设置并立即插入',
-      applyNamedSettingAndSteer: ({ setting, value }: { setting: string; value: string }) => `应用 ${setting} → ${value} 并立即插入`,
-      steerWithoutApplying: '立即插入但不应用（将在下一条消息时应用）',
-      queueForAfterTurn: '回合结束后发送',
-    },
     dropToAttach: "拖放以附加文件",
-    providerUsage: {
-      title: "提供商用量",
-      titleForProvider: ({ provider }: { provider: string }) => `${provider} 用量`,
-      activeAccount: ({ account }: { account: string }) => `账号：${account}`,
-      accessibilityLabel: ({ value }: { value: string }) =>
-        `提供商用量：${value}`,
-      remaining: ({ percent }: { percent: string }) => `剩余 ${percent}`,
-      remainingWithReset: ({ percent, reset }: { percent: string; reset: string }) =>
-        `剩余 ${percent} · ${reset} 后重置`,
-      usedCount: ({ used, limit }: { used: string; limit: string }) =>
-        `已用 ${used}/${limit}`,
-      duration: {
-        now: "现在",
-        outdated: "已过期",
-        daysHours: ({ days, hours }: { days: number; hours: number }) =>
-          `${days}天 ${hours}小时`,
-        hoursMinutes: ({ hours, minutes }: { hours: number; minutes: number }) =>
-          `${hours}小时 ${minutes}分钟`,
-        hours: ({ hours }: { hours: number }) => `${hours}小时`,
-        minutes: ({ minutes }: { minutes: number }) => `${minutes}分钟`,
-      },
-    },
-    usageOverflow: {
-      accessibilityLabel: "显示隐藏的用量详情",
-    },
     envVars: {
       title: "环境变量",
       titleWithCount: ({ count }: { count: number }) => `环境变量 (${count})`,
@@ -7439,14 +4905,9 @@ export const zhHans: TranslationStructure = {
       yolo: "YOLO",
       plan: "计划模式",
       bypassPermissions: "Yolo 模式",
-      badgeAccept: "接受",
-      badgePlan: "计划",
       badgeReadOnly: "只读",
       badgeSafeYolo: "自动",
       badgeYolo: "YOLO",
-      badgeAcceptAllEdits: "接受所有编辑",
-      badgeBypassAllPermissions: "绕过所有权限",
-      badgePlanMode: "计划模式",
       notes: {
           planUnsupported: "此提供商没有计划权限，将使用只读。如有“模式”选项，可在其中选择计划。",
           mapped: ({ mode }: { mode: string }) => `对应此提供商的 ${mode}。`,
@@ -7454,7 +4915,6 @@ export const zhHans: TranslationStructure = {
           approvalOnly: "此设置控制工具是否自动批准。正在运行的会话的沙盒限制可能不变。",
           readOnlyMapped: "此提供商不能保证只读，将使用默认权限。",
           sandboxAtStart: "会话运行中更改时，只影响批准方式。沙盒和环境限制在会话启动时生效。",
-          nextMessage: "从下一条消息起生效。",
       },
     },
     agent: {
@@ -7493,7 +4953,6 @@ export const zhHans: TranslationStructure = {
           ultracodeDescription: "每个任务都使用动态工作流，思考强度不变。仅对当前会话生效。",
       },
       customDescription: "使用列表中未显示的模型 ID。",
-      customPromptBody: "输入模型 ID",
       customPlaceholder: "例如 claude-3.5-sonnet",
       notes: {
           restartsSession: "切换模型时，此提供商会重启会话，并尽可能保留上下文。",
@@ -7508,68 +4967,20 @@ export const zhHans: TranslationStructure = {
       readOnly: "只读模式",
       safeYolo: "自动",
       yolo: "YOLO",
-      badgePlan: "计划",
       badgeReadOnly: "只读",
       badgeSafeYolo: "自动",
       badgeYolo: "YOLO",
     },
-    codexModel: {
-      title: "CODEX 模型",
-      gpt5CodexLow: "gpt-5-codex 低",
-      gpt5CodexMedium: "gpt-5-codex 中",
-      gpt5CodexHigh: "gpt-5-codex 高",
-      gpt5Minimal: "GPT-5 最小",
-      gpt5Low: "GPT-5 低",
-      gpt5Medium: "GPT-5 中",
-      gpt5High: "GPT-5 高",
-    },
-    context: {
-      remaining: ({ percent }: { percent: number }) => `剩余 ${percent}%`,
-      badgeLabel: "上下文",
-      windowTitle: "上下文窗口",
-      usedDetail: ({
-        percent,
-        used,
-        total,
-      }: {
-        percent: string;
-        used: string;
-        total: string;
-      }) => `${percent} • 已使用 ${used}/${total} 上下文`,
-      description: "接近上限时自动压缩上下文。",
-    },
-    suggestion: {
-      fileLabel: "文件",
-      folderLabel: "文件夹",
-    },
     mode: {
       sectionTitle: "模式",
-      badge: ({ name }: { name: string }) => `模式：${name}`,
-      badgePending: ({ name }: { name: string }) => `模式：${name}（待处理）`,
-      refreshModesA11y: "刷新模式",
       pendingSwitching: ({ from, to }: { from: string; to: string }) =>
         `即将从 ${from} 切换到 ${to}`,
-      currentMode: ({ name }: { name: string }) => `当前：${name}`,
-      loadingModes: "正在加载模式…",
-      refreshingModes: "正在刷新模式…",
-      useDefaultModeHint: "使用此代理的默认模式。",
-      startIn: ({ name }: { name: string }) => `开始于：${name}`,
       build: "构建",
       buildDescription: "默认行为",
       plan: "计划",
       planDescription: "先思考",
     },
     acp: {
-      modeSectionTitle: "模式",
-      refreshModesA11y: "刷新模式",
-      pendingSwitching: ({ from, to }: { from: string; to: string }) =>
-        `待处理：从 ${from} 切换到 ${to}`,
-      currentMode: ({ name }: { name: string }) => `当前：${name}`,
-      loadingModes: "正在加载模式…",
-      refreshingModes: "正在刷新模式…",
-      useDefaultModeHint: "使用此代理的默认模式。",
-      startIn: ({ name }: { name: string }) => `开始于：${name}`,
-      optionsSectionTitle: "选项",
       currentValue: ({ value }: { value: string }) => `当前：${value}`,
       pendingValue: ({
         current,
@@ -7582,7 +4993,6 @@ export const zhHans: TranslationStructure = {
     actionMenu: {
       title: "操作",
       files: "文件",
-      stop: "停止",
     },
     noMachinesAvailable: "无机器",
   },
@@ -7590,8 +5000,6 @@ export const zhHans: TranslationStructure = {
   machineLauncher: {
     showLess: "显示更少",
     showAll: ({ count }: { count: number }) => `显示全部 (${count} 个路径)`,
-    enterCustomPath: "输入自定义路径",
-    offlineUnableToSpawn: "无法生成新会话，已离线",
   },
 
   sidebar: {
@@ -7603,255 +5011,6 @@ export const zhHans: TranslationStructure = {
       previousSession: "上一个会话",
       nextSession: "下一个会话",
       shortcuts: "快捷键",
-    },
-  },
-
-  toolView: {
-    open: "打开详情",
-    expand: "展开/折叠",
-    input: "输入",
-    output: "输出",
-    payloadTruncated: "内容过长，仅显示一部分。",
-    showFullPayload: "显示全部",
-    showLessPayload: "收起",
-  },
-
-  tools: {
-    common: {
-      more: ({ count }: { count: number }) => `+${count} 更多`,
-      elapsedSeconds: ({ seconds }: { seconds: string }) => `${seconds}s`,
-      unknownToolTitle: "工具",
-    },
-    taskOutputView: {
-      waitingForTask: "正在等待后台任务完成。",
-    },
-    taskStopView: {
-      stoppedCommandLabel: "已停止的命令",
-    },
-    bashView: {
-      backgroundNotice: "已转入后台运行——此步骤不会等待其完成。",
-      commandDiffTitle: "原始命令",
-      commandDiffHint:
-        "命令预览会隐藏一小段用于清理环境的前缀，以便更易阅读。完整的原始命令如下所示。",
-    },
-    backgroundCompletion: {
-      finished: ({ tool }: { tool: string }) => `${tool}已在后台完成，AI 正在继续处理。`,
-      failed: ({ tool }: { tool: string }) => `${tool}在后台失败，AI 正在继续处理。`,
-    },
-    machineCommand: {
-      title: "远程命令",
-      titleOn: ({ machine }: { machine: string }) => `远程命令 · ${machine}`,
-      exitCode: ({ code }: { code: number }) => `退出码 ${code}`,
-    },
-    webFetch: {
-      httpStatus: ({ status }: { status: number }) => `HTTP ${status}`,
-    },
-    codeSearch: {
-      aggregateMatchUnavailable: '1 个匹配项；未提供详情。',
-      aggregateMatchesUnavailable: ({ count }: { count: number }) => `${count} 个匹配项；未提供详情。`,
-      aggregateFilesUnavailable: ({ count }: { count: number }) => `${count} 个文件；未提供详情。`,
-      detailsUnavailable: "搜索已完成；未提供详情。",
-      truncated: "结果可能已截断。",
-    },
-    fullView: {
-      description: "描述",
-      inputParams: "输入参数",
-      output: "输出",
-      error: "错误",
-      completed: "工具已成功完成",
-      noOutput: "未产生输出",
-      running: "工具正在运行…",
-      debug: "调试",
-      show: "显示",
-      hide: "隐藏",
-      rawJsonDevMode: "原始 JSON（开发模式）",
-    },
-    agentTeamView: {
-      team: "团队",
-      member: "成员",
-      type: "类型",
-      content: "内容",
-      status: "状态",
-      description: "描述",
-    },
-    subAgentRunView: {
-      planTitle: "计划",
-      delegateTitle: "委派",
-      reviewDigestTitle: "审查摘要",
-    },
-  workflowActivityView: {
-      untitled: "工作流",
-      loading: "加载中…",
-      unavailable: "详情不可用",
-      noDetail: "暂无更多详情",
-      statusActive: "运行中",
-      statusComplete: "已完成",
-      statusFailed: "失败",
-      statusStopped: "已停止",
-      statusInterrupted: "已中断",
-      statusBlocked: "已阻塞",
-      statusCancelled: "已取消",
-      statusUnknown: "未知",
-      phaseUntitled: "阶段",
-      phaseActivity: "活动",
-      phaseComplete: ({ complete, total }: { complete: number; total: number }) => `${complete}/${total} 已完成`,
-      phaseActive: ({ count }: { count: number }) => `${count} 进行中`,
-      phaseFailed: ({ count }: { count: number }) => `${count} 失败`,
-      phaseBlocked: ({ count }: { count: number }) => `${count} 阻塞`,
-      phasePending: ({ count }: { count: number }) => `${count} 待处理`,
-      phaseSummary: ({ index, total, complete, agents }: { index: number; total: number; complete: number; agents: number }) => `阶段 ${index} / ${total} · ${complete}/${agents} 个代理`,
-      agentFraction: ({ complete, total }: { complete: number; total: number }) => `${complete}/${total} 个代理`,
-      agentsCount: ({ count }: { count: number }) => `${count} 个代理`,
-      tokens: ({ tokens }: { tokens: string }) => `${tokens} token`,
-      toolCalls: ({ count }: { count: number }) => `${count} 个工具`,
-      showMore: ({ count }: { count: number }) => `显示 ${count}`,
-      detailShowMore: '展开更多',
-      detailShowLess: '收起',
-  },
-    changeTitleView: {
-      titleLabel: "标题",
-    },
-    enterPlanMode: {
-      title: "已进入计划模式",
-      body:
-        "代理现在会在采取行动前提供结构化计划。准备好后，你可以退出计划模式或请求修改。",
-    },
-    structuredResult: {
-      exit: "退出码",
-      stdout: "标准输出",
-      stderr: "标准错误",
-      diff: "差异",
-      result: "结果",
-      items: "条目",
-      more: ({ count }: { count: number }) => `+${count} 更多`,
-    },
-    taskLikeSummary: {
-      createTaskWithSubject: ({ subject }: { subject: string }) => `创建子代理：${subject}`,
-      createTask: "创建子代理",
-      listTasks: "列出子代理",
-      updateTaskWithIdStatus: ({ id, status }: { id: string; status: string }) => `更新子代理 ${id} → ${status}`,
-      updateTaskWithId: ({ id }: { id: string }) => `更新子代理 ${id}`,
-      updateTask: "更新子代理",
-    },
-    taskView: {
-      moreTools: ({ count }: { count: number }) => `另有 ${count} 个工具`,
-    },
-    acpHistoryImport: {
-      title: "导入会话历史记录？",
-      defaultNote:
-        "此会话历史记录与 Happier 中已有内容不同。导入可能会产生重复项。",
-      counts: {
-        local: ({ count }: { count: number }) => `本地：${count}`,
-        remote: ({ count }: { count: number }) => `远程：${count}`,
-      },
-      preview: {
-        localTail: "本地（末尾）",
-        remoteTail: "远程（末尾）",
-        unknownRole: "未知",
-      },
-      actions: {
-        import: "导入",
-        skip: "跳过",
-      },
-    },
-    multiEdit: {
-      editNumber: ({ index, total }: { index: number; total: number }) =>
-        `编辑 ${index}/${total}`,
-      replaceAll: "全部替换",
-      summaryEdits: ({ count }: { count: number }) => `${count} 次编辑`,
-    },
-    subAgentTitle: ({ label }: { label: string }) => `${label}代理`,
-    names: {
-      task: "任务",
-      subAgent: "子代理",
-      terminal: "终端",
-      searchFiles: "搜索文件",
-      search: "搜索",
-      searchContent: "搜索内容",
-      listFiles: "列出文件",
-      planProposal: "计划建议",
-      readFile: "读取文件",
-      editFile: "编辑文件",
-      writeFile: "写入文件",
-      fetchUrl: "获取 URL",
-      readNotebook: "读取 Notebook",
-      editNotebook: "编辑 Notebook",
-      todoList: "待办列表",
-      webSearch: "Web 搜索",
-      reasoning: "推理",
-      applyChanges: "更新文件",
-      viewDiff: "差异",
-      turnDiff: "回合差异",
-      question: "问题",
-      changeTitle: "更改标题",
-      switchMode: "切换模式",
-      taskOutput: "任务输出",
-      taskStop: "停止任务",
-    },
-    desc: {
-      terminalCmd: ({ cmd }: { cmd: string }) => `终端(命令: ${cmd})`,
-      searchPattern: ({ pattern }: { pattern: string }) =>
-        `搜索(模式: ${pattern})`,
-      searchPath: ({ basename }: { basename: string }) =>
-        `搜索(路径: ${basename})`,
-      fetchUrlHost: ({ host }: { host: string }) => `获取 URL(网址: ${host})`,
-      editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
-        `编辑 Notebook(文件: ${path}, 模式: ${mode})`,
-      todoListCount: ({ count }: { count: number }) =>
-        `待办列表(数量: ${count})`,
-      webSearchQuery: ({ query }: { query: string }) =>
-        `Web 搜索(查询: ${query})`,
-      grepPattern: ({ pattern }: { pattern: string }) =>
-        `grep(模式: ${pattern})`,
-      multiEditEdits: ({ path, count }: { path: string; count: number }) =>
-        `${path} (${count} 处编辑)`,
-      readingFile: ({ file }: { file: string }) => `正在读取 ${file}`,
-      writingFile: ({ file }: { file: string }) => `正在写入 ${file}`,
-      modifyingFile: ({ file }: { file: string }) => `正在修改 ${file}`,
-      modifyingFiles: ({ count }: { count: number }) =>
-        `正在修改 ${count} 个文件`,
-      modifyingMultipleFiles: ({
-        file,
-        count,
-      }: {
-        file: string;
-        count: number;
-      }) => `${file} 和其他 ${count} 个`,
-      showingDiff: "显示更改",
-      turnDiffRecap: "本轮更改摘要",
-    },
-    askUserQuestion: {
-        submit: "提交答案",
-        submissionFailures: {
-            update: "请更新 Happier CLI，然后重试。",
-            reconnect: "请重新连接此会话，然后重试。",
-            retry: "无法接受该答案。请检查后重试。",
-        },
-      claudeDialogNotice: {
-        header: "Claude 对话框",
-        question: "Claude 正在显示对话框。请打开终端查看并选择如何继续。",
-        openTerminal: "打开终端",
-        description: "在 Claude 终端中查看并回答该对话框。",
-      },
-      multipleQuestions: ({ count }: { count: number }) => `${count} 个问题`,
-      other: "其他",
-      otherDescription: "输入答案",
-      otherPlaceholder: "输入答案…",
-    },
-    exitPlanMode: {
-    selectionLimit: ({ count }: { count: number }) => `最多可选择 ${count} 个答案。取消选择一个答案后可选择其他答案。`,
-      approve: "批准计划",
-      reject: "拒绝",
-      requestChanges: "请求修改",
-      planMissing:
-        "未提供计划文本。请查看上方消息中的计划，或请代理在审批请求中包含计划文本。",
-      requestChangesPlaceholder: "告诉 Claude 你希望如何修改这个计划…",
-      requestChangesSend: "发送反馈",
-      requestChangesEmpty: "请填写你希望修改的内容。",
-      requestChangesFailed: "请求修改失败，请重试。",
-      responded: "已发送回复",
-      approvalMessage: "我批准这个计划。请继续实现。",
-      rejectionMessage: "我不批准这个计划。请修改它，或问我希望做哪些更改。",
     },
   },
 
@@ -7914,9 +5073,6 @@ export const zhHans: TranslationStructure = {
 	      delete: {
 	        failed: "删除失败。",
 	      },
-	      download: {
-	        notReady: "下载暂不可用。",
-	      },
 	    },
 	    changeRow: {
 	      viewDiffA11y: ({ file }: { file: string }) => `查看 ${file} 的差异`,
@@ -7929,10 +5085,6 @@ export const zhHans: TranslationStructure = {
         conflicted: "冲突文件",
         modified: "已修改文件",
       },
-    },
-    projectLinkPicker: {
-      title: "链接项目文件",
-      searchFailed: "搜索失败。请重试。",
     },
     detachedHead: "分离 HEAD",
     branchSwitchDialog: {
@@ -7959,8 +5111,6 @@ export const zhHans: TranslationStructure = {
       },
       publish: {
         title: "发布分支",
-        subtitle: "将当前分支推送到上游远程分支",
-        short: "发布",
         failed: "发布分支失败。",
       },
       create: {
@@ -8047,8 +5197,6 @@ export const zhHans: TranslationStructure = {
         confirm: "丢弃",
       },
     },
-    summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
-      `${staged} 已暂存 • ${unstaged} 未暂存`,
     branchSummary: {
       ahead: "领先",
       behind: "落后",
@@ -8081,8 +5229,6 @@ export const zhHans: TranslationStructure = {
       `已选择的更改（${count}）`,
     latestTurnDescription:
       '最近一轮对话中的更改。',
-    otherRepositoryChanges: ({ count }: { count: number }) =>
-      `其他仓库变更（${count}）`,
     attributionReliabilityHigh:
       "归属为估算结果，请以仓库视图为准。",
     attributionReliabilityLimited:
@@ -8117,14 +5263,6 @@ export const zhHans: TranslationStructure = {
     refreshingRepository: "正在刷新仓库状态…",
     retryRefresh: "重试刷新",
     sourceControlOperationsLog: {
-      title: "最近的源代码管理操作",
-      allSessions: "所有会话",
-      thisSession: "此会话",
-      emptyThisSession: "此会话没有最近的操作。",
-      status: {
-          success: "成功",
-          failed: "失败",
-      },
       details: {
           selectedLines: ({ path, count }: { path: string; count: number }) => `${path}（已选 ${count} 行）`,
           fileSelected: ({ path }: { path: string }) => `${path} 已加入提交`,
@@ -8139,8 +5277,6 @@ export const zhHans: TranslationStructure = {
       noCommitsAvailable: "暂无提交。",
       loadMore: "加载更多提交",
     },
-      reviewFilterPlaceholder: "筛选文件…",
-      reviewNoMatches: "无匹配项",
       reviewLargeDiffOneAtATime: "差异较大，将在滚动时逐步加载。",
       reviewDiffRequestFailed: "无法加载差异",
       reviewPreviousHunk: "上一个差异块",
@@ -8150,9 +5286,6 @@ export const zhHans: TranslationStructure = {
       previousSearchResults: "上一次搜索的结果",
       searchResults: ({ count }: { count: number }) => `搜索结果 (${count})`,
       projectRoot: "项目根目录",
-    stagedChanges: ({ count }: { count: number }) => `已暂存的更改 (${count})`,
-      unstagedChanges: ({ count }: { count: number }) =>
-        `未暂存的更改 (${count})`,
       // File viewer strings
       fileReadFailed: "读取文件失败",
       androidFileActionsUnavailable: "此应用版本不支持 Android 文件操作。请更新 Happier 后重试。",
@@ -8169,21 +5302,21 @@ export const zhHans: TranslationStructure = {
         "此机器上的 Happier 版本过低，不支持编辑文件。请先更新。",
       fileChangedExternally:
         "编辑期间，此文件在磁盘上已被修改。草稿已保留，请先查看最新内容再保存。",
-      selectionFailed: "更新选择失败",
-      openReviewCommentsFailed: "打开审阅评论失败",
         reviewPreviousFile: "上一个文件",
                   reviewNextFile: "下一个文件",
                   reviewComments: {
-          title: ({ count }: { count: number }) => `审阅评论（${count}）`,
           placeholder: "添加审阅评论…",
           addCommentA11y: "添加评论",
           closeCommentA11y: "关闭评论",
-          modalSummary: ({ included, count }: { included: number; count: number }) =>
-            `已选 ${included}/${count} 条，将随下一条消息发送`,
-          goToComposer: '前往消息输入框',
+          summary: ({ count }: { count: number }) => `${count} 条审阅评论`,
+          copyAndShowTerminal: "复制并前往终端",
+          copyFailedTitle: "无法复制评论",
+          copyFailedBody: "请在浏览器或手机的权限设置中允许访问剪贴板，然后重试。",
+          clear: "清空",
+          clearConfirmTitle: "清空审阅评论？",
+          clearConfirmBody: ({ count }: { count: number }) => `将永久删除 ${count} 条评论，此操作无法撤销。`,
           errors: {
             empty: "评论不能为空",
-            couldNotMapSelection: "无法将选择映射到差异行",
           },
         },
         commitDetails: {
@@ -8229,12 +5362,6 @@ export const zhHans: TranslationStructure = {
         videoPreview: '视频预览',
         videoPlayFailed: '无法播放此视频',
         imagePreviewTooLarge: "图片预览过大，无法显示",
-        sessionMedia: {
-          generatedImageA11y: ({ name }: { name: string }) => `打开生成的图片 ${name}`,
-          attachmentImageA11y: ({ name }: { name: string }) => `打开附件图片 ${name}`,
-          toolArtifactImageA11y: ({ name }: { name: string }) => `打开工具产物图片 ${name}`,
-          imageUnavailable: '图像不可用',
-        },
         cannotDisplayBinary: "无法显示二进制文件内容",
         diff: "差异",
       file: "文件",
@@ -8247,10 +5374,8 @@ export const zhHans: TranslationStructure = {
     fileActions: {
       selectEntireFileForCommit: '选择整个文件进行提交',
       selectLines: '选择行',
-      selectForCommit: "选择用于提交",
       selectFilesToCommit: "选择要提交的文件",
       stageFile: "暂存文件",
-      removeFromSelection: "从选择中移除",
       removeFromCommitSelection: "从提交中移除",
       unstageFile: "取消暂存",
       selectionHint: "切换到“已包含”或“未包含”后，可以选择行。",
@@ -8267,7 +5392,6 @@ export const zhHans: TranslationStructure = {
 	      allFiles: "所有文件",
 	      projectFilesUnavailable: "此处无法使用项目筛选。正在显示所有文件。",
 	      hiddenFiles: "显示隐藏文件",
-	      details: "详情",
 	      upload: "上传",
 	      uploadFiles: "上传文件",
 	      uploadFolder: "上传文件夹",
@@ -8333,27 +5457,16 @@ export const zhHans: TranslationStructure = {
     noChanges: "没有要显示的更改",
     sourceControlOperations: {
       title: "源代码管理",
-      actorThisSession: "本会话",
-      actorSession: ({ sessionIdPrefix }: { sessionIdPrefix: string }) =>
-        `会话 ${sessionIdPrefix}`,
-      running: ({ operation, actor }: { operation: string; actor: string }) =>
-        `运行中：${operation} · ${actor}`,
-      lockedBy: ({ actor }: { actor: string }) =>
-        `源代码管理操作已被 ${actor} 锁定。`,
       globalLock: "另一个会话正在执行源代码管理操作，请稍后重试。",
       selection: ({ count }: { count: number }) =>
         `已选择 ${count} 个文件，将包含在下一次提交中。`,
       clear: "清除",
-      conflictsDetected:
-        "检测到冲突。在冲突解决之前，提交、拉取和推送将被阻止。",
       actions: {
         fetch: "获取",
         pull: "拉取",
         push: "推送",
       },
       blockedHints: {
-        lock: "锁定",
-        commitBlocked: "提交被阻止",
         pullBlocked: "拉取被阻止",
         pushBlocked: "推送被阻止",
       },
@@ -8494,84 +5607,17 @@ export const zhHans: TranslationStructure = {
     },
   },
 
-  executionRuns: {
-    newRun: {
-      headerTitle: "开始运行",
-      sections: {
-        intent: "意图",
-        permissions: "权限",
-        backends: "后端",
-        instructions: "指令",
-      },
-      intents: {
-        review: "审阅",
-        plan: "计划",
-        delegate: "委派",
-      },
-      permissionModes: {
-        readOnly: "只读",
-        default: "默认",
-      },
-      instructionsPlaceholder: "子代理应该做什么？",
-      actions: {
-        start: "开始",
-      },
-      guidancePreview: "指导预览",
-      a11y: {
-        startRun: "开始运行",
-        cancel: "取消",
-        selectIntent: ({ intent }: { intent: string }) => `选择意图 ${intent}`,
-        selectPermissionMode: ({ mode }: { mode: string }) => `选择权限 ${mode}`,
-        toggleBackend: ({ backendId }: { backendId: string }) => `切换后端 ${backendId}`,
-      },
-    },
-    details: {
-      titles: {
-        executionRun: "执行",
-        executionRunWithIntent: ({ intent }: { intent: string }) => `${intent} · 执行`,
-      },
-      labels: {
-        status: "状态",
-        statusValue: ({ value }: { value: string }) => `状态：${value}`,
-        runId: ({ value }: { value: string }) => `运行 ID：${value}`,
-        backend: ({ value }: { value: string }) => `后端：${value}`,
-        permissions: ({ value }: { value: string }) => `权限：${value}`,
-        mode: ({ value }: { value: string }) => `模式：${value}`,
-        intent: "意图",
-        backendId: "后端 ID",
-        permissionMode: "权限模式",
-        retentionPolicy: "保留策略",
-        runClass: "运行类别",
-        ioMode: "I/O 模式",
-      },
-      launchOrigin: {
-        crossSession: ({ sessionId }: { sessionId: string }) => `由会话 ${sessionId} 启动`,
-        externalCli: "由 CLI 从外部启动",
-        externalMcp: "通过 MCP 从外部启动",
-        externalAction: "通过 Happier 操作从外部启动",
-        externalUnknown: "从外部启动（来源未知）",
-        legacyUnknown: "启动来源未知",
-      },
-      timestamps: {
-        started: "开始",
-        finished: "完成",
-      },
-    },
-  },
-
       settingsActions: {
-        aboutSubtitle: "选择每个操作在应用、语音和集成中的显示位置。",
         aboutFooter: "全局生效。不可用的选项会说明原因。",
         searchPlaceholder: "搜索操作",
-        detailSearchPlaceholder: "搜索显示位置",
+        detailSearchPlaceholder: "搜索使用位置",
         noResults: "没有匹配的操作。",
-        noTargetsMatch: "没有匹配的位置。",
-        requireApproval: "需要批准",
+        noTargetsMatch: "没有匹配的使用位置。",
         invalidActionTitle: "未找到操作",
         invalidActionSubtitle: "此操作在此版本中不再可用。",
         configureActionAccessibilityLabel: "配置操作",
         approvalHelpTitle: "批准模式",
-        approvalHelpBody: "“先询问”：运行前需要批准。在应用中显示确认对话框，在 AI 会话中显示批准请求。“允许”：直接运行，无需批准。",
+        approvalHelpBody: "“先询问”：运行前需要批准。应用中的按钮显示确认对话框；其他使用位置在收件箱中显示批准请求，在终端中运行命令处理。“允许”：直接运行，无需批准。",
         toolExposure: {
             title: "提供方式",
             footer: "操作直接作为工具提供，还是需要先搜索再使用。",
@@ -8633,7 +5679,6 @@ export const zhHans: TranslationStructure = {
             allowed: ({ count }: { count: number }) => `${count} 个允许`,
             askFirst: ({ count }: { count: number }) => `${count} 个先询问`,
             off: ({ count }: { count: number }) => `${count} 个关闭`,
-            unavailable: ({ count }: { count: number }) => `${count} 个不可用`,
         },
         modes: {
             off: "关闭",
@@ -8645,55 +5690,13 @@ export const zhHans: TranslationStructure = {
             voice: '语音',
             integrations: '集成',
         },
-        badges: {
-            unavailable: '不可用',
-        },
         reasons: {
-            voiceFeature: '启用语音助手后可用。',
-            voiceInventoryPrivacy: '在语音助手隐私设置中开启“共享设备清单”后可用。',
+            voiceFeature: '此 Relay 已关闭语音对话。',
             mcpFeature: '启用 MCP 服务器后可用。',
-            executionRunsFeature: '启用子代理后可用。',
             memorySearchFeature: '启用本地记忆搜索后可用。',
             sessionHandoffFeature: '启用会话交接后可用。',
-            notAvailableInThisApp: '此客户端暂不支持。',
         },
         targets: {
-            session_header: {
-                title: '会话标题栏',
-                subtitle: '显示在会话标题栏中。',
-            },
-            session_action_menu: {
-                title: '会话菜单',
-                subtitle: '显示在会话操作菜单中。',
-            },
-            session_info: {
-                title: '会话详情',
-                subtitle: '显示在会话信息页面中。',
-            },
-            command_palette: {
-                title: '命令面板',
-                subtitle: '显示在全局命令面板中。',
-            },
-            slash_command: {
-                title: '斜杠命令',
-                subtitle: '可通过斜杠命令使用。',
-            },
-            agent_input_chips: {
-                title: '输入框标签',
-                subtitle: '显示在输入框附近。',
-            },
-            voice_panel: {
-                title: '语音面板',
-                subtitle: '显示在语音助手面板中。',
-            },
-            run_list: {
-                title: '子代理列表',
-                subtitle: '显示在子代理列表中。',
-            },
-            run_card: {
-                title: '子代理卡片',
-                subtitle: '显示在子代理卡片上。',
-            },
             voice_tool: {
                 title: '语音工具',
                 subtitle: '供语音助手调用。',
@@ -8715,8 +5718,8 @@ export const zhHans: TranslationStructure = {
                 subtitle: '可在命令行中使用。',
             },
             contextual_ui: {
-                title: '其他位置',
-                subtitle: '显示在其他相关位置。',
+                title: '应用中的按钮',
+                subtitle: '在应用中点击按钮时执行。',
             },
         },
         list: {
@@ -9025,12 +6028,9 @@ export const zhHans: TranslationStructure = {
                 description: "批准或拒绝运行操作的请求。",
             },
         },
-        noTargets: "此操作没有可设置的显示位置。",
     },
 
 settingsSession: {
-    terminalHostTitle: '新会话的终端程序',
-    terminalHostNone: '不使用终端程序',
     newSessionDraftEntry: {
         title: '新会话草稿',
         footer: '选择“新建会话”时继续此设备上的草稿，还是新建草稿。',
@@ -9040,14 +6040,9 @@ settingsSession: {
         freshSubtitle: '每次选择“新建会话”时都新建草稿。',
     },
 	    sessionList: {
-	        title: '会话列表',
-	        footer: '自定义会话列表每行显示的内容。',
 	        tagsTitle: '会话标签',
 	        tagsEnabledSubtitle: '在会话列表中显示标签',
 	        tagsDisabledSubtitle: '不显示标签',
-         agentActivityCountTitle: '显示代理数量',
-         agentActivityCountEnabledSubtitle: '显示每个会话中运行的代理数量',
-         agentActivityCountDisabledSubtitle: '不显示代理数量',
 	        workingStatusAnimatedTextTitle: '轮换状态文字',
 	        workingStatusAnimatedTextEnabledSubtitle: '会话运行时轮换显示状态文字',
 	        workingStatusAnimatedTextDisabledSubtitle: '会话运行时显示固定的“运行中”标签',
@@ -9081,13 +6076,6 @@ settingsSession: {
 	        workingPlacementModeGlobalSubtitle: '在“待处理”下方显示“运行中”分组',
 	        workingPlacementModeWithinGroupsTitle: '移到当前分组顶部',
 	        workingPlacementModeWithinGroupsSubtitle: '将运行中的会话保留在其文件夹或工作区内',
-	        narrowWorkingIndicatorTitle: '窄列表工作指示器',
-	        narrowWorkingIndicatorSpinnerSelectedSubtitle: '在窄行中显示小型加载指示器',
-	        narrowWorkingIndicatorPulseSelectedSubtitle: '在窄行中显示脉冲圆点',
-	        narrowWorkingIndicatorSpinnerTitle: '加载指示器',
-	        narrowWorkingIndicatorSpinnerSubtitle: '会话工作时显示紧凑的加载指示器。',
-	        narrowWorkingIndicatorPulseTitle: '脉冲圆点',
-	        narrowWorkingIndicatorPulseSubtitle: '会话工作时显示紧凑的动画圆点。',
 	        workingIndicatorTitle: '运行指示器',
 	        workingIndicatorSpinnerSelectedSubtitle: '会话运行时显示加载图标',
 	        workingIndicatorPulseSelectedSubtitle: '会话运行时显示闪烁圆点',
@@ -9152,14 +6140,9 @@ settingsSession: {
 	        workspaceMachineSubtitlesDisabledSubtitle: '不显示机器名称',
 	      },
 	    mobileWorkspaceExperience: {
-	        groupTitle: '移动端',
-	        groupFooter: '手机上会话页面的布局方式。',
 	        title: '移动端布局',
-	        subtitle: '手机上会话页面的布局',
 	        options: {
-	            cockpitTitle: '底部标签栏',
-	            cockpitSubtitle: '用底部标签切换聊天、文件、Git、标签页和终端。',
-	            classicTitle: '经典',
+	            cockpitSubtitle: '用底部标签切换会话、文件、Git、标签页和终端。',
 	            classicSubtitle: '旧版会话页面布局。',
 	        },
 	    },
@@ -9174,7 +6157,7 @@ settingsSession: {
 	    },
         detailedBehavior: {
             title: '更多会话设置',
-            footer: '输入框、提供商额度、会话恢复和终端。',
+            footer: '输入框、提供商额度和终端。',
         },
         rootGroups: {
             launchDefaults: {
@@ -9197,128 +6180,34 @@ settingsSession: {
                 title: '手机布局',
                 footer: '手机上会话页面的布局。使用底部标签栏时，在标签栏上左右滑动可按会话列表的顺序切换会话。',
             },
-            agentPersonalization: {
-                title: '代理提示词指令',
-                footer: '控制要求代理命名会话并建议回复的提示词指令。',
-            },
         },
         composer: {
             title: '输入与发送',
-            entrySubtitle: 'Enter 发送、历史记录、输入栏外观，以及代理忙碌时的发送行为。',
+            entrySubtitle: '新会话草稿、Enter 发送、历史记录和输入栏外观。',
         },
         providerLimits: {
-            title: '提供商额度与用量',
-            entrySubtitle: '子代理上限、额度用完后的处理和用量指示器。',
-        },
-        resume: {
-            title: '恢复和交接',
-            entrySubtitle: '回放恢复，以及在机器之间移动会话的默认设置。',
+            title: '子代理与额度',
+            entrySubtitle: '子代理上限，以及额度用完后的处理。',
         },
         runtime: {
             title: '运行与终端',
-            entrySubtitle: 'tmux、Windows Terminal 窗口和终端连接兼容性。',
+            entrySubtitle: '闲置会话、tmux 和终端连接兼容性。',
         },
-    banners: {
-        title: '横幅',
-        footer: '输入框上方的横幅可以折叠为状态徽标。选择是否记住该状态。',
-        rememberVisibilityTitle: '记住横幅显示状态',
-        rememberVisibilitySubtitle: '关闭的横幅在此设备的所有会话中都不再显示。',
-        resetHiddenTitle: '恢复已关闭的横幅',
-        resetHiddenSubtitle: '重新显示此设备上已关闭的横幅。',
-    },
     inputBehavior: {
         title: '输入行为',
         footer: '按 Enter 发送与消息历史。',
         enterToSendEnabledNativeSubtitle: '按 Enter 发送',
     },
-      windows: {
-        title: 'Windows',
-        defaultModeTitle: '默认 Windows 远程会话模式',
-        windowNameTitle: 'Windows Terminal 窗口名称',
-        windowNamePlaceholder: 'piggercode',
-        windowNameHint: '新会话在此窗口中以标签页打开。',
+      tmux: {
+        title: 'tmux',
+        itemTitle: '新会话的 tmux',
+        managed: '由 PiggerCode 管理',
+        custom: '自定义',
+        footer: '每个会话都在 tmux 中运行。选择“自定义”可指定 tmux 会话和服务器。',
       },
-    advanced: {
-        title: '高级',
-    },
-    messageSending: {
-      inactiveResumePolicyTitle: "发送后自动恢复",
-      inactiveResumePolicySubtitle: "向非活动会话发送消息时的处理方式。",
-      inactiveResumePolicy: {
-        whenAvailableTitle: "立即，或在机器上线后",
-        whenAvailableSubtitle: "可连接时立即恢复；否则在守护进程重新连接后处理。",
-        onlineOnlyTitle: "仅当机器在线时",
-        onlineOnlySubtitle: "发送时只尝试一次。若不可用，则将消息保留在队列中。",
-        manualTitle: "永不自动恢复",
-        manualSubtitle: "消息留在队列中，直到手动恢复会话。",
-      },
-      title: "消息发送",
-      footer:
-        "代理运行时发送消息的处理方式。",
-      queueInAgentTitle: "加入代理队列",
-      queueInAgentSubtitle:
-        "立即写入对话记录，代理就绪后处理。",
-      interruptTitle: "中断并发送",
-      interruptSubtitle: "结束本轮，然后立即发送。",
-      pendingTitle: "就绪后发送",
-      pendingSubtitle:
-        "消息先进入待发送队列，代理就绪后发送。",
-      pendingDrainModeTitle: "待发送队列",
-      pendingDrainModeFooter:
-        "代理就绪时，一次处理一条，还是处理整个队列。",
-      pendingDrainMode: {
-        oneAtATimeTitle: "一次一条消息",
-        oneAtATimeSubtitle:
-          "代理每次就绪时，处理一条待发送消息。",
-        drainAllTitle: "处理所有待发送消息",
-        drainAllSubtitle:
-          "代理就绪时，一次处理队列中的所有消息（旧版方式）。",
-      },
-      pendingDeliveryTimingTitle: "待发送消息的发送时机",
-      pendingDeliveryTimingFooter:
-        "在主回复完成后发送，或等所有后台任务结束后再发送。",
-      pendingDeliveryTiming: {
-        afterForegroundReadyTitle: "主回复之后",
-        afterForegroundReadySubtitle:
-          "代理可以继续时立即发送。",
-        afterRuntimeIdleTitle: "后台任务结束后",
-        afterRuntimeIdleSubtitle:
-          "仍有后台任务运行时，消息继续等待。",
-      },
-      busySteerPolicyTitle: "代理忙碌时（支持引导）",
-      busySteerPolicyFooter:
-        "代理支持在运行中引导时，消息立即引导，还是先进入待发送队列。",
-      busySteerPolicy: {
-        steerImmediatelyTitle: "立即引导",
-        steerImmediatelySubtitle:
-          "立即发送并引导本轮，不中断。",
-        queueForReviewTitle: "加入待发送",
-        queueForReviewSubtitle:
-          "先进入待发送队列，稍后可选择“立即引导”。",
-      },
-      nonSteerablePromptTitle: '消息无法在本轮生效时',
-      nonSteerablePromptFooter: '权限模式更改、/clear 和 /compact 无法在运行过程中生效。设置代理运行时如何处理此类消息。',
-      nonSteerablePrompt: {
-        askTitle: '每次询问',
-        askSubtitle: '询问：中断并立即发送，或等本轮结束。',
-        queueSilentlyTitle: '直接排队',
-        queueSilentlySubtitle: '不询问，直接加入待发送队列。',
-        offTitle: '关闭（旧版方式）',
-        offSubtitle: '照常发送，更改可能要到下一轮才生效。',
-      },
-    },
     usageLimitRecovery: {
       title: "额度用完后",
-      footer:
-        "提供商要求等待时的处理方式。",
-      modeTitle: "额度用完时",
-      askTitle: "每次询问",
-      askSubtitle: "询问等待还是重试。",
-      askSelectedSubtitle: "询问等待还是重试。",
-      autoWaitTitle: "自动继续",
-      autoWaitSubtitle:
-        "在提供商报告可再次使用时等待并恢复。",
-      autoWaitSelectedSubtitle: "自动等待并恢复。",
+      footer: "本轮因额度用完而中断时，在额度恢复或切换账号后生效；中断后已有新输入时不发送。",
       resumePromptTitle: "继续提示词",
       resumePromptStandardTitle: "发送继续提示词",
       resumePromptStandardSubtitle:
@@ -9337,7 +6226,7 @@ settingsSession: {
     },
     subagentLimit: {
       title: "子代理",
-      footer: "每个子代理使用独立的上下文，同时运行多个会增加用量。对新建或重启后的 Claude 和 Codex 会话生效。",
+      footer: "每个子代理使用独立的上下文，同时运行多个会增加用量。对新建或重启后的 Claude 和 Codex 会话生效；Claude 的 Ultracode 和工作流不受此上限限制。",
       limitTitle: "同时运行的子代理数",
       unlimitedTitle: "不限",
       unlimitedSubtitle: "由 Claude 和 Codex 决定",
@@ -9353,288 +6242,13 @@ settingsSession: {
       hoursTitle: ({ count }: { count: number }) => `空闲 ${count} 小时后`,
       minutesTitle: ({ count }: { count: number }) => `空闲 ${count} 分钟后`,
     },
-    providerUsageGauge: {
-      title: "提供商用量",
-      footer:
-        "在输入框上方显示用量。显示内容取决于每个账号池所选的限额；收藏的限额会单独显示。",
-      visibilityTitle: "显示用量指示器",
-      visibilityEnabledSubtitle:
-        "在输入框旁显示剩余额度。",
-      visibilityHiddenSubtitle: "不显示剩余额度。",
-      windowTitle: "显示的额度",
-      labelsTitle: '显示文字',
-      labelsSubtitle: '在上下文和用量指示器旁显示文字。',
-      windowMostConstrainedTitle: "剩余最少",
-      windowMostConstrainedSubtitle:
-        "显示剩余最少的额度。",
-      windowDailyTitle: "每日",
-      windowDailySubtitle: "优先显示每日额度。",
-      windowWeeklyTitle: "每周",
-      windowWeeklySubtitle: "优先显示每周额度。",
-      windowSessionTitle: "短期窗口",
-      windowSessionSubtitle: "显示短期额度，例如 5 小时额度。",
-      windowPrimaryTitle: "主要",
-      windowPrimarySubtitle: "优先显示主要额度。",
-      windowSecondaryTitle: "次要",
-      windowSecondarySubtitle: "优先显示次要额度。",
-    },
-    thinking: {
-      title: "思考",
-      footer:
-        "控制代理的思考消息如何显示在会话记录中。",
-      displayModeTitle: "思考显示",
-      displayMode: {
-        inlineSummaryTitle: "内联（摘要）",
-        inlineSummarySubtitle: "显示一行摘要；点击展开。",
-        inlineTitle: "内联（完整）",
-        inlineSubtitle: "在会话记录中直接显示完整思考内容。",
-        toolTitle: "工具卡片",
-        toolSubtitle: "将思考消息显示为“推理”工具卡片。",
-        hiddenTitle: "隐藏",
-        hiddenSubtitle: "从会话记录中隐藏思考消息。",
-      },
-      inlineChromeTitle: "思考卡片",
-      inlineChromeSubtitle: "为内联思考行显示一个轻微的卡片背景。",
-    },
-    toolRendering: {
-      title: "工具调用显示",
-      footer:
-        "控制会话时间线中显示多少工具细节。这是 UI 偏好设置，不会改变代理行为。",
-      defaultToolDetailLevelTitle: "默认工具细节级别",
-      expandedToolDetailLevelTitle: "展开工具细节级别",
-      cardTapActionTitle: "点击动作",
-      timelineChrome: {
-        title: "时间线工具样式",
-        cardsTitle: "卡片",
-        cardsSubtitle: "带内联内容的工具卡片（取决于细节级别）。",
-        activityFeedTitle: "工具动态",
-        activityFeedSubtitle: "为高工具密度优化的紧凑行。",
-      },
-      cardDensity: {
-        title: "卡片密度",
-        comfortableTitle: "舒适",
-        comfortableSubtitle: "更大的间距与更清晰的分隔。",
-        compactTitle: "紧凑",
-        compactSubtitle: "更紧凑的标题与更小的内边距。",
-      },
-      activityFeed: {
-        defaultDetailTitle: "工具动态默认细节",
-        expandedDetailTitle: "工具动态展开细节",
-        tapActionTitle: "点击动作（工具动态）",
-        tapAction: {
-          expandTitle: "展开",
-          expandSubtitle: "点击展开或折叠内联细节。",
-          openTitle: "打开",
-          openSubtitle: "点击打开完整工具视图屏幕。",
-        },
-        defaultExpandedTitle: "默认展开",
-        defaultExpandedSubtitle: "在工具动态中默认展开工具行。",
-      },
-      localControlDefaultTitle: "本地控制默认值",
-      showDebugByDefaultTitle: "默认显示调试信息",
-      showDebugByDefaultSubtitle:
-        "在工具详情中自动展开原始数据。",
-    },
-    transcript: {
-      title: "会话记录",
-      entrySubtitle: "打开会话记录设置",
-      footer: "自定义聊天显示方式与会话记录行为。",
-        codeDiffs: '代码与 diff',
-        codeDiffsFooter: '配置在会话记录中如何显示代码和 diff 内容。',
-      layoutTitle: "布局",
-      layoutFooter: "在简单线性记录与按回合分组之间选择。",
-      layoutPickerTitle: "会话记录布局",
-      messageTimestampsTitle: "在消息下方显示时间和日期",
-      messageTimestampsSubtitle: "在每条用户和助手消息下方显示时间戳。",
-      messageTimestamps: {
-        hoverWebHiddenMobileTitle: "网页悬停时显示，移动端隐藏",
-        hoverWebHiddenMobileSubtitle: "在网页上随消息操作显示时间戳，并在移动端隐藏。",
-        hoverWebAlwaysMobileTitle: "网页悬停时显示，移动端始终显示",
-        hoverWebAlwaysMobileSubtitle: "在网页上随消息操作显示时间戳，并在移动端保持可见。",
-        alwaysTitle: "始终显示",
-        alwaysSubtitle: "始终在会话记录消息下方显示时间戳。",
-        neverTitle: "从不",
-        neverSubtitle: "隐藏会话记录消息下方的时间戳。",
-      },
-      messageActions: {
-        groupTitle: '消息操作',
-        groupFooter: '配置对话记录中的消息选择和转发操作。',
-        selectionEnabled: {
-          title: '启用消息选择',
-          subtitle: '在消息下方显示选择图标，以便批量复制或转发',
-        },
-        sendToSessionEnabled: {
-          title: '启用发送到会话',
-          subtitle: '显示批量发送操作，将所选消息追加到另一个会话草稿',
-        },
-        template: {
-          title: '发送到会话模板',
-          subtitle: '使用 {{MESSAGES}}、{{SELECTED_COUNT}} 和 {{SOURCE_SESSION_NAME}} 作为占位符',
-          placeholder: '{{MESSAGES}}',
-          warningMissingPlaceholder: '提示：添加 {{MESSAGES}} 可控制所选消息出现的位置',
-        },
-        bulkCopyFormat: {
-          title: '复制格式',
-          subtitle: '如何格式化复制的消息',
-          markdownLabeled: '带角色标签的 Markdown（推荐）',
-          plain: '纯文本',
-        },
-      },
-      layout: {
-        linearTitle: "线性",
-        linearSubtitle: "以平铺列表显示消息。",
-        turnsTitle: "回合",
-        turnsSubtitle: "将消息按用户/助手回合分组。",
-      },
-      toolCallsGroupTitle: "分组工具调用",
-      toolCallsGroupSubtitle: "在每个回合内将工具调用压缩为“工具调用”部分。",
-      toolCallsGroupBackgroundTitle: "工具调用分组背景",
-      toolCallsGroupBackgroundSubtitle: "在工具信息流模式下为工具调用分组显示背景。",
-      toolAppearanceTitle: "工具外观",
-      toolAppearanceSubtitle: "自定义会话记录中的工具显示样式。",
-      motionTitle: "动效",
-      motionFooter: "控制会话记录中的动画。",
-      motionPickerTitle: "动画",
-      motion: {
-        offTitle: "关闭",
-        offSubtitle: "禁用会话记录动画。",
-        subtleTitle: "轻微（默认）",
-        subtleSubtitle: "为新活动提供快速、最小的动效。",
-        fullTitle: "完整",
-        fullSubtitle: "更具表现力的动效与过渡。",
-      },
-      advancedMotionTitle: "高级动效…",
-      advancedMotionSubtitle: "微调新鲜度窗口与动画开关。",
-      scrollTitle: "滚动",
-      scrollFooter: "控制底部固定滚动与跳到底部行为。",
-        scrollPinTitle: "固定到底部",
-        scrollPinSubtitle: "当你在底部时跟随新消息。",
-        jumpToBottomTitle: "跳到底部",
-        jumpToBottomButtonLabel: "跳到底部",
-        jumpToBottomButtonNewActivityLabel: ({ count }: { count: number }) => `${count} 条新活动，跳到底部`,
-        jumpToBottomSubtitle: "当你向上滚动且有新活动到达时显示按钮。",
-        advancedScrollTitle: "高级滚动…",
-      advancedScrollSubtitle: "微调固定阈值与计数。",
-      advancedTitle: "高级…",
-      advancedSubtitle: "性能与调试控制。",
-      advanced: {
-        turnGroupingTitle: "回合分组",
-        turnGroupingFooter: "控制每个回合中“工具调用”分组如何形成。",
-        performanceTitle: "性能",
-        performanceFooter: "流式更新与列表的性能控制。",
-        coalesceEnabledTitle: "合并流式更新",
-        coalesceEnabledSubtitle: "合并 socket 更新以保持滚动流畅。",
-        coalesceWindowTitle: "合并窗口",
-        coalesceWindowSubtitle: ({ value }: { value: string }) => `当前：${value}ms`,
-        coalesceWindowPromptTitle: "合并窗口（ms）",
-        coalesceWindowPromptBody: "设置缓存的流式更新多久刷新到 store。",
-        coalesceMaxBatchTitle: "最大批大小",
-        coalesceMaxBatchSubtitle: ({ value }: { value: string }) => `当前：${value}`,
-        coalesceMaxBatchPromptTitle: "最大批大小",
-        coalesceMaxBatchPromptBody: "设置单次刷新中应用的消息上限。",
-        streamingPartialOutputTitle: "显示流式输出的中间内容",
-        streamingPartialOutputSubtitle: "关闭后，助手消息仅在完成后显示。",
-        thinkingPulseStaleTitle: "思考过期窗口",
-        thinkingPulseStaleSubtitle: ({ value }: { value: string }) => `当前：${value}ms`,
-        thinkingPulseStalePromptTitle: "思考过期窗口（ms）",
-        thinkingPulseStalePromptBody: "超过该时长未更新后，隐藏正在进行的思考内容。",
-        toolCallsStrategyTitle: "工具调用分组策略",
-        toolCallsStrategy: {
-          consecutiveTitle: "连续工具（默认）",
-          consecutiveSubtitle: "只将连续的工具调用分组到工具调用中。",
-          allToolsTitle: "回合内所有工具",
-          allToolsSubtitle: "将回合内所有工具调用分组为一个工具调用部分。",
-        },
-        toolCallsCollapsedPreviewCountTitle: "折叠预览",
-        toolCallsCollapsedPreviewCountSubtitle: ({ value }: { value: string }) => `当工具调用折叠时显示最近 ${value} 个工具。`,
-        toolCallsCollapsedPreviewCount: {
-          offTitle: "关闭",
-          offSubtitle: "仅显示工具调用标题。",
-          oneTitle: "1 个工具",
-          oneSubtitle: "显示最近的工具作为预览行。",
-          twoTitle: "2 个工具",
-          twoSubtitle: "显示最近 2 个工具作为预览行。",
-          threeTitle: "3 个工具",
-          threeSubtitle: "显示最近 3 个工具作为预览行。",
-          countTitle: ({ value }: { value: string }) => `${value} 个工具`,
-          countSubtitle: ({ value }: { value: string }) => `显示最近 ${value} 个工具作为预览行。`,
-        },
-        motionTitle: "动效（高级）",
-        motionFooter: "仅对新内容使用动画。",
-        freshnessTitle: "新内容判定时长",
-        freshnessSubtitle: ({ value }: { value: string }) => `当前：${value}ms`,
-        freshnessPromptTitle: "新内容判定时长（ms）",
-        freshnessPromptBody: "设置内容被视为“新内容”的持续时间。",
-        animateNewItemsTitle: "为新项目添加动画",
-        animateNewItemsSubtitle: "为流式新增的消息与工具添加动画。",
-        animateToolExpandCollapseTitle: "动画展开/折叠工具",
-        animateToolExpandCollapseSubtitle: "动画化内联展开/折叠过渡。",
-        animateToolExpandCollapseFreshOnlyTitle: "仅对新内容的展开/折叠添加动画",
-        animateToolExpandCollapseFreshOnlySubtitle:
-          "仅对新内容的工具展开/折叠添加动画。",
-        animateThinkingTitle: "动画思考",
-        animateThinkingSubtitle: "在可见时为流式思考消息添加动画。",
-        scrollTitle: "滚动（高级）",
-        scrollFooter: "微调固定阈值与跳转行为。",
-        pinOffsetTitle: "固定偏移阈值",
-        pinOffsetSubtitle: ({ value }: { value: string }) => `当前：${value}px`,
-        pinOffsetPromptTitle: "固定偏移阈值（px）",
-        pinOffsetPromptBody: "设置距离底部多远以内仍视为贴底。",
-        autoFollowTitle: "固定时自动跟随",
-        autoFollowSubtitle: "贴底时自动跟随新活动。",
-        jumpMinNewCountTitle: "跳转按钮最少新消息数",
-        jumpMinNewCountSubtitle: ({ value }: { value: string }) => `当前：${value}`,
-        jumpMinNewCountPromptTitle: "跳转按钮最少新消息数",
-        jumpMinNewCountPromptBody: "仅在达到此数量的新项目后显示跳转按钮。",
-        jumpAnimateScrollTitle: "动画跳到底部",
-        jumpAnimateScrollSubtitle: "跳到底部时动画滚动。",
-      },
-    },
-    toolDetailOverrides: {
-      title: "工具细节覆盖",
-      entrySubtitle: "覆盖单个工具",
-      footer:
-        "单独设置各工具显示的详细程度。",
-      expandedTitle: "展开细节覆盖",
-      expandedFooter: "为特定工具覆盖展开时的细节级别。",
-    },
     permissions: {
       title: "权限",
-      entrySubtitle: "打开权限设置",
-      footer:
-        "配置默认权限以及更改如何应用到正在运行的会话。",
-      promptSurfaceTitle: "权限请求的位置",
-      promptSurfaceFooter: "选择权限请求显示在哪里。",
-      applyChangesFooter:
-        "更改权限后，何时对正在运行的会话生效。",
       backendFooter:
         "此代理新建会话时的默认权限模式。",
       defaultPermissionModeTitle: "默认权限模式",
-      promptSurface: {
-        composerTitle: "在输入框旁（推荐）",
-        composerSubtitle: "在输入框旁显示权限请求。",
-        transcriptTitle: "在对话记录中",
-        transcriptSubtitle: "在对话记录中显示权限请求。",
-        bothTitle: "两者",
-        bothSubtitle: "在输入框附近与会话记录中同时显示。",
-      },
-      applyTiming: {
-        immediateTitle: "立即应用",
-        nextPromptTitle: "从下一条消息起",
-      },
     },
-    subAgentGuidanceEntry: {
-      openSubtitle: "打开子代理设置",
-    },
-      handoff: settingsSessionHandoffTranslationExtensions['zh-Hans'],
     sessionCreation: {
-      title: "新会话弹窗",
-      footer: "设置新会话弹窗的打开方式，以及从项目快捷方式打开时的预填内容。",
-      modalModeTitle: "新会话弹窗模式",
-      modalModeSimpleTitle: "简单",
-      modalModeSimpleSubtitle: "打开紧凑弹窗。",
-      modalModeWizardTitle: "向导",
-      modalModeWizardSubtitle: "打开带有独立选择器的引导式设置。",
       wizardModeTitle: "向导模式",
       wizardModeEnabledSubtitle: "使用分步向导创建会话。",
       wizardModeDisabledSubtitle: "使用紧凑弹窗创建会话。",
@@ -9648,8 +6262,6 @@ settingsSession: {
         "新会话沿用上次选择的模型、模式和选项。",
       rememberLastEngineSelectionsDisabledSubtitle:
         "新会话使用默认值，从项目或草稿新建时除外。",
-      wizardSettingsTitle: "新会话向导",
-      wizardSettingsSubtitle: "选择每个向导选择器显示为列表还是下拉菜单。",
       wizardDispositionTitle: "选择器样式",
       wizardDispositionSubtitle: "选择各选项显示为列表还是下拉菜单。",
       wizardLayoutTitle: "向导布局",
@@ -9671,94 +6283,10 @@ settingsSession: {
       wizardPresentationDropdownTitle: "下拉菜单",
       wizardPresentationDropdownSubtitle: "显示为一行，点击后展开。",
     },
-          promptPersonalization: {
-              title: '提示词设置',
-              footer: '选择 Happier 在新代理会话中添加的内置指令。代理已发送的回复选项仍会显示。',
-              askAgentToRenameSessionsTitle: '更新会话标题',
-              askAgentToRenameSessionsNeverTitle: '从不',
-              askAgentToRenameSessionsNeverSubtitle: '不提示代理设置会话标题。',
-              askAgentToRenameSessionsInitialTitle: '会话开始时',
-              askAgentToRenameSessionsInitialSubtitle: '提示代理根据第一条用户消息设置简短标题。',
-              askAgentToRenameSessionsOngoingTitle: '任务变化时',
-              askAgentToRenameSessionsOngoingSubtitle: '提示代理在会话开始时和任务变化时设置标题。',
-              askAgentToRenameSessionsInitialSelectedSubtitle: '会话开始时提示代理设置标题。',
-              askAgentToRenameSessionsOngoingSelectedSubtitle: '任务变化时提示代理更新标题。',
-              askAgentToRenameSessionsDisabledSubtitle: '不提示代理设置标题，仍可手动重命名。',
-              askAgentToSuggestReplyOptionsTitle: '建议回复选项',
-              askAgentToSuggestReplyOptionsEnabledSubtitle: '提示代理在适当时提供快捷回复选项。',
-              askAgentToSuggestReplyOptionsDisabledSubtitle: '不提示代理提供快捷回复选项。',
-          },
     defaultPermissions: {
       title: "默认权限",
       footer:
         "用于新建会话。配置文件可单独设置。",
-      applyPermissionChangesTitle: "权限更改的生效时机",
-      applyPermissionChangesImmediateSubtitle:
-        "对正在运行的会话立即生效。",
-      applyPermissionChangesNextPromptSubtitle: "从下一条消息起生效。",
-    },
-          defaultStorage: {
-              title: '默认会话类型',
-              footer: '新会话由 Happier 保存，或直接使用提供商的会话。',
-              globalTitle: '默认类型',
-              persistedSubtitle: '新会话保存在 Happier 中，并在设备之间同步。',
-              directSubtitle: '提供商支持时，直接使用此机器上的会话。',
-              globalSubtitle: ({ label }: { label: string }) => `默认类型：${label}`,
-              useGlobalDefault: '使用默认类型',
-              currently: ({ label }: { label: string }) => `当前：${label}`,
-          },
-    replayResume: {
-      title: "回放恢复",
-      footer:
-        "提供商不支持恢复时，可将最近的会话消息作为上下文回放到新会话。",
-      enabledTitle: "启用回放恢复",
-      enabledSubtitleOn:
-        "提供商不支持恢复时，提供回放式恢复。",
-      enabledSubtitleOff: "不使用回放恢复。",
-      strategyTitle: "回放策略",
-      strategy: {
-        recentTitle: "最近消息",
-        recentSubtitle: "只使用最近的消息。",
-        summaryRecentTitle: "摘要 + 最近（实验）",
-        summaryRecentSubtitle:
-          "使用简短摘要和最近的消息。",
-      },
-      summaryRunner: {
-        title: "生成摘要的代理",
-        backendTitle: "代理",
-        backendPlaceholder: "例如 claude",
-        searchBackendsPlaceholder: "搜索代理…",
-        modelTitle: "模型",
-        modelPlaceholder: "例如 default",
-        searchModelsPlaceholder: "搜索模型…",
-        notSet: "未设置",
-        customTitle: "自定义",
-        customBackendIdSubtitle: "输入后端 id（例如 claude）。",
-        customModelIdSubtitle: "输入模型 ID（例如 default）。",
-        requiresModelNotice: "请选择用于生成摘要的模型。未选择时，只使用最近的消息。",
-        requiresExecutionRunsNotice: "摘要需要子代理，但此账号已关闭该功能。回放将仅使用最近的消息。",
-      },
-      recentMessagesTitle: "要包含的最近消息",
-      recentMessagesPlaceholder: "16",
-      maxSeedCharsTitle: "回放内容上限（字符）",
-      maxSeedCharsPlaceholder: "50000",
-      maxSeedCharsRange: ({ min, max }: { min: number; max: number }) => `${min} 到 ${max} 个字符。超出此范围的数值会保存为最接近的限值。`,
-    },
-    toolDetailLevel: {
-      titleOnlyTitle: "仅标题",
-      titleOnlySubtitle: "时间线中只显示工具名称（无副标题、无内容）。",
-      compactTitle: "紧凑",
-      compactSubtitle: "时间线中在同一行显示工具名称＋简短副标题（无内容）。",
-      summaryTitle: "摘要",
-      summarySubtitle: "时间线中显示精简且安全的摘要。",
-      fullTitle: "完整",
-      fullSubtitle: "时间线中内联显示完整细节。",
-      defaultTitle: "默认",
-      defaultSubtitle: "使用全局默认值。",
-      styleDefaultTitle: "默认（推荐）",
-      styleDefaultSubtitle: "卡片：摘要。工具活动：紧凑。",
-      expandedStyleDefaultTitle: "默认（推荐）",
-      expandedStyleDefaultSubtitle: "卡片：完整。工具活动：摘要。",
     },
     terminalConnect: {
       title: "终端连接",
@@ -9769,831 +6297,21 @@ settingsSession: {
         "已停用（推荐）：仅使用内容密钥配置终端。",
     },
   },
-  windowsRemoteSessionLaunchMode: {
-    hidden: "隐藏",
-    shortHidden: "隐藏",
-    hiddenSubtitle: "在后台启动会话而不打开终端窗口。",
-    windowsTerminal: "Windows Terminal",
-    shortWindowsTerminal: "WT",
-    windowsTerminalSubtitle: "在共享的 Windows Terminal 窗口中以标签页打开会话。",
-    console: "控制台",
-    shortConsole: "控制台",
-    consoleSubtitle: "在标准的 Windows 控制台窗口中打开会话。",
-  },
-  settingsVoice: {
-    // Voice settings screen
-    modeTitle: "语音",
-    modeDescription:
-      "配置语音功能。可完全关闭语音，使用 Happier Voice（需要订阅），或使用自己的 ElevenLabs 账号。",
-    mode: {
-      off: "关闭",
-      offSubtitle: "关闭所有语音功能",
-      happier: "Happier Voice",
-      happierSubtitle: "使用 Happier Voice（需要订阅）",
-      local: "本地 OSS 语音",
-      localSubtitle: "使用本地 OpenAI 兼容的 STT/TTS 端点",
-      byo: "使用我的 ElevenLabs",
-      byoSubtitle: "使用自己的 ElevenLabs API 密钥和代理",
-    },
-    ui: {
-      title: "语音界面",
-      footer: "语音活动记录（可选，不写入会话）。",
-      activityFeedEnabled: "启用语音活动流",
-      activityFeedEnabledSubtitle: "使用语音时显示最近的语音事件",
-      activityFeedAutoExpandOnStart: "开始时自动展开",
-      activityFeedAutoExpandOnStartSubtitle: "语音开始时自动展开活动流",
-      scopeTitle: "默认语音范围",
-      scopeSubtitle: "选择默认将语音视为全局（账号）或会话范围。",
-      scopeGlobal: "全局（账号）",
-      scopeGlobalSubtitle: "导航时保持可见，并可切换目标会话",
-      scopeSession: "会话",
-      scopeSessionSubtitle: "在启动语音的会话中进行控制",
-      surfaceLocationTitle: "显示位置",
-      surfaceLocationSubtitle: "选择语音界面显示的位置。",
-      surfaceLocation: {
-        autoTitle: "自动",
-        autoSubtitle: "全局范围显示在侧边栏；会话范围显示在会话内。",
-        sidebarTitle: "侧边栏",
-        sidebarSubtitle: "在侧边栏显示语音界面。",
-        sessionTitle: "会话",
-        sessionSubtitle: "在会话输入框上方显示语音界面。",
-      },
-      updates: {
-        title: "会话更新",
-        footer: "控制语音助手接收的后台上下文。",
-        activeSessionTitle: "目标会话",
-        activeSessionSubtitle: "对当前目标会话自动发送的内容。",
-        otherSessionsTitle: "其他会话",
-        otherSessionsSubtitle: "对非目标会话自动发送的内容。",
-        level: {
-          noneTitle: "无",
-          noneSubtitle: "不发送自动更新。",
-          activityTitle: "仅活动",
-          activitySubtitle: "仅发送计数和时间戳。",
-          summariesTitle: "摘要",
-          summariesSubtitle: "发送简短安全摘要（不含原文）。",
-          snippetsTitle: "片段",
-          snippetsSubtitle: "发送短消息片段（有隐私风险）。",
-        },
-        snippetsMaxMessagesTitle: "片段最大消息数",
-        snippetsMaxMessagesSubtitle: "限制每次更新包含的消息数量。",
-        includeUserMessagesInSnippetsTitle: "包含你的消息",
-        includeUserMessagesInSnippetsSubtitle: "启用后，片段可包含你的消息。",
-        otherSessionsSnippetsModeTitle: "其他会话片段",
-        otherSessionsSnippetsModeSubtitle: "控制何时允许其他会话的片段。",
-        otherSessionsSnippetsMode: {
-          neverTitle: "从不",
-          neverSubtitle: "禁用其他会话片段。",
-          onDemandTitle: "按需",
-          onDemandSubtitle: "仅当用户明确要求时允许。",
-          autoTitle: "自动",
-          autoSubtitle: "允许自动发送其他会话片段（噪声较大）。",
-        },
-      },
-    },
-    byo: {
-      title: "使用我的 ElevenLabs",
-	      agentReuseDialog: {
-	        title: "已存在 Happier 代理",
-	        messageWithId: ({ name, id }: { name: string; id: string }) =>
-	          `已有 ElevenLabs 代理“${name}”（ID：${id}）。\n\n要更新现有代理，还是新建？`,
-	        messageNoId: ({ name }: { name: string }) =>
-	          `已有 ElevenLabs 代理“${name}”。\n\n要更新现有代理，还是新建？`,
-	        actions: {
-	          createNew: "新建",
-	          updateExisting: "更新现有",
-	        },
-	      },
-      configured: "已配置。语音用量将计入 ElevenLabs 账号。",
-      notConfigured:
-        "输入 ElevenLabs API 密钥和代理 ID，即可在无需订阅的情况下使用语音。",
-      createAccount: "创建 ElevenLabs 账号",
-      createAccountSubtitle: "创建 API Key 前先注册（或登录）",
-      openApiKeys: "打开 ElevenLabs API 密钥",
-      openApiKeysSubtitle: "ElevenLabs → 开发者 → API Keys → 创建 API key",
-      apiKeyHelp: "如何创建 API 密钥",
-      apiKeyHelpSubtitle:
-        "创建并复制 ElevenLabs API 密钥的分步说明",
-      apiKeyHelpDialogTitle: "创建 ElevenLabs API 密钥",
-      apiKeyHelpDialogBody:
-        "打开 ElevenLabs → 开发者 → API Keys → Create API key → 复制密钥。",
-      autoprovCreate: "创建 Happier 代理",
-      autoprovCreateSubtitle:
-        "使用 API 密钥在 ElevenLabs 账号中创建并配置 Happier 代理",
-      autoprovUpdate: "更新代理",
-      autoprovUpdateSubtitle: "将代理更新为最新的 Happier 模板",
-      autoprovCreated: ({ agentId }: { agentId: string }) =>
-        `已创建代理：${agentId}`,
-      autoprovUpdated: "代理已更新",
-      autoprovFailed: "创建/更新代理失败。请重试。",
-      agentId: "代理 ID",
-      agentIdSet: "已设置",
-      agentIdNotSet: "未设置",
-      agentIdTitle: "ElevenLabs 代理 ID",
-      agentIdDescription: "输入 ElevenLabs 控制台中的代理 ID。",
-      agentIdPlaceholder: "agent_...",
-      apiKey: "API 密钥",
-      apiKeySet: "已设置",
-      apiKeyNotSet: "未设置",
-      apiKeyTitle: "ElevenLabs API 密钥",
-      apiKeyDescription:
-        "输入 ElevenLabs API 密钥，该信息将加密存储在设备上。",
-      apiKeyPlaceholder: "xi-api-key",
-      voiceSearchPlaceholder: "搜索声音",
-      speakerBoostTitle: "说话人增强",
-      speakerBoostSubtitle: "提升人声清晰度（可选）。",
-      speakerBoostAuto: "自动",
-      speakerBoostAutoSubtitle: "使用 ElevenLabs 默认值。",
-      speakerBoostOn: "开启",
-      speakerBoostOnSubtitle: "强制开启说话人增强。",
-      speakerBoostOff: "关闭",
-      speakerBoostOffSubtitle: "强制关闭说话人增强。",
-      voiceGroupTitle: "声音",
-      voiceGroupFooter:
-        "选择 ElevenLabs 代理的说话方式。更改会在更新代理后生效。",
-      provisioningGroupTitle: "代理配置",
-      provisioningGroupFooter:
-        "更改声音或调校后，点击“更新代理”以在 ElevenLabs 中应用。",
-      realtime: {
-        call: {
-          title: "通话",
-          welcome: {
-            title: "欢迎语",
-            subtitle: "通话开始时的可选问候。",
-            detail: {
-              off: "关闭",
-              immediate: "立即",
-              onFirstTurn: "首次发言",
-            },
-            options: {
-              offSubtitle: "不问候。",
-              immediateSubtitle: "通话连接后立即问候。",
-              onFirstTurnSubtitle: "在第一次回复开始时问候。",
-            },
-          },
-        },
-        voicePicker: {
-          title: "声音",
-          subtitle: "选择用于回复的 ElevenLabs 声音。",
-          missingApiKeyTitle: "添加 API 密钥以加载声音",
-          loadingTitle: "正在加载声音…",
-          errorTitle: "加载声音失败",
-          errorSubtitle: "检查 API 密钥后重试。",
-        },
-        modelPicker: {
-          title: "模型",
-          subtitle: "可选：覆盖 ElevenLabs TTS 模型 ID。",
-          detailAuto: "自动",
-          options: {
-            autoTitle: "自动",
-            autoSubtitle: "使用 ElevenLabs 默认模型。",
-            multilingualV2Subtitle: "常见默认（多语言）。",
-            turboV2Subtitle: "延迟更低（取决于套餐）。",
-            turboV25Subtitle: "Turbo 2.5（如可用）。",
-            customTitle: "自定义…",
-            customSubtitle: "输入模型 ID。",
-          },
-          prompt: {
-            title: "模型 ID",
-            body: "输入 ElevenLabs 模型 ID，或留空以使用默认值。",
-          },
-        },
-        voiceSettings: {
-          default: "默认",
-          stability: {
-            title: "稳定度",
-            subtitle: "0–1。留空使用默认值。",
-            promptTitle: "稳定度（0–1）",
-            promptBody: "输入 0 到 1 之间的数字。留空使用默认值。",
-            invalid: "请输入 0 到 1 之间的数字。",
-          },
-          similarityBoost: {
-            title: "相似度增强",
-            subtitle: "0–1。留空使用默认值。",
-            promptTitle: "相似度增强（0–1）",
-            promptBody: "输入 0 到 1 之间的数字。留空使用默认值。",
-            invalid: "请输入 0 到 1 之间的数字。",
-          },
-          style: {
-            title: "风格",
-            subtitle: "0–1。留空使用默认值。",
-            promptTitle: "风格（0–1）",
-            promptBody: "输入 0 到 1 之间的数字。留空使用默认值。",
-            invalid: "请输入 0 到 1 之间的数字。",
-          },
-          speed: {
-            title: "语速",
-            subtitle: "0.5–2。留空使用默认值。",
-            promptTitle: "语速（0.5–2）",
-            promptBody: "输入 0.5 到 2 之间的数字。留空使用默认值。",
-            invalid: "请输入 0.5 到 2 之间的数字。",
-          },
-        },
-        getStartedTitle: "开始使用",
-      },
-      apiKeySaveFailed: "保存 API 密钥失败。请重试。",
-      disconnect: "断开连接",
-      disconnectSubtitle: "移除此设备上保存的 ElevenLabs 凭据",
-      disconnectTitle: "断开 ElevenLabs 连接",
-      disconnectDescription:
-        "这将从此设备移除已保存的 ElevenLabs API 密钥和代理 ID。",
-      disconnectConfirm: "断开连接",
-    },
-    local: {
-      title: "本地 OSS 语音",
-      footer: "配置 OpenAI 兼容的语音转文字（STT）与文字转语音（TTS）端点。",
-      localhostWarning:
-        '注意："localhost" 和 "127.0.0.1" 通常无法在手机上使用。请使用电脑的局域网 IP 或隧道。',
-      notSet: "未设置",
-      apiKeySet: "已设置",
-      apiKeyNotSet: "未设置",
-      baseUrlPlaceholder: "http://192.168.1.10:8000/v1",
-      apiKeyPlaceholder: "可选",
-      apiKeySaveFailed: "保存 API 密钥失败。请重试。",
-      googleCloudTts: {
-        provider: {
-          title: "Google Cloud 文字转语音",
-          subtitle: "使用你自己的 Google Cloud API 密钥合成音频。",
-          detail: "Google Cloud（GCP）",
-        },
-        common: {
-          default: "默认",
-        },
-        apiKey: {
-          title: "Google Cloud API 密钥",
-          promptTitle: "Google Cloud API 密钥",
-          promptBody:
-            "创建启用 Text-to-Speech API 的 API 密钥。可选：将密钥限制到此应用（iOS bundle id / Android package+SHA1）。",
-        },
-        androidCertSha1: {
-          title: "Android 证书 SHA-1（可选）",
-          subtitle: "仅在你将 API 密钥限制到 Android 应用时需要。",
-          promptTitle: "Android 证书 SHA-1",
-          promptBody: "示例：AA:BB:CC:...（来自签名证书）。",
-        },
-        language: {
-          title: "语言",
-          subtitle: "语音列表的可选筛选。",
-          searchPlaceholder: "搜索语言",
-          allTitle: "全部",
-          allSubtitle: "显示所有语言的声音。",
-        },
-        speakingRate: {
-          title: "语速",
-          subtitle: "0.25–4.0（留空使用语音默认值）。",
-          promptTitle: "语速",
-          promptBody: "设置语速（0.25–4.0）。留空使用默认值。",
-        },
-        pitch: {
-          title: "音高",
-          subtitle: "-20–20（留空使用语音默认值）。",
-          promptTitle: "音高",
-          promptBody: "设置音高（-20–20）。留空使用默认值。",
-        },
-        voice: {
-          title: "声音",
-          subtitle: "选择一个 Google Cloud 声音。",
-          searchPlaceholder: "搜索声音",
-          selectPrompt: "选择…",
-          setApiKeyPrompt: "设置 API 密钥",
-          loadingTitle: "正在加载声音…",
-        },
-        format: {
-          title: "格式",
-          subtitle: "MP3 更小；WAV 为未压缩。",
-          mp3Subtitle: "体积更小，兼容性更广。",
-          wavSubtitle: "体积更大，未压缩。",
-        },
-        alerts: {
-          missingApiKey: "缺少 Google Cloud API 密钥。",
-          missingVoice: "请先选择一个 Google Cloud 声音。",
-        },
-      },
-      googleGeminiStt: {
-        provider: {
-          title: "Google Gemini（音频）",
-          subtitle: "使用 Gemini 多模态模型转录音频。",
-          detail: "谷歌 Gemini",
-        },
-        apiKey: {
-          title: "Gemini API 密钥",
-          promptTitle: "Gemini API 密钥",
-          promptBody: "在 Google AI Studio（Gemini API）中创建 API 密钥。",
-        },
-        model: {
-          title: "Gemini 模型",
-          subtitle: "选择用于转录的 Gemini 模型。",
-          searchPlaceholder: "搜索模型",
-          customTitle: "自定义模型 ID…",
-          customSubtitle: "手动输入模型名称。",
-          loadingModelsTitle: "正在加载模型…",
-          promptTitle: "Gemini 模型",
-          promptBody: "示例：gemini-2.5-flash",
-        },
-        language: {
-          title: "语言",
-          subtitle: "可选提示，用于提高转录准确性。",
-          searchPlaceholder: "搜索语言",
-          autoTitle: "自动",
-          autoSubtitle: "不提供语言提示。",
-        },
-      },
-      kokoro: {
-        common: {
-          default: "默认",
-          none: "无",
-        },
-        runtime: {
-          title: "Kokoro 运行时",
-          unsupportedSubtitle: "此设备/运行时不支持 Kokoro。",
-          unavailableDetail: "不可用",
-        },
-        manifest: {
-          title: "模型包清单",
-          subtitle:
-            "默认使用 Happier 模型包（可通过 EXPO_PUBLIC_PIGGERCODE_MODEL_PACK_MANIFESTS 覆盖）。",
-          detailResolved: "已解析",
-          detailMissing: "缺失",
-        },
-        assetPack: {
-          title: "Kokoro 模型包",
-          subtitleNative: "选择 Kokoro 使用的资源包。",
-          subtitleWeb: "选择 Kokoro 使用的运行时配置。",
-        },
-        model: {
-          title: "Kokoro 模型",
-          subtitleNative: "下载所需文件以启用设备端合成。",
-          subtitleWeb: "按需下载。使用 WebAssembly（测试版）。",
-        },
-        modelStatus: {
-          downloading: "下载中…",
-          downloadingPrefix: "下载中",
-          ready: "就绪",
-          error: "错误",
-          notDownloaded: "未下载",
-        },
-        removeAssets: {
-          title: "移除 Kokoro 资源",
-          subtitle: "通过移除已下载的 Kokoro 文件释放存储空间。",
-          detailRemove: "移除",
-          confirmTitle: "移除 Kokoro 资源？",
-          confirmBody: "这会从本设备移除已下载的 Kokoro 文件。",
-          confirmButton: "移除",
-        },
-        updates: {
-          title: "检查模型更新",
-          subtitle: "手动检查是否有更新的模型包可用。",
-          check: "检查",
-          upToDate: "已是最新",
-          updateAvailable: "有可用更新",
-        },
-        alerts: {
-          runtimeUnsupported: {
-            body: "此设备/运行时不支持 Kokoro。",
-          },
-          missingManifest: {
-            title: "清单 URL 缺失",
-            body: "无法解析模型包清单 URL。请检查 EXPO_PUBLIC_PIGGERCODE_MODEL_PACK_MANIFESTS（或旧版 Kokoro 环境变量）。",
-          },
-          notInstalledTitle: "未安装",
-          notInstalledBody: "请先下载模型包以启用更新检查。",
-          upToDateTitle: "已是最新",
-          upToDateBody: "此模型包没有可用更新。",
-          updateAvailableTitle: "有可用更新",
-          updateAvailableBody: ({ remoteBuild }: { remoteBuild: string | null }) =>
-            `现在下载此模型包的最新版本吗？${remoteBuild ? `\n\n远程构建：${remoteBuild}` : ""}`,
-          updatedTitle: "已更新",
-          updatedBody: "模型包已成功更新。",
-          updateFailedTitle: "更新失败",
-          updateFailedBody: ({ message }: { message: string }) =>
-            `无法更新此模型包。\n\n${message}`,
-        },
-        voice: {
-          title: "语音",
-          subtitleNative: "选择 Kokoro 语音。",
-          searchPlaceholder: "搜索语音",
-          titleWeb: "Kokoro 语音",
-          subtitleWeb: "选择用于回复的设备端语音。",
-          loadingVoicesTitle: "正在加载语音…",
-        },
-        speed: {
-          title: "速度",
-          subtitle: "调整语速（0.5–2.0）。",
-        },
-        web: {
-          warmingUp: "预热中…",
-          clearCache: {
-            confirmTitle: "清除 Kokoro 缓存？",
-            confirmBody:
-              "这会从本设备移除已下载的 Kokoro 模型和语音文件。",
-            confirmButton: "清除",
-          },
-          cacheDetail: {
-            modelFiles: "模型文件",
-            voices: "语音",
-          },
-          cache: {
-            title: "Kokoro 缓存",
-            subtitle: "管理本设备上已下载的 Kokoro 文件。",
-          },
-        },
-      },
-      modelPackDownload: {
-        progress: ({ loaded, total }: { loaded: string; total: string }) => `${loaded} / ${total}`,
-        progressWithFiles: ({ loaded, total, filesDone, filesTotal }: { loaded: string; total: string; filesDone: number; filesTotal: number }) =>
-          `${loaded} / ${total} · ${filesDone} / ${filesTotal} 个文件`,
-        progressAccessibilityLabel: "下载进度",
-        verifyingDetail: "正在校验",
-        verifyingProgress: ({ verified, total, filesDone, filesTotal }: { verified: string; total: string; filesDone: number; filesTotal: number }) =>
-          `已校验 ${verified} / ${total} · ${filesDone} / ${filesTotal} 个文件`,
-        verifyingAccessibilityLabel: "校验进度",
-        failedDetail: "失败",
-        failedSubtitle: "无法准备模型。轻点以重试。",
-        failedResumableSubtitle: ({ size }: { size: string }) => `下载未完成。已保留 ${size}，轻点即可继续。`,
-        incompleteDetail: "未完成",
-        incompleteSubtitle: ({ size }: { size: string }) => `目前已下载 ${size}。轻点以继续。`,
-        discardSubtitle: "删除未完成的下载以释放空间。",
-        discardConfirmTitle: "放弃未完成的下载？",
-        discardConfirmBody: ({ size }: { size: string }) => `这将删除目前已下载的 ${size}。之后可以重新下载模型。`,
-        insufficientStorage: ({ required, available }: { required: string; available: string }) =>
-            `可用空间不足。此下载需要 ${required}，但仅剩 ${available} 可用。`,
-      },
-      localNeuralStt: {
-        modelPack: {
-          title: "模型包",
-          subtitle: "流式 STT 模型包 ID。",
-        },
-        modelFiles: {
-          title: "模型文件",
-          subtitle: "下载所需文件以启用设备端流式 STT。",
-        },
-        removeModelFiles: {
-          title: "移除模型文件",
-          subtitle: "通过移除已下载的模型文件释放存储空间。",
-          confirmTitle: "移除模型文件？",
-          confirmBody: "这将从此设备移除已下载的 STT 模型包。",
-        },
-        status: {
-          installed: "已安装",
-          installedWithBuild: ({ build }: { build: string }) =>
-            `已安装 • ${build}`,
-          notInstalled: "未安装",
-        },
-        alerts: {
-          downloadFailedTitle: "下载失败",
-          downloadFailedBody: ({ message }: { message: string }) =>
-            `无法下载此模型包。\n\n${message}`,
-          notInstalledTitle: "未安装",
-          notInstalledBody: "请先下载模型包以启用更新检查。",
-          upToDateBody: "此模型包没有可用更新。",
-          updateAvailableBody: ({ remoteBuild }: { remoteBuild: string | null }) =>
-            `现在下载此模型包的最新版本吗？${remoteBuild ? `\n\n远程构建：${remoteBuild}` : ""}`,
-          updatedTitle: "已更新",
-          updatedBody: "模型包已成功更新。",
-          updateFailedTitle: "更新失败",
-          updateFailedBody: ({ message }: { message: string }) =>
-            `无法更新此模型包。\n\n${message}`,
-        },
-      },
-      conversationMode: "对话模式",
-      conversationModeSubtitle: "直接写入会话，或通过语音代理发送后手动提交",
-      conversation: {
-        mode: {
-          voiceAgentSubtitle: "使用语音代理（手动提交，可调用工具）。",
-          directTitle: "直连会话",
-          directSubtitle: "直接将语音写入当前会话。",
-        },
-        handsFree: {
-          title: "免提",
-          enableTitle: "启用免提",
-          silenceTitle: "静默超时（毫秒）",
-          minSpeechTitle: "最短语音（毫秒）",
-          pushToTalkTitle: "按键说话",
-          pushToTalkSubtitle: "此服务会在录音结束后转写，再次点按麦克风即可发送。如需免提，请选择设备端或本地神经语音识别。",
-        },
-        customBackendIdSubtitle: "输入自定义后端 ID。",
-        searchBackendsPlaceholder: "搜索后端",
-        searchModelsPlaceholder: "搜索模型",
-        machineAutoSubtitle: "根据最近使用情况自动选择机器。",
-        rootSessionPolicy: {
-          title: "根会话策略",
-          fallbackSubtitle: "请选择策略。",
-          singleTitle: "单次",
-          singleSubtitle: "每次都创建新的根会话。",
-          keepWarmTitle: "保持热启动",
-          keepWarmSubtitle: "尽可能复用已有的热启动根会话。",
-          maxWarmRootsTitle: "最大热根数",
-          maxWarmRootsSubtitle: "限制可保留的热启动根会话数量。",
-        },
-        persistence: {
-          title: "转写持久化",
-          ephemeralTitle: "临时",
-          ephemeralSubtitle: "不在会话之间保存语音代理状态。",
-          persistentTitle: "持久",
-          persistentSubtitle: "在会话之间保存语音代理状态（可续接）。",
-        },
-        resetVoiceAgent: {
-          title: "重置语音代理状态",
-          subtitle: "清除语音代理的持久状态。",
-          confirmBody: "这将清除已保存的语音代理状态，无法撤销。",
-        },
-        agentSettings: {
-          title: "语音代理",
-        },
-        backend: {
-          daemonSubtitle: "使用 Happier 后端并支持提供商续接。",
-          openAiSubtitle: "连接到 OpenAI 兼容的 HTTP 端点。",
-        },
-        agentMachine: {
-          title: "运行代理的机器",
-          fallbackSubtitle: "选择语音代理运行的位置。",
-          stayInVoiceHomeTitle: "保持在语音主机上",
-          stayInVoiceHomeEnabledSubtitle:
-            "让代理始终在语音主机上运行。",
-          stayInVoiceHomeDisabledSubtitle: "允许代理跟随会话机器。",
-          allowTeleportTitle: "允许迁移",
-          teleportEnabledSubtitle: "需要时允许将代理迁移到其他机器。",
-          teleportDisabledSubtitle: "已禁用迁移。",
-        },
-        machineRecovery: {
-          switchTitle: "语音机器不可用",
-          switchBody: ({ currentMachine, nextMachine }: { currentMachine: string; nextMachine: string }) =>
-            `当前语音机器（${currentMachine}）不可用。\n\n要将语音切换到 ${nextMachine} 吗？`,
-          switchAction: "切换机器",
-          replayTitle: "保留此对话？",
-          replayBody: ({ nextMachine }: { nextMachine: string }) =>
-            `你可以在 ${nextMachine} 上重新开始，或者切换并重放上一台机器中的最近语音上下文。`,
-          replayAction: "切换并重放最近的语音上下文",
-          startFreshAction: "重新开始",
-        },
-        agentSource: {
-          followSessionTitle: "跟随会话",
-          followSessionSubtitle: "使用会话后端与配置。",
-          fixedAgentTitle: "固定代理",
-          fixedAgentSubtitle: "始终使用特定代理后端。",
-        },
-        permissionPolicy: {
-          readOnlySubtitle: "可查看上下文，但不能运行工具。",
-          noToolsSubtitle: "应避免工具请求，并且绝不运行工具。",
-        },
-        chatModelSource: {
-          sessionSubtitle: "聊天使用会话模型配置。",
-          customSubtitle: "覆盖语音代理聊天模型 ID。",
-        },
-        chatModelId: {
-          title: "语音代理聊天模型 ID",
-          subtitle: "当聊天模型来源设为“自定义模型”时使用。",
-        },
-        commitModelSource: {
-          chatSubtitle: "提交使用代理聊天模型。",
-          sessionSubtitle: "提交使用会话模型配置。",
-          customSubtitle: "覆盖语音代理提交模型 ID。",
-        },
-        commitModelId: {
-          title: "语音代理提交模型 ID",
-          subtitle: "当提交模型来源设为“自定义模型”时使用。",
-        },
-        commitIsolation: {
-          title: "独立提交会话",
-          subtitle: "为提交生成使用单独的提供商会话（高级）。",
-        },
-        resumability: {
-          modeTitle: "续接",
-          replayTitle: "回放",
-          replaySubtitle: "通过回放最近消息来续接。",
-          providerResumeTitle: "提供商续接",
-          providerResumeSubtitle: "使用提供商会话状态续接（如支持）。",
-          disabledVoiceAgent: "需要 Happier Voice Agent。",
-          disabledDaemonBackend: "需要 Daemon 后端。",
-          disabledAgentNoProviderResume: "所选代理不支持提供商续接。",
-        },
-        providerResumeFallback: {
-          title: "回退到回放",
-          subtitle: "如果提供商续接失败，则回退到回放。",
-        },
-        replayRecentMessagesPromptBody: "包含多少条最近消息（1–100）。",
-        prewarm: {
-          title: "连接时预热",
-          subtitle: "连接后立即启动语音代理。",
-        },
-        welcome: {
-          title: "欢迎消息",
-          offTitle: "关闭",
-          offSubtitle: "不发送欢迎消息。",
-          immediateTitle: "立即",
-          immediateSubtitle: "代理启动后立即发送欢迎消息。",
-          onFirstTurnTitle: "首次发言",
-          onFirstTurnSubtitle: "你第一次说话时发送欢迎消息。",
-        },
-        verbosity: {
-          shortSubtitle: "让代理回复更简短。",
-          balancedSubtitle: "需要时允许稍多细节。",
-        },
-        streaming: {
-          title: "流式传输",
-          enableTitle: "启用流式传输",
-          enableSubtitle:
-            "在生成过程中流式传输代理的部分文本（用于语音流式播放）。",
-          enableTtsTitle: "启用 TTS 流式传输",
-          enableTtsSubtitle:
-            "在流式传输时朗读回复（需要开启流式传输）。",
-          ttsChunkCharsTitle: "TTS 分块字符数",
-          ttsChunkCharsPromptBody:
-            "在请求下一段 TTS 前缓冲多少字符（32–2000）。",
-        },
-        network: {
-          title: "网络",
-          timeoutTitle: "网络超时（毫秒）",
-          timeoutPromptBody: "请求端点的超时时间（1000–60000）。",
-        },
-      },
-      mediatorBackend: "中介后端",
-      mediatorBackendSubtitle: "Daemon（使用 Happier 后端）或 OpenAI 兼容 HTTP",
-      mediatorBackendDaemon: "守护进程",
-      mediatorBackendOpenAi: "OpenAI 兼容 HTTP",
-      mediatorAgentSource: "中介代理来源",
-      mediatorAgentSourceSubtitle: "使用会话后端，或强制选择特定代理后端",
-      mediatorAgentSourceSession: "会话后端",
-      mediatorAgentSourceAgent: "特定代理",
-      mediatorAgentId: "中介代理",
-      mediatorAgentIdSubtitle: "中介使用的代理后端（不使用会话时）",
-      mediatorPermissionPolicy: "中介权限",
-      mediatorPermissionPolicySubtitle: "在中介对话中限制工具使用",
-      mediatorPermissionReadOnly: "只读",
-      mediatorPermissionNoTools: "不使用工具",
-      mediatorVerbosity: "中介详细程度",
-      mediatorVerbositySubtitle: "中介回复的详细程度",
-      mediatorVerbosityShort: "简短",
-      mediatorVerbosityBalanced: "均衡",
-      mediatorIdleTtl: "中介空闲 TTL",
-      mediatorIdleTtlSubtitle: "空闲后自动停止（60–3600 秒）",
-      mediatorIdleTtlTitle: "中介空闲 TTL（秒）",
-      mediatorIdleTtlDescription: "请输入 60 到 3600 之间的数字。",
-      mediatorIdleTtlInvalid: "请输入 60 到 3600 之间的数字。",
-      mediatorChatModelSource: "中介模型来源（聊天）",
-      mediatorChatModelSourceSubtitle: "使用会话模型，或自定义快速模型",
-      mediatorChatModelSourceSession: "会话模型",
-      mediatorChatModelSourceCustom: "自定义模型",
-      mediatorCommitModelSource: "中介模型来源（提交）",
-      mediatorCommitModelSourceSubtitle: "使用聊天模型、会话模型或自定义模型",
-      mediatorCommitModelSourceChat: "聊天模型",
-      mediatorCommitModelSourceSession: "会话模型",
-      mediatorCommitModelSourceCustom: "自定义模型",
-      chatBaseUrl: "聊天基础 URL",
-      chatBaseUrlTitle: "聊天基础 URL",
-      chatBaseUrlDescription:
-        "OpenAI 兼容 chat completion 端点的 Base URL（通常以 /v1 结尾）。",
-      chatApiKey: "Chat API 密钥",
-      chatApiKeyTitle: "Chat API 密钥",
-      chatApiKeyDescription:
-        "Chat 服务器可选 API 密钥（加密存储）。留空以清除。",
-      chatModel: "Chat 模型",
-      chatModelSubtitle: "用于实时语音对话的快速模型",
-      chatModelTitle: "Chat 模型",
-      chatModelDescription: "发送给 chat 服务器的模型名称（OpenAI 兼容字段）。",
-      modelCustomTitle: "自定义…",
-      modelCustomSubtitle: "输入模型 ID",
-      commitModel: "Commit 模型",
-      commitModelSubtitle: "用于生成最终指令消息的模型",
-      commitModelTitle: "Commit 模型",
-      commitModelDescription: "生成最终 commit 消息时使用的模型名称。",
-      chatTemperature: "聊天温度",
-      chatTemperatureSubtitle: "控制随机性（0–2）",
-      chatTemperatureTitle: "聊天温度",
-      chatTemperatureDescription: "请输入 0 到 2 之间的数字。",
-      chatTemperatureInvalid: "请输入 0 到 2 之间的数字。",
-      chatMaxTokens: "聊天最大 token 数",
-      chatMaxTokensSubtitle: "限制回复长度（留空 = 默认）",
-      chatMaxTokensTitle: "聊天最大 token 数",
-      chatMaxTokensDescription: "请输入正整数，或留空使用默认值。",
-      chatMaxTokensPlaceholder: "留空使用默认",
-      chatMaxTokensUnlimited: "默认",
-      chatMaxTokensInvalid: "请输入正数或留空。",
-      sttBaseUrl: "STT 基础 URL",
-      sttBaseUrlTitle: "STT 基础 URL",
-      sttBaseUrlDescription:
-        "OpenAI 兼容转写端点的 Base URL（通常以 /v1 结尾）。",
-      sttApiKey: "STT API 密钥",
-      sttApiKeyTitle: "STT API 密钥",
-      sttApiKeyDescription: "STT 服务器可选 API 密钥（加密存储）。留空以清除。",
-      sttModel: "STT 模型",
-      sttModelSubtitle: "转写请求中发送的模型名称",
-      sttModelTitle: "STT 模型",
-      sttModelDescription: "发送给 STT 服务器的模型名称（OpenAI 兼容字段）。",
-      deviceStt: "设备 STT（实验）",
-      deviceSttSubtitle:
-        "使用设备端语音识别，而不是 OpenAI 兼容端点",
-      sttProvider: "STT 提供商",
-      neuralStt: {
-        title: "设备端 STT",
-        webFallbackSubtitle: "仅在移动应用中可用。在浏览器中，语音将改用浏览器的语音识别。",
-      },
-      ttsBaseUrl: "TTS 基础 URL",
-      ttsBaseUrlTitle: "TTS 基础 URL",
-      ttsBaseUrlDescription:
-        "OpenAI 兼容语音端点的 Base URL（通常以 /v1 结尾）。",
-      ttsApiKey: "TTS API 密钥",
-      ttsApiKeyTitle: "TTS API 密钥",
-      ttsApiKeyDescription: "TTS 服务器可选 API 密钥（加密存储）。留空以清除。",
-      ttsModel: "TTS 模型",
-      ttsModelSubtitle: "语音请求中发送的模型名称",
-      ttsModelTitle: "TTS 模型",
-      ttsModelDescription: "发送给 TTS 服务器的模型名称（OpenAI 兼容字段）。",
-      ttsVoice: "TTS 声音",
-      ttsVoiceSubtitle: "语音请求中发送的声音名称/ID",
-      ttsVoiceTitle: "TTS 声音",
-      ttsVoiceDescription:
-        "发送给 TTS 服务器的声音名称/ID（OpenAI 兼容字段）。",
-      ttsFormat: "TTS 格式",
-      ttsFormatSubtitle: "TTS 返回的音频格式",
-      ttsFormatOptions: {
-        mp3Subtitle: "输出更小，兼容性更强。",
-        wavSubtitle: "输出更大，未压缩。",
-      },
-      testTts: "测试 TTS",
-      testTtsSubtitle:
-        "使用已配置的本地 TTS（设备 TTS 或端点）播放一段短示例",
-      testTtsSample: "你好，这是 Happier 的本地语音合成测试。",
-      testTtsMissingBaseUrl: "请先设置 TTS 基础 URL。",
-      testTtsFailed:
-        "TTS 测试失败。请检查你的基础 URL、API 密钥、模型和声音。",
-      deviceTts: "设备 TTS（实验）",
-      deviceTtsSubtitle:
-        "使用设备端语音合成，而不是 OpenAI 兼容端点",
-      ttsProvider: "TTS 提供商",
-      ttsProviderSubtitle:
-        "选择设备 TTS、OpenAI 兼容端点或 Kokoro（Web/桌面）",
-
-      autoSpeak: "自动朗读回复",
-      autoSpeakSubtitle: "发送语音消息后朗读下一条助手回复",
-      bargeIn: "允许打断",
-      speaking: "正在说话…",
-    },
-    privacy: {
-      title: "隐私",
-      footer: "语音服务商会接收所选的会话上下文。",
-      shareSessionSummary: "分享会话摘要",
-      shareSessionSummarySubtitle: "在语音上下文中包含会话摘要",
-      shareRecentMessages: "分享最近消息",
-      shareRecentMessagesSubtitle: "在语音上下文中包含最近消息",
-      recentMessagesCount: "最近消息数量",
-      recentMessagesCountSubtitle: "包含多少条最近消息（0–50）",
-      recentMessagesCountTitle: "最近消息数量",
-      recentMessagesCountDescription: "请输入 0 到 50 之间的数字。",
-      recentMessagesCountInvalid: "请输入 0 到 50 之间的数字。",
-      shareToolNames: "分享工具名称",
-      shareToolNamesSubtitle: "在语音上下文中包含工具名称/描述",
-      shareDeviceInventory: "共享设备清单",
-      shareDeviceInventorySubtitle:
-        "允许语音列出最近的工作区、机器和 Relay",
-      shareToolArgs: "分享工具参数",
-      shareToolArgsSubtitle: "包含工具参数（可能包含路径或秘密）",
-      sharePermissionRequests: "分享权限请求",
-      sharePermissionRequestsSubtitle: "向语音转发权限提示",
-      shareFilePaths: "分享本地文件路径",
-      shareFilePathsSubtitle: "在语音上下文中包含本地路径（不推荐）",
-    },
-    languageTitle: "语言",
-    languageDescription:
-      "选择语音助手交互使用的语言。此设置会在所有设备间同步。",
-    preferredLanguage: "首选语言",
-    preferredLanguageSubtitle: "语音助手响应使用的语言",
-    language: {
-      searchPlaceholder: "搜索语言…",
-      title: "语言",
-      footer: ({ count }: { count: number }) => `${count} 种可用语言`,
-      autoDetect: "自动检测",
-      autoDetectSubtitle: "让识别器自行决定（推荐）。",
-      customTitle: "自定义…",
-      customSubtitle: "输入一个 BCP-47 语言标签。",
-      options: {
-        english: "英语",
-        englishUs: "英语（美国）",
-        french: "法语",
-        spanish: "西班牙语",
-      },
-    },
-  },
-
   settingsAccount: {
     // Account settings screen
     accountInformation: "账号信息",
     status: "状态",
     statusActive: "已登录",
     statusNotAuthenticated: "未登录",
-    anonymousId: "匿名 ID",
     publicId: "公共 ID",
     notAvailable: "不可用",
     linkNewDevice: "扫码添加设备",
     linkNewDeviceSubtitle: "扫描新设备上显示的二维码",
     profile: "个人资料",
     name: "姓名",
-    github: "GitHub",
-    showGitHubOnProfile: "在个人资料中显示",
     showProviderOnProfile: ({ provider }: { provider: string }) =>
       `在个人资料中显示 ${provider}`,
     tapToDisconnect: "点击断开连接",
-    server: "Relay",
     backup: "备份",
     backupDescription:
       "密钥是恢复账号的唯一方式。请妥善保存，例如存入密码管理器。",
@@ -10614,7 +6332,8 @@ settingsSession: {
       "该账号包含已加密的历史记录。要在此设备上重新启用加密，请先恢复你的密钥。如果你丢失了密钥，可以重置账号以重新开始（旧的加密历史无法恢复）。",
     encryptionErrors: {
         notAllowed: "此 Relay 不允许停用加密。",
-        updateFailed: "无法更改加密设置。",
+        accountChanged: "账号数据与请求不一致，请重试。",
+        relayOutdated: "Relay 未接受此更改。如果 Relay 版本较旧，请先更新。",
         loadFailed: "无法读取加密设置。",
         machinesFailed: "无法读取机器列表，加密设置未更改。",
     },
@@ -10631,12 +6350,6 @@ settingsSession: {
     needsRestart: "更改语言",
     needsRestartMessage: "更改后应用将重启。",
     restartNow: "立即重启",
-  },
-
-  connectButton: {
-    authenticate: "连接终端",
-    authenticateWithUrlPaste: "粘贴 URL 连接终端",
-    pasteAuthUrl: "粘贴终端中显示的 URL",
   },
 
   updates: {
@@ -10712,7 +6425,6 @@ settingsSession: {
       stopAfterThis: "完成当前更新后停止",
       skipVersion: "跳过此版本",
       openUpdates: "打开更新",
-      whatsNew: "新功能",
       viewLog: "查看日志",
     },
     row: {
@@ -10766,139 +6478,6 @@ settingsSession: {
     },
   },
 
-  changelog: {
-    // Used by the changelog screen
-    version: ({ version }: { version: number }) => `版本 ${version}`,
-    noEntriesAvailable: "暂无更新日志。",
-  },
-
-  releaseNotes: {
-    viewFullChangelog: "查看完整发行说明",
-    mediaUnavailable: "媒体不可用",
-    storyDeck: {
-      dragToDismiss: "拖动关闭",
-      letsGo: "开始",
-      slideAnnouncement: ({ title, current, total }: { title: string; current: number; total: number }) => `${title} - ${current} / ${total}`,
-    },
-    defaultTitle: "新功能",
-    onboardingShowcase: {
-                "title": "欢迎使用 Happier",
-                "subtitle": "在任意设备上使用 AI 代理",
-                "cards": {
-                    "welcome": {
-                        "title": "欢迎使用 Happier",
-                        "everywhereTitle": "在任意设备上使用 AI 代理",
-                        "everywhereBody": "Claude Code 和 Codex：手机、平板、浏览器或桌面端都能使用。",
-                        "cockpitTitle": "移动端",
-                        "cockpitBody": "聊天、文件、Git、编辑器和终端集中在一处。",
-                        "existingTitle": "查看已有会话",
-                        "existingBody": "机器上运行的 Claude 或 Codex 会话，均可在 Happier 中实时查看。",
-                        "voiceTitle": "语音助手",
-                        "voiceBody": "查看代理状态、批准权限请求和发送消息，无需手动操作。",
-                        "reviewTitle": "代码审阅",
-                        "reviewBody": "在文件或差异的具体行上添加批注，选择后发送给代理。",
-                        "subagentsTitle": "跨提供商子代理",
-                        "subagentsBody": "从 Claude 会话启动 Codex 子代理，将工作分配给多个代理，并在会话之间传递消息。",
-                        "tuisTitle": "原生终端界面",
-                        "tuisBody": "在原生终端界面中运行 Claude Code 或 Codex，并同步到所有设备。",
-                        "inboxTitle": "收件箱",
-                        "inboxBody": "集中显示所有机器上的待批准事项、权限请求和待查阅会话。",
-                        "mcpTitle": "统一 MCP 配置",
-                        "mcpBody": "MCP 服务器只需配置一次，即可用于所有代理，包括不原生支持 MCP 的提供商。",
-                        "controlTitle": "排队、引导、分叉和回滚",
-                        "controlBody": "代理忙碌时可将消息排队，也可以引导正在运行的会话、从任意消息创建分叉或回滚。",
-                        "automationsTitle": "自动化",
-                        "automationsBody": "定时运行代理会话，用于监控拉取请求、检查 issue 或执行其他周期性任务。",
-                        "accountsTitle": "多账号与额度",
-                        "accountsBody": "连接多个 Claude 或 OpenAI 账号，并在应用中查看每个账号的用量。",
-                        "promptsTitle": "提示词、技能和配置文件",
-                        "promptsBody": "可复用的提示词、技能包和配置文件，在所有会话和设备间同步。",
-                        "privacyTitle": "开源、端到端加密、可自托管",
-                        "privacyBody": "会话保持私密。源代码公开，一条命令即可自托管。",
-                        "petsTitle": "宠物",
-                        "petsBody": "在长时间会话中显示的宠物。"
-                    },
-                    "anywhere": {
-                        "title": "跨设备继续会话",
-                        "wideTitle": "跨设备继续会话",
-                        "body": "在任意设备上启动会话，并通过手机、浏览器或桌面端查看进展、发送消息和批准权限。",
-                        "alt": "跨设备会话示意图"
-                    },
-                    "terminalTuis": {
-                        "title": "支持终端",
-                        "wideTitle": "支持终端",
-                        "body": "在原生终端界面中运行 Claude Code 或 Codex，并通过手机查看进展、发送消息和批准权限。",
-                        "alt": "终端同步示意图"
-                    },
-                    "cockpit": {
-                        "title": "所有功能集中在一处",
-                        "wideTitle": "所有功能集中在一处",
-                        "body": "与代理对话、浏览和编辑文件、审阅差异、管理 Git 分支、创建拉取请求，以及使用终端。",
-                        "alt": "移动端示意图"
-                    },
-                    "existingSessions": {
-                        "title": "已有的 Claude 和 Codex 会话",
-                        "body": "浏览任何 Claude 或 Codex 会话，无论当前是否运行。",
-                        "alt": "已有会话示意图"
-                    },
-                    "voiceAssistant": {
-                        "title": "语音助手",
-                        "wideTitle": "语音助手",
-                        "body": "语音助手可查看所有正在运行的会话，用于讨论更改和批准权限，无需手动操作。",
-                        "alt": "语音助手示意图"
-                    },
-                    "reviewComments": {
-                        "title": "代码审阅",
-                        "body": "浏览代理的更改，在具体行上添加评论，然后发送给当前会话或新会话中的代理。",
-                        "alt": "代码审阅示意图"
-                    },
-                    "subagents": {
-                        "title": "多提供商子代理",
-                        "body": "在任意会话中启动 Codex、Claude 或其他子代理，在同一个会话中协作。",
-                        "alt": "子代理示意图"
-                    },
-                    "inbox": {
-                        "title": "集中查看会话动态",
-                        "body": "收件箱会显示所有会话和机器上的活动。",
-                        "alt": "收件箱示意图"
-                    },
-                    "mcp": {
-                        "title": "统一 MCP 配置",
-                        "wideTitle": "统一 MCP 配置",
-                        "body": "MCP 服务器只需配置一次，即可用于所有代理，包括不原生支持 MCP 的代理。还可以管理技能和提示词。",
-                        "alt": "MCP 配置示意图"
-                    },
-                    "queue": {
-                        "title": "排队、引导、分叉和回滚",
-                        "body": "代理忙碌时可将消息排队，也可以引导正在运行的会话、从任意消息创建分叉或回滚。",
-                        "alt": "会话控制示意图"
-                    },
-                    "automations": {
-                        "title": "定时运行代理",
-                        "body": "定时运行会话，用于监控拉取请求、检查 issue 或执行其他周期性任务。",
-                        "alt": "自动化示意图"
-                    },
-                    "accounts": {
-                        "title": "多账号与额度",
-                        "body": "连接多个 OpenAI 或 Claude 账号，并在应用中查看每个账号的用量和额度。",
-                        "alt": "账号与额度示意图"
-                    },
-                    "privacy": {
-                        "title": "开源，端到端加密",
-                        "wideTitle": "开源，端到端加密",
-                        "body": "代码、提示词和会话内容会先在设备上加密，再发送到 Relay。",
-                        "alt": "隐私与自托管示意图"
-                    },
-                    "pets": {
-                        "title": "宠物",
-                        "wideTitle": "宠物",
-                        "body": "在多个会话之间显示状态的宠物。",
-                        "alt": "宠物示意图"
-                    }
-                }
-            },
-  },
-
   terminal: {
     // Used by terminal connection screens
     webBrowserRequired: "请使用浏览器",
@@ -10925,8 +6504,6 @@ settingsSession: {
     clientSideProcessing: "客户端处理",
     linkProcessedLocally: "链接在浏览器中本地处理",
     linkProcessedOnDevice: "链接在设备上本地处理",
-    switchServerToConnectTerminal: ({ serverUrl }: { serverUrl: string }) =>
-      `此连接对应 ${serverUrl}。是否切换 Relay 并继续？`,
   },
 
   sessionNativeTerminal: {
@@ -10986,13 +6563,6 @@ settingsSession: {
     settings: {
       locationTitle: "嵌入式终端位置",
     },
-    quickKeys: {
-      esc: "ESC",
-      tab: "TAB",
-      ctrlC: "Ctrl + C",
-      ctrlD: "Ctrl + D",
-      enter: "回车",
-    },
     location: {
       sidebar: "侧边栏",
       details: "详情面板",
@@ -11023,27 +6593,16 @@ settingsSession: {
     authRequestExpiredDescription: "此连接链接已过期。请在终端生成新链接。",
     pleaseSignInFirst: "请先登录（或创建账号）。",
     invalidAuthUrl: "登录链接无效",
-    microphoneAccessRequiredTitle: "需要麦克风权限",
-    microphoneAccessRequiredRequestPermission:
-      "Happier 需要访问你的麦克风用于语音聊天。出现提示时请授予权限。",
-    microphoneAccessRequiredEnableInSettings:
-      "Happier 需要访问你的麦克风用于语音聊天。请在设备设置中启用麦克风权限。",
-    microphoneAccessRequiredBrowserInstructions:
-      "请在浏览器设置中允许麦克风访问。你可能需要点击地址栏中的锁形图标，并为此网站启用麦克风权限。",
     openSettings: "打开设置",
     developerMode: "开发者模式",
     developerModeEnabled: "开发者模式已启用",
     developerModeDisabled: "开发者模式已停用",
-    disconnectGithub: "断开 GitHub 连接",
-    disconnectGithubConfirm:
-      "断开后将停用好友功能和基于好友的共享，直到你重新连接。",
     disconnectService: ({ service }: { service: string }) =>
       `断开 ${service} 连接`,
     disconnectServiceConfirm: ({ service }: { service: string }) =>
       `断开 ${service} 与你的账号的连接？`,
     disconnect: "断开连接",
     failedToConnectTerminal: "无法连接终端",
-    cameraPermissionsRequiredToConnectTerminal: "连接终端需要相机权限",
     failedToLinkDevice: "无法链接设备",
     cameraPermissionsRequiredToScanQr: "扫描二维码需要相机权限",
     qrScannerUnavailable: "无法打开二维码扫描器。请重试或手动输入 URL。",
@@ -11051,32 +6610,18 @@ settingsSession: {
 
   navigation: {
     // Navigation titles and screen headers
-    connectTerminal: "连接终端",
-    linkNewDevice: "链接新设备",
     restoreWithSecretKey: "通过密钥恢复",
-    whatsNew: "更新日志",
-    friends: "好友",
-    automations: "自动化",
-    automation: "自动化",
-    newAutomation: "新建自动化",
     sourceControl: "源代码管理",
     developerTools: "开发者工具",
     listComponentsDemo: "列表组件演示",
     typography: "字体排版",
     colors: "颜色",
-    toolViewsDemo: "工具视图演示",
-    maskedProgress: "遮罩进度",
     shimmerViewDemo: "微光效果演示",
     multiTextInput: "多行文本输入",
-    connectClaude: "连接 Claude",
-    zenNewTask: "新建任务",
-    zenTaskDetails: "任务详情",
   },
 
   welcome: {
     // Main welcome screen for unauthenticated users
-    title: "Codex 和 Claude Code 移动客户端",
-    subtitle: "默认启用端到端加密，可在其他设备上恢复账号。",
     createAccount: "创建账号",
     chooseEncryptionTitle: "选择加密方式",
     chooseEncryptionBody: "此 Relay 支持加密与不加密账号，请选择账号数据的存储方式。",
@@ -11085,8 +6630,6 @@ settingsSession: {
     signUpWithProvider: ({ provider }: { provider: string }) =>
       `使用 ${provider} 继续`,
     signInWithCertificate: "使用证书登录",
-    linkOrRestoreAccount: "链接或恢复账号",
-    loginWithMobileApp: "使用移动应用登录",
     serverUnavailableTitle: "无法连接到 Relay",
     serverUnavailableBody: ({ serverUrl }: { serverUrl: string }) =>
       `无法连接到 ${serverUrl}。请重试，或选择其他 Relay。`,
@@ -11129,7 +6672,7 @@ settingsSession: {
     welcomeFooterRelay: "自托管？",
     welcomeFooterRelayAction: "使用自己的 Relay",
     // Shown in place of welcomeFooterRelay when the active server is a
-    // custom (non-Happier-Cloud) relay. The action below the label is the
+    // custom relay. The action below the label is the
     // relay's host (optionally with :port) followed by a small pencil
     // icon so the user can tap to edit. Long hostnames are truncated with
     // a tail-ellipsis to avoid colliding with the right-side Docs group.
@@ -11141,9 +6684,7 @@ settingsSession: {
   },
 
       sessionGettingStarted: {
-
           title: {
-
               connectMachine: '设置此电脑',
 
               startDaemon: '重新连接此电脑',
@@ -11153,7 +6694,6 @@ settingsSession: {
               selectSession: '选择会话',
 
               loading: '加载中…',
-
           },
         cliFollowUpTitle: '终端方式（可选）',
         manualDisclosure: {
@@ -11162,7 +6702,6 @@ settingsSession: {
         },
 
           subtitle: {
-
               connectMachine: ({ targetLabel }: { targetLabel: string }) =>
 
                   `使用桌面设置流程将此电脑连接到 ${targetLabel}。也可以打开手动步骤，在终端中操作。`,
@@ -11173,101 +6712,81 @@ settingsSession: {
               connectMachineElsewhere: ({ targetLabel }: { targetLabel: string }) => `在要连接到 ${targetLabel} 的电脑上打开 Happier，或运行以下终端命令。`,
               startDaemonElsewhere: ({ targetLabel }: { targetLabel: string }) => `在该电脑上打开 Happier，将后台服务重新连接到 ${targetLabel}，或运行以下终端命令。`,
 
-              createSession: '点击 + 按钮，或在终端中新建会话。',
+              createSession: '点击“新建会话”，或在终端中启动会话。',
 
               selectSession: '从侧边栏选择会话。',
 
               loading: '正在获取机器和会话…',
-
           },
 
           steps: {
-
               openSetup: {
-
                   title: '在桌面应用中设置',
 
                   description: '推荐。自动配置 Relay 并安装后台服务，其余设置在应用中完成。',
-
               },
 
               startDaemonOpenSetup: {
-
                   description: '使用桌面设置流程重新连接或修复此电脑上的后台服务。',
-
               },
 
-
               serverSetup: {
-
                   title: '设置当前 Relay',
 
                   description: '仅需执行一次，后续命令将使用此 Relay。',
 
                   copyLabel: 'Relay 设置',
+              },
 
+              installCli: {
+                  title: '安装命令行工具',
+                  description: '适用于 Linux 和 macOS。安装在用户目录，无需 root 权限。',
+                  copyLabel: '安装命令',
               },
 
               authLogin: {
-
-                  title: '登录',
-
-                  description: '终端会显示二维码或链接，用于连接你的账号。',
-
-                  copyLabel: '登录',
-
+                  title: '连接此电脑',
+                  description: '安装后台服务，并显示链接或二维码，在此处批准即可。',
+                  copyLabel: '设置命令',
               },
 
               daemonInstall: {
-
                   title: '安装后台服务（推荐）',
 
                   description: '让 Happier 在后台运行，以便远程启动会话。',
 
                   copyLabel: '守护进程安装',
-
               },
 
               startDaemonInstall: {
-
                   description: '安装并启动始终运行的后台服务。',
-
               },
 
               daemonStart: {
-
                   title: '临时启动后台服务',
 
                   description: '仅本次运行。',
 
                   copyLabel: '守护进程启动',
-
               },
 
               createSession: {
-
                   title: '新建会话',
 
-                  description: '点击应用中的 + 按钮，或在终端中运行以下命令之一。',
+                  description: '点击应用中的“新建会话”，或在终端中运行以下命令之一。',
 
                   copyLabel: '新建会话',
-
               },
 
               startSession: {
-
                   title: '在电脑上启动会话',
 
-                  description: '也可以点击应用中的 + 按钮。',
+                  description: '也可以点击应用中的“新建会话”。',
 
                   copyLabel: '启动会话',
-
               },
-
           },
-
       },
-
 
     setupSurface: {
         acquisitionResolvingReleaseStatus: "正在查找 Happier 命令行版本。",
@@ -11358,12 +6877,10 @@ settingsSession: {
   },
 
   setupOnboarding: {
-          screenTitle: '设置此电脑',
           webDesktopOnlyTitle: '需要桌面应用',
           webDesktopOnlyBody: '请在桌面应用中设置此电脑。网页版无法安装后台服务。',
           preAuthTitle: '选择 Relay',
           preAuthBody: '创建、恢复或登录账号前，请先选择此电脑使用的 Relay。',
-          preAuthContinueHint: '继续后将登录所选 Relay，登录完成后返回此页面继续设置。',
     currentRelayTitle: '已选择的 Relay',
     currentRelayDescription: ({ relayUrl }: { relayUrl: string }) => `已选择的 Relay：${relayUrl}`,
     savedRelaysTitle: '已保存的 Relay',
@@ -11372,7 +6889,6 @@ settingsSession: {
     addAndUseRelay: '添加 Relay',
     changeRelayAction: '使用其他 Relay',
           continueToAuth: '继续',
-          continueWithLocalRelayAction: '继续使用这个本地 Relay',
     postAuthTitle: '完成此电脑的设置',
     postAuthBody: '你已登录。继续本地设置流程，让此电脑为所选 Relay 做好准备。',
     controlPanelTitle: '就绪摘要',
@@ -11382,18 +6898,8 @@ settingsSession: {
           openSetupAction: '设置此电脑',
       },
 
-  review: {
-    // Used by utils/requestReview.ts
-    enjoyingApp: "喜欢此应用吗？",
-    feedbackPrompt: "欢迎提供反馈",
-    yesILoveIt: "喜欢",
-    notReally: "不喜欢",
-  },
-
 	  items: {
 	    // Used by Item component for copy toast
-	    copiedToClipboard: ({ label }: { label: string }) =>
-	      `${label} 已复制到剪贴板`,
 	    failedToCopyToClipboard: "复制失败",
 	  },
 
@@ -11483,7 +6989,6 @@ settingsSession: {
     },
     thisComputer: {
         notSetUp: '此电脑尚未设置。',
-        connectedAs: ({ relay, account }: { relay: string; account: string }) => `已以 ${account} 的身份连接到 ${relay}。`,
         cliTitle: '命令行',
         cliManaged: ({ version }: { version: string }) => `Happier ${version}，由此应用安装`,
         cliManagedOnChannel: ({ channel, version }: { channel: string; version: string }) => `${channel} CLI ${version}，由此应用安装`,
@@ -11505,7 +7010,6 @@ settingsSession: {
         updatingCli: '正在更新命令行',
         cliNotManaged: '此命令行不是由 Happier 安装的，不会被替换。',
         cliUpdateFailed: '更新未完成。请重试。',
-        cliUpdateRestartNotConverged: '命令行已更新，但后台服务仍在运行旧版本。请重试。',
     },
     cliPath: {
       title: "终端",
@@ -11530,7 +7034,6 @@ settingsSession: {
     renameTitle: "重命名机器",
     renameDescription: "为此机器设置自定义名称。留空则使用默认主机名。",
       renamePlaceholder: "输入机器名称",
-      renamedSuccess: "机器重命名成功",
       renameFailed: "机器重命名失败",
       actions: {
         removeMachine: "移除机器",
@@ -11543,8 +7046,6 @@ settingsSession: {
       },
       replacementRepair: {
         replaceWithMachine: "标记为已替换",
-        replaceWithMachineSubtitle: ({ machine }: { machine: string }) =>
-          `使用 ${machine} 作为此机器的替换机器。`,
         chooseReplacementSubtitle: "选择一台机器替换此机器。",
         pickerTitle: "选择替换机器",
         pickerCandidatesTitle: "符合条件的机器",
@@ -11566,7 +7067,6 @@ settingsSession: {
       startedAt: "启动时间",
       cliVersion: "CLI 版本",
     daemonStateVersion: "守护进程状态版本",
-    activeSessions: ({ count }: { count: number }) => `活跃会话 (${count})`,
     machineGroup: "机器",
     host: "主机",
     machineId: "机器 ID",
@@ -11582,32 +7082,16 @@ settingsSession: {
     detectedCliNotDetected: "未检测到",
     detectedCliUnknown: "未知",
     detectedCliNotSupported: "不支持（请更新 @piggercode/cli）",
-    untitledSession: "无标题会话",
     back: "返回",
     notFound: "未找到机器",
     unknownMachine: "未知机器",
-    unknownPath: "未知路径",
     previousSessionsTitle: "最近的会话（最多 5 个）",
     tmux: {
       overrideTitle: "单独设置此机器",
-      overrideEnabledSubtitle: "此机器的新会话使用单独的终端程序。",
-      overrideDisabledSubtitle: "新会话使用账号设置的终端程序。",
+      overrideEnabledSubtitle: "此机器的新会话使用单独的 tmux 设置。",
+      overrideDisabledSubtitle: "此机器的新会话使用账号的 tmux 设置。",
       notDetectedSubtitle: "此机器未检测到 tmux。",
-      notDetectedMessage: "此机器未检测到 tmux。请安装 tmux 并刷新检测。",
-    },
-    windows: {
-      title: "Windows",
-      remoteSessionConsoleTitle: "为远程会话显示控制台",
-      remoteSessionConsoleVisibleSubtitle:
-        "远程会话会在此机器上以可见的控制台窗口打开。",
-      remoteSessionConsoleHiddenSubtitle:
-        "远程会话会以隐藏方式启动，以避免窗口反复打开/闪烁。",
-      remoteSessionConsoleUpdateFailed: "无法更新 Windows 会话控制台设置。",
-      remoteSessionModeTitle: "远程会话模式",
-      remoteSessionModeOverrideTitle: "为此机器单独设置",
-      remoteSessionModeOverrideEnabledSubtitle: "此机器使用单独的 Windows 远程会话模式。",
-      remoteSessionModeOverrideDisabledSubtitle: "此机器遵循你的全局 Windows 远程会话模式。",
-      windowsTerminalUnavailableSuffix: "此机器未检测到 Windows Terminal。",
+      notDetectedMessage: "会话需要 tmux。请在此机器上安装后刷新检测。",
     },
   },
 
@@ -11785,134 +7269,13 @@ ${items}
     },
   },
 
-  message: {
-    sessionReferenceUnavailable: "会话不可用",
-    sessionReferenceOpen: ({ name }: { name: string }) => `打开会话 ${name}`,
-    switchedToMode: ({ mode }: { mode: string }) => `已切换到 ${mode} 模式`,
-    discarded: "已丢弃",
-    recoveredHistory: "已恢复的历史记录",
-    unknownEvent: "未知事件",
-    contextCompactionStarted: "正在压缩上下文…",
-    contextCompactionCompleted: "上下文已压缩",
-    contextCompactionFailed: "上下文压缩失败",
-    contextCompactionCancelled: "上下文压缩已取消",
-    contextCompactionPaused: "上下文已压缩；发送消息以继续",
-    usageLimitUntil: ({ time }: { time: string }) => `使用限制到 ${time}`,
-    connectedServiceDirectAccountSwitch: ({ provider, from, to }: { provider: string; from: string; to: string }) =>
-      `${provider}账号已从 ${from} 切换到 ${to}`,
-    connectedServiceGroupAccountSwitch: ({ provider, group, from, to }: { provider: string; group: string; from: string; to: string }) =>
-      `${provider}组 ${group} 已从 ${from} 切换到 ${to}`,
-    providerQuotaWait: ({ time }: { time: string }) =>
-      `正在等待提供商额度重置（${time}）`,
-    providerQuotaRecovered: "提供商额度已恢复",
-    connectedServiceSwitchDeferred: "账号切换将在当前轮次结束后进行",
-    connectedServiceSwitchDeferredIdle: "账号切换将在会话空闲后进行",
-    connectedServiceSwitchDeferralCompleted: "账号切换已就绪",
-    connectedServiceSwitchDeferralCancelled: "账号切换已取消",
-    connectedServiceSwitchDeferralSuperseded: "账号切换已被新的切换取代",
-    providerStateSharingDegraded: "提供商状态共享仅部分应用",
-    connectedServiceRuntimeAuthRecoveryRecovered: "提供商身份验证已恢复",
-    connectedServiceRuntimeAuthRecoveryCancelled: "提供商身份验证恢复已取消",
-        connectedServiceRuntimeAuthRecoveryStopped: "提供商恢复已停止；不会自动重试",
-    runtimeConfigOutcomeAppliesBeforeNextMessage: "将在下一条消息发送前生效",
-    runtimeConfigOutcomeQueuedUntilReady: "已排队，等待就绪",
-    runtimeConfigOutcomeAlreadySet: "已设置",
-    runtimeConfigOutcomeSessionMode: "会话模式",
-    runtimeConfigOutcomeKeyModel: "模型",
-    runtimeConfigOutcomeKeyFallbackModel: "备用模型",
-    runtimeConfigOutcomeKeyPermissionMode: "权限模式",
-    runtimeConfigOutcomeKeyReasoningEffort: "推理强度",
-    runtimeConfigOutcomeKeyMaxThinkingTokens: "思考预算",
-    runtimeConfigOutcomeKeyLaunchOption: "启动选项",
-    runtimeConfigOutcomeRequiresRestart: "需要重启",
-    runtimeConfigOutcomeRequiresInteractiveControl: "需要在终端中操作",
-    runtimeConfigOutcomeUnsupported: "不支持",
-    runtimeConfigOutcomeFailed: "无法应用",
-    unknownTime: "未知时间",
-  },
-
-  chatFooter: {
-    permissionsTerminalOnly:
-      "权限请求仅在终端中显示。重置会话或发送消息后，可在应用中控制。",
-    sessionRunningLocally:
-      "此会话正在本机以本地模式运行。切换到远程模式后可在应用中控制。",
-    sessionRunningLocallyAndRemotely:
-      "此会话也在本地终端中打开，同时仍可从应用中控制。",
-    switchingToRemote: "正在切换到远程模式…",
-    switchToRemote: "切换到远程",
-    detachLocalTerminal: "断开本地终端",
-    directSessionTakeoverAvailable:
-      "此直连会话可在本机使用。可在 Happier 中接管，并在此处控制。",
-    directSessionMachineOffline:
-      "此直连会话当前不可用，因为机器已离线。",
-    switchingToDirectTakeover: "正在接管此直连会话…",
-    switchingToPersistedTakeover: "正在接管并导入此会话…",
-    takeOverDirect: "接管",
-    takeOverPersist: "接管并导入",
-    directImportPreparing: "正在准备导入…",
-    directImportReading: "正在读取历史…",
-    directImportImporting: "正在导入历史…",
-    directImportStarting: "正在启动会话…",
-    directImportConverting: "正在完成接管…",
-    directImportCancelling: "正在停止导入…",
-    directImportCancelled: "导入已停止。历史已保留，可以重试。",
-    directImportFailed: "导入失败。历史已保留，可以重试。",
-    directImportStatusUnavailable: "无法获取导入进度。请重新连接或再次检查。",
-    directImportRequiresDaemonUpgrade: "请更新此机器上的 Happier，以使用导入进度和停止功能。",
-    directImportStop: "停止导入",
-    directImportCount: ({ count }: { count: number }) => `已导入 ${count} 条消息`,
-    directImportCountWithTotal: ({ count, total }: { count: number; total: number }) => `已导入 ${count} / ${total} 条消息`,
-    directTakeoverDialogTitle: "要在 Happier 中继续此直连会话吗？",
-    directTakeoverDialogBody: "选择 Happier 如何接管。“接管”将继续使用提供商的会话记录；“接管并导入”会将记录导入 Happier。",
-    directTakeoverDialogDirectTitle: "接管",
-    directTakeoverDialogDirectBody: "在 Happier 中控制此会话，而不将会话记录导入 Happier。",
-    directTakeoverDialogPersistTitle: "接管并导入",
-    directTakeoverDialogPersistBody: "将会话记录导入 Happier，并继续使用完整的 Happier 会话功能。",
-    directTakeoverDialogForceStopTitle: "先尝试停止本地进程",
-    directTakeoverDialogForceStopBody: "Happier 找到了与此会话对应的可信本地进程。启用后，接管前将先停止该进程。",
-    directTakeoverForceStopConfirmTitle: "先停止本地进程？",
-    directTakeoverForceStopConfirmBody: "已找到与此直连会话对应的可信本地进程。是否先停止该进程再接管？",
-    directTakeoverForceStopConfirmAction: "停止并接管",
-  },
-
-    codex: {
-      // Codex permission dialog buttons
-      permissions: {
-        yesAlwaysAllowCommand: "是，始终允许",
-        yesForSession: "是，本次会话不再询问",
-        stop: "停止",
-        stopAndExplain: "停止，并说明下一步",
-      },
-    },
-
-    claude: {
-      // Claude permission dialog buttons
-      permissions: {
-        yesAllowAllEdits: "是，允许本次会话的所有编辑",
-        yesForTool: "是，不再询问此工具",
-        yesForCommandPrefix: "是，不再询问此命令前缀",
-        yesForSubcommand: "是，不再询问此子命令",
-        yesForCommandName: "是，在此会话中允许所有匹配的命令",
-        stop: "停止",
-        noTellClaude: "否，提供反馈",
-      },
-    },
-
   textSelection: {
     // Text selection screen
-    selectText: "选择文本范围",
-    title: "选择文本",
-    noTextProvided: "未提供文本",
-    textNotFound: "文本未找到或已过期",
-    textCopied: "文本已复制到剪贴板",
     failedToCopy: "复制失败",
-    noTextToCopy: "没有可复制的文本",
-    failedToOpen: "无法打开文本选择。请重试。",
   },
 
   markdown: {
     // Markdown copy functionality
-    codeCopied: "代码已复制",
     copyFailed: "复制失败",
     mermaidRenderFailed: "Mermaid 图表渲染失败",
     diffLabel: "差异",
@@ -11964,8 +7327,6 @@ ${items}
 
     artifacts: {
     title: "工件",
-    countSingular: "1 个工件",
-    countPlural: ({ count }: { count: number }) => `${count} 个工件`,
     empty: "暂无工件",
     emptyDescription: "创建工件，保存和整理内容",
     new: "新建工件",
@@ -11974,16 +7335,12 @@ ${items}
     updateError: "更新工件失败。请重试。",
     deleteError: "删除工件失败。请重试。",
     notFound: "未找到工件",
-    discardChanges: "放弃更改？",
-    discardChangesDescription: "有未保存的更改。确定要放弃吗？",
     deleteConfirm: "删除工件？",
     deleteConfirmDescription: "此工件将被永久删除。",
     noContent: "无内容",
     untitled: "未命名",
     titlePlaceholder: "工件标题",
     bodyPlaceholder: "在此输入内容…",
-    save: "保存",
-    saving: "保存中…",
     loading: "加载中…",
     error: "加载工件失败",
     titleLabel: "标题",
@@ -11994,20 +7351,13 @@ ${items}
 
   friends: {
     // Friends feature
-    title: "好友",
-    manageFriends: "管理好友和连接",
     sharedSessions: "共享会话",
     noSharedSessions: "暂无共享会话",
     searchTitle: "查找好友",
     pendingRequests: "好友请求",
     myFriends: "我的好友",
     noFriendsYet: "暂无好友",
-    findFriends: "查找好友",
     remove: "删除",
-    pendingRequest: "待处理",
-    sentOn: ({ date }: { date: string }) => `发送于 ${date}`,
-    accept: "接受",
-    reject: "拒绝",
     addFriend: "添加好友",
     alreadyFriends: "已是好友",
     requestPending: "等待对方同意",
@@ -12024,11 +7374,6 @@ ${items}
     emptyDescription: "添加好友后可共享会话和查看动态。",
     activity: "动态",
     requestSent: "已发送好友请求",
-    requestAccepted: "好友请求已接受！",
-    requestRejected: "好友请求已拒绝",
-    friendRemoved: "好友已删除",
-    confirmRemove: "删除好友",
-    confirmRemoveMessage: "确定要删除这位好友吗？",
     cannotAddYourself: "不能向自己发送好友请求",
     bothMustHaveGithub: "双方都需连接所需的身份提供商，才能成为好友",
     status: {
@@ -12042,14 +7387,11 @@ ${items}
     removeFriend: "移除好友",
     removeFriendConfirm: ({ name }: { name: string }) =>
       `从好友列表中移除 ${name}？`,
-    requestSentDescription: ({ name }: { name: string }) =>
-      `你的好友请求已发送给 ${name}`,
     requestFriendship: "发送好友请求",
     cancelRequest: "取消好友请求",
     cancelRequestConfirm: ({ name }: { name: string }) =>
       `取消发送给 ${name} 的好友请求？`,
     denyRequest: "拒绝请求",
-    nowFriendsWith: ({ name }: { name: string }) => `已与 ${name} 成为好友`,
     disabled: "此 Relay 已停用好友功能。",
     username: {
       required: "请先选择用户名，再使用好友功能。",
@@ -12060,13 +7402,6 @@ ${items}
       preferredNotAvailable: "此用户名在此 Relay 上不可用，请选择其他用户名。",
       preferredNotAvailableWithLogin: ({ login }: { login: string }) =>
         `你偏好的用户名 @${login} 在此 Relay 上不可用。请选择另一个。`,
-    },
-    githubGate: {
-      title: "连接 GitHub 才能使用好友",
-      body: "好友功能使用 GitHub 用户名进行查找与分享。",
-      connect: "连接 GitHub",
-      notAvailable: "遇到问题？",
-      notConfigured: "此 Relay 未配置 GitHub OAuth。",
     },
     providerGate: {
       title: ({ provider }: { provider: string }) =>
@@ -12099,31 +7434,16 @@ ${items}
   },
 
   profiles: {
-    title: "配置文件",
     subtitle: "管理配置文件",
-    sessionUses: ({ profile }: { profile: string }) => `此会话使用：${profile}`,
-    profilesFixedPerSession:
-      "配置文件在每个会话中是固定的。要使用不同的配置文件，请启动新会话。",
     noProfile: "默认环境",
     unknownProfile: ({ id }: { id: string }) => `未知（${id}）`,
     noProfileDescription: "使用此机器的环境，不添加配置文件变量",
     addProfile: "添加配置文件",
-    addProfileTitle: "添加配置文件",
     editProfile: "编辑配置文件",
     profileName: "配置文件名称",
     enterName: "输入配置文件名称",
-    baseURL: "基础 URL",
-    authToken: "认证令牌",
-    enterToken: "输入认证令牌",
-    model: "模型",
-    defaultModel: "默认模型",
     tmuxSession: "tmux 会话（可选）",
-    enterTmuxSession: "输入 tmux 会话名称",
     tmuxTempDir: "tmux 临时目录（可选）",
-    enterTmuxTempDir: "输入 tmux 临时目录",
-    tmuxUpdateEnvironment: "更新 tmux 环境",
-    deleteConfirm: ({ name }: { name: string }) =>
-      `确定要删除配置文件“${name}”吗？`,
     nameRequired: "配置文件名称为必填项",
     builtIn: "内置",
     custom: "自定义",
@@ -12157,37 +7477,13 @@ ${items}
       title: "设置说明",
       viewCloudGuide: "查看官方设置指南",
     },
-    machineLogin: {
-      title: "CLI 登录",
-      subtitle: "此配置文件依赖所选机器上的 CLI 登录缓存。",
-      status: {
-        loggedIn: "已登录",
-        notLoggedIn: "未登录",
-      },
-      claudeCode: {
-        title: "Claude Code",
-        instructions: "运行 `claude`，然后输入 `/login` 登录。",
-        warning: "注意：设置 `ANTHROPIC_AUTH_TOKEN` 会覆盖 CLI 登录。",
-      },
-      codex: {
-        title: "Codex",
-        instructions: "运行 `codex login` 登录。",
-      },
-    },
     requirements: {
       secretRequired: "密钥",
-      configured: "已在机器上配置",
-      notConfigured: "未配置",
-      checking: "检查中…",
       missingConfigForProfile: ({ env }: { env: string }) =>
         `此配置文件要求在本机配置 ${env}。`,
       modalTitle: "需要密钥",
       modalBody:
         "此配置文件需要密钥。\n\n支持的选项：\n• 使用机器环境（推荐）\n• 使用应用设置中保存的密钥\n• 仅为本次会话输入密钥",
-      sectionTitle: "启动条件",
-      sectionSubtitle: "启动会话前检查这些条件。",
-      secretEnvVarPromptDescription:
-        "输入所需的机密环境变量名称（例如 OPENAI_API_KEY）。",
       modalHelpWithEnv: ({ env }: { env: string }) =>
         `此配置文件需要 ${env}。请选择下面的一个选项。`,
       modalHelpGeneric: "此配置文件需要密钥，请选择一种方式。",
@@ -12207,20 +7503,6 @@ ${items}
         notFound: "请在机器的守护进程环境中设置，然后重启守护进程。",
       },
       options: {
-        none: {
-          title: "无",
-          subtitle: "不需要机密或 CLI 登录。",
-        },
-        machineLogin: {
-          subtitle: "需要在目标机器上通过 CLI 登录。",
-          longSubtitle: "需要在目标机器上登录到所选 AI 后端的 CLI。",
-        },
-        useMachineEnvironment: {
-          title: "使用机器环境",
-          subtitleWithEnv: ({ env }: { env: string }) =>
-            `从守护进程环境中使用 ${env}。`,
-          subtitleGeneric: "从守护进程环境中使用机密。",
-        },
         useSavedSecret: {
           title: "使用已保存的密钥",
           subtitle: "选择或添加已保存的密钥。",
@@ -12230,31 +7512,13 @@ ${items}
           subtitle: "仅用于本次会话，不会保存。",
         },
       },
-      secretEnvVar: {
-        title: "机密环境变量",
-        subtitle: "输入此提供商期望的机密环境变量名（例如 OPENAI_API_KEY）。",
-        label: "环境变量名",
-      },
       sections: {
-        machineEnvironment: "机器环境",
         useOnceTitle: "仅使用一次",
         useOnceLabel: "输入密钥",
         useOnceFooter: "仅用于本次会话，不会保存。",
       },
       actions: {
-        useMachineEnvironment: {
-          subtitle: "使用机器上已存在的密钥开始。",
-        },
         useOnceButton: "仅本次使用",
-      },
-    },
-    defaultPermissionMode: {
-      title: "默认权限模式",
-      descriptions: {
-        default: "询问权限",
-        acceptEdits: "自动批准编辑",
-        plan: "执行前先规划",
-        bypassPermissions: "跳过所有权限",
       },
     },
     defaultPermissions: {
@@ -12266,13 +7530,6 @@ ${items}
       useAccountDefault: "使用账号默认",
       currently: ({ label }: { label: string }) => `当前：${label}`,
     },
-    defaultStorage: {
-      title: "默认会话类型",
-      footer: "使用此配置文件新建会话时，替代账号的默认会话类型。",
-      accountDefaultSubtitle: ({ label }: { label: string }) => `账号默认：${label}`,
-      useAccountDefault: "使用账号默认值",
-      currently: ({ label }: { label: string }) => `当前：${label}`,
-    },
     aiBackend: {
       title: "代理",
       selectAtLeastOneError: "请至少选择一个代理。",
@@ -12281,11 +7538,6 @@ ${items}
       agySubtitle: "Antigravity CLI",
     },
     tmux: {
-      title: "tmux",
-      spawnSessionsTitle: "在 tmux 中启动会话",
-      spawnSessionsEnabledSubtitle: "会话将在新的 tmux 窗口中启动。",
-      spawnSessionsDisabledSubtitle:
-        "会话将在普通 shell 中启动（无 tmux 集成）",
       isolatedServerTitle: "隔离的 tmux 服务器",
       isolatedServerEnabledSubtitle: "在隔离的 tmux 服务器中启动会话（推荐）。",
       isolatedServerDisabledSubtitle: "在默认的 tmux 服务器中启动会话。",
@@ -12295,7 +7547,6 @@ ${items}
     previewMachine: {
       title: "预览机器",
       itemTitle: "预览所用的机器",
-      selectMachine: "选择机器",
       resolveSubtitle: "仅用于预览，不影响已保存的内容。",
       selectSubtitle: "选择机器后可预览以下变量的值。",
     },
@@ -12315,7 +7566,6 @@ ${items}
         fallbackValueLabel: "备用值：",
         valueInputPlaceholder: "值",
         defaultValueInputPlaceholder: "默认值",
-        fallbackDisabledForVault: "使用机密保管库时，备用值会被禁用。",
         secretNotRetrieved: "密钥（为了安全不读取）",
         secretToggleLabel: "隐藏值",
         secretToggleSubtitle: "在界面中隐藏该值，预览时不从机器读取。",
@@ -12412,13 +7662,9 @@ ${items}
   },
 
   secrets: {
-    addTitle: "新建密钥",
     savedTitle: "已保存的密钥",
     badgeReady: "密钥",
     badgeRequired: "需要密钥",
-    missingForProfile: ({ env }: { env: string | null }) =>
-      `缺少机密（${env ?? "机密"}）。请在机器上配置，或选择/输入一个机密。`,
-    defaultForProfileTitle: "默认机密",
     defineDefaultForProfileTitle: "为此配置文件设置默认密钥",
     addSubtitle: "保存一个新的密钥",
     noneTitle: "无",
@@ -12461,10 +7707,8 @@ ${items}
     // Feed notifications for friend requests and acceptances
     friendRequestFrom: ({ name }: { name: string }) =>
       `${name} 向你发送了好友请求`,
-    friendRequestGeneric: "新的好友请求",
     friendAccepted: ({ name }: { name: string }) =>
       `${name} 已成为你的好友`,
-    friendAcceptedGeneric: "好友请求已接受",
   },
 
   auditDiscussion: {
@@ -12728,12 +7972,6 @@ ${items}
     stop: "停止当前操作",
     abort: "中止当前操作",
     cancel: "取消当前操作",
-    review: "开始代码审阅",
-    plan: "开始规划",
-    delegate: "开始委派",
-    voice: "启动语音代理",
-    runs: "列出子代理",
-    voiceReset: "重置全局语音代理",
   },
   sessionActionErrors: {
     noPermission: "没有此会话的权限",
@@ -12822,6 +8060,6 @@ ${items}
     tmux_missing: "此机器未安装 tmux。请安装后重试。",
     tmux_window_failed: ({ detail }: { detail: string }) => `无法打开 tmux 窗口：${detail}`,
     tmux_window_unconfirmed: "tmux 未确认会话窗口是否已打开。请先在此机器上查看 tmux，再重试。",
-    subscription_account_unavailable: "没有可用的订阅账号。请在“账号与额度”中添加账号或重新登录。",
+    subscription_account_unavailable: "没有可用的订阅账号。请在“账号与额度”中添加账号或重新登录，或为会话选择 API 密钥账号。",
   },
 } as const;

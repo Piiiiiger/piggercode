@@ -3,14 +3,9 @@ import { act } from 'react-test-renderer';
 
 import { renderHook, standardCleanup } from '@/dev/testkit';
 import { useLocalActivityBadgeSnapshot } from '@/activity/badges/useLocalActivityBadgeSnapshot';
-import { useProjects, useSession, useSessionListViewData } from '@/sync/domains/state/storage';
+import { useSession, useSessionListViewData } from '@/sync/domains/state/storage';
 import { storage } from '@/sync/domains/state/storageStore';
 import type { Session } from '@/sync/domains/state/storageTypes';
-import { deriveSessionInputReadinessState } from '@/sync/domains/session/control/deriveSessionInputReadinessState';
-import {
-    deriveLatestPendingRequestObservedAtFromSession,
-    derivePendingRequestFlagsFromSession,
-} from '@/sync/domains/session/pending/listPendingSessionRequests';
 
 const SESSION_ID = 's_apply_nested';
 
@@ -38,23 +33,6 @@ function createSession(overrides: Partial<Session> = {}): Session {
     } as Session;
 }
 
-function resolveAuthSwitchDisabledReason(session: Session, nowMs: number): 'active_turn' | null {
-    const pendingFlags = derivePendingRequestFlagsFromSession(session);
-    const inputReadiness = deriveSessionInputReadinessState({
-        active: session.active,
-        activeAt: session.activeAt,
-        presence: session.presence,
-        thinking: session.thinking,
-        thinkingAt: session.thinkingAt,
-        latestTurnStatus: session.latestTurnStatus,
-        latestTurnStatusObservedAt: session.latestTurnStatusObservedAt,
-        hasPendingPermissionRequests: pendingFlags.hasPendingPermissionRequests,
-        hasPendingUserActionRequests: pendingFlags.hasPendingUserActionRequests,
-        pendingRequestObservedAt: deriveLatestPendingRequestObservedAtFromSession(session),
-    }, nowMs);
-    return inputReadiness.isInputBusy ? 'active_turn' : null;
-}
-
 afterEach(() => {
     standardCleanup();
 });
@@ -80,18 +58,10 @@ describe('applySessions nested React updates', () => {
                         showUnread: true,
                         showPendingPermissionRequests: true,
                         showPendingUserActionRequests: true,
-                        showQueuedUserInput: true,
                     },
                 });
                 useSessionListViewData();
-                useProjects();
-                useSession(SESSION_ID);
-                // Production SessionView used Date.now() inside the zustand snapshot.
-                return storage((state) => {
-                    const session = state.sessions[SESSION_ID];
-                    if (!session) return null;
-                    return resolveAuthSwitchDisabledReason(session, Date.now());
-                });
+                return useSession(SESSION_ID)?.activeAt;
             }, {
                 flushOptions: { cycles: 1, turns: 4 },
             });
@@ -108,7 +78,7 @@ describe('applySessions nested React updates', () => {
                 }
             });
 
-            expect(hook.getCurrent()).toBe('active_turn');
+            expect(hook.getCurrent()).toBe(observedAt + 59);
             await hook.unmount();
         } finally {
             storage.setState(previousState, true);

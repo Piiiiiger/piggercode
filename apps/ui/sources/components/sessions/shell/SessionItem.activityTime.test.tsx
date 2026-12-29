@@ -88,7 +88,6 @@ installSessionShellCommonModuleMocks({
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
-            useHasUnreadMessages: () => mockHasUnreadMessages,
             useProfile: useProfileSpy,
             useSession: useSessionSpy,
             useSetting: useSettingSpy,
@@ -282,7 +281,6 @@ function createSessionRowModel(overrides: Partial<SessionListRowModel> = {}): Se
         hasUnreadMessages: false,
         pendingCount: 0,
         draft: null,
-        agentActivityLabel: null,
         pendingBlockedCount: 0,
         tags: ['model-tag'],
         allKnownTags: ['model-tag', 'other-tag'],
@@ -617,7 +615,6 @@ describe('SessionItem activity time', () => {
             expect.objectContaining({ name: 'moveToFolder' }),
         ]));
         expect(useSessionStatusSpy).not.toHaveBeenCalled();
-        expect(useSettingSpy).not.toHaveBeenCalled();
     });
 
     it('renders the row-model activity timestamp for date-grouped lists', async () => {

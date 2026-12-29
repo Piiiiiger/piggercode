@@ -416,7 +416,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 const subtitleParts = [
                     disambiguator,
                     prioBadge,
-                    pct ? `${pct} remaining` : null,
+                    pct ? t('connectedServices.quota.remaining', { percent: pct }) : null,
                 ].filter(Boolean);
                 const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined;
                 items.push({

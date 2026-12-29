@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
+import { createMachineFixture } from '@/dev/testkit';
+import type { AccountSettingExclusiveUpdate } from '@/sync/engine/settings/syncSettings';
 import type { ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
 const confirmMock = vi.fn();
@@ -19,6 +21,22 @@ vi.mock('@/sync/domains/connectedServices/storeConnectedServiceCredentialForAcco
 
 vi.mock('@/text', () => ({
   t: (key: string) => key,
+}));
+
+// Boundary: the sync engine's one-shot settings update and machine read, over one server-side value.
+const server = vi.hoisted(() => ({ managingMachineId: null as string | null, readable: true }));
+vi.mock('@/sync/runtime/getSyncSingleton', () => ({
+  getSyncSingleton: () => ({
+    updateAccountSettingOnce: async (update: AccountSettingExclusiveUpdate) => {
+      if (!server.readable) throw new Error('settings could not be read');
+      const next = await update.decide({ v: 1, managingMachineId: server.managingMachineId, poolsPaused: false });
+      if (next !== undefined) server.managingMachineId = (next as { managingMachineId: string | null }).managingMachineId;
+    },
+    readMachinesOrThrow: async () => [createMachineFixture({
+      id: 'vm',
+      metadata: { host: 'vm', platform: 'linux', happyCliVersion: '0.3.42', happyHomeDir: '/h', homeDir: '/h' },
+    })],
+  }),
 }));
 
 const credentials: AuthCredentials = {
@@ -45,6 +63,8 @@ describe('storeConnectedServiceCredentialWithIdentityConfirmation', () => {
   beforeEach(() => {
     confirmMock.mockReset();
     storeMock.mockReset();
+    server.managingMachineId = null;
+    server.readable = true;
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -133,6 +153,24 @@ describe('storeConnectedServiceCredentialWithIdentityConfirmation', () => {
       allowProviderIdentityChange: true,
       expectedCredentialRevision: null,
     });
+  });
+
+  it('names the only machine to renew a subscription login, and stores the login all the same when it cannot', async () => {
+    const { storeConnectedServiceCredentialWithIdentityConfirmation } = await import(
+      './storeConnectedServiceCredentialWithIdentityConfirmation'
+    );
+    const apiKey = { serviceId: 'anthropic' as const, profileId: 'work', record: sampleRecord() };
+    await storeConnectedServiceCredentialWithIdentityConfirmation(credentials, apiKey);
+    expect(server.managingMachineId).toBeNull();
+
+    const login = { serviceId: 'openai-codex' as const, profileId: 'work', record: sampleRecord() };
+    server.readable = false;
+    await expect(storeConnectedServiceCredentialWithIdentityConfirmation(credentials, login)).resolves.toBe(true);
+    expect(server.managingMachineId).toBeNull();
+
+    server.readable = true;
+    await storeConnectedServiceCredentialWithIdentityConfirmation(credentials, login);
+    expect(server.managingMachineId).toBe('vm');
   });
 
   it('returns true when follow-up effects fail after credentials are stored', async () => {

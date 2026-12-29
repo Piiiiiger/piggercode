@@ -3,7 +3,6 @@ import type { PublicReleaseRingId, PublicReleaseRingLabel } from '@piggercode/re
 import type {
   AutomaticStartupEntry,
   ChannelSwitchRecommended,
-  DevOnHostedCloudInformational,
   LocalRelayEntry,
   MultiStackDetectedInformational,
   NoActiveStackYet,
@@ -12,27 +11,6 @@ import type {
   StackArchetype,
   StackEntry,
 } from './types';
-
-const HOSTED_CLOUD_HOSTNAMES: readonly string[] = ['happier.dev', 'api.happier.dev'];
-
-function isHostedCloudUrl(url: string | null | undefined): boolean {
-  const raw = String(url ?? '').trim().toLowerCase();
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    return HOSTED_CLOUD_HOSTNAMES.some((h) => host === h || host.endsWith(`.${h}`));
-  } catch {
-    return false;
-  }
-}
-
-function labelFromChannelLike(value: unknown): PublicReleaseRingLabel | null {
-  const raw = String(value ?? '').trim().toLowerCase();
-  if (raw === 'stable' || raw === 'preview' || raw === 'dev') return raw;
-  if (raw === 'publicdev') return 'dev';
-  return null;
-}
 
 function ringIdForLabel(label: PublicReleaseRingLabel): PublicReleaseRingId {
   if (label === 'preview') return 'preview';
@@ -43,12 +21,10 @@ function ringIdForLabel(label: PublicReleaseRingLabel): PublicReleaseRingId {
 function pickArchetype(params: Readonly<{
   hasDaemon: boolean;
   localRelay: LocalRelayEntry | null;
-  isHostedCloud: boolean;
   activeServerUrl: string | null;
 }>): StackArchetype {
   if (!params.hasDaemon) return 'cli-only';
   if (params.localRelay) return 'cli-daemon-local-relay';
-  if (params.isHostedCloud) return 'cli-daemon-hosted';
   if (params.activeServerUrl) return 'cli-daemon-self-hosted';
   return 'unknown';
 }
@@ -93,7 +69,6 @@ function buildStacks(params: Readonly<{
     seenChannel(s.releaseChannel).service ??= s;
   }
 
-  const hostedCloudActive = isHostedCloudUrl(params.activeServerUrl);
   return Array.from(byChannel.entries()).map(([channel, pieces]): StackEntry => ({
     releaseChannel: channel,
     ringId: ringIdForLabel(channel),
@@ -101,7 +76,6 @@ function buildStacks(params: Readonly<{
     archetype: pickArchetype({
       hasDaemon: pieces.daemon !== null,
       localRelay: pieces.relay,
-      isHostedCloud: hostedCloudActive,
       activeServerUrl: params.activeServerUrl,
     }),
     runningDaemon: pieces.daemon,
@@ -110,7 +84,6 @@ function buildStacks(params: Readonly<{
     // Active-server URL is stored on the stack for the one the current CLI
     // would talk to — i.e. only make sense for the `hasCurrentCli` stack.
     activeServerUrl: channel === params.currentCliReleaseChannel ? params.activeServerUrl : null,
-    isHostedCloudActive: channel === params.currentCliReleaseChannel && hostedCloudActive,
   }));
 }
 
@@ -200,23 +173,5 @@ export function classifyStacks(params: Readonly<{
     findings.push(informational);
   }
 
-  // Case 3: dev CLI active on hosted cloud without a local dev relay — soft advice.
-  const currentStack = stacks.find((s) => s.releaseChannel === params.currentCliReleaseChannel);
-  if (
-    params.currentCliReleaseChannel === 'dev'
-    && currentStack?.isHostedCloudActive === true
-    && !params.localRelays.some((r) => r.releaseChannel === 'dev')
-  ) {
-    const finding: DevOnHostedCloudInformational = {
-      kind: 'dev_on_hosted_cloud_informational',
-      severity: 'info',
-      autoApplyWithoutPrompt: false,
-      activeServerUrl: currentStack.activeServerUrl ?? '',
-    };
-    findings.push(finding);
-  }
-
   return { stacks, findings };
 }
-
-export { isHostedCloudUrl, labelFromChannelLike };

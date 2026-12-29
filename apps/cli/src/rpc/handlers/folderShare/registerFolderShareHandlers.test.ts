@@ -53,11 +53,11 @@ describe('shared folders on this machine’s daemon', () => {
     const { call, calls, registration } = register();
 
     expect(await call(RPC_METHODS.DAEMON_FOLDER_SHARE_LIST, {})).toEqual({ shares: [] });
-    expect(await call(RPC_METHODS.DAEMON_FOLDER_SHARE_ADD, { folder: '/home/pigger/code', serverMachineId: 'machine-server' })).toEqual({ ok: true, shares: [] });
+    expect(await call(RPC_METHODS.DAEMON_FOLDER_SHARE_ADD, { folder: '/home/dev/code', serverMachineId: 'machine-server' })).toEqual({ ok: true, shares: [] });
     expect(await call(RPC_METHODS.DAEMON_FOLDER_SHARE_REMOVE, { folder: 'code', serverMachineId: 'machine-server' })).toEqual({ ok: true, shares: [] });
     await registration.dispose();
 
-    expect(calls).toEqual(['start', 'add /home/pigger/code machine-server', 'remove code machine-server', 'stop']);
+    expect(calls).toEqual(['start', 'add /home/dev/code machine-server', 'remove code machine-server', 'stop']);
   });
 
   it('answers malformed requests without touching the shares', async () => {

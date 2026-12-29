@@ -8,7 +8,13 @@ vi.mock('@/daemon/controlClient', () => ({
   inspectDaemonRunningStateAndCleanupStaleState: async () => ({ status: 'not-running' }),
 }));
 
+import { accountSettingsParse } from '@piggercode/protocol';
+
 import type { RawSessionRecord } from '@/session/transport/http/sessionsHttp';
+import {
+  resetActiveAccountSettingsSnapshotForTests,
+  setActiveAccountSettingsSnapshot,
+} from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 import { requestInactiveSessionResume } from './requestInactiveSessionResume';
 
 const machineKey = new Uint8Array(32).fill(1);
@@ -30,6 +36,7 @@ function rawSession(overrides: Record<string, unknown> = {}): RawSessionRecord {
 
 describe('requestInactiveSessionResume', () => {
   afterEach(() => {
+    resetActiveAccountSettingsSnapshotForTests();
     callMachineRpc.mockReset();
     vi.unstubAllEnvs();
     vi.useRealTimers();
@@ -70,6 +77,27 @@ describe('requestInactiveSessionResume', () => {
         spawnNonce: 'inactive-session.resume:session-1:local-1',
       }),
     }));
+  });
+
+  it('has the machine look for newer account settings before it reopens the session', async () => {
+    callMachineRpc.mockResolvedValue({ type: 'success', sessionId: 'session-1' });
+    const reopen = () => requestInactiveSessionResume({
+      credentials,
+      sessionId: 'session-1',
+      localId: 'local-1',
+      rawSession: rawSession(),
+      metadata: { agentId: 'claude', machineId: 'machine-session', path: '/repo', claudeSessionId: 'provider-session-1' },
+    });
+
+    // This program has read no settings: any version the relay has will do, once the machine has asked it.
+    await reopen();
+    expect(callMachineRpc.mock.lastCall?.[0].request).toMatchObject({ accountSettingsVersionHint: 0 });
+
+    setActiveAccountSettingsSnapshot({
+      source: 'cache', settings: accountSettingsParse({}), settingsVersion: 12, loadedAtMs: 1, settingsSecretsReadKeys: [],
+    });
+    await reopen();
+    expect(callMachineRpc.mock.lastCall?.[0].request).toMatchObject({ accountSettingsVersionHint: 12 });
   });
 
   it('uses the session-webhook lifecycle budget for the effectful spawn acknowledgement', async () => {

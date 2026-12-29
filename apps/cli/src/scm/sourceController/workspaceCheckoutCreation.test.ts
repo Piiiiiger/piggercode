@@ -5,7 +5,6 @@ import {
     resolveScmSourceControllerWorkspaceCheckoutCreationBaseRef,
     resolveScmSourceControllerWorkspaceCheckoutCreationDisplayName,
     resolveScmSourceControllerWorkspaceCheckoutCreationKind,
-    resolveScmSourceControllerWorkspaceCheckoutCreationSourcePath,
 } from './workspaceCheckoutCreation';
 
 describe('workspaceCheckoutCreation', () => {
@@ -20,7 +19,6 @@ describe('workspaceCheckoutCreation', () => {
         });
 
         expect(resolveScmSourceControllerWorkspaceCheckoutCreationKind(request)).toBe('git_worktree');
-        expect(resolveScmSourceControllerWorkspaceCheckoutCreationSourcePath(request)).toBe('/repo/packages/app');
         expect(resolveScmSourceControllerWorkspaceCheckoutCreationDisplayName(request)).toBe('feature-auth');
         expect(resolveScmSourceControllerWorkspaceCheckoutCreationBaseRef(request)).toBe('origin/main');
     });

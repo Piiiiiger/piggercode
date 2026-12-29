@@ -10,7 +10,7 @@ import { ProfileEditForm } from '@/components/profiles/edit';
 import { type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import { layout } from '@/components/ui/layout/layout';
 import { useSetting, useSettingMutable } from '@/sync/domains/state/storage';
-import { DEFAULT_PROFILES, getBuiltInProfile, getBuiltInProfileNameKey, resolveProfileById } from '@/sync/domains/profiles/profileUtils';
+import { DEFAULT_PROFILES, getBuiltInProfileNameKey, resolveProfileById } from '@/sync/domains/profiles/profileUtils';
 import { buildProfileSaveSettingsDelta, convertBuiltInProfileToCustom, createEmptyCustomProfile, duplicateProfileForEdit, type ProfileSecretBindings } from '@/sync/domains/profiles/profileMutations';
 import { Modal } from '@/modal';
 import { promptUnsavedChangesAlert } from '@/utils/ui/promptUnsavedChangesAlert';

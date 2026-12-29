@@ -1,7 +1,7 @@
 // @ts-check
 
 import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,9 @@ import { createGzip } from 'node:zlib';
 import { loadCliCommonDistModule } from '../../../../scripts/ensureCliCommonDistModule.mjs';
 import { fileSha256 } from './release-files.mjs';
 import { maybeSignFile } from './minisign-signing.mjs';
-import { listPublicReleaseChannels } from './public-release-rings.mjs';
 import { normalizeChannel, parseArgs } from './release-arguments.mjs';
+
+const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
 
 const {
   CLI_BINARY_TARGETS,
@@ -26,7 +27,7 @@ const {
   execOrThrow,
   resolveYarnCommand,
 } = await loadCliCommonDistModule({
-  repoRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
+  repoRoot: checkout,
   subpath: 'componentArtifacts',
 });
 
@@ -44,8 +45,6 @@ export { prepareMinisignSecretKeyFile } from './minisign-secret-key.mjs';
 export { fileSha256, writeChecksumsFile } from './release-files.mjs';
 export { maybeSignFile } from './minisign-signing.mjs';
 export { normalizeChannel, parseArgs } from './release-arguments.mjs';
-
-export const RELEASE_CHANNELS = new Set(listPublicReleaseChannels().map((entry) => entry.id));
 
 export const CLI_STACK_TARGETS = CLI_BINARY_TARGETS;
 export const SERVER_TARGETS = SERVER_BINARY_TARGETS;
@@ -656,39 +655,6 @@ export function readVersionFromPackageJson(path) {
   return version;
 }
 
-export async function packageTargetBinary({
-  product,
-  version,
-  target,
-  executableName,
-  buildTempDir,
-  outDir,
-  compiledPath,
-  additionalStageEntries = [],
-}) {
-  const exeName = `${executableName}${target.exeExt}`;
-  const artifactStem = `${product}-v${version}-${target.os}-${target.arch}`;
-  const stageDir = join(buildTempDir, artifactStem);
-  await ensureCleanDir(stageDir);
-  await cp(compiledPath, join(stageDir, exeName));
-  for (const entry of additionalStageEntries) {
-    if (!entry || typeof entry !== 'object') continue;
-    const sourcePath = String(entry.sourcePath ?? '').trim();
-    const targetPath = String(entry.targetPath ?? '').trim();
-    if (!sourcePath || !targetPath) continue;
-    await cp(sourcePath, join(stageDir, targetPath), { recursive: true });
-  }
-  await sanitizePackagedNodeModulesTree({ stageDir, target });
-  const archiveName = `${artifactStem}.tar.gz`;
-  const archivePath = join(outDir, archiveName);
-  await createDeterministicArchive({
-    artifactPath: archivePath,
-    sourcePath: buildTempDir,
-    sourceName: artifactStem,
-  });
-  return { name: archiveName, path: archivePath, os: target.os, arch: target.arch };
-}
-
 export async function packagePreparedTargetBinary({
   product,
   version,
@@ -700,6 +666,8 @@ export async function packagePreparedTargetBinary({
   const archiveName = `${artifactStem}.tar.gz`;
   const archivePath = join(outDir, archiveName);
   await sanitizePackagedNodeModulesTree({ stageDir, target });
+  // The licence asks for its text in every copy of the program.
+  await cp(join(checkout, 'LICENCE'), join(stageDir, 'LICENCE'));
   await createDeterministicArchive({
     artifactPath: archivePath,
     sourcePath: dirname(stageDir),

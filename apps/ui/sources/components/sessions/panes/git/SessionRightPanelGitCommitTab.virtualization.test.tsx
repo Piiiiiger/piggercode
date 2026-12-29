@@ -26,9 +26,6 @@ installSessionGitPaneCommonModuleMocks({
 vi.mock('@/components/sessions/files/SourceControlBranchSummary', () => ({
     SourceControlBranchSummary: (props: any) => React.createElement('SourceControlBranchSummary', props),
 }));
-vi.mock('@/components/sessions/sourceControl/commitSelection/ScmChangesSelectionHeaderRow', () => ({
-    ScmChangesSelectionHeaderRow: (props: any) => React.createElement('ScmChangesSelectionHeaderRow', props),
-}));
 vi.mock('@/components/sessions/sourceControl/commitComposer/ScmCommitComposerCard', () => ({
     ScmCommitComposerCard: (props: any) => React.createElement('ScmCommitComposerCard', props),
 }));
@@ -668,59 +665,6 @@ describe('SessionRightPanelGitCommitTab (virtualization)', () => {
         expect(flatList.props.initialNumToRender).toBeLessThanOrEqual(12);
         expect(flatList.props.maxToRenderPerBatch).toBeLessThanOrEqual(12);
         expect(screen.tree.findAllByType('ScrollView' as any)).toHaveLength(0);
-    });
-
-    it('does not render selection summary above the changes list (keeps it near commit composer)', async () => {
-        const { SessionRightPanelGitCommitTab } = await import('./SessionRightPanelGitCommitTab');
-
-        const files = Array.from({ length: 3 }).map((_, idx) => ({
-            fullPath: `src/file-${idx}.ts`,
-            path: `src/file-${idx}.ts`,
-            kind: 'modified',
-            stats: { pendingAdded: 1, pendingRemoved: 0, includedAdded: 0, includedRemoved: 0, isBinary: false },
-        }));
-
-        let tree!: renderer.ReactTestRenderer;
-        tree = (await renderScreen(<SessionRightPanelGitCommitTab
-                    theme={makeGitTheme()}
-                    sessionId="s1"
-                    sessionPath="/workspace"
-                    backendLabel="Git"
-                    commitActionLabel="Commit"
-                    scmSnapshot={null}
-                    hasConflicts={false}
-                    scmOperationBusy={false}
-                    scmOperationStatus={null}
-                    hasGlobalOperationInFlight={false}
-                    inFlightScmOperation={null}
-                    commitAllowed={false}
-                    commitBlockedMessage={null}
-                    changedFilesViewMode="session"
-                    attributionReliability="high"
-                    allRepositoryChangedFiles={files as any}
-                    sessionAttributedFiles={[] as any}
-                    repositoryOnlyFiles={[] as any}
-                    suppressedInferredCount={0}
-                    repositorySelectedCount={2}
-                    onSelectAll={() => {}}
-                    onSelectNone={() => {}}
-                    disableSelectAll={false}
-                    disableSelectNone={false}
-                    onFilePress={() => {}}
-                    onFilePressPinned={() => {}}
-                    onToggleSelectionForFile={() => {}}
-                    renderFileActions={() => null}
-                    renderFileTrailingActions={() => null}
-                    commitDraftMessage=""
-                    onCommitDraftMessageChange={() => {}}
-                    onCommitFromMessage={() => {}}
-                    commitMessageGeneratorEnabled={false}
-                    onGenerateCommitMessageSuggestion={async () => ({ ok: true, message: '' })}
-                    scmStatusFiles={null}
-                    showCommitComposer={false}
-                />)).tree;
-
-        expect(() => tree.findByType('ScmChangesSelectionHeaderRow' as any)).toThrow();
     });
 
     it('filters directory-like SCM entries from the repository changed files list', async () => {

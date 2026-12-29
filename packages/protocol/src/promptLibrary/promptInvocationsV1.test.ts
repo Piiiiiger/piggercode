@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PromptInvocationEntryV1Schema, PromptInvocationsV1Schema, normalizePromptInvocationTokenV1 } from './promptInvocationsV1.js';
+import { PromptInvocationEntryV1Schema, PromptInvocationsV1Schema } from './promptInvocationsV1.js';
 
 describe('PromptInvocationsV1Schema', () => {
   it('defaults to an empty list', () => {
@@ -62,11 +62,5 @@ describe('PromptInvocationsV1Schema', () => {
         ],
       }),
     ).toEqual({ v: 1, entries: [] });
-  });
-});
-
-describe('normalizePromptInvocationTokenV1', () => {
-  it('lowercases and trims', () => {
-    expect(normalizePromptInvocationTokenV1('  /Foo  ')).toBe('/foo');
   });
 });

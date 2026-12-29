@@ -13,7 +13,7 @@ import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
 import { useIsTablet } from '@/utils/platform/responsive';
-import { isUpdateItemActionable, type UpdateItem } from '@/updates/items/updateItem';
+import type { UpdateItem } from '@/updates/items/updateItem';
 import type { UpdatesContentModel, UpdatesGroup } from '@/updates/useUpdatesContentModel';
 
 import { describeUpdatesHeader } from './describeUpdatesSummary';
@@ -111,16 +111,11 @@ const UpdatesGroupSection = React.memo(function UpdatesGroupSection(props: Reado
     const visibleItems = compact ? group.items.filter(needsAttention) : group.items;
     const hiddenCount = group.items.length - visibleItems.length;
     const waitingOffline = !group.online ? group.items.filter((item) => item.latestVersion != null && item.currentVersion !== item.latestVersion).length : 0;
-    const appGroup = group.kind === 'app';
-    // Stable while an app update moves through its states, so the popover does not shrink mid-update.
-    const appItem = group.items[0];
-    const appUpdateInFlight = appItem != null && (isUpdateItemActionable(appItem) || appItem.state === 'running' || appItem.state === 'ready' || appItem.state === 'failed');
-    const openWhatsNew = appGroup && (!compact || model.whatsNewUnread || appUpdateInFlight) ? model.openWhatsNew : null;
 
-    if (compact && visibleItems.length === 0 && !(appGroup && model.whatsNewUnread) && waitingOffline === 0) return null;
+    if (compact && visibleItems.length === 0 && waitingOffline === 0) return null;
 
     const where = groupWhere(group);
-    const skipVersion = appGroup && !compact ? model.skipAppVersion : null;
+    const skipVersion = group.kind === 'app' && !compact ? model.skipAppVersion : null;
     return (
         <ListSection
             namespace="updates"
@@ -157,15 +152,6 @@ const UpdatesGroupSection = React.memo(function UpdatesGroupSection(props: Reado
                     testID="updates.skipVersion"
                 />
             ) : null}
-            {openWhatsNew ? (
-                <Item
-                    title={t('updates.action.whatsNew')}
-                    density={compact ? 'compact' : undefined}
-                    icon={<Icon name="sparkle" size={compact ? ICON_SIZE.sm : ICON_SIZE.xl} color={theme.colors.text.secondary} />}
-                    onPress={openWhatsNew}
-                    testID="updates.whatsNew"
-                />
-            ) : null}
             {compact && group.online && hiddenCount > 0 && visibleItems.length > 0 ? (
                 <Text style={styles.collapsedLine}>{t('updates.row.othersUpToDate', { count: hiddenCount })}</Text>
             ) : null}
@@ -188,9 +174,7 @@ export const UpdatesContent = React.memo(function UpdatesContent(props: Readonly
     // Only one filled button is the primary: when "Update all" shows, row buttons are secondary.
     const secondaryActions = model.summary.actionableCount >= 2 && !model.batch;
     // The calm empty state only when every row proved it is current (the header's own decision).
-    const nothingToShow = compact
-        && describeUpdatesHeader(model.summary, model.batch, model).empty
-        && !model.whatsNewUnread;
+    const nothingToShow = compact && describeUpdatesHeader(model.summary, model.batch, model).empty;
 
     return (
         <View style={[styles.content, compact ? styles.compactContent : null]} testID={`updates.content.${presentation}`}>

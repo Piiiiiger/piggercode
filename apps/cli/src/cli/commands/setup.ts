@@ -39,7 +39,13 @@ import {
 
 import { resolveActiveServerAuthReadiness } from '@/auth/resolveActiveServerAuthReadiness';
 import type { CommandContext } from '@/cli/commandRegistry';
+import { reloadConfiguration } from '@/configuration';
+import { inspectDaemonRunningStateAndCleanupStaleState, readDaemonRelayConnection } from '@/daemon/controlClient';
+import { describeMissingRelayConnection, RELAY_CONNECTION_ADVICE, type RelayConnection } from '@/daemon/relayConnection';
+import { readDaemonStartWaitPollMs, readDaemonStartWaitTimeoutMs } from '@/daemon/startupWaitDefaults';
+import { waitForDaemonRunningWithinBudget } from '@/daemon/waitForDaemonRunningWithinBudget';
 import { readTailscaleStatusSnapshot } from '@/integrations/tailscale/tailscaleStatus';
+import { isTmuxAvailable } from '@/integrations/tmux';
 import { resolveProviderCliCommand } from '@/runtime/managedTools/providerCliResolution';
 import { invokeProviderCliInstall } from '@/runtime/managedTools/invokeProviderCliInstall';
 import { runProviderCliInstallStep } from '@/runtime/managedTools/providerCliInstallStep';
@@ -54,7 +60,10 @@ import { spawnHappyCLI } from '@/utils/spawnHappyCLI';
 
 import { defaultNameFromUrl } from './server/commandUtilities';
 import { BUILTIN_RELAY } from '@/server/builtinRelay';
-import { DEFER_SERVER_SELECTION_FOLLOW_UP_ENV } from './backgroundServiceFollowUp';
+import {
+    DEFER_SERVER_SELECTION_FOLLOW_UP_ENV,
+    resolveServerSelectionBackgroundServiceOutcomeForCurrentRelay,
+} from './backgroundServiceFollowUp';
 import {
     buildSetupPlan,
     parseSetupArgs,
@@ -82,22 +91,22 @@ Usage:
   piggercode setup [options]
 
 Options:
-  --cloud                 Use the built-in relay (${BUILTIN_RELAY.name}) without being asked
-  --relay <url>           Use a relay you already run
   --this-computer         Install and use a relay on this computer
-  --yes                   Ask nothing. Every step that needs no answer runs, then
-                          setup stops at signing in, which has to be approved on
-                          your phone or in a browser, and names the command that
-                          finishes it. Needs one of --cloud/--relay/--this-computer:
-                          setup never picks a relay for you. Exits non-zero,
-                          because setup is unfinished until you sign in.
+  --relay <url>           Use a relay you already run
+${BUILTIN_RELAY.configured ? `  --cloud                 Use the built-in relay (${BUILTIN_RELAY.name}) without being asked\n` : ''}\
+  --yes                   Ask nothing. Every step that needs no answer runs. On a
+                          computer that is not signed in yet, setup then stops at
+                          signing in, which has to be approved on your phone or
+                          in a browser, names the command that finishes it, and
+                          exits non-zero. Name the relay too: setup never picks
+                          one for you.
   --non-interactive       Change nothing. Setup says what it would need and exits
                           non-zero. Also how setup reads PIGGERCODE_NONINTERACTIVE=1
                           and a run with no terminal at all.
   -h, --help              Show this help
 
-Setup asks where your relay lives, points this computer at it, and signs you in.
-Your account lives on the relay you choose, so this is settled before sign-in.
+Setup asks where your relay runs, installs the background service that keeps this
+computer connected, and signs you in. Your account lives on the relay you choose.
 `;
 
 async function listInstalledAgentIds(): Promise<AgentId[]> {
@@ -236,28 +245,38 @@ async function runCliStep(
     });
 }
 
+type RelayChoice = Readonly<{
+    id: SetupRelaySelection['kind'];
+    key: string;
+    /** The word that chooses it as well. */
+    word: string;
+    label: string;
+    description: string;
+}>;
+
+/** The first one is what Enter chooses. */
+const RELAY_CHOICES: readonly RelayChoice[] = [
+    ...(BUILTIN_RELAY.configured
+        ? [{ id: 'cloud', key: 'c', word: 'cloud', label: `${BUILTIN_RELAY.name} (recommended)`, description: BUILTIN_RELAY.serverUrl } as const]
+        : []),
+    { id: 'thisComputer', key: 't', word: 'this', label: 'On this computer', description: 'Installs a relay here. Choose this for your first computer.' },
+    { id: 'existing', key: 'r', word: 'relay', label: 'It already runs elsewhere', description: 'You need its address, for example https://relay.example.com' },
+];
+
 async function askWhereTheRelayLives(): Promise<SetupRelaySelection> {
+    const defaultId = RELAY_CHOICES[0]!.id;
     const setupChoicePrompt = createSetupChoicePrompt({
         machineName: hostname(),
         subtitle: 'Connect your devices. Your coding agents run here.',
-        question: 'How would you like to connect your devices?',
-        choices: [
-            BUILTIN_RELAY.configured
-                ? { id: 'cloud', key: 'c', label: `${BUILTIN_RELAY.name} (recommended)`, description: BUILTIN_RELAY.serverUrl, isDefault: true }
-                : { id: 'cloud', key: 'c', label: BUILTIN_RELAY.name, description: 'Not set on this machine (PIGGERCODE_BUILTIN_RELAY_URL)' },
-            { id: 'existing', key: 'r', label: 'Existing server', description: 'Address from the PiggerCode app or your administrator', isDefault: !BUILTIN_RELAY.configured },
-            { id: 'thisComputer', key: 't', label: 'Host on this computer', description: 'Installs an additional server; needs a reachable network route' },
-        ],
+        question: 'Where does your relay run?',
+        description: 'Your browser and phone reach this computer through it, and your account lives on it.',
+        choices: RELAY_CHOICES.map(({ word: _word, ...choice }) => ({ ...choice, isDefault: choice.id === defaultId })),
     });
     const choice = await promptMultipleChoice(
         setupChoicePrompt.message,
-        [
-            { id: 'cloud', keys: BUILTIN_RELAY.configured ? ['c', 'cloud', ''] : ['c', 'cloud'], short: BUILTIN_RELAY.configured ? 'C' : 'c' },
-            { id: 'existing', keys: BUILTIN_RELAY.configured ? ['r', 'relay'] : ['r', 'relay', ''], short: BUILTIN_RELAY.configured ? 'r' : 'R' },
-            { id: 'thisComputer', keys: ['t', 'this'], short: 't' },
-        ] as const,
+        RELAY_CHOICES.map(({ id, key, word }) => ({ id, keys: [key, word], short: key })),
         {
-            defaultId: BUILTIN_RELAY.configured ? 'cloud' : 'existing',
+            defaultId,
             maxAttempts: 3,
             ...(setupChoicePrompt.renderMessage
                 ? {
@@ -269,12 +288,20 @@ async function askWhereTheRelayLives(): Promise<SetupRelaySelection> {
         },
     );
 
-    if (choice === 'cloud') return { kind: 'cloud' };
-    if (choice === 'thisComputer') return { kind: 'thisComputer' };
+    if (choice !== 'existing') return { kind: choice };
 
-    const url = (await promptInput('Server address from the PiggerCode app or your administrator: ')).trim();
-    if (!url) throw new Error('A server address is required to continue. Re-run `piggercode setup` when you have it.');
+    const url = (await promptInput('Relay address: ')).trim();
+    if (!url) throw new Error('A relay address is needed to continue. Run `piggercode setup` again when you have it.');
     return { kind: 'existing', url };
+}
+
+/** Whether this computer already keeps the chosen relay connected by itself. */
+async function hasBackgroundService(): Promise<boolean> {
+    // A child process chose the relay, after this one had read its configuration.
+    reloadConfiguration();
+    const outcome = await resolveServerSelectionBackgroundServiceOutcomeForCurrentRelay();
+    return outcome !== null
+        && (outcome.defaultFollowingService !== 'not-installed' || outcome.selectedRelayServices.length > 0);
 }
 
 function listInstallableAgentIds(): AgentId[] {
@@ -334,25 +361,57 @@ async function offerCodingAgentSetup(installedAgentIds: readonly string[]): Prom
     return allOk;
 }
 
-function printSetupAgentReadiness(installedAgentIds: readonly AgentId[]): void {
+/** A service that has just started connects in a moment: wait until it is connected or says why it is not. */
+async function waitForRelayConnection(): Promise<RelayConnection | null> {
+    let relay: RelayConnection | null = null;
+    await waitForDaemonRunningWithinBudget({
+        isRunning: async () => {
+            relay = await readDaemonRelayConnection();
+            return relay === null || relay.connected || relay.problem !== null;
+        },
+        timeoutMs: readDaemonStartWaitTimeoutMs(),
+        pollMs: readDaemonStartWaitPollMs(),
+    });
+    return relay;
+}
+
+async function printFirstSessionSteps(installedAgentIds: readonly AgentId[]): Promise<void> {
+    console.log('');
+    const hasService = await hasBackgroundService();
+    const daemonStatus = hasService ? (await inspectDaemonRunningStateAndCleanupStaleState()).status : 'not-running';
+    const relay = daemonStatus === 'running' ? await waitForRelayConnection() : null;
+    const connected = relay?.connected === true;
+    if (!hasService) {
+        console.log(warn('This computer is signed in, but not connected yet: it has no background service.'));
+        console.log(gray(`  Connect it with ${cmd('piggercode daemon start')}, or run ${cmd('piggercode setup')} again to install the service.`));
+    } else if (daemonStatus !== 'running') {
+        console.log(warn(`This computer is signed in, but not connected yet: its background service is ${daemonStatus === 'starting' ? 'still starting' : 'not running'}.`));
+        console.log(gray(`  ${cmd('piggercode service status')} shows what the service reports.`));
+    } else if (relay === null) {
+        console.log(ok('This computer is signed in and its background service is running.'));
+    } else if (!relay.connected) {
+        console.log(warn(`This computer is signed in, but its background service ${describeMissingRelayConnection(relay.problem)}`));
+        console.log(gray(`  ${RELAY_CONNECTION_ADVICE}`));
+        console.log(gray(`  ${cmd('piggercode status')} shows whether it is connected.`));
+    }
     if (installedAgentIds.length === 0) {
-        console.log('');
-        console.log(warn('This computer is connected, but you still need a coding agent before starting a session.'));
-        console.log(gray('  Install one in the app: Settings → Agents → CLI & Authentication.'));
-        console.log(gray(`  Or run ${cmd('piggercode setup')} again from this terminal.`));
+        console.log(warn(connected
+            ? 'This computer is connected, but you still need a coding agent before starting a session.'
+            : 'You also need a coding agent before starting a session.'));
+        console.log(gray(`  Run ${cmd('piggercode setup')} again to install one.`));
         return;
     }
-    const cliSubcommand = AGENTS_CORE[installedAgentIds[0]!].cliSubcommand;
-    console.log('');
-    console.log(ok('Computer connected. Coding agent installed.'));
+    console.log(ok(connected ? 'Computer connected. Coding agent installed.' : 'Coding agent installed.'));
+    if (!(await isTmuxAvailable())) {
+        console.log(warn('Sessions run in tmux, which is not installed on this computer. Install it first.'));
+    }
     console.log('');
     console.log(sectionTitle('Start your first session'));
+    console.log(gray('  Sessions use the accounts you add in the app: Settings → Accounts & usage'));
     console.log(definitionList([
         { label: 'App', value: 'New session → this computer → choose a project' },
-        { label: 'CLI', value: cmd(`piggercode ${cliSubcommand}`) },
+        { label: 'CLI', value: cmd(`piggercode ${AGENTS_CORE[installedAgentIds[0]!].cliSubcommand}`) },
     ], { indent: '  ' }));
-    console.log(gray('Agent installation and sign-in are separate. Manage both in the app:'));
-    console.log(gray('  Settings → Agents → CLI & Authentication'));
 }
 
 /**
@@ -367,10 +426,10 @@ function serverAddArgs(relayUrl: string): readonly string[] {
 async function runStep(step: SetupStep, unattended: boolean): Promise<boolean> {
     switch (step.kind) {
         case 'alreadyConfigured':
-            console.log(ok(`This computer is already connected (relay: ${step.relayUrl}).`));
+            console.log(ok(`This computer is already signed in (relay: ${step.relayUrl}).`));
             return true;
         case 'installLocalRelay':
-            return (await runCliStep(['relay', 'host', 'install'], {
+            return (await runCliStep(['relay', 'host', 'install', '--use'], {
                 unattended,
                 deferServerSelectionFollowUp: true,
             })) === 0;
@@ -391,6 +450,13 @@ async function runStep(step: SetupStep, unattended: boolean): Promise<boolean> {
                 unattended,
                 deferServerSelectionFollowUp: true,
             })) === 0;
+        case 'installBackgroundService':
+            if (await hasBackgroundService()) return true;
+            if ((await runCliStep(['service', 'install', '--yes'], { unattended })) !== 0) {
+                // Signing in still works, and so does this computer while the daemon runs.
+                console.log(warn('Setup goes on without the background service.'));
+            }
+            return true;
         case 'authLogin':
             return (await runCliStep(resolveAuthLoginArgv(), { unattended })) === 0;
         case 'setupAgents':
@@ -405,18 +471,30 @@ async function runStep(step: SetupStep, unattended: boolean): Promise<boolean> {
                 value: cmd(`piggercode install provider ${agentId}`),
             })), { indent: '  ' }));
             console.log('');
-            console.log(definitionList([
-                { label: 'App', value: 'Settings → Agents → CLI & Authentication' },
-                { label: 'CLI', value: cmd('piggercode install provider --help') },
-            ], { indent: '  ' }));
             return true;
         default:
             return true;
     }
 }
 
+/** False once a step failed; setup has said so by then. */
+async function runSteps(steps: readonly SetupStep[], unattended: boolean): Promise<boolean> {
+    for (const step of steps) {
+        if (await runStep(step, unattended)) continue;
+        console.log('');
+        console.log(warn('Setup stopped. Nothing was lost.'));
+        console.log(gray(`  Run ${cmd('piggercode setup')} again to pick up where you left off, or ${cmd('piggercode status')} to see what is configured.`));
+        // Exit non-zero so the installer reports setup as incomplete rather
+        // than printing "you're ready". Installing the binary still
+        // succeeded; finishing the guided setup did not.
+        process.exitCode = 1;
+        return false;
+    }
+    return true;
+}
+
 export async function handleSetupCliCommand(context: CommandContext): Promise<void> {
-    const parsed = parseSetupArgs(context.args.slice(1));
+    const parsed = parseSetupArgs(context.args.slice(1), { builtinRelay: BUILTIN_RELAY.configured });
 
     if (parsed.kind === 'help') {
         console.log(HELP);
@@ -493,23 +571,21 @@ export async function handleSetupCliCommand(context: CommandContext): Promise<vo
         plan = await planFor(relaySelection);
     }
 
-    for (const step of plan.steps) {
-        const ok = await runStep(step, unattended);
-        if (!ok) {
-            console.log('');
-            console.log(warn('Setup stopped. Nothing was lost.'));
-            console.log(gray(`  Run ${cmd('piggercode setup')} again to pick up where you left off, or ${cmd('piggercode status')} to see what is configured.`));
-            // Exit non-zero so the installer reports setup as incomplete rather
-            // than printing "you're ready". Installing the binary still
-            // succeeded; finishing the guided setup did not.
-            process.exitCode = 1;
-            return;
+    if (!(await runSteps(plan.steps, unattended))) return;
+
+    let stop = plan.stop;
+    if (stop?.reason === 'needs-sign-in') {
+        // Nobody has to approve a sign-in the chosen relay still accepts. A child process chose that relay,
+        // after this one had read its configuration.
+        reloadConfiguration();
+        if ((await resolveActiveServerAuthReadiness()).authenticated) {
+            if (!(await runSteps([{ kind: 'authLogin' }], unattended))) return;
+            stop = null;
         }
     }
-
-    if (plan.stop) {
+    if (stop) {
         if (plan.steps.length > 0) console.log('');
-        console.log(plan.stop.detail);
+        console.log(stop.detail);
         // Setup is unfinished either way — nothing was created, or the sign-in
         // that finishes it still has to be approved by a person. The installer
         // reads a zero exit as "you're ready".
@@ -517,5 +593,5 @@ export async function handleSetupCliCommand(context: CommandContext): Promise<vo
         return;
     }
 
-    printSetupAgentReadiness(await listInstalledAgentIds());
+    await printFirstSessionSteps(await listInstalledAgentIds());
 }

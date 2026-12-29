@@ -3,7 +3,6 @@ import type { PetCompanionActivityModel } from '@/components/pets/activity';
 
 export const DESKTOP_PET_OVERLAY_COMMANDS = {
     readWindowState: 'desktop_pet_overlay_read_window_state',
-    setInputLocked: 'desktop_pet_overlay_set_input_locked',
     startDragSession: 'desktop_pet_overlay_start_drag_session',
     applyDragDelta: 'desktop_pet_overlay_apply_drag_delta',
     releaseDragVelocity: 'desktop_pet_overlay_release_drag_velocity',
@@ -18,7 +17,6 @@ export const DESKTOP_PET_OVERLAY_COMMANDS = {
 
 export const DESKTOP_PET_OVERLAY_EVENTS = {
     windowStateChanged: 'desktop_pet_overlay_window_state_changed',
-    interactionResult: 'desktop_pet_overlay_interaction_result',
     showMainWindowRequested: 'desktop_pet_overlay_show_main_window_requested',
     nativeMouseChanged: 'desktop_pet_overlay_native_mouse_changed',
     closeRequested: 'desktop_pet_overlay_close_requested',
@@ -161,35 +159,12 @@ export type DesktopPetOverlayNativeMousePayload = Readonly<{
     y: number;
 }>;
 
-export type DesktopPetOverlayInputLocked = Readonly<{
-    locked: boolean;
-    reason:
-        | 'disabled'
-        | 'hidden'
-        | 'dragging'
-        | 'tray-open'
-        | 'route-unmount'
-        | 'feature-disabled'
-        | 'shutdown';
-}>;
-
-export type DesktopPetOverlayInteractionResultPayload = Readonly<{
-    requestId: string;
-    ok: boolean;
-    errorCode?: string;
-    error?: string;
-}>;
-
 export async function syncDesktopPetOverlayState(payload: DesktopPetOverlaySyncPayload): Promise<void> {
     await invokeTauri<void>('sync_desktop_pet_overlay_state', { payload });
 }
 
 export async function getDesktopPetOverlayWindowState(): Promise<DesktopPetOverlayWindowStatePayload | null> {
     return invokeTauri<DesktopPetOverlayWindowStatePayload | null>(DESKTOP_PET_OVERLAY_COMMANDS.readWindowState);
-}
-
-export async function setDesktopPetOverlayInputLocked(payload: DesktopPetOverlayInputLocked): Promise<void> {
-    await invokeTauri<void>(DESKTOP_PET_OVERLAY_COMMANDS.setInputLocked, { payload });
 }
 
 function normalizePointerPayload<TPayload extends { pointerId: DesktopPetOverlayPointerId }>(
@@ -259,12 +234,6 @@ export async function resetDesktopPetOverlayPosition(): Promise<void> {
     await invokeTauri<void>(DESKTOP_PET_OVERLAY_COMMANDS.resetPosition);
 }
 
-export async function emitDesktopPetOverlayInteractionResult(
-    payload: DesktopPetOverlayInteractionResultPayload,
-): Promise<void> {
-    await invokeTauri<void>('emit_desktop_pet_overlay_interaction_result', { payload });
-}
-
 export async function showMainWindowFromDesktopPetOverlay(
     payload: DesktopPetOverlayShowMainWindow = { reason: 'mascot-click' },
 ): Promise<void> {
@@ -287,12 +256,6 @@ export async function listenDesktopPetOverlayWindowState(
     handler: (payload: DesktopPetOverlayWindowStatePayload) => void,
 ): Promise<() => void> {
     return listenTauriEvent<DesktopPetOverlayWindowStatePayload>(DESKTOP_PET_OVERLAY_EVENTS.windowStateChanged, handler);
-}
-
-export async function listenDesktopPetOverlayInteractionResult(
-    handler: (payload: DesktopPetOverlayInteractionResultPayload) => void,
-): Promise<() => void> {
-    return listenTauriEvent<DesktopPetOverlayInteractionResultPayload>(DESKTOP_PET_OVERLAY_EVENTS.interactionResult, handler);
 }
 
 export async function listenDesktopPetOverlayShowMainWindowRequested(

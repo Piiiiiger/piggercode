@@ -42,6 +42,18 @@ const entry: AutomaticStartupEntry = {
   isLegacyChannelScoped: false,
 };
 
+const connectedService: RunningDaemonEntry = {
+  serverId: 'default',
+  pid: 4321,
+  httpPort: 7777,
+  startedBy: 'automatic-startup',
+  startedWithReleaseChannel: 'dev',
+  startedWithCliVersion: '0.12.3',
+  matchesCurrentCli: true,
+  staleStateFile: false,
+  relayConnection: { connected: true, problem: null },
+};
+
 function makeReport(overrides: Partial<DoctorRepairReport> = {}): DoctorRepairReport {
   return {
     currentCli: cli,
@@ -58,7 +70,7 @@ function makeReport(overrides: Partial<DoctorRepairReport> = {}): DoctorRepairRe
 
 describe('renderDoctorRepairReport — clean state', () => {
   it('renders the 3-line "looks good" block when no findings', () => {
-    const out = renderDoctorRepairReport(makeReport()).join('\n');
+    const out = renderDoctorRepairReport(makeReport({ currentlyRunning: [connectedService] })).join('\n');
     expect(out).toContain('Your PiggerCode installation looks good');
     expect(out).toContain('Current CLI');
     expect(out).toContain('Background services');
@@ -283,12 +295,9 @@ describe('renderDoctorRepairReport — authentication evidence', () => {
     expect(out).not.toContain('hdev auth --server old-profile');
   });
 
-  it('offers an executable sign-in command when no profiles are configured', () => {
+  it('names the command that gets this computer a relay when it has none', () => {
     const out = renderAuthentication([], false, 'hdev').join('\n');
 
-    // `piggercode auth` alone only prints help; the remedy must be the parsed
-    // `auth login` form so the printed command actually runs.
-    expect(out).toContain('hdev auth login');
-    expect(out).not.toMatch(/^\s*hdev auth\s*$/m);
+    expect(out).toContain('hdev setup');
   });
 });

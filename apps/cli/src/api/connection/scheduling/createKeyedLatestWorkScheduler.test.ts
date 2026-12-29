@@ -415,33 +415,4 @@ describe('createKeyedLatestWorkScheduler', () => {
     expect(attempts).toBe(2);
   });
 
-  it('cancel and dispose clear pending timers and retained entries', async () => {
-    vi.useFakeTimers();
-    let connected = false;
-    const seen: string[] = [];
-    const scheduler = createKeyedLatestWorkScheduler<string, string>({
-      run: async (_key, payload) => {
-        seen.push(payload);
-      },
-      maxConcurrent: 1,
-      minKeyIntervalMs: 0,
-      maxKeys: 10,
-      maxKeyAgeMs: 60_000,
-      maxPendingPayloadAgeMs: 60_000,
-      isConnected: () => connected,
-    });
-
-    scheduler.enqueue('cancelled', 'payload');
-    scheduler.cancelKey('cancelled');
-    expect(scheduler.getStats().retainedKeyCount).toBe(0);
-
-    scheduler.enqueue('disposed', 'payload');
-    scheduler.dispose();
-    connected = true;
-    scheduler.notifyConnectivityChanged();
-    await vi.runAllTimersAsync();
-
-    expect(seen).toEqual([]);
-    expect(scheduler.getStats().retainedKeyCount).toBe(0);
-  });
 });

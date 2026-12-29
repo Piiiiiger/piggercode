@@ -36,11 +36,6 @@ export const MOTION_ANIMATIONS = [
     'rowExit',
     /** A finished row travelling to another section, and the list re-laying-out around it. */
     'sectionMigration',
-    /**
-     * The composer's send control changing shape — between the circular send and the
-     * armed "Continue with {Agent}" button that hugs its logo and label.
-     */
-    'composerSubmitShape',
     /** The indeterminate running spinner. */
     'spinner',
     /** The once-a-second elapsed clock on a running row. */
@@ -85,11 +80,6 @@ const MOTION_REDUCED_MOTION_TABLE = {
     // reads as two lists.
     rowExit: { springRole: 'rowEnter' },
     sectionMigration: { springRole: 'reflow' },
-    // The send control travels on the same spring as an arriving row: it is one
-    // small control resizing, not a list re-laying-out. Under reduced motion it
-    // settles instantly — the control still becomes the other shape, which is the
-    // fact it carries; only the travel is removed.
-    composerSubmitShape: { springRole: 'rowEnter' },
     // The ring is a timing, not a spring. Under reduced motion it still appears and still leaves —
     // it just stops fading out over 90 ms. An indicator that cannot be seen to arrive is worse than
     // one that arrives abruptly, so this is `settleInstantly`, never `substitute`.
@@ -115,18 +105,6 @@ const MOTION_REDUCED_MOTION_TABLE = {
     progressFill: { springRole: null, reduced: 'settleInstantly' },
 } as const satisfies Record<MotionAnimationId, MotionReducedMotionEntry>;
 
-/**
- * The elapsed clock's two cadences.
- *
- * A minute is the calmest cadence that stays honest for an `m:ss` display: it is slow enough that
- * the value is not a moving object in the corner of the eye, and fast enough that a reader who
- * looks twice sees a different number.
- */
-export const MOTION_ELAPSED_TICK_MS = {
-    animate: 1_000,
-    slowCadence: 60_000,
-} as const satisfies Record<'animate' | 'slowCadence', number>;
-
 const SPRING_FALLBACK_PRESENTATION = {
     unchanged: 'animate',
     instant: 'settleInstantly',
@@ -140,33 +118,4 @@ export function resolveMotionPresentation(
     const entry = MOTION_REDUCED_MOTION_TABLE[animation];
     if (entry.springRole === null) return entry.reduced;
     return SPRING_FALLBACK_PRESENTATION[resolveMotionReducedFallback(entry.springRole)];
-}
-
-/** The spring a given animation rides, or `null` when it is a timing, a rotation or a clock. */
-export function resolveMotionAnimationSpringRole(animation: MotionAnimationId): MotionSpringRole | null {
-    return MOTION_REDUCED_MOTION_TABLE[animation].springRole;
-}
-
-export type ElapsedTickCadence = Readonly<{ intervalMs: number; reducedMotionIntervalMs?: number }>;
-
-const SLOWED_ELAPSED_TICK_CADENCE: ElapsedTickCadence = Object.freeze({
-    intervalMs: MOTION_ELAPSED_TICK_MS.animate,
-    reducedMotionIntervalMs: MOTION_ELAPSED_TICK_MS.slowCadence,
-});
-const UNSLOWED_ELAPSED_TICK_CADENCE: ElapsedTickCadence = Object.freeze({
-    intervalMs: MOTION_ELAPSED_TICK_MS.animate,
-});
-
-/**
- * The elapsed clock's cadence, in the shape `useNowMs` takes.
- *
- * Shaped for that call deliberately: the clock, not the caller, owns the switch between the two
- * cadences, so an elapsed display cannot end up reading the motion preference for itself and
- * disagreeing with this table. Flip the `elapsedTick` row to `animate` and every elapsed display
- * stops slowing down — which is what makes the row load-bearing rather than documentation.
- */
-export function resolveElapsedTickCadence(): ElapsedTickCadence {
-    return resolveMotionPresentation('elapsedTick', true) === 'slowCadence'
-        ? SLOWED_ELAPSED_TICK_CADENCE
-        : UNSLOWED_ELAPSED_TICK_CADENCE;
 }

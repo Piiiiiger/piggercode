@@ -77,7 +77,7 @@ const safeAreaState = vi.hoisted(() => ({
 const sessionsState = vi.hoisted(() => ({
     current: [] as ReturnType<typeof createSessionFixture>[],
 }));
-const executePetCompanionActionSpy = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+const navigateMock = vi.hoisted(() => vi.fn());
 const storageSelectorInvocationCount = vi.hoisted(() => ({ current: 0 }));
 const activityStateAccessCount = vi.hoisted(() => ({ current: 0 }));
 
@@ -132,11 +132,10 @@ vi.mock('@/sync/store/settingsWriters', () => ({
     useApplyLocalSettings: () => applyLocalSettingsSpy,
 }));
 
-vi.mock('@/sync/ops/actions/defaultActionExecutor', () => ({
-    createDefaultActionExecutor: () => ({
-        execute: executePetCompanionActionSpy,
-    }),
-}));
+vi.mock('expo-router', async () => {
+    const { createExpoRouterMock } = await import('@/dev/testkit/mocks/router');
+    return createExpoRouterMock({ router: { navigate: navigateMock } }).module;
+});
 
 vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
     const { createStorageModuleMock, createStorageStoreMock } = await import('@/dev/testkit/mocks/storage');
@@ -241,7 +240,7 @@ describe('PetAppShellCompanionMount.native', () => {
             },
         };
         sessionsState.current = [];
-        executePetCompanionActionSpy.mockClear();
+        navigateMock.mockReset();
         storageSelectorInvocationCount.current = 0;
         activityStateAccessCount.current = 0;
     });
@@ -437,7 +436,7 @@ describe('PetAppShellCompanionMount.native', () => {
         expect(activityStateAccessCount.current).toBe(0);
     });
 
-    it('renders shared activity bubbles and keeps quick reply input taps out of session open handling', async () => {
+    it('shows the shared activity bubbles and opens the session of a tapped one', async () => {
         vi.spyOn(Date, 'now').mockReturnValue(12_000);
         sessionsState.current = [
             createSessionFixture({
@@ -461,42 +460,9 @@ describe('PetAppShellCompanionMount.native', () => {
         expect(screen.findByTestId('desktop-pet-overlay-tray-item-native-pet-session')).not.toBeNull();
 
         await act(async () => {
-            invokeTestInstanceHandler(
-                screen.findByTestId('desktop-pet-overlay-tray-reply-action-native-pet-session'),
-                'onPress',
-                { stopPropagation: vi.fn() },
-            );
+            invokeTestInstanceHandler(screen.findByTestId('desktop-pet-overlay-tray-item-native-pet-session'), 'onPress');
         });
-        const input = screen.findByTestId('desktop-pet-overlay-tray-reply-input-native-pet-session');
-        expect(input).not.toBeNull();
-
-        await act(async () => {
-            invokeTestInstanceHandler(input, 'onPress', { stopPropagation: vi.fn() });
-            invokeTestInstanceHandler(input, 'onPressIn', { stopPropagation: vi.fn() });
-        });
-
-        expect(executePetCompanionActionSpy).not.toHaveBeenCalledWith(
-            'session.open',
-            expect.objectContaining({ sessionId: 'native-pet-session' }),
-            expect.anything(),
-        );
-
-        await act(async () => {
-            invokeTestInstanceHandler(input, 'onChangeText', '  Reply from native  ');
-        });
-        await act(async () => {
-            invokeTestInstanceHandler(
-                screen.findByTestId('desktop-pet-overlay-tray-reply-send-native-pet-session'),
-                'onPress',
-                { stopPropagation: vi.fn() },
-            );
-        });
-
-        expect(executePetCompanionActionSpy).toHaveBeenCalledWith(
-            'session.message.send',
-            { sessionId: 'native-pet-session', message: 'Reply from native' },
-            expect.objectContaining({ defaultSessionId: 'native-pet-session' }),
-        );
+        expect(navigateMock.mock.calls.map(([href]) => href)).toEqual(['/session/native-pet-session']);
     });
 
     it('reads reduced motion from the shared process-wide preference, not a per-mount listener', async () => {

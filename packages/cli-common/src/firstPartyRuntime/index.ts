@@ -119,16 +119,7 @@ export { resolveDesiredShimTargets } from './resolveDesiredShimTargets.js';
 export type { DesiredFirstPartyShimTarget } from './resolveDesiredShimTargets.js';
 export {
   checkRelayRuntimeHealth,
-  resolveConfiguredRelayRuntimeBinaryOverride,
-  resolveConfiguredRelayRuntimePaths,
-  normalizeRelayRuntimeStatus,
   resolveRelayRuntimeDefaults,
-} from './relayRuntime.js';
-export type {
-  RelayRuntimeConfiguredPaths,
-  RelayRuntimeDefaults,
-  RelayRuntimeHealthResult,
-  RelayRuntimeNormalizedStatus,
 } from './relayRuntime.js';
 
 export {
@@ -149,6 +140,7 @@ export {
 export type { PrismaSqliteDatabaseUrlOptions, SelfHostServerMigrationPlan } from './selfHostServerEnv.js';
 
 export {
+  assertServerPackageSupportsDatabase,
   SERVER_RUNTIME_DIRECTORY_ENTRY_NAMES,
   assertPackagedServerRuntimeClosure,
   relocateServerRuntimeArtifactClosure,

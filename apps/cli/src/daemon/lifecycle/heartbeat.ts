@@ -21,6 +21,7 @@ import {
 import { recoverSessionHandoffPrepareTargetJobsAfterRestart } from '@/session/handoff/prepare/sessionHandoffPrepareTargetJobStore';
 import { reconcileTrashedDirectSessions, resolveTrashAuthority } from '@/api/directSessions/trash/directSessionTrash';
 
+import { isProcessRunning } from '../processRunState';
 import type { TrackedSession } from '../types';
 import { cleanupPidSessionResources } from '../sessions/cleanupPidSessionResources';
 import { createOnChildExited } from '../sessions/onChildExited';
@@ -45,27 +46,15 @@ function parseNonNegativeInt(rawValue: string | undefined, fallback: number): nu
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function isPidAliveBestEffort(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    const code = error && typeof error === 'object' ? (error as any).code : null;
-    // EPERM means the process exists but we lack permission to signal it. Fail closed and treat it as alive.
-    if (code === 'ESRCH') return false;
-    return true;
-  }
-}
-
 type TrackedSessionHeartbeatPruneReason = 'process-missing' | 'process-reused';
 type ReadSessionRunnerProcessIdentity = (params: Readonly<{ pid: number }>) => Promise<SessionRunnerProcessIdentity>;
 
 export function getTrackedSessionHeartbeatPruneReason(params: Readonly<{
-  isPidAlive: boolean;
+  isRunning: boolean;
   trackedSession: Pick<TrackedSession, 'processInstanceFingerprint'>;
   currentIdentity?: SessionRunnerProcessIdentity;
 }>): TrackedSessionHeartbeatPruneReason | null {
-  if (!params.isPidAlive) return 'process-missing';
+  if (!params.isRunning) return 'process-missing';
   if (!params.currentIdentity) return null;
   const processIdentityProvesPidReuse = storedProcessIdentityProvesPidReuse({
     storedProcessInstanceFingerprint: params.trackedSession.processInstanceFingerprint,
@@ -246,15 +235,15 @@ export function startDaemonHeartbeatLoop(params: Readonly<{
 
       // Prune stale sessions
       for (const [pid, tracked] of pidToTrackedSession.entries()) {
-        const isPidAlive = isPidAliveBestEffort(pid);
-        const currentIdentity = isPidAlive && (
+        const isRunning = await isProcessRunning(pid);
+        const currentIdentity = isRunning && (
           isValidProcessCommandHash(tracked.processCommandHash)
           || Boolean(tracked.processInstanceFingerprint)
         )
           ? await readSessionRunnerProcessIdentityForHeartbeat({ pid }).catch(() => ({ kind: 'unknown' as const }))
           : undefined;
         const pruneReason = getTrackedSessionHeartbeatPruneReason({
-          isPidAlive,
+          isRunning,
           trackedSession: tracked,
           currentIdentity,
         });
@@ -279,9 +268,7 @@ export function startDaemonHeartbeatLoop(params: Readonly<{
         await gcExecutionRunMarkers({
           nowMs: Date.now(),
           terminalTtlMs: executionRunTerminalTtlMs,
-          isPidAlive: (pid) => {
-            return isPidAliveBestEffort(pid);
-          },
+          isPidAlive: isProcessRunning,
           isPidSafeHappyProcess: async (pid) => {
             if (pidToTrackedSession.has(pid)) return true;
             const proc = await findHappyProcessByPid(pid);
@@ -321,7 +308,7 @@ export function startDaemonHeartbeatLoop(params: Readonly<{
       const cleanupPidMapIfUntracked = async (map: Map<number, unknown>) => {
         for (const [pid] of map.entries()) {
           if (pidToTrackedSession.has(pid)) continue;
-          if (!isPidAliveBestEffort(pid)) {
+          if (!(await isProcessRunning(pid))) {
             await cleanupPidSessionResources({
               pid,
               spawnResourceCleanupByPid,

@@ -13,21 +13,11 @@ function createDescriptor(params: Readonly<{
 }> = {}): ConnectedServiceStateSharingDescriptor {
   return {
     providerId: 'codex',
-    providerSupportStatus: 'supported',
-    config: {
-      supported: true,
-      modes: ['linked', 'copied', 'isolated'],
-      entries: params.configEntries ?? [],
-    },
+    config: { entries: params.configEntries ?? [] },
     state: {
       supported: true,
-      modes: ['shared', 'isolated'],
       entries: params.stateEntries ?? [],
       symlinkUnavailableDegradePolicy: 'degrade_to_isolated',
-    },
-    authIsolation: {
-      mode: 'materialized_home',
-      secretEntries: ['auth.json'],
     },
   };
 }
@@ -45,12 +35,12 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       await writeFile(join(sourceRoot, 'skills', 'review.md'), '# Review\n');
       const input = {
         descriptor: createDescriptor({
-          configEntries: [{ path: 'config.toml', mode: 'copied' }, { path: 'skills', mode: 'copied' }, { path: 'settings.json', mode: 'linked' }],
-          stateEntries: [{ path: 'sessions', mode: 'linked' }],
+          configEntries: [{ path: 'config.toml', mode: 'force_copied' }, { path: 'skills', mode: 'force_copied' }, { path: 'settings.json', mode: 'linked_or_copied' }],
+          stateEntries: ['sessions'],
         }),
-        nativeSourceContext: { sourceRoot, sourceEnv: {} },
-        target: { targetMaterializedRoot: targetRoot, targetMaterializedEnv: {} },
-        configMode: 'copied', requestedStateMode: 'shared', effectiveStateMode: 'shared', cwd: root,
+        sourceRoot,
+        targetRoot,
+        configMode: 'copied', requestedStateMode: 'shared', effectiveStateMode: 'shared',
       } as const;
       const first = await applyConnectedServiceStateSharingDescriptor(input);
       expect((await lstat(join(targetRoot, 'skills'))).mode & 0o777).toBe((await lstat(join(sourceRoot, 'skills'))).mode & 0o777);
@@ -75,7 +65,7 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
     }
   });
 
-  it.each([false, true])('preserves real isolated state recorded by an earlier manifest and imports it before sharing (self-source: %s)', async (selfSource) => {
+  it('preserves real isolated state recorded by an earlier manifest and imports it before sharing', async () => {
     const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-private-'));
     const sourceRoot = join(root, 'source');
     const targetRoot = join(root, 'target');
@@ -84,10 +74,10 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       await mkdir(join(targetRoot, 'sessions'), { recursive: true });
       await writeFile(join(targetRoot, 'sessions', 'private.jsonl'), '{"id":"private"}\n');
       const input = {
-        descriptor: createDescriptor({ stateEntries: [{ path: 'sessions', mode: 'linked' }] }),
-        nativeSourceContext: { sourceRoot: selfSource ? targetRoot : sourceRoot, sourceEnv: {} },
-        target: { targetMaterializedRoot: targetRoot, targetMaterializedEnv: {} },
-        configMode: 'isolated', requestedStateMode: 'isolated', effectiveStateMode: 'isolated', cwd: root,
+        descriptor: createDescriptor({ stateEntries: ['sessions'] }),
+        sourceRoot,
+        targetRoot,
+        configMode: 'isolated', requestedStateMode: 'isolated', effectiveStateMode: 'isolated',
         existingManifest: {
           v: 1, requestedStateMode: 'shared', effectiveStateMode: 'shared', lastSyncAtMs: 0,
           configEntries: [], stateEntries: ['sessions'], sessionFileMappings: [], diagnostics: [],
@@ -97,11 +87,100 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       await expect(readFile(join(targetRoot, 'sessions', 'private.jsonl'), 'utf8')).resolves.toBe('{"id":"private"}\n');
       await applyConnectedServiceStateSharingDescriptor({
         ...input, requestedStateMode: 'shared', effectiveStateMode: 'shared', existingManifest: isolated.manifest,
-        nativeSourceContext: { sourceRoot, sourceEnv: {} },
         sessionImportRoots: [{ sourceRoot: join(targetRoot, 'sessions'), destinationRoot: join(sourceRoot, 'sessions') }],
       });
       await expect(readFile(join(sourceRoot, 'sessions', 'private.jsonl'), 'utf8')).resolves.toBe('{"id":"private"}\n');
       expect((await lstat(join(targetRoot, 'sessions'))).isSymbolicLink()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['shared', 'isolated'] as const)('prepares only the settings when the state is to stay as it is, whatever is now chosen for it: %s', async (chosen) => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-left-'));
+    const sourceRoot = join(root, 'source');
+    const targetRoot = join(root, 'target');
+    try {
+      await mkdir(join(sourceRoot, 'sessions'), { recursive: true });
+      await mkdir(join(sourceRoot, 'memories'), { recursive: true });
+      await mkdir(join(targetRoot, 'memories'), { recursive: true });
+      await writeFile(join(sourceRoot, 'config.toml'), 'model = "new"\n');
+      await writeFile(join(targetRoot, 'config.toml'), 'model = "old"\n');
+      await symlink(join(sourceRoot, 'sessions'), join(targetRoot, 'sessions'), 'dir');
+      await writeFile(join(targetRoot, 'memories', 'own.md'), '# Own\n');
+      const existingManifest = {
+        v: 1, requestedStateMode: 'shared', effectiveStateMode: 'shared', lastSyncAtMs: 0,
+        configEntries: ['config.toml'], stateEntries: ['sessions'], diagnostics: [],
+        sessionFileMappings: [{
+          vendorResumeId: 'conversation', sourcePath: null, destinationPath: join(targetRoot, 'sessions', 'conversation.jsonl'),
+          importedAtMs: 1, verifiedAtMs: null,
+        }],
+      } as const;
+
+      const { manifest } = await applyConnectedServiceStateSharingDescriptor({
+        descriptor: createDescriptor({
+          configEntries: [{ path: 'config.toml', mode: 'force_copied' }],
+          stateEntries: ['sessions', 'memories'],
+        }),
+        sourceRoot,
+        targetRoot,
+        configMode: 'copied', requestedStateMode: chosen, effectiveStateMode: chosen, leaveState: true,
+        existingManifest,
+        prepareSharedStateSource: async () => { throw new Error('No state is to be prepared'); },
+      });
+
+      expect(await readFile(join(targetRoot, 'config.toml'), 'utf8')).toBe('model = "new"\n');
+      expect((await lstat(join(targetRoot, 'sessions'))).isSymbolicLink()).toBe(true);
+      expect((await lstat(join(targetRoot, 'memories'))).isDirectory()).toBe(true);
+      expect(await readFile(join(targetRoot, 'memories', 'own.md'), 'utf8')).toBe('# Own\n');
+      expect(manifest).toEqual({ ...existingManifest, lastSyncAtMs: expect.any(Number) });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rewrites a settings file of the home\'s own where it lies, and only that', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-own-config-'));
+    const sourceRoot = join(root, 'source');
+    const targetRoot = join(root, 'target');
+    try {
+      await mkdir(sourceRoot, { recursive: true });
+      await mkdir(targetRoot, { recursive: true });
+      await writeFile(join(sourceRoot, 'config.toml'), 'native');
+      await writeFile(join(sourceRoot, 'linked.toml'), 'native');
+      await writeFile(join(targetRoot, 'config.toml'), 'own');
+      await symlink(join(sourceRoot, 'linked.toml'), join(targetRoot, 'linked.toml'));
+      const clean = (content: string) => `cleaned ${content}`;
+
+      const { manifest } = await applyConnectedServiceStateSharingDescriptor({
+        descriptor: createDescriptor({
+          configEntries: ['config.toml', 'linked.toml', 'missing.toml'].map((path) => ({ path, mode: 'force_copied' })),
+        }),
+        sourceRoot,
+        targetRoot,
+        configMode: 'isolated', requestedStateMode: 'isolated', effectiveStateMode: 'isolated',
+        ownConfigTransformByEntry: { 'config.toml': clean, 'linked.toml': clean, 'missing.toml': clean },
+      });
+
+      expect(await readdir(targetRoot)).toEqual(['config.toml']);
+      expect(await readFile(join(targetRoot, 'config.toml'), 'utf8')).toBe('cleaned own');
+      expect(await readFile(join(sourceRoot, 'linked.toml'), 'utf8')).toBe('native');
+      // It stays the home's own: no later choice of shared settings takes it for a copy.
+      expect(manifest.configEntries).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to prepare a home from itself', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-itself-'));
+    try {
+      await expect(applyConnectedServiceStateSharingDescriptor({
+        descriptor: createDescriptor(),
+        sourceRoot: root,
+        targetRoot: root,
+        configMode: 'isolated', requestedStateMode: 'isolated', effectiveStateMode: 'isolated',
+      })).rejects.toThrow(/sourceRoot/u);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -115,10 +194,10 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       await mkdir(join(targetRoot, 'sessions'), { recursive: true });
       await writeFile(join(targetRoot, 'sessions', 'private.jsonl'), '{"id":"private"}\n');
       const result = await applyConnectedServiceStateSharingDescriptor({
-        descriptor: createDescriptor({ stateEntries: [{ path: 'sessions', mode: 'linked' }] }),
-        nativeSourceContext: { sourceRoot, sourceEnv: {} },
-        target: { targetMaterializedRoot: targetRoot, targetMaterializedEnv: {} },
-        configMode: 'isolated', requestedStateMode: 'shared', effectiveStateMode: 'shared', cwd: root,
+        descriptor: createDescriptor({ stateEntries: ['sessions'] }),
+        sourceRoot,
+        targetRoot,
+        configMode: 'isolated', requestedStateMode: 'shared', effectiveStateMode: 'shared',
       });
       await expect(readFile(join(targetRoot, 'sessions', 'private.jsonl'), 'utf8')).resolves.toBe('{"id":"private"}\n');
       expect((await readdir(targetRoot)).filter((name) => name.startsWith('sessions.local-'))).toEqual([]);
@@ -139,13 +218,13 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       await writeFile(join(sourceRoot, 'sessions', 'project', 'session.jsonl'), '{"id":"shared"}\n');
       const result = await applyConnectedServiceStateSharingDescriptor({
         descriptor: createDescriptor({
-          configEntries: [{ path: 'skills', mode: 'copied' }],
-          stateEntries: [{ path: 'sessions/project', mode: 'linked' }],
+          configEntries: [{ path: 'skills', mode: 'force_copied' }],
+          stateEntries: ['sessions/project'],
         }),
-        nativeSourceContext: { sourceRoot, sourceEnv: {} },
-        target: { targetMaterializedRoot: targetRoot, targetMaterializedEnv: {} },
-        configEntryNames: ['skills\\review'], stateEntryNames: ['sessions\\project'],
-        configMode: 'copied', requestedStateMode: 'shared', effectiveStateMode: 'shared', cwd: root,
+        sourceRoot,
+        targetRoot,
+        configEntryNames: ['skills\\review'],
+        configMode: 'copied', requestedStateMode: 'shared', effectiveStateMode: 'shared',
       });
       await expect(readFile(join(targetRoot, 'skills', 'review', 'SKILL.md'), 'utf8')).resolves.toBe('# Review\n');
       await expect(readFile(join(targetRoot, 'sessions', 'project', 'session.jsonl'), 'utf8')).resolves.toBe('{"id":"shared"}\n');
@@ -169,25 +248,17 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       const result = await applyConnectedServiceStateSharingDescriptor({
         descriptor: createDescriptor({
           configEntries: [{ path: 'config.toml', mode: 'linked_or_copied' }],
-          stateEntries: [{ path: 'session_index.jsonl', mode: 'linked' }],
+          stateEntries: ['session_index.jsonl'],
         }),
-        nativeSourceContext: {
-          sourceRoot,
-          sourceEnv: {},
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
+        sourceRoot,
+        targetRoot,
         configMode: 'copied',
         requestedStateMode: 'shared',
         effectiveStateMode: 'shared',
-        cwd: root,
       });
 
       await expect(readFile(join(targetRoot, 'config.toml'), 'utf8')).resolves.toBe('model = "gpt-5.3-codex"\n');
       await expect(readFile(join(targetRoot, 'session_index.jsonl'), 'utf8')).resolves.toBe('{"id":"source"}\n');
-      expect(result.envOverrides).toEqual({});
       expect(result.diagnostics).toEqual([]);
       expect(result.manifest).toMatchObject({
         v: 1,
@@ -204,7 +275,7 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
     }
   });
 
-  it('fails fast in dev builds when native source root is nested under target root', async () => {
+  it('refuses a source inside the home that is prepared', async () => {
     const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-descriptor-invariant-'));
     const targetRoot = join(root, 'target');
     const nestedSource = join(targetRoot, 'native-source');
@@ -214,60 +285,14 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
 
       await expect(applyConnectedServiceStateSharingDescriptor({
         descriptor: createDescriptor({
-          configEntries: [{ path: 'config.toml', mode: 'copied' }],
+          configEntries: [{ path: 'config.toml', mode: 'force_copied' }],
         }),
-        nativeSourceContext: {
-          sourceRoot: nestedSource,
-          sourceEnv: {},
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
+        sourceRoot: nestedSource,
+        targetRoot,
         configMode: 'copied',
         requestedStateMode: 'isolated',
         effectiveStateMode: 'isolated',
-        cwd: root,
-      })).rejects.toThrow('nativeSourceContext.sourceRoot must not be nested under target.targetMaterializedRoot');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('allows migration reads under target root only through explicit existing-materialized allowlists', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-descriptor-migration-'));
-    const targetRoot = join(root, 'target');
-    const legacySource = join(targetRoot, 'legacy-source');
-    try {
-      await mkdir(legacySource, { recursive: true });
-      await writeFile(join(legacySource, 'config.toml'), 'model = "legacy"\n');
-
-      await expect(applyConnectedServiceStateSharingDescriptor({
-        descriptor: createDescriptor({
-          configEntries: [{ path: 'config.toml', mode: 'copied' }],
-        }),
-        nativeSourceContext: {
-          sourceRoot: legacySource,
-          sourceEnv: {},
-        },
-        existingMaterializedStateContext: {
-          previousMaterializedRoot: targetRoot,
-          allowedRelativePaths: ['legacy-source'],
-          expiresAfterRelease: '2026.06',
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
-        configMode: 'copied',
-        requestedStateMode: 'isolated',
-        effectiveStateMode: 'isolated',
-        cwd: root,
-      })).resolves.toMatchObject({
-        manifest: expect.objectContaining({
-          configEntries: ['config.toml'],
-        }),
-      });
+      })).rejects.toThrow('sourceRoot must not be nested under targetRoot');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -310,18 +335,11 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
             },
           ],
         },
-        nativeSourceContext: {
-          sourceRoot,
-          sourceEnv: {},
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
+        sourceRoot,
+        targetRoot,
         configMode: 'linked',
         requestedStateMode: 'isolated',
         effectiveStateMode: 'isolated',
-        cwd: root,
       });
 
       expect(result.manifest.configEntries).toEqual(['config.toml']);
@@ -331,60 +349,6 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
       expect(transformed).toContain('cli_auth_credentials_store = "file"');
       expect(transformed).toContain('model_context_window = 9223372036854775807');
       expect(transformed).not.toContain('cli_auth_credentials_store = "keyring"');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('preserves imported session files when linked state source is unavailable', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'happier-state-sharing-descriptor-import-preserve-'));
-    const sourceRoot = join(root, 'source');
-    const targetRoot = join(root, 'target');
-    const legacyImportRoot = join(root, 'legacy');
-    const sessionFileName = '2026-05-21T00-00-00-000Z_pi-session-1.jsonl';
-    try {
-      await mkdir(sourceRoot, { recursive: true });
-      await mkdir(targetRoot, { recursive: true });
-      await mkdir(legacyImportRoot, { recursive: true });
-      await writeFile(join(legacyImportRoot, sessionFileName), '{"id":"pi-session-1"}\n');
-
-      const result = await applyConnectedServiceStateSharingDescriptor({
-        descriptor: createDescriptor({
-          stateEntries: [{ path: 'sessions/--tmp-project--', mode: 'linked' }],
-        }),
-        nativeSourceContext: {
-          sourceRoot,
-          sourceEnv: {},
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
-        configMode: 'isolated',
-        requestedStateMode: 'shared',
-        effectiveStateMode: 'shared',
-        cwd: '/tmp/project',
-        preserveDestinationWhenStateSourceMissing: (entryName: string) => entryName === 'sessions/--tmp-project--',
-        sessionImportRoots: [
-          {
-            sourceRoot: legacyImportRoot,
-            destinationRoot: join(targetRoot, 'sessions', '--tmp-project--'),
-            includeFile: (relativePath: string) => relativePath.toLowerCase().endsWith('.jsonl'),
-          },
-        ],
-        resolveVendorResumeIdFromImportedFile: () => 'pi-session-1',
-      });
-
-      await expect(
-        readFile(join(targetRoot, 'sessions', '--tmp-project--', sessionFileName), 'utf8'),
-      ).resolves.toBe('{"id":"pi-session-1"}\n');
-      expect(result.manifest.stateEntries).toEqual([]);
-      expect(result.manifest.sessionFileMappings).toEqual([
-        expect.objectContaining({
-          vendorResumeId: 'pi-session-1',
-          destinationPath: join(targetRoot, 'sessions', '--tmp-project--', sessionFileName),
-        }),
-      ]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -405,20 +369,13 @@ describe('applyConnectedServiceStateSharingDescriptor', () => {
 
       const result = await applyConnectedServiceStateSharingDescriptor({
         descriptor: createDescriptor({
-          configEntries: [{ path: 'skills', mode: 'copied' }],
+          configEntries: [{ path: 'skills', mode: 'force_copied' }],
         }),
-        nativeSourceContext: {
-          sourceRoot,
-          sourceEnv: {},
-        },
-        target: {
-          targetMaterializedRoot: targetRoot,
-          targetMaterializedEnv: {},
-        },
+        sourceRoot,
+        targetRoot,
         configMode: 'copied',
         requestedStateMode: 'isolated',
         effectiveStateMode: 'isolated',
-        cwd: root,
       });
 
       expect(result.manifest.configEntries).toEqual(['skills']);

@@ -20,7 +20,6 @@ import {
     SessionDraftConflictResolution,
     useSessionDraftConflictComposerBanner,
 } from '@/components/sessions/drafts/SessionDraftConflictResolution';
-import { ComposerBannerCollapseProvider } from '@/components/sessions/composerBanners/ComposerBannerCollapseProvider';
 import { ComposerAuxiliaryFrame } from '@/components/sessions/shell/view/ComposerAuxiliaryFrame';
 import type { AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
 import {
@@ -226,17 +225,16 @@ function NewSessionScreenForDraft(props: Readonly<{ draftId: string }>) {
         ...(draftSyncStatusBadge ? [draftSyncStatusBadge] : []),
         ...(draftConflictBanner.statusBadge ? [draftConflictBanner.statusBadge] : []),
     ], [draftConflictBanner.statusBadge, draftSyncStatusBadge]);
-    const showDraftActions = Boolean(draftScope && draftSnapshot?.materialized);
+    const hasDraft = Boolean(draftScope && draftSnapshot?.materialized);
     const renderStatusTrailingActions = React.useCallback((state: Readonly<{ isCreating: boolean }>) => (
-        showDraftActions ? (
-            <NewSessionDraftComposerActions
-                deleteDisabled={hasUnresolvedLaunch || state.isCreating}
-                startAnotherDisabled={state.isCreating}
-                onStartAnother={startAnother}
-                onDelete={deleteDraft}
-            />
-        ) : null
-    ), [deleteDraft, hasUnresolvedLaunch, showDraftActions, startAnother]);
+        <NewSessionDraftComposerActions
+            hasDraft={hasDraft}
+            deleteDisabled={hasUnresolvedLaunch || state.isCreating}
+            startAnotherDisabled={state.isCreating}
+            onStartAnother={startAnother}
+            onDelete={deleteDraft}
+        />
+    ), [deleteDraft, hasDraft, hasUnresolvedLaunch, startAnother]);
     return (
         <NewSessionContent
             allowBlockingGuidance={!hasSeededDraftIntent && !hasSeededRouteIntent}
@@ -286,11 +284,7 @@ function NewSessionScreen() {
         }
     }, [identity, router]);
 
-    return (
-        <ComposerBannerCollapseProvider key={identity.draftId}>
-            <NewSessionScreenForDraft draftId={identity.draftId} />
-        </ComposerBannerCollapseProvider>
-    );
+    return <NewSessionScreenForDraft key={identity.draftId} draftId={identity.draftId} />;
 }
 
 export default React.memo(NewSessionScreen);

@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { Pressable, type View } from 'react-native';
-import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { t } from '@/text';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { Text } from '@/components/ui/text/Text';
@@ -30,7 +29,6 @@ export type ResumeChipProps = {
     onPress: () => void;
     showLabel: boolean;
     resumeSessionId: string | null | undefined;
-    isChecking?: boolean;
     labelTitle: string;
     labelOptional: string;
     iconColor: string;
@@ -55,18 +53,11 @@ export function ResumeChip(props: ResumeChipProps) {
             hitSlop={{ top: 5, bottom: 10, left: 0, right: 0 }}
             style={(p) => props.pressableStyle(p.pressed)}
         >
-            {props.isChecking ? (
-                <ActivitySpinner
-                    size="small"
-                    color={props.iconColor}
-                />
-            ) : (
-                normalizeNodeForView(
-                    <Icon
-                        name={RESUME_CHIP_ICON_NAME}
-                        size={AGENT_INPUT_CHIP_ICON_SIZE_PX}
-                        color={props.iconColor} style={AGENT_INPUT_CHIP_ICON_STYLE} />,
-                )
+            {normalizeNodeForView(
+                <Icon
+                    name={RESUME_CHIP_ICON_NAME}
+                    size={AGENT_INPUT_CHIP_ICON_SIZE_PX}
+                    color={props.iconColor} style={AGENT_INPUT_CHIP_ICON_STYLE} />,
             )}
             {label ? (
                 <Text

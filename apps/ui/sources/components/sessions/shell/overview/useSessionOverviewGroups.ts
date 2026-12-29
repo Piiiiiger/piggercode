@@ -14,7 +14,7 @@ import {
     toSessionOverviewRow,
     type SessionOverviewRank,
     type SessionOverviewRankOptions,
-} from './sessionOverviewGroups';
+} from './sessionOverviewRanking';
 
 type SessionRow = Extract<SessionListViewItem, { type: 'session' }>;
 export type SessionOverviewRows = Readonly<Record<SessionOverviewGroup, ReadonlyArray<SessionRow>>>;

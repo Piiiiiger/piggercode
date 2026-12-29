@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   ACP_SUBPROCESS_ENV_KEYS,
   createAcpSubprocessEnvScope,
-  createAcpTestTransportHandler,
   readFileEventually,
   waitForFileToContain,
   writeAcpTestAgentScript,
@@ -26,36 +25,16 @@ describe('ACP subprocess harness', () => {
 
     scope.patch({
       PIGGERCODE_ACP_CAPTURE_IO: '1',
-      PIGGERCODE_STACK_TOOL_TRACE_FILE: '/tmp/happier.trace',
+      PIGGERCODE_TOOL_TRACE_FILE: '/tmp/happier.trace',
     })
 
     expect(process.env.PIGGERCODE_ACP_CAPTURE_IO).toBe('1')
-    expect(process.env.PIGGERCODE_STACK_TOOL_TRACE_FILE).toBe('/tmp/happier.trace')
+    expect(process.env.PIGGERCODE_TOOL_TRACE_FILE).toBe('/tmp/happier.trace')
 
     scope.restore()
 
     expect(process.env.PIGGERCODE_ACP_CAPTURE_IO).toBe('0')
-    expect(process.env.PIGGERCODE_STACK_TOOL_TRACE_FILE).toBeUndefined()
-  })
-
-  it('builds transport handlers with default and override ACP timings', () => {
-    const transportHandler = createAcpTestTransportHandler({
-      agentName: 'codex',
-      initDelayMs: 250,
-      idleTimeoutMs: 50,
-      postToolCallIdleTimeoutMs: 75,
-      idleWithoutAssistantMessageTimeoutMs: 125,
-      promptLivenessTimeoutMs: 900,
-    })
-
-    expect(transportHandler.agentName).toBe('codex')
-    expect(transportHandler.getInitTimeout()).toBe(5_000)
-    expect(transportHandler.getInitDelayMs?.()).toBe(250)
-    expect(transportHandler.getIdleTimeout?.()).toBe(50)
-    expect(transportHandler.getPostToolCallIdleTimeoutMs?.()).toBe(75)
-    expect(transportHandler.getIdleWithoutAssistantMessageTimeoutMs?.()).toBe(125)
-    expect(transportHandler.getPromptLivenessTimeoutMs?.()).toBe(900)
-    expect(transportHandler.getToolPatterns()).toEqual([])
+    expect(process.env.PIGGERCODE_TOOL_TRACE_FILE).toBeUndefined()
   })
 
   it('writes ACP scripts and waits for their output files', async () => {

@@ -53,36 +53,6 @@ describe('createListMotionQuiet', () => {
         expect(quiet.isQuiet()).toBe(true);
     });
 
-    it('holds while a pointer is over the list and releases on leave', () => {
-        const quiet = createListMotionQuiet();
-        const listener = vi.fn();
-        quiet.subscribe(listener);
-
-        quiet.setPointerInside(true);
-        expect(quiet.isQuiet()).toBe(false);
-        // Going busy is not news for a held batch, and repeating the same state is not an event
-        // at all — a pointer crossing between two rows re-fires enter on some platforms.
-        quiet.setPointerInside(true);
-        expect(listener).not.toHaveBeenCalled();
-
-        quiet.setPointerInside(false);
-        expect(quiet.isQuiet()).toBe(true);
-        expect(listener).toHaveBeenCalledTimes(1);
-    });
-
-    it('needs BOTH the pointer gone and the scroll settled before it is quiet again', () => {
-        const quiet = createListMotionQuiet();
-
-        quiet.setPointerInside(true);
-        quiet.reportScrollActivity();
-
-        vi.advanceTimersByTime(LIST_MOTION_SCROLL_IDLE_MS);
-        expect(quiet.isQuiet()).toBe(false);
-
-        quiet.setPointerInside(false);
-        expect(quiet.isQuiet()).toBe(true);
-    });
-
     it('drops its listeners and its pending timer when disposed', () => {
         const quiet = createListMotionQuiet();
         const listener = vi.fn();
@@ -96,15 +66,4 @@ describe('createListMotionQuiet', () => {
         expect(quiet.isQuiet()).toBe(true);
     });
 
-    it('stops notifying an unsubscribed listener', () => {
-        const quiet = createListMotionQuiet();
-        const listener = vi.fn();
-        const unsubscribe = quiet.subscribe(listener);
-
-        unsubscribe();
-        quiet.setPointerInside(true);
-        quiet.setPointerInside(false);
-
-        expect(listener).not.toHaveBeenCalled();
-    });
 });

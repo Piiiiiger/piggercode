@@ -52,14 +52,6 @@ describe('settings registry completeness', () => {
         expect(LOCAL_SETTING_ARTIFACTS.defaults).not.toHaveProperty('mobileWorkspaceExperienceV1');
     });
 
-    it('owns lastUsedAgent in canonical account settings instead of the legacy compatibility bucket', async () => {
-        const { ACCOUNT_SETTING_ARTIFACTS } = await import('./settings');
-        const { ACCOUNT_LEGACY_SETTING_ARTIFACTS } = await import('./registry/account/accountLegacySettingDefinitions');
-
-        expect(ACCOUNT_SETTING_ARTIFACTS.definitions).toHaveProperty('lastUsedAgent');
-        expect(ACCOUNT_LEGACY_SETTING_ARTIFACTS.definitions).not.toHaveProperty('lastUsedAgent');
-    });
-
     it('enables remembered project session selections as an account session-creation default', async () => {
         const { ACCOUNT_SETTING_ARTIFACTS } = await import('./settings');
 
@@ -76,14 +68,9 @@ describe('settings registry completeness', () => {
         expect(ACCOUNT_SETTING_ARTIFACTS.defaults).toHaveProperty('lastEngineSelectionsByScopeV1', {});
     });
 
-    it('owns provider usage gauge and usage-limit prompt preferences as account-synced settings', async () => {
+    it('owns the usage-limit prompt preferences as account-synced settings', async () => {
         const { ACCOUNT_SETTING_ARTIFACTS } = await import('./settings');
 
-        expect(ACCOUNT_SETTING_ARTIFACTS.definitions.sessionProviderUsageGaugeMode.storageScope).toBe('account');
-        expect(ACCOUNT_SETTING_ARTIFACTS.defaults).toHaveProperty('sessionProviderUsageGaugeMode', 'auto');
-        expect(ACCOUNT_SETTING_ARTIFACTS.definitions.sessionProviderUsageGaugeWindowMode.storageScope).toBe('account');
-        expect(ACCOUNT_SETTING_ARTIFACTS.defaults).toHaveProperty('sessionProviderUsageGaugeWindowMode', 'most_constrained');
-        expect(ACCOUNT_SETTING_ARTIFACTS.defaults).toHaveProperty('sessionUsageGaugeLabels', false);
         expect(ACCOUNT_SETTING_ARTIFACTS.defaults.usageLimitRecoverySettingsV1).toMatchObject({
             promptMode: 'standard',
             resumePromptMode: 'standard',

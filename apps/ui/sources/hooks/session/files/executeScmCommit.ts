@@ -8,10 +8,9 @@ import {
 import { buildScmCommitFailureMessage } from '@/scm/operations/commitFailureMessage';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, type ScmOperationTracker, trackBlockedScmOperation } from '@/scm/operations/reporting';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { storage } from '@/sync/domains/state/storage';
 import { sessionScmCommitCreate } from '@/sync/ops';
-import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 import { tryShowDaemonUnavailableAlertForRpcError } from '@/utils/errors/daemonUnavailableAlert';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 
@@ -25,7 +24,6 @@ export async function executeScmCommit(input: {
     refreshScmData: () => Promise<void>;
     setScmOperationBusy: (busy: boolean) => void;
     setScmOperationStatus: (status: string | null) => void;
-    tracking: ScmOperationTracker | null;
     shouldContinue?: () => boolean;
 }): Promise<{ ok: boolean }> {
     let didSucceed = false;
@@ -38,10 +36,6 @@ export async function executeScmCommit(input: {
             operation: 'refresh',
             status: 'failed',
             detail: refreshMessage,
-            rawError: error instanceof Error ? error.message : String(error ?? ''),
-            errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-            surface: 'files',
-            tracking: input.tracking,
         });
         Modal.alert(t('files.commitCreated'), refreshMessage, [
             { text: t('common.ok'), style: 'cancel' },
@@ -78,8 +72,6 @@ export async function executeScmCommit(input: {
                 sessionId: input.sessionId,
                 operation: 'refresh',
                 status: 'success',
-                surface: 'files',
-                tracking: input.tracking,
             });
         } catch (error) {
             showRefreshFailure(error);
@@ -121,10 +113,6 @@ export async function executeScmCommit(input: {
                         operation: 'commit',
                         status: 'failed',
                         detail: errorMessage,
-                        rawError: response.error,
-                        errorCode: response.errorCode,
-                        surface: 'files',
-                        tracking: input.tracking,
                     });
                     Modal.alert(t('common.error'), errorMessage);
                     return;
@@ -142,8 +130,6 @@ export async function executeScmCommit(input: {
                         operation: 'commit',
                         status: 'success',
                         detail: response.commitSha || undefined,
-                        surface: 'files',
-                        tracking: input.tracking,
                     });
                 }
 
@@ -163,10 +149,6 @@ export async function executeScmCommit(input: {
                     operation: 'commit',
                     status: 'failed',
                     detail: fallbackMessage,
-                    rawError: error instanceof Error ? error.message : String(error ?? ''),
-                    errorCode: SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-                    surface: 'files',
-                    tracking: input.tracking,
                 });
                 const shownDaemonUnavailable = tryShowDaemonUnavailableAlertForRpcError({
                     error,
@@ -186,13 +168,6 @@ export async function executeScmCommit(input: {
     });
 
     if (!lockResult.started) {
-        trackBlockedScmOperation({
-            operation: 'commit',
-            reason: 'lock',
-            message: lockResult.message,
-            surface: 'files',
-            tracking: input.tracking,
-        });
         Modal.alert(t('common.error'), lockResult.message);
         return { ok: false };
     }

@@ -195,20 +195,10 @@ export default defineConfig({
             { find: /^expo$/, replacement: resolve('./sources/dev/expoStub.ts') },
             // `expo-notifications` executes side-effectful native registration at import time.
             { find: 'expo-notifications', replacement: resolve('./sources/dev/expoNotificationsStub.ts') },
-            // `expo-audio` is native and throws in node/Vitest.
-            { find: 'expo-audio', replacement: resolve('./sources/dev/expoAudioStub.ts') },
-            // `expo-speech` and `expo-speech-recognition` are not reliably node-safe (and are hard to mock
-            // via dynamic import paths). Route them to lightweight test stubs.
-            { find: 'expo-speech', replacement: resolve('./sources/dev/expoSpeechStub.ts') },
-            { find: 'expo-speech-recognition', replacement: resolve('./sources/dev/expoSpeechRecognitionStub.ts') },
             // `expo-clipboard` expects native modules in node/Vitest.
             { find: 'expo-clipboard', replacement: resolve('./sources/dev/expoClipboardStub.ts') },
             // `expo-linear-gradient` ships JSX in its build output; stub it in node/Vitest.
             { find: 'expo-linear-gradient', replacement: resolve('./sources/dev/expoLinearGradientStub.ts') },
-            // `react-native-device-info` is native and pulls in RN internals.
-            { find: 'react-native-device-info', replacement: resolve('./sources/dev/reactNativeDeviceInfoStub.ts') },
-            // Sentry's React Native SDK depends on native modules; stub it in node/Vitest.
-            { find: '@sentry/react-native', replacement: resolve('./sources/dev/sentryReactNativeStub.ts') },
             // `@react-native/virtualized-lists` ships Flow sources (`import typeof`) that Node can't parse.
             { find: /^@react-native\/virtualized-lists(\/.*)?$/, replacement: resolve('./sources/dev/reactNativeVirtualizedListsStub.ts') },
             // Some deps import the abort-controller polyfill, which uses extensionless ESM imports that Node can't resolve.
@@ -216,9 +206,6 @@ export default defineConfig({
             { find: /^abort-controller\/polyfill\.mjs$/, replacement: resolve('./sources/dev/abortControllerPolyfillStub.ts') },
             // `rn-encryption` selects a native implementation in node tests and can pull in React Native's Flow sources.
             { find: 'rn-encryption', replacement: resolve('./sources/dev/rnEncryptionStub.ts') },
-            // RevenueCat native SDKs depend on RN native modules.
-            { find: 'react-native-purchases', replacement: resolve('./sources/dev/reactNativePurchasesStub.ts') },
-            { find: 'react-native-purchases-ui', replacement: resolve('./sources/dev/reactNativePurchasesUiStub.ts') },
             { find: '@shopify/flash-list', replacement: resolve('./sources/dev/shopifyFlashListStub.ts') },
             // The pure web streaming-reveal module stays REAL under the stub below: it is the
             // shared word classifier for both streaming surfaces and its gate tests must

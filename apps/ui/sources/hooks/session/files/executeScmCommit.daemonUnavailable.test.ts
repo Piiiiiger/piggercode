@@ -58,7 +58,6 @@ describe('executeScmCommit (daemon unavailable)', () => {
       refreshScmData: vi.fn(async () => {}),
       setScmOperationBusy: vi.fn(),
       setScmOperationStatus: vi.fn(),
-      tracking: null,
     });
 
     expect(result.ok).toBe(false);
@@ -92,7 +91,6 @@ describe('executeScmCommit (daemon unavailable)', () => {
       refreshScmData: vi.fn(async () => {}),
       setScmOperationBusy: vi.fn(),
       setScmOperationStatus: vi.fn(),
-      tracking: null,
       shouldContinue: () => false,
     });
 
@@ -142,7 +140,6 @@ describe('executeScmCommit (daemon unavailable)', () => {
       refreshScmData: vi.fn(async () => {}),
       setScmOperationBusy: vi.fn(),
       setScmOperationStatus: vi.fn(),
-      tracking: null,
     });
 
     expect(result.ok).toBe(true);
@@ -191,7 +188,6 @@ describe('executeScmCommit (daemon unavailable)', () => {
       refreshScmData,
       setScmOperationBusy,
       setScmOperationStatus: vi.fn(),
-      tracking: null,
     });
 
     expect(result.ok).toBe(true);

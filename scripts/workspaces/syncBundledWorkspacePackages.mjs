@@ -61,24 +61,6 @@ function collectPackageJsonRelativeFileTargets(value, result) {
   for (const nested of Object.values(value)) collectPackageJsonRelativeFileTargets(nested, result);
 }
 
-function collectExpectedPackageFiles(packageJsonRaw, packageDir, exists) {
-  const relativeTargets = new Set();
-  collectPackageJsonRelativeFileTargets(packageJsonRaw?.main, relativeTargets);
-  collectPackageJsonRelativeFileTargets(packageJsonRaw?.module, relativeTargets);
-  collectPackageJsonRelativeFileTargets(packageJsonRaw?.types, relativeTargets);
-  collectPackageJsonRelativeFileTargets(packageJsonRaw?.exports, relativeTargets);
-
-  return [...relativeTargets]
-    .filter((relativePath) => {
-      try {
-        return exists(resolve(packageDir, relativePath));
-      } catch {
-        return false;
-      }
-    })
-	    .sort();
-}
-
 function collectRelativeFilePaths(targetDir, relativePrefix = '') {
   const root = String(targetDir ?? '').trim();
   if (!root || !existsSync(root)) return [];

@@ -191,7 +191,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={anchorRef}
-            title="Pick"
             options={[
                 { id: 'one', label: 'One', icon: React.createElement('View', { testID: 'agent-input-chip-picker.icon:one' }) } as any,
                 { id: 'two', label: 'Two', icon: React.createElement('View', { testID: 'agent-input-chip-picker.icon:two' }) } as any,
@@ -224,7 +223,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'one',
@@ -273,7 +271,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'one',
@@ -313,7 +310,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'one',
@@ -349,7 +345,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'existing',
@@ -381,7 +376,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'engine:codex',
@@ -408,7 +402,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'engine:codex',
@@ -435,7 +428,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'one',
@@ -469,7 +461,6 @@ describe('AgentInputChipPickerPopover', () => {
         const screen = await renderScreen(<AgentInputChipPickerPopover
             open
             anchorRef={{ current: { nodeType: 'View' } } as any}
-            title="Pick"
             options={[
                 {
                     id: 'create',

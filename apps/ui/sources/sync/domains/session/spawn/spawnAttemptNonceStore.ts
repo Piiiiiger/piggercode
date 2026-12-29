@@ -251,10 +251,6 @@ function writeAttempts(
     }));
 }
 
-export function normalizeSpawnAttemptKey(value: unknown): string | null {
-    return normalizeRequired(value);
-}
-
 export function normalizeSpawnUserAttemptId(value: unknown): string | null {
     return normalizeRequired(value);
 }

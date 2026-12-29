@@ -13,7 +13,6 @@ export function createOidcOAuthProvider(instance: OidcAuthProviderInstanceConfig
         id: instance.id,
         resolveStatus: () => ({ enabled: true, configured }),
         isConfigured: () => configured,
-        resolveRedirectUrl: () => instance.redirectUrl,
         resolveScope: () => instance.scopes,
         resolveAuthorizeUrl: async ({ state, scope, codeChallenge, codeChallengeMethod, nonce }) => {
             if (!instance.clientId || !instance.clientSecret || !instance.redirectUrl || !instance.issuer) {

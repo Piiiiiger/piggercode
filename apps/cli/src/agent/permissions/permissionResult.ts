@@ -13,4 +13,8 @@ export interface PermissionResult {
     command: string[];
   }>;
   answers?: StructuredQuestionAnswersV1;
+  /** With an approval: the input the tool is to run with in place of the one it was asked about. */
+  updatedInput?: Readonly<Record<string, unknown>>;
+  /** With a refusal: what the agent is told, where there is more to say than that it was refused. */
+  reason?: string;
 }

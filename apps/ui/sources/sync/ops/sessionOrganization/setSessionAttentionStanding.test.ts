@@ -35,7 +35,7 @@ describe('setSessionAttentionStanding op', () => {
         apiMocks.fetchAccountEncryptionMode.mockResolvedValue({ mode: 'plain', updatedAt: 0 });
         apiMocks.setSessionAttentionStanding.mockReset();
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('reconciles the optimistic standing with the server response', async () => {
@@ -121,8 +121,7 @@ describe('sessionSetAttentionStandingWithServerScope', () => {
             lastUsedAt: 0,
         });
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer(SCOPE_ID);
-        getStorage().getState().clearSessionOrganizationForServer(LOCAL_PROFILE_ID);
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('keys the optimistic standing by the canonical server scope id, not the local profile id', async () => {

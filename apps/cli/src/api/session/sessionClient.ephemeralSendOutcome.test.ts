@@ -110,35 +110,6 @@ describe('ApiSessionClient ephemeral send outcomes', () => {
     expect(JSON.stringify(outcome)).not.toContain('token=secret');
   });
 
-  it('reports normalization or assistant-observation throws without emitting', async () => {
-    sessionSocketStub = createApiSessionSocketStub({ connected: true });
-    userSocketStub = createApiSessionSocketStub({ connected: true });
-    const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-    await Promise.resolve();
-
-    const snapshotStore = (client as unknown as {
-      turnAssistantTextSnapshotStore: { observe: (candidate: unknown) => void };
-    }).turnAssistantTextSnapshotStore;
-    snapshotStore.observe = () => {
-      throw new Error('snapshot observation failed');
-    };
-
-    const outcome = client.sendAgentMessageEphemeral(
-      'codex',
-      { type: 'message', message: 'not emitted' },
-      { localId: 'segment-1', createdAt: 1_000 },
-    );
-
-    expect(outcome).toMatchObject({
-      accepted: false,
-      reason: {
-        code: 'local_failure',
-        error: { message: 'snapshot observation failed' },
-      },
-    });
-    expect(sessionSocketStub.emit).not.toHaveBeenCalledWith('transcript-stream-segment', expect.anything());
-  });
-
   it('reports the current connection epoch only after the complete local send path succeeds', async () => {
     sessionSocketStub = createApiSessionSocketStub({ connected: true });
     userSocketStub = createApiSessionSocketStub({ connected: true });

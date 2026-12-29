@@ -4,10 +4,6 @@ import type {
   BugReportFrequency,
   BugReportSeverity,
 } from '@piggercode/protocol';
-import {
-  BUG_REPORT_DEFAULT_ISSUE_OWNER,
-  BUG_REPORT_DEFAULT_ISSUE_REPO,
-} from '@piggercode/protocol';
 
 export type BugReportAttachmentArg = {
   path: string;

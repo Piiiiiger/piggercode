@@ -1,5 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { CHECKLIST_IDS } from '@piggercode/protocol/checklists';
 import { renderScreen } from '@/dev/testkit';
 import { installAuthHookCommonModuleMocks } from './authHookTestHelpers';
 
@@ -43,6 +44,7 @@ vi.mock('@/hooks/server/useMachineCapabilitiesCache', () => {
 });
 
 const { useCLIDetection } = await import('./useCLIDetection');
+const { CAPABILITIES_NEW_SESSION_STALE_MS } = await import('@/capabilities/requests');
 
 describe('useCLIDetection (hook)', () => {
     async function renderHookState(run: () => unknown) {
@@ -192,23 +194,6 @@ describe('useCLIDetection (hook)', () => {
         await screen.unmount();
     });
 
-    it('requests login-status overrides when includeLoginStatus is enabled', async () => {
-        useMachineCapabilitiesCacheMock.mockReturnValue({
-            state: { status: 'loading' },
-            refresh: vi.fn(),
-        });
-
-        const latest = await renderHookState(() => useCLIDetection('m1', { autoDetect: false, includeLoginStatus: true }));
-
-        const firstCall = useMachineCapabilitiesCacheMock.mock.calls.at(-1)?.[0];
-        expect(firstCall?.request?.checklistId).toBeDefined();
-        expect(firstCall?.request?.overrides).toBeTruthy();
-        expect(firstCall?.request?.overrides?.['cli.codex']?.params?.includeLoginStatus).toBe(true);
-        expect(firstCall?.request?.overrides?.['cli.claude']?.params?.includeLoginStatus).toBe(true);
-        expect(latest?.isDetecting).toBe(true);
-        expect(Object.values(latest?.login ?? {}).every((value) => value === null)).toBe(true);
-    });
-
     it('can scope detection to a single provider capability instead of the whole checklist', async () => {
         useMachineCapabilitiesCacheMock.mockReturnValue({
             state: { status: 'loading' },
@@ -216,22 +201,14 @@ describe('useCLIDetection (hook)', () => {
         });
 
         await renderHookState(() => useCLIDetection('m1', {
-            autoDetect: false,
-            includeLoginStatus: true,
             agentIds: ['codex'],
         }));
 
         const firstCall = useMachineCapabilitiesCacheMock.mock.calls.at(-1)?.[0];
         expect(firstCall?.request?.checklistId).toBeUndefined();
-        expect(firstCall?.request?.requests).toEqual([
-            {
-                id: 'cli.codex',
-                params: {
-                    includeLoginStatus: true,
-                },
-            },
-        ]);
+        expect(firstCall?.request?.requests).toEqual([{ id: 'cli.codex' }]);
         expect(firstCall?.request?.overrides).toBeUndefined();
+        expect(firstCall?.staleMs).toBe(CAPABILITIES_NEW_SESSION_STALE_MS);
     });
 
     it('scopes the capability cache entry by daemon state version', async () => {
@@ -246,69 +223,26 @@ describe('useCLIDetection (hook)', () => {
         expect(firstCall?.cacheKeySalt).toBe(42);
     });
 
-    it('returns structured auth status details when the capability payload includes them', async () => {
-        useMachineCapabilitiesCacheMock.mockReturnValue({
-            state: {
-                status: 'loaded',
-                snapshot: {
-                    response: {
-                        protocolVersion: 1,
-                        results: {
-                            'cli.codex': {
-                                ok: true,
-                                checkedAt: 123,
-                                data: {
-                                    available: true,
-                                    isLoggedIn: true,
-                                    authStatus: {
-                                        state: 'logged_in',
-                                        accountLabel: 'alice@example.com',
-                                        method: 'oauth_cli',
-                                        source: 'command',
-                                        checkedAt: 123,
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-            refresh: vi.fn(),
-        });
-
-        const latest = await renderHookState(() => useCLIDetection('m1', { autoDetect: false, includeLoginStatus: true }));
-
-        expect(latest?.authStatus?.codex).toMatchObject({
-            state: 'logged_in',
-            accountLabel: 'alice@example.com',
-            method: 'oauth_cli',
-            source: 'command',
-        });
-    });
-
-    it('can force a fresh login-status probe through refresh({ bypassCache: true })', async () => {
+    it('asks for every agent anew through refresh({ bypassCache: true })', async () => {
         const refresh = vi.fn();
         useMachineCapabilitiesCacheMock.mockReturnValue({
             state: { status: 'loading' },
             refresh,
         });
 
-        const latest = await renderHookState(() => useCLIDetection('m1', { autoDetect: false, includeLoginStatus: true }));
+        const latest = await renderHookState(() => useCLIDetection('m1', { autoDetect: false }));
 
         latest?.refresh?.({ bypassCache: true });
 
-        expect(refresh).toHaveBeenCalledWith(expect.objectContaining({
-            request: expect.objectContaining({
-                overrides: expect.objectContaining({
-                    'cli.codex': expect.objectContaining({
-                        params: expect.objectContaining({
-                            includeLoginStatus: true,
-                            bypassCache: true,
-                        }),
-                    }),
-                }),
-            }),
-        }));
+        expect(refresh).toHaveBeenCalledWith({
+            request: {
+                checklistId: CHECKLIST_IDS.NEW_SESSION,
+                overrides: {
+                    'cli.claude': { params: { bypassCache: true } },
+                    'cli.codex': { params: { bypassCache: true } },
+                },
+            },
+        });
     });
 
     it('refreshes using the latest scoped agent ids after the hook rerenders', async () => {
@@ -337,45 +271,6 @@ describe('useCLIDetection (hook)', () => {
         }));
 
         await screen.unmount();
-    });
-
-    it('reads auth status from the latest capabilities snapshot even when background login-status checks are disabled', async () => {
-        useMachineCapabilitiesCacheMock.mockReturnValue({
-            state: {
-                status: 'loaded',
-                snapshot: {
-                    response: {
-                        protocolVersion: 1,
-                        results: {
-                            'cli.claude': {
-                                ok: true,
-                                checkedAt: 123,
-                                data: {
-                                    available: true,
-                                    isLoggedIn: false,
-                                    authStatus: {
-                                        state: 'logged_out',
-                                        source: 'command',
-                                        reason: 'missing_credentials',
-                                        checkedAt: 123,
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-            refresh: vi.fn(),
-        });
-
-        const latest = await renderHookState(() => useCLIDetection('m1', { autoDetect: false }));
-
-        expect(latest?.login?.claude).toBe(false);
-        expect(latest?.authStatus?.claude).toMatchObject({
-            state: 'logged_out',
-            source: 'command',
-            reason: 'missing_credentials',
-        });
     });
 
     it('exposes an error marker when cache status is error and no snapshot exists', async () => {

@@ -9,8 +9,14 @@ import { t } from '@/text';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const COMPACT_ACTIONS_MAX_WIDTH = 560;
+const ACTION_HEIGHT = 36;
 
+/**
+ * What can be done with the draft. A draft exists from the first character on; until then only the place of the
+ * actions is kept, or the composer would move under the cursor.
+ */
 export const NewSessionDraftComposerActions = React.memo(function NewSessionDraftComposerActions(props: Readonly<{
+    hasDraft: boolean;
     deleteDisabled: boolean;
     startAnotherDisabled?: boolean;
     onStartAnother: () => void;
@@ -32,6 +38,8 @@ export const NewSessionDraftComposerActions = React.memo(function NewSessionDraf
         fireAndForget(props.onDelete(), { tag: 'NewSessionDraftComposerActions.delete' });
     }, [props.onDelete]);
 
+    if (!props.hasDraft) return <View style={{ height: ACTION_HEIGHT }} />;
+
     return (
         <View style={{ alignItems: 'center', flexDirection: 'row', gap: 4 }}>
             <Pressable
@@ -47,7 +55,7 @@ export const NewSessionDraftComposerActions = React.memo(function NewSessionDraf
                     borderRadius: 8,
                     flexDirection: 'row',
                     gap: 5,
-                    minHeight: 36,
+                    minHeight: ACTION_HEIGHT,
                     opacity: props.startAnotherDisabled === true ? 0.4 : 1,
                     paddingHorizontal: 8,
                 }}
@@ -81,8 +89,8 @@ export const NewSessionDraftComposerActions = React.memo(function NewSessionDraf
                                 alignItems: 'center',
                                 borderRadius: 8,
                                 justifyContent: 'center',
-                                minHeight: 36,
-                                minWidth: 36,
+                                minHeight: ACTION_HEIGHT,
+                                minWidth: ACTION_HEIGHT,
                             }}
                         >
                             <Icon name="dots-three" size={17} color={theme.colors.text.secondary} />
@@ -103,7 +111,7 @@ export const NewSessionDraftComposerActions = React.memo(function NewSessionDraf
                         borderRadius: 8,
                         flexDirection: 'row',
                         gap: 5,
-                        minHeight: 36,
+                        minHeight: ACTION_HEIGHT,
                         opacity: props.deleteDisabled ? 0.4 : 1,
                         paddingHorizontal: 8,
                     }}

@@ -37,6 +37,14 @@ describe('resolveMachineTransferRuntimeConfig', () => {
     }));
   });
 
+  it('opens the direct-peer server only when asked to', () => {
+    const serverEnabled = () => resolveMachineTransferRuntimeConfig({ networkInterfacesFn: () => ({}) }).directPeer.serverEnabled;
+
+    expect(serverEnabled()).toBe(false);
+    process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = '1';
+    expect(serverEnabled()).toBe(true);
+  });
+
   it('keeps direct-peer server disabled when the feature gate is disabled even if the server env is enabled', () => {
     process.env.PIGGERCODE_FEATURE_MACHINES_TRANSFER_DIRECT_PEER__ENABLED = 'false';
     process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = 'true';

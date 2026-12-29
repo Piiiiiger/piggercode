@@ -33,22 +33,9 @@ export function asSessionFolderHeaderItem(
         : null;
 }
 
-export function isSessionFolderHeaderItem(
-    item: Extract<SessionListViewItem, { type: 'header' }>,
-): boolean {
-    return asSessionFolderHeaderItem(item) !== null;
-}
-
 export function readSessionFolderId(item: Extract<SessionListViewItem, { type: 'session' }>): string | null {
     const folderId = (item as Partial<SessionFolderSessionItem>).folderId;
     return typeof folderId === 'string' && folderId.trim().length > 0 ? folderId.trim() : null;
-}
-
-export function readSessionFolderDepth(item: Extract<SessionListViewItem, { type: 'session' }>): number {
-    const rawDepth = (item as Partial<SessionFolderSessionItem>).folderDepth;
-    return typeof rawDepth === 'number' && Number.isFinite(rawDepth)
-        ? Math.max(0, Math.trunc(rawDepth))
-        : 0;
 }
 
 export function buildSessionFolderBreadcrumbs(

@@ -69,7 +69,6 @@ describe.skipIf(process.platform === 'win32')('classifyProviderCliInstall', () =
 });
 
 describe('fetchProviderCliLatestVersion', () => {
-  const DAY_MS = 24 * 60 * 60_000;
   const now = Date.parse('2026-09-26T08:00:00Z');
 
   it('reads the npm registry latest dist-tag for npm-published agents', async () => {

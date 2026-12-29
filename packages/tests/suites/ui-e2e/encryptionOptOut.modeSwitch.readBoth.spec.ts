@@ -9,9 +9,12 @@ import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
-import { runCliJson } from '../../src/testkit/uiE2e/cliJson';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 import { collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { readSignedInAccount } from '../../src/testkit/connectedAccounts';
+import { fetchSessionV2 } from '../../src/testkit/sessions';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
+import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -23,6 +26,7 @@ type DraftMigrationItem = Readonly<{
 
 type AccountMigrationRequest = Readonly<{
   toMode?: unknown;
+  connectedServices?: unknown;
   sessionDrafts?: Readonly<{ items?: readonly DraftMigrationItem[] }>;
 }>;
 
@@ -92,23 +96,16 @@ async function expectNewSessionDraftReadable(params: Readonly<{
   await expect(params.page.getByTestId('new-session-composer-input')).toHaveValue(params.text, { timeout: 60_000 });
 }
 
-async function createExistingSessionDraft(params: Readonly<{
-  page: Page;
-  text: string;
-}>): Promise<Readonly<{ envelope: unknown }>> {
-  const composer = params.page.getByTestId('session-composer-input');
-  await expect(composer).toBeVisible({ timeout: 60_000 });
-  const mutation = params.page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/v1/account/session-drafts/mutate'
-      && response.request().method() === 'POST'
-      && response.status() === 200,
-    { timeout: 60_000 },
-  );
-  await composer.fill(params.text);
-  await composer.blur();
-  const response = await mutation;
-  const body = response.request().postDataJSON() as { content?: Readonly<{ t?: unknown }> };
-  return { envelope: body.content?.t };
+/** The keys `authenticateAndStartDaemon` stored go along; the sessions started afterwards run with them. */
+function expectApiKeysMigrated(request: AccountMigrationRequest, kind: 'plain' | 'sealed'): void {
+  const expectedCredentialRevision = expect.stringMatching(/^csr_/);
+  expect(request.connectedServices).toMatchObject({
+    action: 'migrate',
+    credentials: expect.arrayContaining([
+      expect.objectContaining({ serviceId: 'anthropic', kind, expectedCredentialRevision }),
+      expect.objectContaining({ serviceId: 'openai', kind, expectedCredentialRevision }),
+    ]),
+  });
 }
 
 function expectCompleteDraftMigration(params: Readonly<{
@@ -190,14 +187,6 @@ test.describe('ui e2e: encryption opt-out mode switching', () => {
     await mkdir(testDir, { recursive: true });
 
     const diagnostics = collectBrowserDiagnostics({ page });
-    const daemonEnv = {
-      ...process.env,
-      PIGGERCODE_SERVER_URL: server.baseUrl,
-      PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-      PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath(),
-      PIGGERCODE_VARIANT: 'dev',
-      PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-    };
 
     let daemon: StartedDaemon | null = null;
     let thrown: unknown = null;
@@ -208,7 +197,7 @@ test.describe('ui e2e: encryption opt-out mode switching', () => {
         cliHomeDir,
         serverUrl: server.baseUrl,
         uiBaseUrl,
-        extraEnv: daemonEnv,
+        extraEnv: { PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath() },
       });
 
       const draftAText = `account-mode draft A ${run.runId}`;
@@ -217,165 +206,57 @@ test.describe('ui e2e: encryption opt-out mode switching', () => {
       const draftBId = await createNewSessionDraft({ page, uiBaseUrl, text: draftBText });
       expect(draftBId).not.toBe(draftAId);
 
-      const tagA = `ui-e2e-e2ee-a-${run.runId}`;
-      const msgA = `hello e2ee A ${run.runId}`;
+      // The list names a session after its folder, which only a readable session shows.
+      const startSession = async (name: string): Promise<{ id: string; name: string }> => {
+        const directory = join(testDir, name);
+        await mkdir(directory, { recursive: true });
+        return { id: await spawnSessionFromDaemon({ daemon: daemon!, directory }), name };
+      };
+      const expectSessionsReadable = async (sessions: ReadonlyArray<{ id: string; name: string }>): Promise<void> => {
+        await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 120_000);
+        for (const session of sessions) {
+          await expect(sessionListRow(page, session.id)).toContainText(session.name, { timeout: 120_000 });
+        }
+      };
+      const encryptionOf = async (sessionId: string) => {
+        const { token } = await readSignedInAccount({ serverBaseUrl: server!.baseUrl, cliHomeDir });
+        return (await fetchSessionV2(server!.baseUrl, token, sessionId)).encryptionMode;
+      };
 
-      const createA = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-create-a',
-        args: ['session', 'create', '--tag', tagA, '--no-load-existing', '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(createA.ok).toBe(true);
-      expect(createA.kind).toBe('session_create');
-      expect((createA as any)?.data?.session?.encryptionMode).toBe('e2ee');
-      const sessionAId = String((createA as any)?.data?.session?.id ?? '');
-      expect(sessionAId).toMatch(/\S+/);
+      const encrypted = await startSession('started-encrypted');
+      expect(await encryptionOf(encrypted.id)).toBe('e2ee');
+      await expectSessionsReadable([encrypted]);
 
-      const sendA = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-send-a',
-        args: ['session', 'send', sessionAId, msgA, '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(sendA.ok).toBe(true);
-      expect(sendA.kind).toBe('session_send');
-
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionAId}`, 120_000);
-      const transcript = page.getByTestId('transcript-chat-list');
-      await expect(transcript).toHaveCount(1, { timeout: 120_000 });
-      await expect(transcript.getByText(msgA, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
-      const sessionADraftText = `session-encrypted draft ${run.runId}`;
-      const sessionADraft = await createExistingSessionDraft({ page, text: sessionADraftText });
-      expect(sessionADraft.envelope).toBe('encrypted');
-
-      const migrateDraftsToPlain = await toggleAccountEncryptionMode({ page, uiBaseUrl, expectedMode: 'plain' });
+      const migrationToPlain = await toggleAccountEncryptionMode({ page, uiBaseUrl, expectedMode: 'plain' });
       // Converting Machine content retires its previous daemon encryption context.
       daemon = await daemon.restart();
+      expectApiKeysMigrated(migrationToPlain, 'plain');
       expectCompleteDraftMigration({
-        request: migrateDraftsToPlain,
+        request: migrationToPlain,
         draftIds: [draftAId, draftBId],
         envelope: 'plain',
       });
       await expectNewSessionDraftReadable({ page, uiBaseUrl, draftId: draftAId, text: draftAText });
       await expectNewSessionDraftReadable({ page, uiBaseUrl, draftId: draftBId, text: draftBText });
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionAId}`, 120_000);
-      await expect(page.getByTestId('session-composer-input')).toHaveValue(sessionADraftText, { timeout: 60_000 });
 
-      const tagB = `ui-e2e-plain-b-${run.runId}`;
-      const msgB = `hello plain B ${run.runId}`;
+      const plain = await startSession('started-plain');
+      expect(await encryptionOf(plain.id)).toBe('plain');
+      await expectSessionsReadable([encrypted, plain]);
 
-      const createB = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-create-b',
-        args: ['session', 'create', '--tag', tagB, '--no-load-existing', '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(createB.ok).toBe(true);
-      expect(createB.kind).toBe('session_create');
-      expect((createB as any)?.data?.session?.encryptionMode).toBe('plain');
-      const sessionBId = String((createB as any)?.data?.session?.id ?? '');
-      expect(sessionBId).toMatch(/\S+/);
-
-      const sendB = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-send-b',
-        args: ['session', 'send', sessionBId, msgB, '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(sendB.ok).toBe(true);
-      expect(sendB.kind).toBe('session_send');
-
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionBId}`, 120_000);
-      await expect(page.getByText(msgB, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
-
-      const migrateDraftsToE2ee = await toggleAccountEncryptionMode({ page, uiBaseUrl, expectedMode: 'e2ee' });
+      const migrationToE2ee = await toggleAccountEncryptionMode({ page, uiBaseUrl, expectedMode: 'e2ee' });
       daemon = await daemon.restart();
+      expectApiKeysMigrated(migrationToE2ee, 'sealed');
       expectCompleteDraftMigration({
-        request: migrateDraftsToE2ee,
+        request: migrationToE2ee,
         draftIds: [draftAId, draftBId],
         envelope: 'encrypted',
       });
       await expectNewSessionDraftReadable({ page, uiBaseUrl, draftId: draftAId, text: draftAText });
       await expectNewSessionDraftReadable({ page, uiBaseUrl, draftId: draftBId, text: draftBText });
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionAId}`, 120_000);
-      await expect(page.getByTestId('session-composer-input')).toHaveValue(sessionADraftText, { timeout: 60_000 });
 
-      const tagC = `ui-e2e-e2ee-c-${run.runId}`;
-      const msgC = `hello e2ee C ${run.runId}`;
-
-      const createC = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-create-c',
-        args: ['session', 'create', '--tag', tagC, '--no-load-existing', '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(createC.ok).toBe(true);
-      expect(createC.kind).toBe('session_create');
-      expect((createC as any)?.data?.session?.encryptionMode).toBe('e2ee');
-      const sessionCId = String((createC as any)?.data?.session?.id ?? '');
-      expect(sessionCId).toMatch(/\S+/);
-
-      const sendC = await runCliJson({
-        testDir,
-        cliHomeDir,
-        serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-        label: 'session-send-c',
-        args: ['session', 'send', sessionCId, msgC, '--json'],
-        timeoutMs: 120_000,
-      });
-      expect(sendC.ok).toBe(true);
-      expect(sendC.kind).toBe('session_send');
-
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionCId}`, 120_000);
-      await expect(page.getByText(msgC, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
-
-      // Ensure older sessions remain readable after toggling account mode.
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionAId}`, 120_000);
-      await expect(page.getByText(msgA, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
-
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/session/${sessionBId}`, 120_000);
-      await expect(page.getByText(msgB, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
+      const encryptedAgain = await startSession('started-encrypted-again');
+      expect(await encryptionOf(encryptedAgain.id)).toBe('e2ee');
+      await expectSessionsReadable([encrypted, plain, encryptedAgain]);
     } catch (error) {
       thrown = error;
       throw error;

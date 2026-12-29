@@ -1,25 +1,22 @@
+import { parsePermissionIntentAlias } from '@piggercode/agents';
+
 import type { PermissionMode } from '@/api/types';
 import { isPermissionMode } from '@/api/types';
 
 /**
- * Execution-run permission policies are intentionally restrictive and use
- * historical tokens like `read_only` / `no_tools`.
- *
- * Map them onto the canonical PermissionMode surface used by ACP backends.
+ * The permission mode a background run works in. The parser that admits a run as read-only also decides here that it
+ * is; a run that plans is one as well, and so is one without tools ({@link isNoToolsExecutionRun}). Of all other words
+ * only the policy's own `workspace_write` and the modes themselves are known: with anything else a write is asked about.
  */
 export function permissionModeForExecutionRunPolicy(raw: string): PermissionMode {
   const mode = String(raw ?? '').trim().toLowerCase();
-  if (!mode) return 'default';
-
-  if (mode === 'read_only' || mode === 'no_tools') {
-    return 'read-only';
-  }
-
-  if (mode === 'workspace_write') {
-    // Execution runs default delegate intent policy to workspace-write. Map it to the closest
-    // canonical PermissionMode understood by ACP backends.
-    return 'safe-yolo';
-  }
-
+  const intent = parsePermissionIntentAlias(mode);
+  if (intent === 'read-only' || intent === 'plan') return 'read-only';
+  if (mode === 'workspace_write') return 'safe-yolo';
   return isPermissionMode(mode) ? mode : 'default';
+}
+
+/** Whether a background run may use no tool at all, in every spelling that admits it. */
+export function isNoToolsExecutionRun(raw: string): boolean {
+  return String(raw ?? '').toLowerCase().replace(/[\s_-]+/g, '') === 'notools';
 }

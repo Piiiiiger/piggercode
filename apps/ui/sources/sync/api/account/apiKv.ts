@@ -13,20 +13,6 @@ export interface KvItem {
     version: number;
 }
 
-export interface KvListParams {
-    prefix?: string;
-    limit?: number;
-    retry?: 'default' | 'none';
-}
-
-export interface KvListResponse {
-    items: KvItem[];
-}
-
-export interface KvBulkGetRequest {
-    keys: string[];
-}
-
 export interface KvBulkGetResponse {
     values: KvItem[];
 }
@@ -35,10 +21,6 @@ export interface KvMutation {
     key: string;
     value: string | null;  // null to delete
     version: number;       // -1 for new keys
-}
-
-export interface KvMutateRequest {
-    mutations: KvMutation[];
 }
 
 export interface KvMutateSuccessResponse {
@@ -64,94 +46,6 @@ export type KvMutateResponse = KvMutateSuccessResponse | KvMutateErrorResponse;
 //
 // API Functions
 //
-
-/**
- * Get a single value by key
- */
-export async function kvGet(
-    credentials: AuthCredentials,
-    key: string
-): Promise<KvItem | null> {
-    return await backoff(async () => {
-        const response = await serverFetch(`/v1/kv/${encodeURIComponent(key)}`, {
-            headers: {
-                'Authorization': `Bearer ${credentials.token}`
-            }
-        }, { includeAuth: false });
-
-        if (response.status === 404) {
-            return null;
-        }
-
-        if (!response.ok) {
-            if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-                let message = 'Failed to get KV value';
-                try {
-                    const error = await response.json();
-                    if (error?.error) message = error.error;
-                } catch {
-                    // ignore
-                }
-                throw new HappyError(message, false);
-            }
-            throw new Error(`Failed to get KV value: ${response.status}`);
-        }
-
-        const data = await response.json() as KvItem;
-        return data;
-    });
-}
-
-/**
- * List key-value pairs with optional prefix filter
- */
-export async function kvList(
-    credentials: AuthCredentials,
-    params: KvListParams = {}
-): Promise<KvListResponse> {
-    const queryParams = new URLSearchParams();
-    if (params.prefix) {
-        queryParams.append('prefix', params.prefix);
-    }
-    if (params.limit !== undefined) {
-        queryParams.append('limit', params.limit.toString());
-    }
-
-    const url = queryParams.toString()
-        ? `/v1/kv?${queryParams.toString()}`
-        : '/v1/kv';
-
-    const run = async () => {
-        const response = await serverFetch(url, {
-            headers: {
-                'Authorization': `Bearer ${credentials.token}`
-            }
-        }, { includeAuth: false, retry: params.retry });
-
-        if (!response.ok) {
-            if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-                let message = 'Failed to list KV items';
-                try {
-                    const error = await response.json();
-                    if (error?.error) message = error.error;
-                } catch {
-                    // ignore
-                }
-                throw new HappyError(message, false);
-            }
-            throw new Error(`Failed to list KV items: ${response.status}`);
-        }
-
-        const data = await response.json() as KvListResponse;
-        return data;
-    };
-
-    if (params.retry === 'none') {
-        return await run();
-    }
-
-    return await backoff(run);
-}
 
 /**
  * Get multiple values by keys (up to 100)
@@ -274,36 +168,4 @@ export async function kvSet(
     }
 
     return result.results[0].version;
-}
-
-/**
- * Delete a single key
- */
-export async function kvDelete(
-    credentials: AuthCredentials,
-    key: string,
-    version: number
-): Promise<void> {
-    const result = await kvMutate(credentials, [{
-        key,
-        value: null,
-        version
-    }]);
-
-    if (result.success === false) {
-        const error = result.errors[0];
-        throw new Error(`Failed to delete key "${key}": ${error.error} (current version: ${error.version})`);
-    }
-}
-
-/**
- * Get keys with a specific prefix
- */
-export async function kvGetByPrefix(
-    credentials: AuthCredentials,
-    prefix: string,
-    limit: number = 100
-): Promise<KvItem[]> {
-    const response = await kvList(credentials, { prefix, limit });
-    return response.items;
 }

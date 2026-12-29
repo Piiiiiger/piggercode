@@ -10,7 +10,6 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
 import {
   startConnectedServicesCodexDaemon,
-  startFakeTokenServer,
   type StartedConnectedServicesCodexDaemonFixture,
 } from '../../src/testkit/connectedServicesCodexDaemon';
 import { fetchJson } from '../../src/testkit/http';
@@ -79,7 +78,7 @@ async function readStoredUsage(fixture: StartedConnectedServicesCodexDaemonFixtu
   });
   if (response.status !== 200 || !response.data?.sealed || !response.data.metadata) return null;
   const opened = openProviderAccountUsageSnapshotCiphertext({
-    material: { type: 'dataKey', machineKey: fixture.machineKey! },
+    material: { type: 'dataKey', machineKey: fixture.machineKey },
     ciphertext: response.data.sealed.ciphertext,
   });
   const session = ProviderAccountUsageSnapshotV1Schema.parse(opened?.value).meters
@@ -89,7 +88,6 @@ async function readStoredUsage(fixture: StartedConnectedServicesCodexDaemonFixtu
 
 describe('core e2e: connected-service usage refresh on the managing machine', () => {
   let fixture: StartedConnectedServicesCodexDaemonFixture | null = null;
-  let tokenServer: Awaited<ReturnType<typeof startFakeTokenServer>> | null = null;
   let usage: Awaited<ReturnType<typeof startFakeCodexUsage>> | null = null;
   let ui: SocketCollector | null = null;
 
@@ -97,28 +95,14 @@ describe('core e2e: connected-service usage refresh on the managing machine', ()
     ui?.close();
     await fixture?.daemon.stop().catch(() => {});
     await fixture?.server.stop().catch(() => {});
-    await tokenServer?.stop().catch(() => {});
     await usage?.stop().catch(() => {});
     ui = null;
     fixture = null;
-    tokenServer = null;
     usage = null;
   }, 60_000);
 
   it('answers only after the new reading is stored, even when the numbers did not change', async () => {
     const testDir = run.testDir('connected-services-quotas-refresh-now');
-    tokenServer = await startFakeTokenServer({
-      respond: () => ({
-        status: 200,
-        body: {
-          access_token: 'access-refreshed',
-          refresh_token: 'refresh-refreshed',
-          id_token: 'id-refreshed',
-          expires_in: 3600,
-          token_type: 'Bearer',
-        },
-      }),
-    });
     usage = await startFakeCodexUsage(10);
     const features = {
       PIGGERCODE_FEATURE_CONNECTED_SERVICES__ENABLED: '1',
@@ -127,19 +111,11 @@ describe('core e2e: connected-service usage refresh on the managing machine', ()
     };
     fixture = await startConnectedServicesCodexDaemon({
       testDir,
-      testName: 'connected-services-quotas-refresh-now',
-      tokenUrl: tokenServer.tokenUrl,
-      accessToken: 'access-initial',
-      refreshToken: 'refresh-initial',
-      idToken: 'id-initial',
-      expiresAt: Date.now() + 6 * 60 * 60_000,
-      authMode: 'dataKey',
       managedByThisMachine: true,
       serverExtraEnv: features,
       daemonExtraEnv: {
         ...features,
         PIGGERCODE_CONNECTED_SERVICES_OPENAI_CODEX_USAGE_URL: usage.url,
-        PIGGERCODE_CONNECTED_SERVICES_DISABLE_CODEX_SUBSCRIPTION_ENDPOINT: '1',
         // A regular round cannot serve the refresh during this test.
         PIGGERCODE_CONNECTED_SERVICES_QUOTAS_TICK_MS: String(30 * 60_000),
       },
@@ -148,7 +124,7 @@ describe('core e2e: connected-service usage refresh on the managing machine', ()
     ui = createUserScopedSocketCollector(started.serverBaseUrl, started.auth.token);
     ui.connect();
     await waitFor(() => ui?.isConnected() === true, { timeoutMs: 20_000, context: 'user socket connected' });
-    const machineRpc = createDataKeyRpcClient(ui, started.machineKey!);
+    const machineRpc = createDataKeyRpcClient(ui, started.machineKey);
     const runRound = async () => unwrapDataKeyRpcResult(await machineRpc.call(
       `${started.machineId}:${RPC_METHODS.DAEMON_CONNECTED_SERVICE_QUOTA_REFRESH}`,
       {},

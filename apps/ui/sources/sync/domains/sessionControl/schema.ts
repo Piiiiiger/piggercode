@@ -83,17 +83,10 @@ const SessionConfigOptionOverridesSchema = z.object({
     ),
 });
 
-const SessionModeOverrideSchema = z.object({
-    v: z.literal(1),
-    updatedAt: z.number(),
-    modeId: opaqueSessionControlIdentifierSchema,
-});
-
 export type SessionModesState = z.infer<typeof SessionModesStateSchema>;
 export type SessionModelsState = z.infer<typeof SessionModelsStateSchema>;
 export type SessionConfigOptionsState = z.infer<typeof SessionConfigOptionsStateSchema>;
 export type SessionConfigOptionOverridesState = z.infer<typeof SessionConfigOptionOverridesSchema>;
-export type SessionModeOverrideState = z.infer<typeof SessionModeOverrideSchema>;
 
 export function parseSessionModesState(raw: unknown): SessionModesState | null {
     const parsed = SessionModesStateSchema.safeParse(raw);
@@ -112,10 +105,5 @@ export function parseSessionConfigOptionsState(raw: unknown): SessionConfigOptio
 
 export function parseSessionConfigOptionOverridesState(raw: unknown): SessionConfigOptionOverridesState | null {
     const parsed = SessionConfigOptionOverridesSchema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
-}
-
-export function parseSessionModeOverrideState(raw: unknown): SessionModeOverrideState | null {
-    const parsed = SessionModeOverrideSchema.safeParse(raw);
     return parsed.success ? parsed.data : null;
 }

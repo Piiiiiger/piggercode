@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
-import type { CustomerInfo } from '@/sync/domains/purchases/types';
 import type { AccountSettingsScope } from '@/sync/domains/settings/scope/accountSettingsScope';
 import {
     loadAccountSettings,
     loadPendingAccountSettings,
     saveAccountSettings,
 } from '@/sync/domains/state/accountSettingsPersistence';
-import { loadAccountPurchases, saveAccountPurchases } from '@/sync/domains/state/accountProfilePersistence';
-import { clearPersistence, savePurchases } from '@/sync/domains/state/persistence';
+import { clearPersistence } from '@/sync/domains/state/persistence';
 
 const store = vi.hoisted(() => new Map<string, string>());
 
@@ -106,8 +104,8 @@ describe('createSettingsDomain scoped account settings', () => {
     });
 
     it('hydrates the active projection when switching to a lower-version settings scope', () => {
-        saveAccountSettings(scopeA, { ...settingsDefaults, analyticsOptOut: true }, 9);
-        saveAccountSettings(scopeB, { ...settingsDefaults, analyticsOptOut: false, crashReportsOptOut: true }, 4);
+        saveAccountSettings(scopeA, { ...settingsDefaults, useMachinePickerSearch: true }, 9);
+        saveAccountSettings(scopeB, { ...settingsDefaults, useMachinePickerSearch: false, hideInactiveSessions: true }, 4);
 
         const { getState } = createTestStore();
         requireScopedMethods(getState());
@@ -115,27 +113,27 @@ describe('createSettingsDomain scoped account settings', () => {
         getState().activateSettingsScope(scopeA);
         expect(getState().settingsScope).toEqual(scopeA);
         expect(getState().settingsVersion).toBe(9);
-        expect(getState().settings.analyticsOptOut).toBe(true);
+        expect(getState().settings.useMachinePickerSearch).toBe(true);
 
         getState().activateSettingsScope(scopeB);
         expect(getState().settingsScope).toEqual(scopeB);
         expect(getState().settingsVersion).toBe(4);
-        expect(getState().settings.analyticsOptOut).toBe(false);
-        expect(getState().settings.crashReportsOptOut).toBe(true);
+        expect(getState().settings.useMachinePickerSearch).toBe(false);
+        expect(getState().settings.hideInactiveSessions).toBe(true);
     });
 
     it('preserves migrated account-scoped preferences and pending settings while leaving unrelated legacy local settings behind on first scoped activation', () => {
         store.set('settings', JSON.stringify({
             settings: {
                 ...settingsDefaults,
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 lastUsedAgent: 'codex',
                 mobileWorkspaceExperienceV1: 'classic',
                 terminalConnectLegacySecretExportEnabled: true,
             },
             version: 22,
         }));
-        store.set('pending-settings', JSON.stringify({ analyticsOptOut: true, viewInline: true }));
+        store.set('pending-settings', JSON.stringify({ useMachinePickerSearch: true, wrapLinesInDiffs: true }));
 
         const { getState } = createTestStore();
         requireScopedMethods(getState());
@@ -147,7 +145,7 @@ describe('createSettingsDomain scoped account settings', () => {
         expect(getState().settings.lastUsedAgent).toBe('codex');
         expect(getState().settings.mobileWorkspaceExperienceV1).toBe('classic');
         expect(getState().settings.terminalConnectLegacySecretExportEnabled).toBe(true);
-        expect(getState().settings.analyticsOptOut).toBe(settingsDefaults.analyticsOptOut);
+        expect(getState().settings.useMachinePickerSearch).toBe(settingsDefaults.useMachinePickerSearch);
         expect(store.has('settings')).toBe(false);
         expect(store.has('pending-settings')).toBe(false);
         expect(loadAccountSettings(scopeA)).toMatchObject({
@@ -155,11 +153,11 @@ describe('createSettingsDomain scoped account settings', () => {
                 lastUsedAgent: 'codex',
                 mobileWorkspaceExperienceV1: 'classic',
                 terminalConnectLegacySecretExportEnabled: true,
-                analyticsOptOut: settingsDefaults.analyticsOptOut,
+                useMachinePickerSearch: settingsDefaults.useMachinePickerSearch,
             }),
             version: null,
         });
-        expect(loadPendingAccountSettings(scopeA)).toEqual({ analyticsOptOut: true, viewInline: true });
+        expect(loadPendingAccountSettings(scopeA)).toEqual({ useMachinePickerSearch: true, wrapLinesInDiffs: true });
     });
 
     it('does not re-migrate legacy settings over an existing scoped settings cache', () => {
@@ -180,23 +178,23 @@ describe('createSettingsDomain scoped account settings', () => {
         store.set('settings', JSON.stringify({
             settings: {
                 ...settingsDefaults,
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 lastUsedAgent: 'claude',
             },
             version: 99,
         }));
-        store.set('pending-settings', JSON.stringify({ analyticsOptOut: true }));
+        store.set('pending-settings', JSON.stringify({ useMachinePickerSearch: true }));
 
         getState().activateSettingsScope(scopeA);
 
         expect(getState().settings.lastUsedAgent).toBe('codex');
-        expect(getState().settings.analyticsOptOut).toBe(settingsDefaults.analyticsOptOut);
+        expect(getState().settings.useMachinePickerSearch).toBe(settingsDefaults.useMachinePickerSearch);
         expect(store.has('settings')).toBe(false);
         expect(store.has('pending-settings')).toBe(false);
         expect(loadAccountSettings(scopeA)).toMatchObject({
             settings: expect.objectContaining({
                 lastUsedAgent: 'codex',
-                analyticsOptOut: settingsDefaults.analyticsOptOut,
+                useMachinePickerSearch: settingsDefaults.useMachinePickerSearch,
             }),
             version: null,
         });
@@ -207,11 +205,11 @@ describe('createSettingsDomain scoped account settings', () => {
         requireScopedMethods(getState());
 
         getState().activateSettingsScope(scopeA);
-        getState().applySettingsForScope(scopeA, { ...settingsDefaults, analyticsOptOut: true }, 5);
-        getState().applySettingsForScope(scopeA, { ...settingsDefaults, analyticsOptOut: false }, 4);
+        getState().applySettingsForScope(scopeA, { ...settingsDefaults, useMachinePickerSearch: true }, 5);
+        getState().applySettingsForScope(scopeA, { ...settingsDefaults, useMachinePickerSearch: false }, 4);
 
         expect(getState().settingsVersion).toBe(5);
-        expect(getState().settings.analyticsOptOut).toBe(true);
+        expect(getState().settings.useMachinePickerSearch).toBe(true);
     });
 
     it('does not let a stale different-scope update mutate the active projection', () => {
@@ -219,116 +217,34 @@ describe('createSettingsDomain scoped account settings', () => {
         requireScopedMethods(getState());
 
         getState().activateSettingsScope(scopeA);
-        getState().applySettingsForScope(scopeA, { ...settingsDefaults, analyticsOptOut: true }, 5);
-        getState().applySettingsForScope(scopeB, { ...settingsDefaults, analyticsOptOut: false, crashReportsOptOut: true }, 10);
+        getState().applySettingsForScope(scopeA, { ...settingsDefaults, useMachinePickerSearch: true }, 5);
+        getState().applySettingsForScope(scopeB, { ...settingsDefaults, useMachinePickerSearch: false, hideInactiveSessions: true }, 10);
 
         expect(getState().settingsScope).toEqual(scopeA);
         expect(getState().settingsVersion).toBe(5);
-        expect(getState().settings.analyticsOptOut).toBe(true);
+        expect(getState().settings.useMachinePickerSearch).toBe(true);
         expect(loadAccountSettings(scopeB)).toMatchObject({
-            settings: expect.objectContaining({ crashReportsOptOut: true }),
+            settings: expect.objectContaining({ hideInactiveSessions: true }),
             version: 10,
         });
     });
 
     it('persists local settings writes only to the active settings scope', () => {
-        saveAccountSettings(scopeB, { ...settingsDefaults, analyticsOptOut: false }, 2);
+        saveAccountSettings(scopeB, { ...settingsDefaults, useMachinePickerSearch: false }, 2);
 
         const { getState } = createTestStore();
         requireScopedMethods(getState());
 
         getState().activateSettingsScope(scopeA);
-        getState().applySettingsLocal({ analyticsOptOut: true });
+        getState().applySettingsLocal({ useMachinePickerSearch: true });
 
         expect(loadAccountSettings(scopeA)).toMatchObject({
-            settings: expect.objectContaining({ analyticsOptOut: true }),
+            settings: expect.objectContaining({ useMachinePickerSearch: true }),
             version: 0,
         });
         expect(loadAccountSettings(scopeB)).toMatchObject({
-            settings: expect.objectContaining({ analyticsOptOut: false }),
+            settings: expect.objectContaining({ useMachinePickerSearch: false }),
             version: 2,
-        });
-    });
-
-    it('hydrates purchases from the selected settings scope', () => {
-        saveAccountPurchases(scopeA, {
-            activeSubscriptions: ['sub-a'],
-            entitlements: { pro: true },
-        });
-        saveAccountPurchases(scopeB, {
-            activeSubscriptions: ['sub-b'],
-            entitlements: { voice: true },
-        });
-
-        const { getState } = createTestStore();
-        requireScopedMethods(getState());
-
-        getState().activateSettingsScope(scopeA);
-        expect(getState().purchases).toEqual({
-            activeSubscriptions: ['sub-a'],
-            entitlements: { pro: true },
-        });
-
-        getState().activateSettingsScope(scopeB);
-        expect(getState().purchases).toEqual({
-            activeSubscriptions: ['sub-b'],
-            entitlements: { voice: true },
-        });
-
-        getState().applyPurchases({
-            activeSubscriptions: { sub_b2: 'sub_b2' },
-            entitlements: { all: { pro: { isActive: true, identifier: 'pro' } } },
-            originalAppUserId: 'account-b',
-            requestDate: new Date(0),
-        } satisfies CustomerInfo);
-
-        expect(loadAccountPurchases(scopeB).entitlements.pro).toBe(true);
-        expect(loadAccountPurchases(scopeA).entitlements).toEqual({ pro: true });
-    });
-
-    it('migrates legacy unscoped purchases into the first activated settings scope before replacing the active projection', () => {
-        savePurchases({
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
-        });
-
-        const { getState } = createTestStore();
-        requireScopedMethods(getState());
-
-        getState().activateSettingsScope(scopeA);
-
-        expect(getState().settingsScope).toEqual(scopeA);
-        expect(getState().purchases).toEqual({
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
-        });
-        expect(loadAccountPurchases(scopeA)).toEqual({
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
-        });
-    });
-
-    it('hydrates migrated legacy scoped purchases immediately when activating an identity scope', () => {
-        const identityScope = { serverId: 'srv-identity', accountId: 'account-a' };
-        const legacyScope = { serverId: 'localhost-18829', accountId: 'account-a' };
-        saveAccountPurchases(legacyScope, {
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
-        });
-
-        const { getState } = createTestStore();
-        requireScopedMethods(getState());
-
-        getState().activateSettingsScope(identityScope, [legacyScope]);
-
-        expect(getState().settingsScope).toEqual(identityScope);
-        expect(getState().purchases).toEqual({
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
-        });
-        expect(loadAccountPurchases(identityScope)).toEqual({
-            activeSubscriptions: ['legacy-sub'],
-            entitlements: { pro: true },
         });
     });
 });

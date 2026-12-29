@@ -1,36 +1,21 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
 
 import { createRunDirs } from '../../src/testkit/runDir';
 import { fetchJson } from '../../src/testkit/http';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
+import { changeRelayDatabase } from '../../src/testkit/relayDatabase';
 import { createTestAuth } from '../../src/testkit/auth';
 import { createSession } from '../../src/testkit/sessions';
 
 const run = createRunDirs({ runLabel: 'core' });
 
-function resolveServerLightSqliteDbPath(server: StartedServer): string {
-  return resolve(join(server.dataDir, 'happier-server-light.sqlite'));
-}
-
 function markSessionAsInactiveInSqlite(params: { server: StartedServer; sessionId: string }): void {
-  const dbPath = resolveServerLightSqliteDbPath(params.server);
-  const staleEpochMs = String(new Date('2024-01-01T00:00:00.000Z').getTime());
-  execFileSync(
-    'sqlite3',
-    [
-      dbPath,
-      [
-        'UPDATE "Session"',
-        `SET "updatedAt" = ${staleEpochMs},`,
-        `"lastActiveAt" = ${staleEpochMs},`,
-        '"active" = 0',
-        `WHERE "id" = '${params.sessionId}';`,
-      ].join(' '),
-    ],
-    { stdio: 'pipe' },
-  );
+  const staleEpochMs = Date.parse('2024-01-01T00:00:00.000Z');
+  changeRelayDatabase(params.server, [
+    'UPDATE "Session"',
+    `SET "updatedAt" = ${staleEpochMs}, "lastActiveAt" = ${staleEpochMs}, "active" = 0`,
+    `WHERE "id" = '${params.sessionId}'`,
+  ].join(' '));
 }
 
 async function waitForSessionDeletion(params: {

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, View, Platform } from 'react-native';
+import { Pressable, Platform } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
 import { Text } from '@/components/ui/text/Text';

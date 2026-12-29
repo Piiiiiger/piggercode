@@ -41,7 +41,7 @@ describe('session reminder viewing', () => {
     beforeEach(() => {
         upsertServerProfile({ serverUrl: SERVER_URL });
         setServerProfileIdentityForUrl(SERVER_URL, SERVER_ID);
-        store.getState().clearSessionOrganizationForServer(SERVER_ID);
+        store.setState(store.getInitialState(), true);
         store.getState().applySettingsLocal({ sessionReminderAutoClearOnOpen: true });
         api.setSessionAttentionStanding.mockReset();
         api.setSessionAttentionStanding.mockResolvedValue({ standing: null });
@@ -49,7 +49,6 @@ describe('session reminder viewing', () => {
     });
     afterEach(() => {
         stopViewing.splice(0).forEach((stop) => stop());
-        store.getState().clearSessionOrganizationForServer(SERVER_ID);
         store.getState().applySettingsLocal({ sessionReminderAutoClearOnOpen: true });
         standardCleanup();
         vi.restoreAllMocks();

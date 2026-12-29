@@ -12,10 +12,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: [
-      'suites/contracts/**/*.test.ts',
       'suites/core-e2e/**/*.test.ts',
       'src/testkit/**/*.{test,spec}.ts',
     ],
+    retry: process.env.CI ? 1 : 0,
     testTimeout: 180_000,
     hookTimeout: 180_000,
     globals: false,

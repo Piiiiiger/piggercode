@@ -3,6 +3,7 @@ import { type Fastify } from '../../types';
 
 import { featuresSchema } from '@/app/features/types';
 import { resolveFeaturesFromEnv } from '@/app/features/registry';
+import { withResolvedAnonymousSignup } from '@/app/auth/authPolicy';
 import { resolveApiHotEndpointRateLimit } from "@/app/api/utils/apiRateLimitCatalog";
 import { readCachedServerIdentityIdForHotPath } from "@/app/serverIdentity/serverIdentity";
 import { readRetentionPolicyFromEnv } from '@/app/retention/config/readRetentionPolicyFromEnv';
@@ -39,7 +40,7 @@ export function featuresRoutes(app: Fastify) {
             },
         },
         async (_request, reply) => {
-            const payload = resolveFeaturesFromEnv(process.env);
+            const payload = resolveFeaturesFromEnv(await withResolvedAnonymousSignup(process.env));
             const serverIdentityId = readCachedServerIdentityIdForHotPath(process.env);
             return reply.send({
                 ...payload,

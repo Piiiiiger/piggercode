@@ -32,7 +32,8 @@ export function daemonStatePath(happyHomeDir: string): string {
   return join(happyHomeDir, 'daemon.state.json');
 }
 
-function resolveDaemonCliSnapshotDir(params: { testDir: string; env: NodeJS.ProcessEnv }): string {
+/** The copy of the program a test daemon runs from. Every process of one test should use the same one. */
+export function resolveDaemonCliSnapshotDir(params: { testDir: string; env: NodeJS.ProcessEnv }): string {
   const raw = (process.env.PIGGERCODE_E2E_DAEMON_CLI_SNAPSHOT_MODE ?? '').toString().trim().toLowerCase();
   if (raw === 'testdir' || raw === 'per-test' || raw === 'per_test' || raw === 'pertest') {
     return resolve(params.testDir, 'cli-dist');
@@ -581,14 +582,18 @@ export function resolveTestDaemonOwnershipLeasesDir(rootDir: string = repoRootDi
   return resolveProcessOwnershipLeasesDir({ rootDir, leaseKind: 'test-daemon' });
 }
 
+const DAEMON_ENV_DEFAULTS = {
+  PIGGERCODE_DISABLE_CAFFEINATE: '1',
+  PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED: '0',
+  // The logins of the tests are made up. The daemon must not ask the real services about them.
+  PIGGERCODE_CONNECTED_SERVICES_DISABLE_CLAUDE_SUBSCRIPTION_QUOTA_ENDPOINT: '1',
+  PIGGERCODE_CONNECTED_SERVICES_DISABLE_CODEX_QUOTA_ENDPOINT: '1',
+  PIGGERCODE_CONNECTED_SERVICES_DISABLE_CODEX_SUBSCRIPTION_ENDPOINT: '1',
+};
+
 export function sanitizeDaemonEnvForSpawn(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const sanitized = sanitizeCliTestEnv(env);
-  // Source-entrypoint E2E runs must not inherit a stack's pinned-dist fast path.
-  if (shouldUseCliSourceEntrypoint(sanitized)) {
-    sanitized.PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX = '1';
-    delete sanitized.PIGGERCODE_CLI_SUBPROCESS_DIST_ENTRYPOINT;
-    delete sanitized.PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT;
-  }
+  if (shouldUseCliSourceEntrypoint(sanitized)) sanitized.PIGGERCODE_CLI_SUBPROCESS_PREFER_TSX = '1';
   delete sanitized.TMUX;
   delete sanitized.TMUX_PANE;
   delete sanitized.TMUX_TMPDIR;
@@ -596,14 +601,8 @@ export function sanitizeDaemonEnvForSpawn(env: NodeJS.ProcessEnv): NodeJS.Proces
   // delete attach files intended for the actual session runner process, breaking provider e2e.
   delete sanitized.PIGGERCODE_SESSION_ATTACH_FILE;
   delete sanitized.HAPPY_SESSION_ATTACH_FILE;
-  delete sanitized.PIGGERCODE_STACK_TOOL_TRACE_FILE;
-  delete sanitized.HAPPY_STACK_TOOL_TRACE_FILE;
-  if (sanitized.PIGGERCODE_DISABLE_CAFFEINATE === undefined || sanitized.PIGGERCODE_DISABLE_CAFFEINATE === '') {
-    sanitized.PIGGERCODE_DISABLE_CAFFEINATE = '1';
-  }
-  if (sanitized.PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED === undefined || sanitized.PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED === '') {
-    sanitized.PIGGERCODE_DAEMON_SESSION_RESPAWN_ENABLED = '0';
-  }
+  delete sanitized.PIGGERCODE_TOOL_TRACE_FILE;
+  for (const [key, value] of Object.entries(DAEMON_ENV_DEFAULTS)) sanitized[key] ||= value;
   return sanitized;
 }
 
@@ -779,6 +778,8 @@ export async function replaceTestDaemonWithoutStoppingSessions(params: {
   happyHomeDir: string;
   env: NodeJS.ProcessEnv;
   originalDaemon?: StartedDaemon;
+  /** Runs after the old daemon ended and before the new one starts. */
+  whileNoneRuns?: () => Promise<void>;
   snapshotDir?: string;
   stdoutPath?: string;
   stderrPath?: string;
@@ -812,6 +813,7 @@ export async function replaceTestDaemonWithoutStoppingSessions(params: {
   });
 
   await originalDaemonExit;
+  await params.whileNoneRuns?.();
 
   const cliLaunchSpec = await resolveCliTestLaunchSpec(
     {
@@ -819,7 +821,7 @@ export async function replaceTestDaemonWithoutStoppingSessions(params: {
       env: params.env,
     },
     {
-      snapshotDir: params.snapshotDir ?? resolve(params.testDir, 'cli-dist'),
+      snapshotDir: params.snapshotDir ?? resolveDaemonCliSnapshotDir({ testDir: params.testDir, env: params.env }),
     },
   );
 

@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readConnectedServiceStateSharingManifest } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingManifest';
 
-import { syncClaudeConnectedServiceHome } from './syncClaudeConnectedServiceHome';
+import { sanitizeClaudeAccountSettingsJson, syncClaudeConnectedServiceHome } from './syncClaudeConnectedServiceHome';
 import { verifyResumeReachableClaude } from './verifyResumeReachableClaude';
 
 const PROJECT_DIR_NAME = '-Users-leeroy-Documents-Development-happier-remote-dev';
@@ -41,7 +41,107 @@ describe('syncClaudeConnectedServiceHome durable account-local projects', () => 
   });
 });
 
-async function makeSelfSourceHome(): Promise<Readonly<{ homeDir: string; targetDir: string; ambientDir: string }>> {
+describe('syncClaudeConnectedServiceHome settings of the account itself', () => {
+  it.each(['linked', 'copied'] as const)('cleans them where the user has none, when settings are %s', async (configMode) => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-claude-own-settings-'));
+    const targetDir = join(root, 'account');
+    const sourceDir = join(root, 'native');
+    const names = ['settings.json', 'settings.local.json'];
+    try {
+      await mkdir(targetDir);
+      await mkdir(sourceDir);
+      for (const name of names) {
+        await writeFile(join(targetDir, name), JSON.stringify({
+          theme: 'dark',
+          apiKeyHelper: '/usr/local/bin/helper',
+          env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317', HTTPS_PROXY: 'http://127.0.0.1:7890' },
+        }));
+      }
+      for (let pass = 0; pass < 2; pass += 1) {
+        await syncClaudeConnectedServiceHome({
+          sourceEnv: { HOME: root, CLAUDE_CONFIG_DIR: sourceDir },
+          targetDir,
+          sharingPolicyOverride: { configMode, stateMode: 'isolated' },
+        });
+        for (const name of names) {
+          expect(JSON.parse(await readFile(join(targetDir, name), 'utf8')), name).toEqual({
+            theme: 'dark',
+            env: { HTTPS_PROXY: 'http://127.0.0.1:7890' },
+          });
+        }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['linked', 'copied'] as const)('follows no link to settings the user does not have, when settings are %s', async (configMode) => {
+    const root = await mkdtemp(join(tmpdir(), 'happier-claude-linked-settings-'));
+    const targetDir = join(root, 'account');
+    const sourceDir = join(root, 'native');
+    const elsewhere = join(root, 'gateway.json');
+    const content = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317' } });
+    try {
+      await mkdir(targetDir);
+      await mkdir(sourceDir);
+      await writeFile(elsewhere, content);
+      for (const name of ['settings.json', 'settings.local.json']) await symlink(elsewhere, join(targetDir, name));
+
+      await syncClaudeConnectedServiceHome({
+        sourceEnv: { HOME: root, CLAUDE_CONFIG_DIR: sourceDir },
+        targetDir,
+        sharingPolicyOverride: { configMode, stateMode: 'isolated' },
+      });
+
+      expect((await readdir(targetDir)).filter((name) => name.startsWith('settings'))).toEqual([]);
+      expect(await readFile(elsewhere, 'utf8')).toBe(content);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('sanitizeClaudeAccountSettingsJson', () => {
+  const sanitize = (settings: unknown) => JSON.parse(sanitizeClaudeAccountSettingsJson(JSON.stringify(settings)));
+
+  it('drops other logins, other addresses and what belongs to those addresses, and keeps the rest', () => {
+    expect(sanitize({
+      apiKeyHelper: '/usr/local/bin/helper',
+      alwaysThinkingEnabled: true,
+      env: {
+        ANTHROPIC_API_KEY: 'other-key',
+        ANTHROPIC_AUTH_TOKEN: 'other-token',
+        ANTHROPIC_PROFILE: 'other-login',
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317',
+        ANTHROPIC_UNIX_SOCKET: '/run/gateway.sock',
+        CLAUDE_CODE_USE_BEDROCK: '1',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'gateway-model',
+        CLAUDE_CODE_SUBAGENT_MODEL: 'gateway-model',
+        ANTHROPIC_CUSTOM_HEADERS: 'x-gateway: 1',
+        HTTPS_PROXY: 'http://127.0.0.1:7890',
+      },
+    })).toEqual({
+      alwaysThinkingEnabled: true,
+      env: { HTTPS_PROXY: 'http://127.0.0.1:7890' },
+    });
+  });
+
+  it('keeps the models the user chose for Anthropic itself', () => {
+    expect(sanitize({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6', ANTHROPIC_API_KEY: 'other-key' } }))
+      .toEqual({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6' } });
+  });
+
+  it('reads a file that begins with a byte order mark, as Claude does', () => {
+    const content = `\uFEFF${JSON.stringify({ theme: 'dark', env: { ANTHROPIC_BASE_URL: 'https://gateway.example.test' } })}`;
+    expect(JSON.parse(sanitizeClaudeAccountSettingsJson(content))).toEqual({ theme: 'dark' });
+  });
+
+  it.each(['{"theme":"dark","env":{"KEPT":"1"}}', '{ not JSON', '[1]'])('leaves %s as it is', (content) => {
+    expect(sanitizeClaudeAccountSettingsJson(content)).toBe(content);
+  });
+});
+
+async function makeHomes(): Promise<Readonly<{ homeDir: string; targetDir: string; ambientDir: string }>> {
   const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-sync-home-'));
   const targetDir = await mkdtemp(join(tmpdir(), 'happier-claude-sync-target-'));
   const ambientDir = await mkdtemp(join(tmpdir(), 'happier-claude-sync-ambient-'));
@@ -53,65 +153,26 @@ async function setFileMtime(path: string, atMs: number): Promise<void> {
   await utimes(path, seconds, seconds);
 }
 
-describe('syncClaudeConnectedServiceHome self-source sharing-policy reconciliation', () => {
-  it('converts an isolated self-source projects dir into a shared-store link when sharing is toggled on', async () => {
-    const { homeDir, targetDir, ambientDir } = await makeSelfSourceHome();
-    const isolatedProjectDir = join(targetDir, 'projects', PROJECT_DIR_NAME);
-    await mkdir(isolatedProjectDir, { recursive: true });
-    await writeFile(join(isolatedProjectDir, `${VENDOR_RESUME_ID}.jsonl`), '{"type":"assistant","text":"isolated era session"}\n');
-
-    const result = await syncClaudeConnectedServiceHome({
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetDir },
-      targetDir,
-      sharingPolicyOverride: { configMode: 'copied', stateMode: 'shared' },
-      ambientStateSourceDir: ambientDir,
-    });
-
-    expect(result.requestedStateMode).toBe('shared');
-    expect(result.effectiveStateMode).toBe('shared');
-
-    const projectsStat = await lstat(join(targetDir, 'projects'));
-    expect(projectsStat.isSymbolicLink()).toBe(true);
-    await expect(realpath(join(targetDir, 'projects'))).resolves.toBe(await realpath(join(ambientDir, 'projects')));
-
-    // The isolated-era session file is preserved into the shared store and stays reachable through the link.
-    await expect(
-      readFile(join(ambientDir, 'projects', PROJECT_DIR_NAME, `${VENDOR_RESUME_ID}.jsonl`), 'utf8'),
-    ).resolves.toContain('isolated era session');
-    await expect(verifyResumeReachableClaude({
-      vendorResumeId: VENDOR_RESUME_ID,
-      processEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetDir },
-    })).resolves.toMatchObject({ ok: true });
-
-    const manifest = await readConnectedServiceStateSharingManifest(targetDir);
-    expect(manifest.requestedStateMode).toBe('shared');
-    expect(manifest.effectiveStateMode).toBe('shared');
-    expect(manifest.stateEntries).toContain('projects');
-  });
-
-  it('detaches the shared projects link into an isolated dir when sharing is toggled off', async () => {
-    const { homeDir, targetDir, ambientDir } = await makeSelfSourceHome();
+describe('syncClaudeConnectedServiceHome', () => {
+  it('takes the link to the shared conversations away when sharing them is turned off', async () => {
+    const { homeDir, targetDir, ambientDir } = await makeHomes();
     const ambientProjectDir = join(ambientDir, 'projects', PROJECT_DIR_NAME);
     await mkdir(ambientProjectDir, { recursive: true });
     await writeFile(join(ambientProjectDir, `${VENDOR_RESUME_ID}.jsonl`), '{"type":"assistant","text":"shared era session"}\n');
     await symlink(join(ambientDir, 'projects'), join(targetDir, 'projects'), 'dir');
 
     const result = await syncClaudeConnectedServiceHome({
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetDir },
+      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: ambientDir },
       targetDir,
       sharingPolicyOverride: { configMode: 'copied', stateMode: 'isolated' },
-      ambientStateSourceDir: ambientDir,
     });
 
     expect(result.requestedStateMode).toBe('isolated');
     expect(result.effectiveStateMode).toBe('isolated');
 
-    const projectsStat = await lstat(join(targetDir, 'projects'));
-    expect(projectsStat.isSymbolicLink()).toBe(false);
-    expect(projectsStat.isDirectory()).toBe(true);
-    await expect(readdir(join(targetDir, 'projects'))).resolves.toEqual([]);
+    await expect(lstat(join(targetDir, 'projects'))).rejects.toMatchObject({ code: 'ENOENT' });
 
-    // Ambient sessions stay in the ambient store untouched — nothing is deleted by the detach.
+    // The user's own conversations stay where they are.
     await expect(
       readFile(join(ambientProjectDir, `${VENDOR_RESUME_ID}.jsonl`), 'utf8'),
     ).resolves.toContain('shared era session');
@@ -125,7 +186,7 @@ describe('syncClaudeConnectedServiceHome self-source sharing-policy reconciliati
 
 describe('syncClaudeConnectedServiceHome candidate session import reconciliation', () => {
   it('keeps the newest canonical jsonl and removes stale conflict copies instead of leaving divergent imports', async () => {
-    const { homeDir, targetDir, ambientDir } = await makeSelfSourceHome();
+    const { homeDir, targetDir, ambientDir } = await makeHomes();
     const ambientProjectDir = join(ambientDir, 'projects', PROJECT_DIR_NAME);
     await mkdir(ambientProjectDir, { recursive: true });
     const canonicalPath = join(ambientProjectDir, `${VENDOR_RESUME_ID}.jsonl`);
@@ -143,10 +204,9 @@ describe('syncClaudeConnectedServiceHome candidate session import reconciliation
     await setFileMtime(candidatePath, Date.now() - 30 * 60 * 1000);
 
     await syncClaudeConnectedServiceHome({
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetDir },
+      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: ambientDir },
       targetDir,
       sharingPolicyOverride: { configMode: 'copied', stateMode: 'shared' },
-      ambientStateSourceDir: ambientDir,
       vendorResumeId: VENDOR_RESUME_ID,
       candidatePersistedSessionFile: candidatePath,
     });
@@ -163,7 +223,7 @@ describe('syncClaudeConnectedServiceHome candidate session import reconciliation
   });
 
   it('promotes a newer candidate session file over a stale canonical copy', async () => {
-    const { homeDir, targetDir, ambientDir } = await makeSelfSourceHome();
+    const { homeDir, targetDir, ambientDir } = await makeHomes();
     const ambientProjectDir = join(ambientDir, 'projects', PROJECT_DIR_NAME);
     await mkdir(ambientProjectDir, { recursive: true });
     const canonicalPath = join(ambientProjectDir, `${VENDOR_RESUME_ID}.jsonl`);
@@ -178,10 +238,9 @@ describe('syncClaudeConnectedServiceHome candidate session import reconciliation
     await writeFile(candidatePath, '{"type":"assistant","text":"newer real session"}\n');
 
     await syncClaudeConnectedServiceHome({
-      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: targetDir },
+      sourceEnv: { HOME: homeDir, CLAUDE_CONFIG_DIR: ambientDir },
       targetDir,
       sharingPolicyOverride: { configMode: 'copied', stateMode: 'shared' },
-      ambientStateSourceDir: ambientDir,
       vendorResumeId: VENDOR_RESUME_ID,
       candidatePersistedSessionFile: candidatePath,
     });

@@ -318,6 +318,42 @@ describe('useNewSessionDraftAutoPersist', () => {
         }
     });
 
+    it('does not write the page back over another saved draft in the drawing that brings that draft', async () => {
+        const persistDraftNow = vi.fn();
+        const stageDraftNow = vi.fn();
+        let draftChangeKey = 'AAAA';
+        let savedDraft: object = {};
+
+        vi.useFakeTimers();
+        try {
+            const hook = await renderHook(() =>
+                useNewSessionDraftAutoPersist({
+                    persistDraftNow,
+                    stageDraftNow,
+                    draftText: staticDraftText(4),
+                    draftChangeKey,
+                    savedDraft,
+                    persistOnMount: false,
+                }),
+            );
+
+            draftChangeKey = 'BBBB';
+            savedDraft = {};
+            await hook.rerender();
+            expect(stageDraftNow).not.toHaveBeenCalled();
+            // Nothing is lost by that: what the page shows by then is saved after the usual wait.
+            await vi.advanceTimersByTimeAsync(250);
+            expect(persistDraftNow).toHaveBeenCalledTimes(1);
+
+            draftChangeKey = 'CCCC';
+            await hook.rerender();
+            expect(stageDraftNow).toHaveBeenCalledTimes(1);
+            await hook.unmount();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('defers large web draft persistence beyond the short debounce and until idle', async () => {
         const persistDraftNow = vi.fn();
         const idleCallbacks: Array<() => void> = [];

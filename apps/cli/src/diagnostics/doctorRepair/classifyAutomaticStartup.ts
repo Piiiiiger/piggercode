@@ -1,6 +1,5 @@
 import {
   getReleaseRingCatalogEntry,
-  getReleaseRingPublicLabel,
   type PublicReleaseRingId,
   type PublicReleaseRingLabel,
 } from '@piggercode/release-runtime/releaseRings';
@@ -231,18 +230,6 @@ export function classifyAutomaticStartup(params: Readonly<{
   }
 
   return findings;
-}
-
-// Intentionally exported alongside to share release-runtime re-wrap helpers with
-// other classifiers.
-export function ringIdToPublicLabel(ring: PublicReleaseRingId): PublicReleaseRingLabel {
-  return getReleaseRingPublicLabel(ring);
-}
-
-export function publicLabelToRingId(label: PublicReleaseRingLabel): PublicReleaseRingId {
-  if (label === 'stable') return 'stable';
-  if (label === 'preview') return 'preview';
-  return 'publicdev';
 }
 
 // Re-export so consumers don't have to pull from two places

@@ -1,14 +1,11 @@
-import type { NormalizedMessage, RawRecord } from '@/sync/typesRaw';
+import type { NormalizedMessage } from '@/sync/typesRaw';
 import { computeNextSessionSeqFromUpdate } from '@/sync/domains/session/sequence/realtimeSessionSeq';
 import type { AgentState, Metadata, Session } from '@/sync/domains/state/storageTypes';
 import { computeNextReadStateV1 } from '@/sync/domains/state/readStateV1';
 import type { ApiSessionMessagesResponse } from '@/sync/api/types/apiTypes';
 import { buildSessionMessagesPath } from '@/sync/api/session/sessionMessagesApi';
-import { storage } from '@/sync/domains/state/storage';
-import type { Encryption } from '@/sync/encryption/encryption';
 import { writeSyncDebugLog } from '@/sync/runtime/syncDebugLogging';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
-import { nowServerMs } from '@/sync/runtime/time';
 import type { TaskLifecycleEvent } from './taskLifecycle';
 import { parsePlainSessionAgentState, parsePlainSessionMetadata } from './parsePlainSessionPayload';
 import {
@@ -439,69 +436,6 @@ export async function fetchAndApplyMessages(params: {
 
     markMessagesLoaded(sessionId);
     writeSyncDebugLog(log, `💬 fetchMessages completed for session ${sessionId} - processed ${result.applied} messages`);
-}
-
-export async function fetchAndApplyOlderMessages(params: {
-    sessionId: string;
-    shouldContinue?: () => boolean;
-    beforeSeq: number;
-    limit: number;
-    scope?: 'main' | 'sidechain' | 'all';
-    sidechainId?: string | null;
-    getSessionEncryption: (sessionId: string) => SessionMessagesEncryption | null;
-    isSessionKnown?: (sessionId: string) => boolean;
-    request: (path: string) => Promise<Response>;
-    sessionReceivedMessages: Map<string, Map<string, number>>;
-    applyMessages: (sessionId: string, messages: NormalizedMessage[]) => void;
-    onTaskLifecycleEvent?: (event: TaskLifecycleEvent) => void;
-    onMessagesPage?: (page: ApiSessionMessagesResponse) => void;
-    onNormalizedMessages?: (messages: NormalizedMessage[]) => void;
-    log: { log: (message: string) => void };
-} & SessionMessagesPageOptions): Promise<{ applied: number; page: ApiSessionMessagesResponse }> {
-    const { sessionId, beforeSeq, limit, request, sessionReceivedMessages, applyMessages, log } = params;
-
-    const scope = params.scope ?? 'main';
-    const sidechainId = typeof params.sidechainId === 'string' && params.sidechainId.trim().length > 0 ? params.sidechainId.trim() : null;
-    if (scope === 'sidechain' && sidechainId === null) {
-        throw new Error('fetchOlderMessages: sidechainId is required when scope=sidechain');
-    }
-
-    const requestPath = buildSessionMessagesPath({
-        sessionId,
-        scope,
-        sidechainId,
-        beforeSeq,
-        limit,
-    });
-    const result = await runSessionMessagesPagePipeline({
-        sessionId,
-        purpose: 'older',
-        shouldContinue: params.shouldContinue,
-        page: {
-            direction: 'older',
-            requestPath,
-            scope,
-            sidechainId,
-            beforeSeq,
-            limit,
-        },
-        lifecyclePolicy: 'suppress',
-        getSessionEncryption: params.getSessionEncryption,
-        isSessionKnown: params.isSessionKnown,
-        request,
-        sessionReceivedMessages,
-        applyMessages,
-        onMessagesPage: params.onMessagesPage,
-        onNormalizedMessages: params.onNormalizedMessages,
-        log,
-        sessionEncryptionMode: params.sessionEncryptionMode,
-        initialMessageDecryptBatchSize: params.initialMessageDecryptBatchSize,
-        messageDecryptBatchSize: params.messageDecryptBatchSize,
-        messageDecryptYieldDelayMs: params.messageDecryptYieldDelayMs,
-        yieldToMessageDecryptBatch: params.yieldToMessageDecryptBatch,
-    });
-    writeSyncDebugLog(log, `💬 fetchOlderMessages completed for session ${sessionId} - applied ${result.applied} messages`);
-    return { applied: result.applied, page: result.page };
 }
 
 export async function fetchAndApplyNewerMessages(params: {

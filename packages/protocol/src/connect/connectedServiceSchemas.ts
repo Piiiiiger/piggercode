@@ -6,17 +6,8 @@ import {
 } from './connectedServiceLimitCategory.js';
 import {
     ConnectedServiceAuthGroupIdSchema,
-    ConnectedServiceBindingSelectionV1Schema,
-    ConnectedServiceBindingsV1Schema,
     ConnectedServiceIdSchema,
     ConnectedServiceProfileIdSchema,
-    SessionConnectedServiceAuthSwitchRpcParamsSchema,
-    type ConnectedServiceAuthGroupId,
-    type ConnectedServiceBindingSelectionV1,
-    type ConnectedServiceBindingsV1,
-    type ConnectedServiceId,
-    type ConnectedServiceProfileId,
-    type SessionConnectedServiceAuthSwitchRpcParams,
 } from './connectedServiceBindings.js';
 
 export {

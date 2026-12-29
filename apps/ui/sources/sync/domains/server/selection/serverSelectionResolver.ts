@@ -5,7 +5,6 @@ import {
 import type {
     ActiveServerSelectionTarget,
     EffectiveServerSelection,
-    NewSessionServerTargeting,
     ResolvedActiveServerSelection,
     ResolvedNewSessionServerTarget,
     ServerSelectionGroup,
@@ -236,19 +235,6 @@ export function getEffectiveServerSelection(params: Readonly<{
         enabled: resolved.enabled,
         serverIds: resolved.allowedServerIds,
         presentation: resolved.presentation,
-    };
-}
-
-export function getNewSessionServerTargeting(params: Readonly<{
-    activeServerId: string;
-    availableServerIds: ReadonlyArray<string>;
-    settings: ServerSelectionSettingsLike;
-}>): NewSessionServerTargeting {
-    const selection = getEffectiveServerSelection(params);
-    const allowedServerIds = normalizeResolvedServerIds(selection.serverIds);
-    return {
-        allowedServerIds,
-        pickerEnabled: selection.enabled && allowedServerIds.length > 1,
     };
 }
 

@@ -7,7 +7,6 @@ import axios from 'axios';
 import { displayQRCode } from "./qrcode";
 import { delay } from "@/utils/time";
 import { writeCredentialsLegacy, readCredentials, readSettings, updateSettings, Credentials, writeCredentialsDataKey, writeCredentialsTokenOnly } from "@/persistence";
-import { generateWebAuthUrl } from "@/api/webAuth";
 import { sanitizeServerIdForFilesystem } from "@/server/serverId";
 import { openBrowser } from '@/ui/openBrowser';
 import { AuthSelector, AuthMethod } from "./ink/AuthSelector";
@@ -20,6 +19,7 @@ import { buildConfigureServerLinks, buildTerminalConnectLinks } from '@piggercod
 import { bullets, cmd, createStepPrinter, definitionList, errorFrame, info, ok, sectionTitle, warn } from '@piggercode/cli-common/output';
 import chalk from 'chalk';
 import { tailscaleServeHttpsUrlForInternalServerUrl } from '@/integrations/tailscale/tailscaleServe';
+import { isUnsetRelayUrl, NO_RELAY_YET, relaySetupSteps } from '@/server/builtinRelay';
 import { isLoopbackHttpServerUrl, isLoopbackServerHost } from '@/server/serverUrlClassification';
 import { buildServerUrlReachabilityHintLines } from '@/server/reachability/serverUrlReachabilityHint';
 import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
@@ -797,6 +797,9 @@ export async function authAndSetupMachineIfNeeded(opts: Readonly<{
     let newAuth = false;
 
     if (!credentials) {
+        if (isUnsetRelayUrl(configuration.serverUrl)) {
+            throw new Error([NO_RELAY_YET, ...relaySetupSteps()].join('\n  '));
+        }
         logger.debug('[AUTH] No credentials found, starting authentication flow...');
         const authResult = await doAuth();
         if (!authResult) {

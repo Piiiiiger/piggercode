@@ -3,7 +3,6 @@ import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { writeFakeCodexAppServerScript } from '../../src/testkit/fakeCodexAppServer';
 import { createRunDirs } from '../../src/testkit/runDir';
 import { execGit, initGitRepo } from '../../src/testkit/uiE2e/gitRepoFixtures';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
@@ -13,13 +12,11 @@ import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 import {
     gotoDomContentLoadedWithPathFallback,
-    gotoDomContentLoadedWithRetries,
     normalizeLoopbackBaseUrl,
-    waitForAuthenticatedRouteUi,
 } from '../../src/testkit/uiE2e/pageNavigation';
-import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
-import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { visibleNewSessionComposer } from '../../src/testkit/uiE2e/createSessionFromNewSessionComposer';
+import { waitForDaemonMachineIdFromCliSettings } from '../../src/testkit/uiE2e/daemonMachineId';
 
 const require = createRequire(import.meta.url);
 const textareaCaretScriptPath = require.resolve('textarea-caret');
@@ -38,32 +35,6 @@ type CaretSnapshot = Readonly<{
   input: RectSnapshot;
   caret: RectSnapshot;
 }>;
-
-function createFakeJwt(email: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ email })).toString('base64url');
-  return `${header}.${payload}.signature`;
-}
-
-async function writeFakeCodexAuthFile(params: Readonly<{ cliHomeDir: string }>): Promise<void> {
-  const codexHomeDir = resolve(join(params.cliHomeDir, '.codex'));
-  await mkdir(codexHomeDir, { recursive: true });
-  const idToken = createFakeJwt('agent-input-e2e-codex@example.test');
-  await writeFile(
-    resolve(join(codexHomeDir, 'auth.json')),
-    `${JSON.stringify({
-      tokens: {
-        id_token: idToken,
-        access_token: idToken,
-      },
-    }, null, 2)}\n`,
-    'utf8',
-  );
-}
-
-function composerTextarea(page: Page): Locator {
-  return page.locator('textarea[data-testid="session-composer-input"]:visible');
-}
 
 async function readCaretSnapshot(textarea: Locator): Promise<CaretSnapshot> {
   return await textarea.evaluate((node) => {
@@ -166,8 +137,6 @@ test.describe('UI e2e: AgentInput slash command menu', () => {
   test.beforeAll(async () => {
     test.setTimeout(resolveUiWebBeforeAllTimeoutMs(process.env));
     await mkdir(cliHomeDir, { recursive: true });
-    await writeFile(resolve(join(cliHomeDir, 'AGENTS.md')), '# UI e2e fixture\n', 'utf8');
-    await writeFakeCodexAuthFile({ cliHomeDir });
 
     server = await startServerLight({
       testDir: suiteDir,
@@ -200,7 +169,7 @@ test.describe('UI e2e: AgentInput slash command menu', () => {
     await server?.stop().catch(() => {});
   });
 
-  test('anchors the command menu to the textarea caret and inserts slash, file, and skill mentions', async ({
+  test('anchors the command menu to the caret of the first message and inserts commands and files', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -212,14 +181,11 @@ test.describe('UI e2e: AgentInput slash command menu', () => {
 
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/?happier_hmr=0`, 180_000);
-      await waitForInitialAppUi({ page, browserDiagnostics });
-
-      const fakeCodexAppServerPath = await writeFakeCodexAppServerScript({
-        dir: testDir,
-        requestLogPath: resolve(join(testDir, 'fake-codex-app-server.requests.jsonl')),
-      });
-      const codexHomeDir = resolve(join(cliHomeDir, '.codex'));
+      const repoDir = resolve(join(testDir, 'repo'));
+      await initGitRepo({ repoDir });
+      await writeFile(resolve(join(repoDir, 'README.md')), '# AgentInput e2e\n', 'utf8');
+      execGit(repoDir, ['add', 'README.md']);
+      execGit(repoDir, ['commit', '-m', 'chore: seed agent input fixture']);
 
       daemon = await authenticateAndStartDaemon({
         page,
@@ -228,42 +194,16 @@ test.describe('UI e2e: AgentInput slash command menu', () => {
         serverUrl: server.baseUrl,
         uiBaseUrl,
         extraEnv: {
-          HOME: cliHomeDir,
-          CODEX_HOME: codexHomeDir,
-          PIGGERCODE_CODEX_APP_SERVER_BIN: fakeCodexAppServerPath,
-          PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS: '10000',
           PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath(),
-          PIGGERCODE_E2E_FAKE_CLAUDE_LOG: resolve(join(testDir, 'fake-claude.jsonl')),
-          PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID: `fake-claude-session-${run.runId}`,
-          PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID: `fake-claude-invocation-${run.runId}`,
+          // The daemon may read the folder of the repository.
+          PIGGERCODE_MACHINE_RPC_WORKING_DIRECTORY: testDir,
         },
       });
 
-      const repoDir = resolve(join(testDir, 'repo'));
-      await initGitRepo({ repoDir });
-      await writeFile(resolve(join(repoDir, 'README.md')), '# AgentInput e2e\n', 'utf8');
-      execGit(repoDir, ['add', 'README.md']);
-      execGit(repoDir, ['commit', '-m', 'chore: seed agent input fixture']);
-
-      const sessionId = await spawnSessionFromDaemon({ daemon, directory: repoDir, agent: 'codex' });
-      const sessionPath = `/session/${encodeURIComponent(sessionId)}`;
-            await gotoDomContentLoadedWithPathFallback(
-                page,
-                `${uiBaseUrl}${sessionPath}?happier_hmr=0`,
-                sessionPath,
-                180_000,
-            );
-            await waitForAuthenticatedRouteUi({
-                page,
-                expectedPathname: sessionPath,
-                targetUrl: `${uiBaseUrl}${sessionPath}?happier_hmr=0`,
-                requiredTestIds: ['session-composer-input'],
-                timeoutMs: 180_000,
-                browserDiagnostics,
-            });
-
-            const textarea = composerTextarea(page);
-      await expect(textarea).toHaveCount(1, { timeout: 120_000 });
+      const machineId = await waitForDaemonMachineIdFromCliSettings({ cliHomeDir });
+      const query = new URLSearchParams({ machineId, directory: repoDir, happier_hmr: '0' });
+      await gotoDomContentLoadedWithPathFallback(page, `${uiBaseUrl}/new?${query}`, '/new', 180_000);
+      const textarea = visibleNewSessionComposer(page);
       await expect(textarea).toBeEnabled({ timeout: 120_000 });
       await textarea.fill('first line with enough text\nsecond line before slash ');
       await textarea.focus();
@@ -284,14 +224,6 @@ test.describe('UI e2e: AgentInput slash command menu', () => {
         query: '@REA',
         optionTestId: 'agent-input-command-menu:list:command-menu-root:option:file-README.md',
         expectedValue: /^@README\.md\s*$/,
-      });
-
-      await selectAutocompleteSuggestion({
-        page,
-        textarea,
-        query: '$code',
-        optionTestId: 'agent-input-command-menu:list:command-menu-root:option:skill-code-review',
-        expectedValue: /^\$code-review\s*$/,
       });
     } catch (error) {
       throw appendBrowserDiagnostics(error, browserDiagnostics());

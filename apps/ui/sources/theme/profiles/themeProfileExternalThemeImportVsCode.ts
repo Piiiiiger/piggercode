@@ -3,7 +3,6 @@ import { isValidThemeProfileColorValue } from './themeProfileColorValidation';
 import type { ThemeProfileMode, ThemeProfileV1 } from './themeProfileTypes';
 import type {
     ThemeProfileExternalImportAdapter,
-    ThemeProfileExternalImportOptions,
 } from './themeProfileExternalThemeImport';
 import { pickThemeMode } from './themeProfileExternalThemeImportColorMode';
 

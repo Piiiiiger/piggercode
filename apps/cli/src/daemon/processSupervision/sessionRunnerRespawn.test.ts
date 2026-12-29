@@ -10,7 +10,7 @@ import {
 import type { TrackedSession } from '@/daemon/types';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 
-import { createSessionRunnerRespawnManager, type SessionRunnerRespawnOptionsResolver } from './sessionRunnerRespawn';
+import { createSessionRunnerRespawnManager } from './sessionRunnerRespawn';
 
 describe('createSessionRunnerRespawnManager', () => {
   it('spawns a replacement runner after an unexpected termination', async () => {
@@ -34,7 +34,8 @@ describe('createSessionRunnerRespawnManager', () => {
       startedBy: 'daemon',
       pid: 111,
       happySessionId: 'sess-1',
-      spawnOptions: { directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, resume: 'vendor-sess-1' } as any,
+      vendorResumeId: 'vendor-sess-1',
+      spawnOptions: { directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, resume: 'vendor-of-the-start' },
     };
 
     manager.handleUnexpectedExit(tracked, { reason: 'process-missing', code: null, signal: null });
@@ -44,193 +45,7 @@ describe('createSessionRunnerRespawnManager', () => {
     expect(spawnSession).toHaveBeenCalledWith(
       expect.objectContaining({
         existingSessionId: 'sess-1',
-        resume: 'vendor-sess-1',
-        approvedNewDirectoryCreation: true,
-      }),
-    );
-  });
-
-  it('uses tracked vendorResumeId when spawnOptions has no resume', async () => {
-    vi.useFakeTimers();
-    const spawnSession = vi.fn(async (_opts: unknown) => ({ type: 'success' as const, pid: 123 }));
-
-    const manager = createSessionRunnerRespawnManager({
-      enabled: true,
-      maxRestarts: 1,
-      baseDelayMs: 50,
-      maxDelayMs: 50,
-      jitterMs: 0,
-      isSessionAlreadyRunning: async () => false,
-      spawnSession: (opts) => spawnSession(opts),
-      random: () => 0,
-      logDebug: () => {},
-      logWarn: () => {},
-    });
-
-    const tracked: TrackedSession = {
-      startedBy: 'daemon',
-      pid: 111,
-      happySessionId: 'sess-2',
-      vendorResumeId: 'vendor-sess-2',
-      spawnOptions: { directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: 'codex' } } as any,
-    };
-
-    manager.handleUnexpectedExit(tracked, { reason: 'process-missing', code: null, signal: null });
-
-    await vi.advanceTimersByTimeAsync(50);
-    expect(spawnSession).toHaveBeenCalledTimes(1);
-    expect(spawnSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        existingSessionId: 'sess-2',
-        resume: 'vendor-sess-2',
-        approvedNewDirectoryCreation: true,
-      }),
-    );
-  });
-
-  it('allows the daemon to refresh runtime snapshot state before respawn', async () => {
-    vi.useFakeTimers();
-    const spawnSession = vi.fn(async (_opts: unknown) => ({ type: 'success' as const, pid: 123 }));
-    const resolveRespawnOptions = vi.fn<SessionRunnerRespawnOptionsResolver>(async ({ defaultOptions }) => ({
-      ...defaultOptions,
-      permissionMode: 'yolo',
-      permissionModeUpdatedAt: 40,
-      connectedServices: {
-        v: 1,
-        bindingsByServiceId: {
-          anthropic: { source: 'connected', selection: 'profile', profileId: 'fresh-profile' },
-        },
-      },
-      connectedServicesUpdatedAt: 50,
-    }));
-
-    const manager = createSessionRunnerRespawnManager({
-      enabled: true,
-      maxRestarts: 1,
-      baseDelayMs: 50,
-      maxDelayMs: 50,
-      jitterMs: 0,
-      isSessionAlreadyRunning: async () => false,
-      spawnSession: (opts) => spawnSession(opts),
-      resolveRespawnOptions,
-      random: () => 0,
-      logDebug: () => {},
-      logWarn: () => {},
-    });
-
-    const tracked: TrackedSession = {
-      startedBy: 'daemon',
-      pid: 111,
-      happySessionId: 'sess-snapshot',
-      vendorResumeId: 'vendor-snapshot',
-      spawnOptions: {
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        permissionMode: 'default',
-        permissionModeUpdatedAt: 1,
-      } satisfies SpawnSessionOptions,
-    };
-
-    manager.handleUnexpectedExit(tracked, { reason: 'process-missing', code: null, signal: null });
-
-    await vi.advanceTimersByTimeAsync(50);
-    expect(resolveRespawnOptions).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 'sess-snapshot',
-      vendorResumeId: 'vendor-snapshot',
-      defaultOptions: expect.objectContaining({
-        existingSessionId: 'sess-snapshot',
-        resume: 'vendor-snapshot',
-      }),
-    }));
-    expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({
-      permissionMode: 'yolo',
-      permissionModeUpdatedAt: 40,
-      connectedServicesUpdatedAt: 50,
-      connectedServices: expect.objectContaining({
-        bindingsByServiceId: expect.objectContaining({
-          anthropic: expect.objectContaining({ profileId: 'fresh-profile' }),
-        }),
-      }),
-    }));
-  });
-
-  it('drops whitespace-only resume values before respawn', async () => {
-    vi.useFakeTimers();
-    const spawnSession = vi.fn(async (_opts: unknown) => ({ type: 'success' as const, pid: 123 }));
-
-    const manager = createSessionRunnerRespawnManager({
-      enabled: true,
-      maxRestarts: 1,
-      baseDelayMs: 50,
-      maxDelayMs: 50,
-      jitterMs: 0,
-      isSessionAlreadyRunning: async () => false,
-      spawnSession: (opts) => spawnSession(opts),
-      random: () => 0,
-      logDebug: () => {},
-      logWarn: () => {},
-    });
-
-    const tracked: TrackedSession = {
-      startedBy: 'daemon',
-      pid: 111,
-      happySessionId: 'sess-3',
-      spawnOptions: {
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        resume: '   ',
-      } as any,
-    };
-
-    manager.handleUnexpectedExit(tracked, { reason: 'process-missing', code: null, signal: null });
-
-    await vi.advanceTimersByTimeAsync(50);
-    expect(spawnSession).toHaveBeenCalledTimes(1);
-    expect(spawnSession).toHaveBeenCalledWith(expect.not.objectContaining({ resume: expect.anything() }));
-  });
-
-  it('preserves pending first-input custody and stable identity across respawn', async () => {
-    vi.useFakeTimers();
-    const spawnSession = vi.fn(async (_opts: unknown) => ({ type: 'success' as const, pid: 123 }));
-
-    const manager = createSessionRunnerRespawnManager({
-      enabled: true,
-      maxRestarts: 1,
-      baseDelayMs: 50,
-      maxDelayMs: 50,
-      jitterMs: 0,
-      isSessionAlreadyRunning: async () => false,
-      spawnSession: (opts) => spawnSession(opts),
-      random: () => 0,
-      logDebug: () => {},
-      logWarn: () => {},
-    });
-
-    const tracked: TrackedSession = {
-      startedBy: 'daemon',
-      pid: 111,
-      happySessionId: 'sess-initial-prompt',
-      spawnOptions: {
-        directory: '/tmp',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        pendingFirstInput: {
-          text: 'Recover this startup prompt after respawn.',
-          localId: 'spawn-first:stable-respawn',
-        },
-      } as any,
-    };
-
-    manager.handleUnexpectedExit(tracked, { reason: 'process-missing', code: null, signal: null });
-
-    await vi.advanceTimersByTimeAsync(50);
-    expect(spawnSession).toHaveBeenCalledTimes(1);
-    expect(spawnSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        existingSessionId: 'sess-initial-prompt',
-        pendingFirstInput: {
-          text: 'Recover this startup prompt after respawn.',
-          localId: 'spawn-first:stable-respawn',
-        },
+        rememberedResume: 'vendor-sess-1',
         approvedNewDirectoryCreation: true,
       }),
     );
@@ -300,7 +115,7 @@ describe('createSessionRunnerRespawnManager', () => {
     expect(spawnSession).toHaveBeenCalledTimes(1);
     expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({
       existingSessionId: 'sess-connected-service-restart',
-      resume: 'codex-thread',
+      rememberedResume: 'codex-thread',
     }));
   });
 
@@ -489,7 +304,7 @@ describe('createSessionRunnerRespawnManager', () => {
     expect(spawnSession).toHaveBeenCalledTimes(1);
     expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({
       existingSessionId: 'sess-connected-service-immediate-restart',
-      resume: 'claude-thread',
+      rememberedResume: 'claude-thread',
     }));
   });
 

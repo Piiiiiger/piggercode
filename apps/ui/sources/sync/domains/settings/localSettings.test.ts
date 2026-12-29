@@ -49,12 +49,10 @@ describe('localSettingsParse', () => {
         expect(parsed.uiContentWidthMode).toBe('compact');
         expect(parsed.uiItemDensity).toBe('cozy');
         expect(parsed.detailsPaneTabsBehavior).toBe('preview');
-        expect(parsed.sessionsListStorageTab).toBe('persisted');
         expect(parsed.activityBadgesEnabled).toBe(true);
         expect(parsed.activityBadgeShowUnread).toBe(true);
         expect(parsed.activityBadgeShowPendingPermissionRequests).toBe(true);
         expect(parsed.activityBadgeShowPendingUserActionRequests).toBe(true);
-        expect(parsed.activityBadgeShowQueuedUserInput).toBe(true);
         expect(parsed.activityBadgeShowFriendRequestsInboxCount).toBe(true);
         expect(parsed.activityBadgeShowDesktopNonNumericDot).toBe(true);
         expect(parsed.localNotificationsEnabled).toBe(true);
@@ -269,11 +267,6 @@ describe('localSettingsParse', () => {
 
         const tooBig = localSettingsParse({ uiFontScale: 100 });
         expect(tooBig.uiFontScale).toBeLessThanOrEqual(2.5);
-    });
-
-    it('accepts direct sessions list tab selection', () => {
-        const parsed = localSettingsParse({ sessionsListStorageTab: 'direct' });
-        expect(parsed.sessionsListStorageTab).toBe('direct');
     });
 
     it('stores the local session list folder sort mode selection', () => {

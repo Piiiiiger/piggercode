@@ -48,13 +48,6 @@ export function getLanguageNativeName(code: SupportedLanguage): string {
 }
 
 /**
- * Helper to get language English name by code
- */
-export function getLanguageEnglishName(code: SupportedLanguage): string {
-    return SUPPORTED_LANGUAGES[code].englishName;
-}
-
-/**
  * Array of all supported language codes
  */
 export const SUPPORTED_LANGUAGE_CODES: SupportedLanguage[] = Object.keys(SUPPORTED_LANGUAGES) as SupportedLanguage[];

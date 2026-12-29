@@ -62,8 +62,6 @@ export const styles = StyleSheet.create({
         borderWidth: 0,
         zIndex: 0,
     } satisfies ViewStyle,
-    itemReplyOpen: {
-    } satisfies ViewStyle,
     rowReverse: {
         flexDirection: 'row-reverse',
     },
@@ -103,7 +101,8 @@ export const styles = StyleSheet.create({
     copy: {
         gap: 1,
         minWidth: 0,
-        paddingRight: 66,
+        // Clear of the status badge.
+        paddingRight: 18,
         zIndex: 1,
     },
     title: {
@@ -128,72 +127,5 @@ export const styles = StyleSheet.create({
     },
     reviewLabel: {
         flexShrink: 0,
-    },
-    replyAction: {
-        position: 'absolute',
-        right: 8,
-        bottom: 6,
-        minWidth: 50,
-        height: 24,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 10,
-        zIndex: 2,
-    },
-    replyActionText: {
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    replyRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        overflow: 'hidden',
-    },
-    replyRowCollapsed: {
-        opacity: 0,
-        maxHeight: 0,
-    },
-    replyRowExpanded: {
-        opacity: 1,
-        marginTop: 8,
-        maxHeight: 96,
-    },
-    replyInputShell: {
-        flex: 1,
-        minWidth: 0,
-        minHeight: 30,
-        position: 'relative',
-    },
-    replyInput: {
-        width: '100%',
-        minHeight: 30,
-        borderWidth: 1,
-        borderRadius: 16,
-        paddingLeft: 12,
-        paddingRight: 40,
-        paddingTop: 5,
-        paddingBottom: 4,
-        fontSize: 13,
-        lineHeight: 17,
-    },
-    replyInputRtl: {
-        paddingRight: 12,
-        paddingLeft: 40,
-    },
-    sendButton: {
-        position: 'absolute',
-        right: 3,
-        top: 1,
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        borderWidth: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    sendButtonRtl: {
-        right: undefined,
-        left: 2,
     },
 });

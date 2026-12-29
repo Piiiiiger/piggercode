@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { LOCAL_SETTING_DEFINITIONS } from './localSettingDefinitions';
 
 describe('LOCAL_SETTING_DEFINITIONS pets', () => {
-    it('defaults local pet settings to account inheritance with Codex detection enabled', () => {
+    it('defaults local pet settings to account inheritance', () => {
         expect(LOCAL_SETTING_DEFINITIONS.petsEnabledOverride.default).toBe('inherit');
         expect(LOCAL_SETTING_DEFINITIONS.petsSelectedPetOverride.default).toEqual({ kind: 'inherit' });
         expect(LOCAL_SETTING_DEFINITIONS.petsCompanionPosition.default).toEqual({
@@ -15,7 +15,6 @@ describe('LOCAL_SETTING_DEFINITIONS pets', () => {
         });
         expect(LOCAL_SETTING_DEFINITIONS.petsDismissedCompanionTrayItemKeys.default).toEqual([]);
         expect(LOCAL_SETTING_DEFINITIONS.petsCompanionSizeScale.default).toBe(1);
-        expect(LOCAL_SETTING_DEFINITIONS.petsDetectCodexPets.default).toBe(true);
         expect(LOCAL_SETTING_DEFINITIONS.desktopPetOverlayEnabledOverride.default).toBe('inherit');
         expect(LOCAL_SETTING_DEFINITIONS.desktopPetOverlayVisibilityModeOverride.default).toBe('inherit');
         expect(LOCAL_SETTING_DEFINITIONS.desktopPetOverlayAnchor.default).toBe('bottomRight');

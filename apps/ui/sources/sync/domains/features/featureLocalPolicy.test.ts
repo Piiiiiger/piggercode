@@ -80,46 +80,6 @@ describe('featureLocalPolicy', () => {
         })).toBe(true);
     });
 
-    it('disables voice.agent by default when experiments are on', () => {
-        expect(resolveLocalFeaturePolicyEnabled('voice.agent', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: {},
-        })).toBe(false);
-    });
-
-    it('enables attachments.uploads by default without the experiments switch', () => {
-        expect(resolveLocalFeaturePolicyEnabled('attachments.uploads', {
-            ...settingsDefaults,
-            experiments: false,
-            featureToggles: {},
-        })).toBe(true);
-    });
-
-    it('enables attachments.uploads when explicitly enabled', () => {
-        expect(resolveLocalFeaturePolicyEnabled('attachments.uploads', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: { 'attachments.uploads': true },
-        })).toBe(true);
-    });
-
-    it('enables voice.agent when explicitly enabled', () => {
-        expect(resolveLocalFeaturePolicyEnabled('voice.agent', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: { 'voice.agent': true },
-        })).toBe(true);
-    });
-
-    it('enables automations by default when experiments are on', () => {
-        expect(resolveLocalFeaturePolicyEnabled('automations', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: {},
-        })).toBe(true);
-    });
-
     it('enables sessions.direct by default even when experiments are off', () => {
         expect(resolveLocalFeaturePolicyEnabled('sessions.direct', {
             ...settingsDefaults,
@@ -166,22 +126,6 @@ describe('featureLocalPolicy', () => {
             experiments: true,
             featureToggles: { 'sessions.folders': true },
         })).toBe(true);
-    });
-
-    it('enables automations when experiments are off', () => {
-        expect(resolveLocalFeaturePolicyEnabled('automations', {
-            ...settingsDefaults,
-            experiments: false,
-            featureToggles: { automations: true },
-        })).toBe(true);
-    });
-
-    it('respects explicit featureToggles overrides', () => {
-        expect(resolveLocalFeaturePolicyEnabled('automations', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: { automations: false },
-        })).toBe(false);
     });
 
     it('keeps scm.writeOperations disabled by default even when experiments are on', () => {
@@ -236,12 +180,14 @@ describe('featureLocalPolicy', () => {
         })).toBe(true);
     });
 
-    it('allows disabling voice via local feature toggles', () => {
-        expect(resolveLocalFeaturePolicyEnabled('voice', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: { voice: false },
-        })).toBe(false);
+    it('has no switch of its own for voice: the relay decides, whatever an older version stored', () => {
+        for (const featureId of ['voice', 'voice.agent'] as const) {
+            expect(resolveLocalFeaturePolicyEnabled(featureId, {
+                ...settingsDefaults,
+                experiments: false,
+                featureToggles: { voice: false, 'voice.agent': false },
+            })).toBe(true);
+        }
     });
 
     it('does not throw when passed an unknown feature id at runtime', () => {

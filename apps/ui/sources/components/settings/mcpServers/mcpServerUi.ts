@@ -22,26 +22,6 @@ export function describeMachine(machineId: string, machines: readonly Machine[])
     return machine?.metadata?.displayName || machine?.metadata?.host || machineId;
 }
 
-export function summarizeBindings(bindings: ReadonlyArray<McpServerBindingV1>, machines: readonly Machine[]): string {
-    const enabled = bindings.filter((binding) => binding.enabled);
-    const hasAll = enabled.some((binding) => binding.target.t === 'allMachines');
-    const machineTargets = enabled.filter((binding) => binding.target.t === 'machine');
-    const workspaceTargets = enabled.filter((binding) => binding.target.t === 'workspace');
-
-    const parts: string[] = [];
-    if (hasAll) parts.push(t('settings.mcpServersBindingSummaryAllMachines'));
-    if (machineTargets.length > 0) {
-        const firstMachineId = machineTargets[0]?.target.t === 'machine' ? machineTargets[0].target.machineId : null;
-        parts.push(machineTargets.length === 1 && firstMachineId
-            ? describeMachine(firstMachineId, machines)
-            : t('settings.mcpServersBindingSummaryMachines', { count: machineTargets.length }));
-    }
-    if (workspaceTargets.length > 0) {
-        parts.push(t('settings.mcpServersBindingSummaryWorkspaces', { count: workspaceTargets.length }));
-    }
-    return parts.length > 0 ? parts.join(' · ') : t('settings.mcpServersBindingSummaryNone');
-}
-
 export function describeConfiguredServerEndpoint(server: McpServerCatalogEntryV1): string {
     if (server.transport === 'stdio') {
         return [server.stdio?.command ?? '', ...(server.stdio?.args ?? [])]
@@ -74,10 +54,6 @@ export function resolveAuthBadgeLabel(authMode: McpPreviewAuthModeV1 | ReturnTyp
         default:
             return t('settings.mcpServersAuthNone');
     }
-}
-
-export function resolveManagedServerAuthMode(server: Pick<McpServerCatalogEntryV1, 'env' | 'remote'>): string {
-    return resolveAuthBadgeLabel(inferMcpServerAuthModeV1(server));
 }
 
 /** What is wrong with a provider's configuration file, which file it is, and why, each on its own line. */

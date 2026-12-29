@@ -2,38 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
     clampKeyboardAvoidanceValue,
-    normalizeKeyboardEventHeight,
-    normalizeReanimatedKeyboardHeight,
     resolveAvailablePanelHeight,
     resolveComposerBottomOffset,
-    resolveComposerTranslateY,
     resolveListBottomInset,
 } from './composerKeyboardGeometry';
 
 describe('composer keyboard geometry', () => {
-    it('normalizes RNKC event heights as positive keyboard heights', () => {
-        expect(normalizeKeyboardEventHeight(320)).toBe(320);
-        expect(normalizeKeyboardEventHeight(-320)).toBe(320);
-        expect(normalizeKeyboardEventHeight(Number.NaN)).toBe(0);
-    });
-
-    it('normalizes RNKC reanimated heights as positive keyboard heights', () => {
-        expect(normalizeReanimatedKeyboardHeight(-280)).toBe(280);
-        expect(normalizeReanimatedKeyboardHeight(280)).toBe(280);
-        expect(normalizeReanimatedKeyboardHeight(Number.POSITIVE_INFINITY)).toBe(0);
-    });
-
-    it('resolves positive event heights to upward composer translation', () => {
-        expect(resolveComposerTranslateY({ keyboardHeight: normalizeKeyboardEventHeight(320) })).toBe(-320);
-    });
-
-    it('keeps combined event and reanimated keyboard heights from translating downward', () => {
-        const eventHeight = normalizeKeyboardEventHeight(260);
-        const reanimatedHeight = normalizeReanimatedKeyboardHeight(-300);
-
-        expect(resolveComposerTranslateY({ keyboardHeight: Math.max(eventHeight, reanimatedHeight) })).toBeLessThanOrEqual(0);
-    });
-
     it('uses the larger safe-area or keyboard height for the composer bottom offset', () => {
         expect(resolveComposerBottomOffset({ keyboardHeight: 0, safeAreaBottom: 34 })).toBe(34);
         expect(resolveComposerBottomOffset({ keyboardHeight: 280, safeAreaBottom: 34 })).toBe(280);

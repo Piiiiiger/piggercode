@@ -18,25 +18,6 @@ async function resolveWorkspaceCheckoutRegistry(
     return (await import('../defaultRegistry')).defaultScmBackendRegistry;
 }
 
-export async function materializeWorkspaceCheckoutWithSourceController(input: Readonly<{
-    sourcePath: string;
-    targetPath: string;
-    checkoutCreation: Pick<
-        ScmSourceControllerWorkspaceCheckoutMaterializationInput['workspaceCheckoutMaterialization'],
-        'kind' | 'displayName' | 'baseRef'
-    >;
-    registry?: ScmBackendRegistry;
-}>): Promise<boolean> {
-    const result = await realizeWorkspaceCheckoutWithSourceController({
-        sourcePath: input.sourcePath,
-        targetPath: input.targetPath,
-        checkoutCreation: input.checkoutCreation,
-        registry: input.registry,
-    });
-
-    return result !== null;
-}
-
 export async function realizeWorkspaceCheckoutWithSourceController(input: Readonly<{
     sourcePath: string;
     targetPath?: string;

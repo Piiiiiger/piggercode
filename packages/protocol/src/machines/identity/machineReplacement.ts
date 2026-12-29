@@ -19,14 +19,3 @@ export type MachineReplacementRegistrationIntent = Readonly<{
   replacesMachineId: string;
   replacementReason: MachineReplacementReason;
 }>;
-
-export function readMachineReplacementRegistrationIntent(
-  input: unknown,
-): MachineReplacementRegistrationIntent | null {
-  const parsed = MachineReplacementFieldsSchema.safeParse(input);
-  if (!parsed.success) return null;
-  const replacesMachineId = parsed.data.replacesMachineId?.trim();
-  const replacementReason = parsed.data.replacementReason?.trim();
-  if (!replacesMachineId || !replacementReason) return null;
-  return { replacesMachineId, replacementReason };
-}

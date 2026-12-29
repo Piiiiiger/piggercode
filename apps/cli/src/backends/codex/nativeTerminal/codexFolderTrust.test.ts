@@ -3,14 +3,14 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   readConnectedServiceStateSharingManifest,
   writeConnectedServiceStateSharingManifest,
 } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingManifest';
 
-import { watchCodexFolderTrust } from './codexFolderTrust';
+import { isFolderTrustedInCodex, watchCodexFolderTrust } from './codexFolderTrust';
 
 let root: string;
 /** The user's own Codex home, and the account's, whose config.toml PiggerCode makes from the user's. */
@@ -29,6 +29,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -133,5 +134,18 @@ describe('watchCodexFolderTrust', () => {
       await answer({ directory: repo, asked: repo });
       expect(await userConfig()).toBe(own);
     }
+  });
+});
+
+// Which folders an answer covers: `isFolderTrusted.test.ts`.
+describe('isFolderTrustedInCodex', () => {
+  it('lets a no for the folder itself stand against a yes for its repository', async () => {
+    vi.stubEnv('CODEX_HOME', userHome);
+    const repo = await folder('repo');
+    git(repo, 'init', '-q');
+    const [examples, downloads] = [await folder('repo/examples'), await folder('repo/downloads')];
+    await writeFile(join(userHome, 'config.toml'), `${trust(repo)}\n${trust(downloads, 'untrusted')}`);
+    await expect(isFolderTrustedInCodex(examples)).resolves.toBe(true);
+    await expect(isFolderTrustedInCodex(downloads)).resolves.toBe(false);
   });
 });

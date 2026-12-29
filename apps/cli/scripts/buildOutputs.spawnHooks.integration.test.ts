@@ -1,13 +1,9 @@
-import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { projectPath } from '@/projectPath';
-import { ensureBuildArtifactsReadyOnce } from '@/testSetupBuildCoordinator';
+import { ensureDistBuiltOnce } from '@/test-setup';
 
 function matchesDynamicSpawnHooksImport(text: string): boolean {
   // When daemon spawn hooks are lazily loaded via dynamic import/require, the built output
@@ -117,63 +113,12 @@ async function listDistFiles(distDir: string): Promise<string[]> {
   return entries.filter(isAnyBundle).map((entry) => join(distDir, entry));
 }
 
-function resolveDistBuildLockPath(): string {
-  const hash = createHash('sha256').update(projectPath()).digest('hex').slice(0, 12);
-  return join(tmpdir(), `happier-cli-vitest-build-lock-${hash}`);
-}
-
-async function ensureCliDistReady(distDir: string): Promise<void> {
-  const distEntrypoint = join(distDir, 'index.mjs');
-  if (existsSync(distEntrypoint)) return;
-
-  await ensureBuildArtifactsReadyOnce({
-    lockPath: resolveDistBuildLockPath(),
-    markerPaths: [distEntrypoint],
-    lockLabel: 'CLI dist build',
-    runBuild: () => {
-      const pmExecPath = typeof process.env.npm_execpath === 'string' ? process.env.npm_execpath.trim() : '';
-      const pmExecPathIsJs = pmExecPath.endsWith('.js') || pmExecPath.endsWith('.cjs') || pmExecPath.endsWith('.mjs');
-      const command = pmExecPath
-        ? pmExecPathIsJs
-          ? process.execPath
-          : pmExecPath
-        : process.platform === 'win32'
-          ? 'npm.cmd'
-          : 'npm';
-      const args = pmExecPathIsJs ? [pmExecPath, 'run', 'build'] : ['run', 'build'];
-
-      const buildResult = spawnSync(command, args, {
-          cwd: projectPath(),
-          stdio: 'pipe',
-          encoding: 'utf8',
-        });
-
-      if (buildResult.error) {
-        throw new Error(`Failed to rebuild CLI dist for build-output verification: ${buildResult.error.message}`);
-      }
-
-      if ((buildResult.status ?? 1) !== 0) {
-        const exitCode = typeof buildResult.status === 'number' ? buildResult.status : 'unknown';
-        const stdout = typeof buildResult.stdout === 'string' ? buildResult.stdout.trim() : '';
-        const stderr = typeof buildResult.stderr === 'string' ? buildResult.stderr.trim() : '';
-        const details = [stdout ? `stdout:\n${stdout}` : '', stderr ? `stderr:\n${stderr}` : '']
-          .filter(Boolean)
-          .join('\n\n');
-
-        throw new Error(
-          `Failed to rebuild CLI dist for build-output verification (exit ${exitCode})${details ? `\n\n${details}` : ''}`,
-        );
-      }
-    },
-  });
-}
-
 describe('CLI build output', () => {
   const distDir = join(projectPath(), 'dist');
   let distFiles: string[] = [];
 
   beforeAll(async () => {
-    await ensureCliDistReady(distDir);
+    await ensureDistBuiltOnce(projectPath());
     distFiles = await listDistFiles(distDir);
   }, 180_000);
 

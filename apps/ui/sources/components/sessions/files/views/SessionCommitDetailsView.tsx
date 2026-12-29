@@ -24,13 +24,13 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import { describeScmFailure, getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { buildRevertConfirmBody } from '@/scm/operations/revertFeedback';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { buildDiffBlocks, buildDiffFileEntries } from '@/components/ui/code/model/diff/diffViewModel';
 import { DiffFilesListView } from '@/components/ui/code/diff/DiffFilesListView';
 import { DiffPresentationStyleToggleButton } from '@/components/ui/code/diff/DiffPresentationStyleToggleButton';
 import { WrapLinesToggleButton } from '@/components/ui/code/WrapLinesToggleButton';
+import { ReviewDraftSummary } from '@/components/sessions/reviews/comments/ReviewDraftSummary';
 import { useWorkspaceReviewCommentDraftHandlers } from '@/components/sessions/reviews/comments/useWorkspaceReviewCommentDraftHandlers';
 import { useInlineUnifiedDiffReviewCommentsRenderer } from '@/components/ui/code/diff/reviewComments/useInlineUnifiedDiffReviewCommentsRenderer';
 import { useScrollEdgeFades } from '@/components/ui/scroll/useScrollEdgeFades';
@@ -198,13 +198,6 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
             snapshot: scmSnapshot,
         });
         if (!preflight.allowed) {
-            trackBlockedScmOperation({
-                operation: 'revert',
-                reason: 'preflight',
-                message: preflight.message,
-                surface: 'commit',
-                tracking,
-            });
             Modal.alert(t('common.error'), preflight.message);
             return;
         }
@@ -241,9 +234,6 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                             operation: 'revert',
                             status: 'failed',
                             detail: errorMessage,
-                            errorCode: response.errorCode,
-                            surface: 'commit',
-                            tracking,
                         });
                         Modal.alert(t('common.error'), errorMessage);
                         return;
@@ -255,8 +245,6 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                         operation: 'revert',
                         status: 'success',
                         detail: sha,
-                        surface: 'commit',
-                        tracking,
                     });
                     await scmStatusSync.invalidateFromMutationAndAwait(sessionId);
                     Modal.alert(t('common.success'), t('files.commitDetails.revert.success'));
@@ -268,8 +256,6 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
                         operation: 'revert',
                         status: 'failed',
                         detail: errorMessage,
-                        surface: 'commit',
-                        tracking,
                     });
                     Modal.alert(t('common.error'), errorMessage);
                 } finally {
@@ -278,13 +264,6 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
             },
         });
         if (!lockResult.started) {
-            trackBlockedScmOperation({
-                operation: 'revert',
-                reason: 'lock',
-                message: lockResult.message,
-                surface: 'commit',
-                tracking,
-            });
             Modal.alert(t('common.error'), lockResult.message);
         }
     }, [scmSnapshot, scmWriteEnabled, sessionId, sessionPath, sha]);
@@ -348,6 +327,7 @@ export function SessionCommitDetailsView(props: SessionCommitDetailsViewProps) {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.surface.base, position: 'relative' }]}>
+            <ReviewDraftSummary sessionId={sessionId} />
             <View
                 style={{
                     padding: 16,

@@ -94,6 +94,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
     terminalKey: string;
     launch?: Readonly<{ file: string; args: readonly string[]; env?: Readonly<Record<string, string>> }>;
     repaintable?: boolean;
+    readsOnceItDraws?: boolean;
   }> | null> => {
     if (input.launch?.kind === 'session_attach') {
       const { sessionId, viewerId } = input.launch;
@@ -113,6 +114,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
           ...(launchSpec.env ? { env: launchSpec.env } : {}),
         },
         repaintable: await attachRedrawsOnWindowChange(sessionId),
+        readsOnceItDraws: true,
       };
     }
     if (input.launch?.kind === 'happier_cli') {
@@ -174,6 +176,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
       initialCommand: parsed.data.initialCommand,
       ...(resolvedLaunch.launch ? { launch: resolvedLaunch.launch } : {}),
       ...(resolvedLaunch.repaintable ? { repaintable: true } : {}),
+      ...(resolvedLaunch.readsOnceItDraws ? { readsOnceItDraws: true } : {}),
     });
   });
 
@@ -230,6 +233,7 @@ export function registerMachineTerminalRpcHandlers(params: Readonly<{
       initialCommand: parsed.data.initialCommand,
       ...(resolvedLaunch.launch ? { launch: resolvedLaunch.launch } : {}),
       ...(resolvedLaunch.repaintable ? { repaintable: true } : {}),
+      ...(resolvedLaunch.readsOnceItDraws ? { readsOnceItDraws: true } : {}),
     });
   });
 

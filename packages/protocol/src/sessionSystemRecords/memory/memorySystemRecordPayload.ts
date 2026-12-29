@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { SessionSummaryShardV1Schema } from '../../structuredMessages/sessionSummaryShardV1.js';
 import { SessionSynopsisV1Schema } from '../../structuredMessages/sessionSynopsisV1.js';
-import { MemorySessionSystemRecordKindSchema } from './memorySystemRecordKinds.js';
 
 export const MemorySummaryShardSystemRecordPayloadSchema = z
   .object({
@@ -31,7 +30,3 @@ export const MemorySessionSystemRecordRawPayloadSchema = z.union([
   SessionSynopsisV1Schema,
 ]);
 export type MemorySessionSystemRecordRawPayload = z.infer<typeof MemorySessionSystemRecordRawPayloadSchema>;
-
-export function isMemorySessionSystemRecordKind(value: string): value is z.infer<typeof MemorySessionSystemRecordKindSchema> {
-  return MemorySessionSystemRecordKindSchema.safeParse(value).success;
-}

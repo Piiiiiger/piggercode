@@ -21,10 +21,11 @@ import { buildSessionOrganizationListViewState } from '@/sync/domains/session/or
 import { normalizeSessionListKeyParts } from '@/sync/domains/session/listing/sessionListKeyNormalization';
 import { isOpenApprovalInboxArtifact, readApprovalServerId } from '@/sync/domains/artifacts/approvalArtifacts';
 import { t } from '@/text';
-import { trackFriendsProfileView } from '@/track';
 import { getSessionName } from '@/utils/sessions/sessionUtils';
 
 import { openActionOperationDetail } from './actionOperations/openActionOperationDetail';
+import { openApprovalRequestDialog } from './approvals/ApprovalRequestDialog';
+import type { ApprovalRequestContext } from './approvals/describeApprovalRequest';
 import { useActionOperationActivityModel } from './actionOperations/useActionOperationActivityModel';
 import { buildInboxSessionContextByKey } from './inboxSessionContextPresentation';
 
@@ -84,11 +85,7 @@ export function useInboxContentModel() {
         workspaceLabelsByServerId,
     }), [machines, sessionState.sessionByKey, workspaceLabelsByServerId]);
     const approvalContextByArtifactId = React.useMemo(() => {
-        const result = new Map<string, Readonly<{
-            sessionTitle: string;
-            machineLabel: string | null;
-            workspaceName: string | null;
-        }>>();
+        const result = new Map<string, ApprovalRequestContext>();
         for (const artifact of openApprovals) {
             const sessionId = typeof artifact.header?.sessionId === 'string' ? artifact.header.sessionId.trim() : '';
             const serverId = readApprovalServerId(artifact) || null;
@@ -159,10 +156,10 @@ export function useInboxContentModel() {
         void navigateToSession(sessionId, { serverId });
     }, [navigateToSession]);
     const openApproval = React.useCallback((artifactId: string) => {
-        router.push(`/inbox/approvals/${artifactId}`);
-    }, [router]);
+        const artifact = openApprovals.find((candidate) => candidate.id === artifactId);
+        if (artifact) openApprovalRequestDialog(artifact, approvalContextByArtifactId.get(artifactId) ?? null);
+    }, [approvalContextByArtifactId, openApprovals]);
     const openFriend = React.useCallback((friendId: string) => {
-        trackFriendsProfileView();
         router.push(`/user/${friendId}`);
     }, [router]);
     const openOperation = React.useCallback((operationId: string) => {

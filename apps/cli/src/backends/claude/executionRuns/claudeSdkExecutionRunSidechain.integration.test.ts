@@ -123,7 +123,6 @@ rl.on('close', () => process.exit(0));
             cwd,
             modelId: 'default',
             permissionHandler: createExecutionRunPermissionHandler({
-              backendId: 'claude',
               permissionMode: opts.permissionMode,
             }),
           }),
@@ -201,7 +200,6 @@ rl.on('close', () => process.exit(0));
 	            cwd,
             modelId: 'default',
             permissionHandler: createExecutionRunPermissionHandler({
-              backendId: 'claude',
               permissionMode: opts.permissionMode,
             }),
           }),

@@ -42,9 +42,10 @@ export default defineConfig({
         pool: 'forks',
         globals: false,
         environment: 'node',
-        // CLI "unit" tests include real filesystem/process work; 5s default is too tight under fork pools.
-        testTimeout: 30_000,
-        hookTimeout: 30_000,
+        // The first import of a large module graph counts against the test that makes it, and takes over a minute on a
+        // busy computer. The limit is for tests that hang.
+        testTimeout: 120_000,
+        hookTimeout: 120_000,
         passWithNoTests: true,
         setupFiles: ['./src/vitestSetup.ts'],
         include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],

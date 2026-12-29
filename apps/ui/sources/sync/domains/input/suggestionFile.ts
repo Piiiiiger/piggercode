@@ -404,11 +404,6 @@ class FileSearchCache {
         return rankFileSearchResults(globItems, query, limit);
     }
 
-    getAllFiles(scope: FileSuggestionScope): FileItem[] {
-        const cache = this.scopes.get(fileSuggestionScopeKey(scope));
-        return cache ? [...cache.files] : [];
-    }
-
     /**
      * Drops one workspace's index. Clearing "everything" is a separate, explicitly named
      * operation: a single optional parameter meaning *either* "one scope" *or* "all scopes"

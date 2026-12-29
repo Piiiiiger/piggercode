@@ -9,8 +9,7 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import type { ScmCommitStrategy } from '@/scm/settings/commitStrategy';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 
 export async function applyFileDiscardAction(input: Readonly<{
@@ -20,7 +19,6 @@ export async function applyFileDiscardAction(input: Readonly<{
     snapshot: ScmWorkingSnapshot | null;
     scmWriteEnabled: boolean;
     commitStrategy: ScmCommitStrategy;
-    surface: 'file' | 'files';
     refreshAll?: () => Promise<void>;
     shouldContinue?: () => boolean;
 }>): Promise<void> {
@@ -31,7 +29,6 @@ export async function applyFileDiscardAction(input: Readonly<{
         snapshot,
         scmWriteEnabled,
         commitStrategy,
-        surface,
         refreshAll,
     } = input;
 
@@ -43,13 +40,6 @@ export async function applyFileDiscardAction(input: Readonly<{
         commitStrategy,
     });
     if (!preflight.allowed) {
-        trackBlockedScmOperation({
-            operation: 'discard',
-            reason: 'preflight',
-            message: preflight.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), preflight.message);
         return;
     }
@@ -94,10 +84,6 @@ export async function applyFileDiscardAction(input: Readonly<{
                     status: 'failed',
                     path: file.fullPath,
                     detail: errorMessage,
-                    rawError: response.error,
-                    errorCode: response.errorCode,
-                    surface,
-                    tracking,
                 });
                 Modal.alert(t('common.error'), errorMessage);
                 return;
@@ -110,8 +96,6 @@ export async function applyFileDiscardAction(input: Readonly<{
                 status: 'success',
                 path: file.fullPath,
                 detail: file.fullPath,
-                surface,
-                tracking,
             });
             await scmStatusSync.invalidateFromMutationAndAwait(sessionId);
             if (refreshAll) {
@@ -121,13 +105,6 @@ export async function applyFileDiscardAction(input: Readonly<{
     });
 
     if (!lockResult.started) {
-        trackBlockedScmOperation({
-            operation: 'discard',
-            reason: 'lock',
-            message: lockResult.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), lockResult.message);
     }
 }

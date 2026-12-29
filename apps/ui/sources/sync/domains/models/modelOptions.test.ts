@@ -5,12 +5,10 @@ import { parsePreflightModelListFromProbeModelsResult } from './parsePreflightMo
 import {
     findModelOptionForEffectiveModelId,
     getModelOptionsForAgentType,
-    getModelOptionsForModes,
     getModelOptionsForPreflightModelList,
     getModelOptionsForSession,
-    getSelectableModelIdsForSession,
     hasDynamicModelListForSession,
-    isModelSelectableForSession,
+    getSelectableModelIdsForSession,
     supportsFreeformModelSelectionForSession,
 } from './modelOptions';
 import { MetadataSchema, type Metadata } from '@/sync/domains/state/storageTypes';
@@ -48,6 +46,7 @@ describe('modelOptions', () => {
         }).map(row => row.value)).toEqual(expectedChoices);
         expect(availableModels.map(row => row.id)).toEqual(modelIds);
     });
+
     it('uses refreshed models for both session choices and non-freeform validation', () => {
         const metadata = withMetadata({
             sessionModelsV1: { v: 1, provider: 'codex', updatedAt: 1, currentModelId: 'old', availableModels: [{ id: 'old', name: 'Old' }] },
@@ -55,8 +54,6 @@ describe('modelOptions', () => {
         const preflight = { availableModels: [{ id: 'new', name: 'New' }], supportsFreeform: false };
         expect(getModelOptionsForSession('codex', metadata, { preflight, preflightUpdatedAt: 2 }).map((row) => row.value)).toEqual(['default', 'new']);
         expect(getSelectableModelIdsForSession('codex', metadata, { preflight, preflightUpdatedAt: 2 })).toEqual(['default', 'new']);
-        expect(isModelSelectableForSession('codex', metadata, 'new', { preflight, preflightUpdatedAt: 2 })).toBe(true);
-        expect(isModelSelectableForSession('codex', metadata, 'old', { preflight, preflightUpdatedAt: 2 })).toBe(false);
     });
 
     it('retains an explicit freeform selection without restoring unadvertised static rows', () => {
@@ -75,9 +72,7 @@ describe('modelOptions', () => {
         expect(getModelOptionsForSession('codex', metadata, { preflight, preflightUpdatedAt: null }).map((row) => row.value)).toEqual(['default', 'runtime']);
         expect(getModelOptionsForSession('codex', null, { preflight, preflightUpdatedAt: null }).map((row) => row.value)).toEqual(['default', 'discovered']);
         expect(getModelOptionsForSession('codex', metadata, stale).map((row) => row.value)).toEqual(['default', 'runtime']);
-        expect(isModelSelectableForSession('codex', metadata, 'discovered', stale)).toBe(false);
         expect(getModelOptionsForSession('codex', metadata, fresh).map((row) => row.value)).toEqual(['default', 'discovered']);
-        expect(isModelSelectableForSession('codex', metadata, 'discovered', fresh)).toBe(true);
     });
 
     it('keeps the requested model visible without marking the applied model as requested', () => {
@@ -88,7 +83,6 @@ describe('modelOptions', () => {
         const preflight = { availableModels: [], supportsFreeform: false };
         expect(getModelOptionsForSession('codex', metadata, { preflight }).map((row) => row.value)).toEqual(['default', 'requested']);
         expect(getModelOptionsForSession('codex', metadata, { preflight, selectedModelId: 'local-choice' }).map((row) => row.value)).toEqual(['default', 'local-choice']);
-        expect(isModelSelectableForSession('codex', metadata, 'unrequested', { preflight })).toBe(false);
     });
 
     it('keeps a newer empty session catalog authoritative over stale discovery', () => {
@@ -105,15 +99,6 @@ describe('modelOptions', () => {
     it('uses the selected discovery freeform policy for both entry and validation', () => {
         const context = { preflight: { availableModels: [{ id: 'discovered', name: 'Discovered' }], supportsFreeform: false } };
         expect(supportsFreeformModelSelectionForSession('codex', null, context)).toBe(false);
-        expect(isModelSelectableForSession('codex', null, 'custom', context)).toBe(false);
-        expect(isModelSelectableForSession('codex', null, 'discovered', context)).toBe(true);
-    });
-
-    it('builds generic options for unknown modes', () => {
-        const out = getModelOptionsForModes(['gpt-5-low', 'default']);
-        expect(out.map((o) => o.value)).toEqual(['gpt-5-low', 'default']);
-        expect(out[0].label).toBe('gpt-5-low');
-        expect(out[0].description).toBe('');
     });
 
     it('returns a default-only option for selection-capable agents without static lists', () => {
@@ -357,12 +342,6 @@ describe('modelOptions', () => {
                 expect.objectContaining({ id: 'reasoning_effort' }),
             ]),
         });
-    });
-
-    it('treats Claude models as freeform-selectable when configured', () => {
-        expect(isModelSelectableForSession('claude', null, 'claude-3.5-sonnet')).toBe(true);
-        expect(isModelSelectableForSession('claude', null, 'default')).toBe(true);
-        expect(isModelSelectableForSession('claude', null, '   ')).toBe(false);
     });
 
     it('adds metadata override model into options for freeform providers when not in static list', () => {

@@ -19,8 +19,3 @@ export const SubagentLaunchV1Schema = z.discriminatedUnion('kind', [
   AgentTeamMemberCreateSubagentLaunchV1Schema,
 ]);
 export type SubagentLaunchV1 = z.infer<typeof SubagentLaunchV1Schema>;
-
-export function parseSubagentLaunchV1(input: unknown): SubagentLaunchV1 | null {
-  const parsed = SubagentLaunchV1Schema.safeParse(input);
-  return parsed.success ? parsed.data : null;
-}

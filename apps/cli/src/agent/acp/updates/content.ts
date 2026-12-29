@@ -90,20 +90,6 @@ export function extractMeta(update: SessionUpdate): Record<string, unknown> | nu
   return meta as Record<string, unknown>;
 }
 
-export function hasMeaningfulToolUpdate(update: SessionUpdate): boolean {
-  if (typeof update.title === 'string' && update.title.trim().length > 0) return true;
-  if (update.rawInput !== undefined) return true;
-  if (update.input !== undefined) return true;
-  if (update.content !== undefined) return true;
-  if (Array.isArray(update.locations) && update.locations.length > 0) return true;
-  const meta = extractMeta(update);
-  if (meta) {
-    if (meta.terminal_output) return true;
-    if (meta.terminal_exit) return true;
-  }
-  return false;
-}
-
 export function attachAcpMetadataToArgs(
   args: Record<string, unknown>,
   update: SessionUpdate,

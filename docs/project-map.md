@@ -107,9 +107,10 @@ app's sessions, background work, badges or notifications: the page shows how it 
 - The daemon lists the project's folders for the prompt: at most 100, nearest first, with 40 names each. That keeps the
   prompt short; it says so when something is missing. Shared folders are read one request at a time, which for a large
   project takes half a minute, so the page shows where that is, and afterwards what the agent looks at.
-- The agent is asked once, may only read, and runs on an account chosen as for any execution run. Claude Code keeps the
-  prompt cache for five minutes instead of an hour (`promptCache: '5m'`): nothing comes back to it afterwards. It is asked to keep
-  nothing of the conversation (`leavesNoConversation`): Claude Code runs with `--no-session-persistence`, Codex in an
+- The agent is asked once, may only read ([Runs that only look](cli-architecture.md#runs-that-only-look)), and runs on an
+  account chosen as for any execution run. In a folder the user has not trusted yet, Claude Code does not read the project's
+  own settings and `CLAUDE.md`. It keeps the prompt cache for five minutes instead of an hour (`promptCache: '5m'`), since
+  nothing comes back to it afterwards. The agent is asked to keep nothing of the conversation (`leavesNoConversation`): Claude Code runs with `--no-session-persistence`, Codex in an
   `ephemeral` thread. Antigravity has no such option; its conversation belongs to an empty folder of its own that is
   deleted afterwards, not to the project.
 - The daemon takes the map from the answer, leaves out every path that is not in the project, and writes the file. It

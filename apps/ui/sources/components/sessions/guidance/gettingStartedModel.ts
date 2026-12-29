@@ -7,11 +7,6 @@ export type SessionGettingStartedDecisionKind =
     | 'create_session'
     | 'select_session';
 
-export type ServerTargetLabel = Readonly<{
-    kind: 'server' | 'group';
-    label: string;
-}>;
-
 export type MachineListStatus = 'idle' | 'loading' | 'signedOut' | 'error';
 
 export type MachinesSummary = Readonly<{
@@ -145,14 +140,12 @@ export function buildSessionGettingStartedViewModel(input: SessionGettingStarted
         machines,
     });
 
-    const showServerSetup = Boolean(activeProfile.serverUrl) && activeProfile.serverUrl !== 'https://api.happier.dev';
-
     return {
         kind,
         targetLabel,
         serverId: activeProfile.serverId,
         serverName: activeProfile.serverName,
         serverUrl: activeProfile.serverUrl,
-        showServerSetup,
+        showServerSetup: Boolean(activeProfile.serverUrl),
     };
 }

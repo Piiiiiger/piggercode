@@ -82,30 +82,6 @@ describe('ConnectedServiceAuthGroupGenerationConsumer', () => {
     }));
   });
 
-  it('invokes the decision owner once and applies one immutable fact to every live recipient', async () => {
-    const decideCommittedGeneration = vi.fn(async () => generation);
-    const applyCommittedGeneration = vi.fn(async (_input: Parameters<ConsumerDeps['applyCommittedGeneration']>[0]) => ({
-      reconciliationDisposition: 'converged' as const,
-      errorCode: null,
-      providerAdoptedTarget,
-    }));
-    const result = await convergedConsumer({ applyCommittedGeneration }).decideAndConsume({
-      executionAuthority: 'runtime_recovery',
-      decideCommittedGeneration,
-      switchReason: 'automatic_runtime_failure',
-      sessions: Array.from({ length: 5 }, (_, index) => ({
-        sessionId: `session-${index}`,
-        activity: 'live' as const,
-      })),
-    });
-
-    expect(decideCommittedGeneration).toHaveBeenCalledOnce();
-    expect(applyCommittedGeneration).toHaveBeenCalledTimes(5);
-    expect(new Set(applyCommittedGeneration.mock.calls.map(([input]) => input.committedGeneration.decisionId)))
-      .toEqual(new Set(['decision-2']));
-    expect(result.acknowledgeable).toBe(true);
-  });
-
   it('invokes one shared provider application for multiple live group sessions', async () => {
     const applyCommittedGeneration = vi.fn(async () => ({
       reconciliationDisposition: 'converged' as const,

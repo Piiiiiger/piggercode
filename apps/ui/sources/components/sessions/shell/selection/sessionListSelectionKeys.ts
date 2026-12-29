@@ -1,9 +1,4 @@
-import { buildServerScopedSessionKey, type VisibleSessionNavigationEntry } from '@/sync/domains/session/navigation/sessionNavigationOrder';
-
-export type SessionListSelectionKeyInput = Readonly<{
-    sessionId: string;
-    serverId?: string | null;
-}>;
+import { type VisibleSessionNavigationEntry } from '@/sync/domains/session/navigation/sessionNavigationOrder';
 
 export type SessionListSelectionScopeKeyInput = Readonly<{
     storageKind?: string | null;
@@ -27,10 +22,6 @@ function normalizeSelectedTags(tags: readonly string[] | null | undefined): stri
         .map((tag) => normalizeScopePart(tag))
         .filter(Boolean)))
         .sort((left, right) => left.localeCompare(right));
-}
-
-export function buildSessionListSelectionKey(input: SessionListSelectionKeyInput): string {
-    return buildServerScopedSessionKey(input.sessionId, input.serverId);
 }
 
 export function readSessionListSelectionKeysFromVisibleEntries(

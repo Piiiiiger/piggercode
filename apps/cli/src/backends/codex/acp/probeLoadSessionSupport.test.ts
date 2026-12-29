@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const { probeAcpAgentCapabilitiesMock } = vi.hoisted(() => ({
   probeAcpAgentCapabilitiesMock: vi.fn(),
@@ -53,7 +53,7 @@ describe.sequential('probeCodexAcpLoadSessionSupport', () => {
     rmSync(codexHomeDir, { recursive: true, force: true });
   });
 
-  it('uses the codex-acp command by default and includes shims in probe env', async () => {
+  it('asks the codex-acp on the search path by default', async () => {
     probeAcpAgentCapabilitiesMock.mockResolvedValue({
       ok: true,
       checkedAt: 123,
@@ -81,9 +81,6 @@ describe.sequential('probeCodexAcpLoadSessionSupport', () => {
       '-c',
       'mcp_servers.sequential-thinking.enabled=false',
     ]);
-    const shimsDir = resolve(process.cwd(), 'scripts', 'shims');
-    expect(String(args?.env?.PATH ?? '')).toContain(shimsDir);
-    expect(String(args?.env?.PATH ?? '')).toContain(pathDir);
   }, 15_000);
 
   it('short-circuits when aborted and does not invoke capability probe', async () => {

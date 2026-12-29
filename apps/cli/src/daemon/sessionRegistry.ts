@@ -11,6 +11,7 @@ import {
   type RespawnDescriptorEncryptionMaterial,
 } from './processSupervision/sessionRunnerRespawnDescriptor';
 import { resolveReleaseRingScopedBasename } from '@/cli/runtime/publicReleaseChannel';
+import { isMarkerOfSessionProcess } from './sessions/trackedSessionActiveTurn';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 import { writeJsonAtomic } from '@/utils/fs/writeJsonAtomic';
 import { withJsonOwnerFileLock } from '@/utils/fs/jsonOwnerFileLock';
@@ -173,7 +174,8 @@ async function writeSessionMarkerUnlocked(
     // Routine metadata refreshes may have captured their snapshot before a turn
     // settled. Only the lifecycle updater changes custody on an existing marker.
     activeTurnId: options.preserveActiveTurn === true
-      && existingMarkerFromDisk?.happySessionId === marker.happySessionId
+      && existingMarkerFromDisk
+      && isMarkerOfSessionProcess(existingMarkerFromDisk, marker)
         ? existingMarkerFromDisk.activeTurnId
         : marker.activeTurnId,
     ...(preservedConnectedServiceRestartIntent
@@ -295,33 +297,6 @@ export async function readSessionMarkerForPid(pid: number): Promise<DaemonSessio
   return null;
 }
 
-function normalizeSessionId(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-export async function markSessionMarkerConnectedServiceRestartIntent(params: Readonly<{
-  pid: number;
-  requestedAtMs?: number;
-}>): Promise<boolean> {
-  return await runWithSessionMarkerMutationLock(params.pid, async () => {
-    const existing = await readSessionMarkerForPid(params.pid);
-    if (!existing) return false;
-
-    const requestedAtMs = typeof params.requestedAtMs === 'number' && Number.isFinite(params.requestedAtMs)
-      ? Math.max(0, Math.trunc(params.requestedAtMs))
-      : Date.now();
-    const { happyHomeDir: _happyHomeDir, updatedAt: _updatedAt, ...rest } = existing;
-    await writeSessionMarkerUnlocked({
-      ...rest,
-      connectedServiceRestartIntent: {
-        v: 1,
-        requestedAtMs,
-      },
-    });
-    return true;
-  });
-}
-
 export async function clearSessionMarkerConnectedServiceRestartIntent(pid: number): Promise<void> {
   await runWithSessionMarkerMutationLock(pid, async () => {
     const existing = await readSessionMarkerForPid(pid);
@@ -335,42 +310,6 @@ export async function clearSessionMarkerConnectedServiceRestartIntent(pid: numbe
     } = existing;
     await writeSessionMarkerUnlocked(rest);
   });
-}
-
-export async function promoteSessionMarkerConnectedServiceRestartIntent(params: Readonly<{
-  fromPid: number;
-  toPid: number;
-}>): Promise<boolean> {
-  const lockPids = Array.from(new Set([params.fromPid, params.toPid])).sort((left, right) => left - right);
-  const [firstPid, secondPid] = lockPids;
-  return await runWithSessionMarkerMutationLock(firstPid!, async () => {
-    if (secondPid === undefined || secondPid === firstPid) {
-      return await promoteSessionMarkerConnectedServiceRestartIntentUnlocked(params);
-    }
-    return await runWithSessionMarkerMutationLock(secondPid, async () => (
-      await promoteSessionMarkerConnectedServiceRestartIntentUnlocked(params)
-    ));
-  });
-}
-
-async function promoteSessionMarkerConnectedServiceRestartIntentUnlocked(params: Readonly<{
-  fromPid: number;
-  toPid: number;
-}>): Promise<boolean> {
-  const fromMarker = await readSessionMarkerForPid(params.fromPid);
-  const toMarker = await readSessionMarkerForPid(params.toPid);
-  const restartIntent = fromMarker?.connectedServiceRestartIntent;
-  if (!fromMarker || !toMarker || !restartIntent) return false;
-  if (!normalizeSessionId(fromMarker.happySessionId) || normalizeSessionId(fromMarker.happySessionId) !== normalizeSessionId(toMarker.happySessionId)) {
-    return false;
-  }
-
-  const { happyHomeDir: _happyHomeDir, updatedAt: _updatedAt, ...rest } = toMarker;
-  await writeSessionMarkerUnlocked({
-    ...rest,
-    connectedServiceRestartIntent: restartIntent,
-  });
-  return true;
 }
 
 async function removeSessionMarkerUnlocked(pid: number): Promise<void> {

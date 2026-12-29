@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { spawnBackgroundSync } from '../process/index.js';
-import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
+import { rm, readFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { normalizePublicReleaseRingId, type PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
 
@@ -13,17 +13,18 @@ import {
   buildServiceCommandEnv,
   buildReadWindowsScheduledTaskStatusPowerShellCommand,
   buildServiceDefinition,
+  NO_SYSTEMD_USER_SESSION_MESSAGE,
   parseWindowsScheduledTaskStatusPowerShellJson,
   planServiceAction,
   resolveServiceBackend,
   type ServiceBackend,
-  type ServiceSpec,
+  type ServicesAfterLogout,
 } from '../service/index.js';
-import { buildLaunchdPlistXml } from '../service/launchd.js';
-import { renderSystemdServiceUnit } from '../service/systemd.js';
 import { checkRelayRuntimeHealth, resolveRelayRuntimeDefaults, type RelayRuntimeDefaults } from '../firstPartyRuntime/relayRuntime.js';
 import {
+  buildRelayRuntimeServiceSpec,
   installOrUpdateRelayRuntimeLocal,
+  resolveInstalledRelayBaseUrl,
   shouldMigrateLegacyUnsuffixedRelayRuntimeInstallRoot,
 } from '../firstPartyRuntime/relayRuntimeInstall.js';
 import { resolveNonCollidingRelayPort } from '../firstPartyRuntime/resolveNonCollidingRelayPort.js';
@@ -48,7 +49,6 @@ import type {
   SystemTaskSshConnectionConfig,
 } from '../systemTasks/kinds/relayRuntimeKinds.js';
 import { resolveRemoteInstalledFirstPartyBinaryPath } from '../systemTasks/kinds/remoteFirstPartyPayloadInstaller.js';
-import { normalizeScpRemotePath } from '../systemTasks/ssh/scpRemotePath.js';
 
 export type RelayHostRemoteCommandResult = Readonly<{ status: number; stdout: string; stderr: string }>;
 
@@ -96,9 +96,16 @@ export type RelayHostEngineDeps = Readonly<{
   now?: () => number;
 } & RemoteDeps>;
 
+export type RelayHostInstallResult = Readonly<{
+  relayUrl: string;
+  mode: 'user' | 'system';
+  /** Said by the computer that runs the relay, when the installation had something to change there. */
+  afterLogout?: ServicesAfterLogout;
+}>;
+
 export type RelayHostEngine = Readonly<{
   readStatus: (params: RelayRuntimeTaskParams) => Promise<RelayRuntimeStatusSnapshot>;
-  installOrUpdate: (params: RelayRuntimeTaskParams) => Promise<Readonly<{ relayUrl: string; mode: 'user' | 'system' }>>;
+  installOrUpdate: (params: RelayRuntimeTaskParams) => Promise<RelayHostInstallResult>;
   control: (params: RelayRuntimeTaskParams & Readonly<{ action: 'start' | 'stop' | 'restart' | 'uninstall' }>) => Promise<void>;
 }>;
 
@@ -115,11 +122,6 @@ function quoteRemoteShellArg(value: string): string {
     return trimmed;
   }
   return `'${raw.replaceAll("'", `'\"'\"'`)}'`;
-}
-
-function sanitizeRemotePathSegment(value: string): string {
-  const sanitized = String(value ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-+/g, '-');
-  return sanitized || 'payload';
 }
 
 function normalizeChannel(raw: unknown): PublicReleaseRingId {
@@ -144,25 +146,6 @@ function resolveRemoteHomeDirForRuntime(): string {
 
 function resolveRemoteHomeDirForComponents(): string {
   return '$HOME/.piggercode';
-}
-
-function buildRelayRuntimeServiceSpec(params: Readonly<{
-  label: string;
-  installRoot: string;
-  serverBinaryPath: string;
-  env: Record<string, string>;
-  stdoutPath: string;
-  stderrPath: string;
-}>): ServiceSpec {
-  return {
-    label: params.label,
-    description: `PiggerCode Relay Runtime (${params.label})`,
-    programArgs: [params.serverBinaryPath],
-    workingDirectory: params.installRoot,
-    env: params.env,
-    stdoutPath: params.stdoutPath,
-    stderrPath: params.stderrPath,
-  };
 }
 
 async function resolveRemoteUserHomeDir(
@@ -236,6 +219,18 @@ async function fetchLocalJson(params: Readonly<{ url: string; timeoutMs: number 
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function readLocalRelayInstallation(defaults: RelayRuntimeDefaults): Promise<Readonly<{
+  state: Readonly<Record<string, unknown>> | null;
+  baseUrl: string;
+}>> {
+  const statePath = join(defaults.installRoot, 'self-host-state.json');
+  const stateText = existsSync(statePath) ? await readFile(statePath, 'utf8').catch(() => '') : '';
+  const state = stateText.trim() ? tryParseJsonObject(stateText) : null;
+  const envPath = join(defaults.configDir, 'server.env');
+  const envText = existsSync(envPath) ? await readFile(envPath, 'utf8').catch(() => '') : '';
+  return { state, baseUrl: resolveInstalledRelayBaseUrl({ state, envText, defaults }) };
 }
 
 async function resolveLocalRelayHealth(params: Readonly<{
@@ -763,14 +758,12 @@ function mapRelayRuntimeServiceControlError(params: Readonly<{
 }>): Error {
   const stderr = String(params.stderr ?? '').trim();
   if (params.backend === 'systemd-user' && /failed to connect to bus/i.test(stderr)) {
-    return new Error('Systemd user service is unavailable. Ensure the host has a user systemd session (e.g. enable lingering) or use system mode.');
+    return new Error(NO_SYSTEMD_USER_SESSION_MESSAGE);
   }
   return new Error(stderr || params.fallbackMessage);
 }
 
 export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngine {
-  const now = deps.now ?? (() => Date.now());
-
   const runLocalText = (cmd: string, args: readonly string[]) => {
     const res = spawnBackgroundSync(cmd, args, {
       encoding: 'utf8',
@@ -782,22 +775,6 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
       stdout: String(res.stdout ?? ''),
       stderr: `${String(res.stderr ?? '')}${res.error instanceof Error ? `\n${res.error.message}` : ''}`.trim(),
     };
-  };
-
-  const resolveSystemdUnitExists = (params: Readonly<{
-    backend: ServiceBackend;
-    unitName: string;
-  }>): boolean => {
-    if (params.backend !== 'systemd-user' && params.backend !== 'systemd-system') {
-      return false;
-    }
-    const prefix = params.backend === 'systemd-user' ? ['--user'] : [];
-    const result = runLocalText('systemctl', [...prefix, 'show', `${params.unitName}.service`, '--property=LoadState']);
-    if (result.status !== 0) {
-      return false;
-    }
-    const loadState = parseSystemctlShowOutput(result.stdout).loadState.trim().toLowerCase();
-    return Boolean(loadState && loadState !== 'not-found');
   };
 
   const resolveLocalSystemdUnitOwnedByInstallRoot = async (params: Readonly<{
@@ -1034,15 +1011,6 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
     return { loadState: loadState || 'not-found', activeState };
   };
 
-  const resolveRemoteSystemdUnitLoadState = async (params: Readonly<{
-    ssh: SystemTaskSshConnectionConfig;
-    knownHostsMode: 'app' | 'system';
-    backend: 'systemd-user' | 'systemd-system';
-    unitName: string;
-  }>): Promise<string> => {
-    return (await resolveRemoteSystemdUnitState(params)).loadState;
-  };
-
 	  const resolveRemoteSystemdUnitOwnedByInstallRoot = async (params: Readonly<{
 	    ssh: SystemTaskSshConnectionConfig;
 	    knownHostsMode: 'app' | 'system';
@@ -1225,10 +1193,8 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
       homeDir: homedir(),
     });
     const serverBinaryName = process.platform === 'win32' ? 'happier-server.exe' : 'happier-server';
-    const statePath = join(defaults.installRoot, 'self-host-state.json');
     const installBinaryPath = join(defaults.installRoot, 'bin', serverBinaryName);
-    const stateText = existsSync(statePath) ? await readFile(statePath, 'utf8').catch(() => '') : '';
-    const state = stateText.trim() ? tryParseJsonObject(stateText) : null;
+    const { state, baseUrl } = await readLocalRelayInstallation(defaults);
     const version = typeof state?.version === 'string' ? state.version : null;
 
     const backend = resolveServiceBackend({
@@ -1276,12 +1242,6 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
       };
     })();
     const installed = Boolean(version) || existsSync(installBinaryPath);
-    const envPath = join(defaults.configDir, 'server.env');
-    const envText = existsSync(envPath) ? await readFile(envPath, 'utf8').catch(() => '') : '';
-    const baseUrl = resolveConfiguredSelfHostBaseUrl({
-      fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
-      envText,
-    });
     const healthy = service.active === true
       ? await resolveLocalRelayHealth({
         baseUrl,
@@ -1314,7 +1274,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
     };
   }
 
-  async function installLocal(parsed: RelayRuntimeTaskParams): Promise<Readonly<{ relayUrl: string; mode: 'user' | 'system' }>> {
+  async function installLocal(parsed: RelayRuntimeTaskParams): Promise<RelayHostInstallResult> {
     const mode = normalizeMode(parsed.mode);
     const channel = normalizeChannel(parsed.channel);
     const defaults = resolveRelayRuntimeDefaults({
@@ -1613,6 +1573,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
     return {
       relayUrl: String(local.baseUrl ?? '').trim() || `http://127.0.0.1:${defaults.serverPort}`,
       mode,
+      ...(local.afterLogout ? { afterLogout: local.afterLogout } : {}),
     };
   }
 
@@ -1637,7 +1598,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
       defaults,
     });
     const serviceSpec = buildRelayRuntimeServiceSpec({
-      label: effectiveServiceName,
+      serviceName: effectiveServiceName,
       installRoot: defaults.installRoot,
       serverBinaryPath: installServerBinaryPath,
       env: {},
@@ -1663,6 +1624,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
 
     const cleanupTargets = [
       definition.path,
+      ...(definition.envFile ? [definition.envFile.path] : []),
       statePath,
       installServerBinaryPath,
       join(defaults.binDir, serverBinaryName),
@@ -1741,10 +1703,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
       knownHostsMode,
       remoteCommand: buildRemoteReadTextFileCommand({ path: envPath, privilegedPrefix }),
     }).then((result) => String(result.stdout ?? '')).catch(() => '');
-    const baseUrl = resolveConfiguredSelfHostBaseUrl({
-      fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
-      envText,
-    });
+    const baseUrl = resolveInstalledRelayBaseUrl({ state, envText, defaults });
     const healthy = service.active === true
       ? await resolveRemoteRelayHealth({
         deps,
@@ -1766,7 +1725,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
     };
   }
 
-  async function installRemote(params: Readonly<{ parsed: RelayRuntimeTaskParams; ssh: SystemTaskSshConnectionConfig }>): Promise<Readonly<{ relayUrl: string; mode: 'user' | 'system' }>> {
+  async function installRemote(params: Readonly<{ parsed: RelayRuntimeTaskParams; ssh: SystemTaskSshConnectionConfig }>): Promise<RelayHostInstallResult> {
     const knownHostsMode: 'app' | 'system' = params.ssh.knownHostsPath ? 'app' : 'system';
     const channel = normalizeChannel(params.parsed.channel);
     const mode = normalizeMode(params.parsed.mode);
@@ -1844,11 +1803,13 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
     if (!relayUrl || !installedMode) {
       throw new Error('Remote canonical relay installer returned an unsupported response');
     }
+    const afterLogout = envelopeData?.afterLogout as Partial<ServicesAfterLogout> | undefined;
     return {
       relayUrl: requestedRelayUrl !== `http://${defaults.serverHost}:${defaults.serverPort}`
         ? requestedRelayUrl
         : relayUrl,
       mode: installedMode,
+      ...(typeof afterLogout?.message === 'string' ? { afterLogout: { ok: afterLogout.ok === true, message: afterLogout.message } } : {}),
     };
   }
 
@@ -1961,7 +1922,6 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
           homeDir: homedir(),
         });
         const backend = resolveServiceBackend({ platform: process.platform, mode });
-        const serviceName = defaults.serviceName;
         const ensureLocalRelayHealthy = async (): Promise<void> => {
           if (parsed.action !== 'start' && parsed.action !== 'restart') {
             return;
@@ -1973,12 +1933,7 @@ export function createRelayHostEngine(deps: RelayHostEngineDeps): RelayHostEngin
             if (!Number.isFinite(parsedTimeout)) return 120_000;
             return Math.max(1, Math.min(120_000, Math.floor(parsedTimeout)));
           };
-          const envPath = join(defaults.configDir, 'server.env');
-          const envText = existsSync(envPath) ? await readFile(envPath, 'utf8').catch(() => '') : '';
-          const baseUrl = resolveConfiguredSelfHostBaseUrl({
-            fallbackBaseUrl: `http://${defaults.serverHost}:${defaults.serverPort}`,
-            envText,
-          });
+          const { baseUrl } = await readLocalRelayInstallation(defaults);
           const healthy = await resolveLocalRelayHealth({
             baseUrl,
             healthPath: defaults.healthPath,

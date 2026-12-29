@@ -54,18 +54,6 @@ describe('executable shim helpers', () => {
     }
   });
 
-  it('resolves a system JavaScript runtime binary for bridge helpers', async () => {
-    const shims = await import('@/testkit/fs/executableShim').catch(() => null);
-
-    expect(shims).not.toBeNull();
-    expect(shims?.resolveSystemJavaScriptRuntimeBinary).toBeTypeOf('function');
-
-    const runtimeBinary = shims!.resolveSystemJavaScriptRuntimeBinary(process.env.PATH);
-
-    expect(runtimeBinary).toBeTruthy();
-    await expect(access(runtimeBinary)).resolves.toBeUndefined();
-  });
-
   it('writes a pnpm node bridge into an existing directory', async () => {
     const shims = await import('@/testkit/fs/executableShim').catch(() => null);
 
@@ -74,15 +62,12 @@ describe('executable shim helpers', () => {
 
     const dir = await mkdtemp(join(tmpdir(), 'happier-cli-testkit-pnpm-bridge-'));
     try {
-      const filePath = await shims!.writePnpmNodeBridge({
-        dir,
-        pathLookup: process.env.PATH,
-      });
+      const filePath = await shims!.writePnpmNodeBridge({ dir });
 
       expect(filePath).toBe(join(dir, process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'));
       await expect(access(filePath)).resolves.toBeUndefined();
       const contents = await readFile(filePath, 'utf8');
-      expect(contents).toContain('node');
+      expect(contents).toContain(process.execPath);
       const fileStat = await stat(filePath);
       expect(fileStat.isFile()).toBe(true);
       if (process.platform !== 'win32') {

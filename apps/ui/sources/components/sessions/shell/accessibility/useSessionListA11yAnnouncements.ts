@@ -16,7 +16,6 @@ export type SessionListA11yDropAnnouncement = SessionListA11yAnnouncementSubject
 
 export type UseSessionListA11yAnnouncementsResult = Readonly<{
     announcePickedUp: (subject: SessionListA11yAnnouncementSubject) => void;
-    announceCancelled: (subject: SessionListA11yAnnouncementSubject) => void;
     announceDropResult: (announcement: SessionListA11yDropAnnouncement) => void;
     announceFolderAssignment: (announcement: SessionListA11yAnnouncementSubject & Readonly<{ destinationLabel: string; folderId: string | null }>) => void;
     announceSelectionCount: (announcement: Readonly<{ count: number }>) => void;
@@ -92,10 +91,6 @@ export function useSessionListA11yAnnouncements(): UseSessionListA11yAnnouncemen
         announceAccessibilityMessage(t('sessionsList.dragA11yPickedUp', { item: subject.label }));
     }, []);
 
-    const announceCancelled = React.useCallback((subject: SessionListA11yAnnouncementSubject) => {
-        announceAccessibilityMessage(t('sessionsList.dragA11yCancelled', { item: subject.label }));
-    }, []);
-
     const announceDropResult = React.useCallback((drop: SessionListA11yDropAnnouncement) => {
         announceAccessibilityMessage(formatDropAnnouncement(drop));
     }, []);
@@ -112,9 +107,8 @@ export function useSessionListA11yAnnouncements(): UseSessionListA11yAnnouncemen
 
     return React.useMemo(() => ({
         announcePickedUp,
-        announceCancelled,
         announceDropResult,
         announceFolderAssignment,
         announceSelectionCount,
-    }), [announceCancelled, announceDropResult, announceFolderAssignment, announcePickedUp, announceSelectionCount]);
+    }), [announceDropResult, announceFolderAssignment, announcePickedUp, announceSelectionCount]);
 }

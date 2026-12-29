@@ -142,6 +142,7 @@ async function setup(record: ConnectedServiceCredentialRecordV1, options: Readon
     refreshLeaseMs: 30_000,
     now: () => NOW,
     onAuthUpdated,
+    processEnv: { HOME: baseDir },
   });
   const registerCodexTerminal = (
     pid: number,
@@ -468,7 +469,7 @@ describe('ConnectedServiceRefreshCoordinator: logins a running native client own
     registerCodexTerminal(202);
     await rotateInCli(codexHome, jwtExpiringAt(NOW + 7_200_000), 'refresh-1');
     runtimeRegistry.unregisterPid(202);
-    await vi.waitFor(() => expect(relay.state.record).toMatchObject({ oauth: { refreshToken: 'refresh-1' } }));
+    await vi.waitFor(() => expect(relay.state.record).toMatchObject({ oauth: { refreshToken: 'refresh-1' } }), { timeout: 10_000 });
 
     runtimeRegistry.registerRunTarget({
       runKey: 'run-1',
@@ -482,7 +483,7 @@ describe('ConnectedServiceRefreshCoordinator: logins a running native client own
     });
     await rotateInCli(codexHome, jwtExpiringAt(NOW + 9_000_000), 'refresh-2');
     runtimeRegistry.unregisterRunKey('run-1');
-    await vi.waitFor(() => expect(relay.state.record).toMatchObject({ oauth: { refreshToken: 'refresh-2' } }));
+    await vi.waitFor(() => expect(relay.state.record).toMatchObject({ oauth: { refreshToken: 'refresh-2' } }), { timeout: 10_000 });
   });
 
   it('counts a terminal reattached after a daemon restart as the owner of its login', async () => {

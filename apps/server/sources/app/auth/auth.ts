@@ -246,29 +246,6 @@ class AuthModule {
         }
     }
     
-    invalidateUserTokens(userId: string): void {
-        // Remove all tokens for a specific user. This is expensive but rarely needed.
-        if (!this.tokenCache) {
-            return;
-        }
-
-        const tokensToDelete: string[] = [];
-        for (const [token, entry] of this.tokenCache.entries()) {
-            if (entry.userId === userId) {
-                tokensToDelete.push(token);
-            }
-        }
-        for (const token of tokensToDelete) {
-            this.tokenCache.delete(token);
-        }
-        
-        log({ module: 'auth' }, `Invalidated tokens for user: ${userId}`);
-    }
-    
-    invalidateToken(token: string): void {
-        this.tokenCache?.delete(token);
-    }
-    
     getCacheStats(): { size: number; oldestEntry: number | null } {
         if (!this.tokenCache || this.tokenCache.size === 0) {
             return { size: 0, oldestEntry: null };
@@ -360,14 +337,6 @@ class AuthModule {
             log({ module: "auth", level: "error" }, "OAuth state token verification failed");
             return null;
         }
-    }
-
-    // Cleanup old entries (optional - can be called periodically)
-    cleanup(): void {
-        this.tokenCache?.pruneExpired();
-
-        const stats = this.getCacheStats();
-        log({ module: 'auth' }, `Token cache size: ${stats.size} entries`);
     }
 }
 

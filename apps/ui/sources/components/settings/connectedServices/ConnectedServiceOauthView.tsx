@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 import { Text } from '@/components/ui/text/Text';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { OAuthView, OAuthViewUnsupported, type OAuthViewConfig } from '@/components/ui/navigation/OAuthView';
+import { OAuthViewUnsupported, type OAuthViewConfig } from '@/components/ui/navigation/OAuthView';
 import { Modal } from '@/modal';
 import { useAuth } from '@/auth/context/AuthContext';
 import { t } from '@/text';

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
     ACCOUNT_SESSION_CREATION_SETTING_DEFINITIONS,
-    resolveNewSessionWizardSectionPresentation,
 } from '@/sync/domains/settings/registry/account/accountSessionCreationSettingDefinitions';
 
 describe('account session creation setting definitions', () => {
@@ -13,11 +12,6 @@ describe('account session creation setting definitions', () => {
         expect(definition.storageScope).toBe('account');
         expect(definition.schema.parse('alwaysFresh')).toBe('alwaysFresh');
         expect(definition.schema.safeParse('recentDraft').success).toBe(false);
-    });
-
-    it('defaults new-session wizard section presentation overrides to auto', () => {
-        expect(ACCOUNT_SESSION_CREATION_SETTING_DEFINITIONS.newSessionWizardSectionPresentationV1.default).toEqual({});
-        expect(resolveNewSessionWizardSectionPresentation({}, 'models')).toBe('auto');
     });
 
     it('defaults the new-session wizard column layout preference to disabled', () => {
@@ -34,7 +28,8 @@ describe('account session creation setting definitions', () => {
             models: 'dropdown',
             machines: 'list',
             unknown: 'dropdown',
-            paths: 'grid',
+            paths: 'dropdown',
+            profiles: 'grid',
         });
 
         expect(parsed).toEqual({

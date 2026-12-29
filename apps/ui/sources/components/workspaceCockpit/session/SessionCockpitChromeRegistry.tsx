@@ -100,11 +100,6 @@ function getSessionLateralSwipeState(): SessionLateralSwipeState {
     return sessionLateralSwipeState;
 }
 
-/** Drops the singleton so one suite's gesture progress cannot leak into the next. */
-export function resetSessionLateralSwipeForTests(): void {
-    sessionLateralSwipeState = null;
-}
-
 const NOOP_REGISTER: SessionCockpitChromeRegister = () => () => {};
 const NOOP_SET_BOTTOM_CHROME_HEIGHT: SessionCockpitBottomChromeHeightSetter = () => {};
 const NOOP_DISMISS_CONTROLLER: SessionCockpitDismissController = {

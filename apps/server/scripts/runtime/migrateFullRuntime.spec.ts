@@ -58,7 +58,7 @@ describe('runFullRuntimeMigration', () => {
             env: {
                 PIGGERCODE_DB_PROVIDER: provider,
                 DATABASE_URL: `${provider}://artifact-test/database`,
-                PIGGERCODE_STACK_PRISMA_MIGRATE: '0',
+                RUN_MIGRATIONS: '0',
             },
             processBoundary: {
                 spawn(command, args, options) {
@@ -73,6 +73,8 @@ describe('runFullRuntimeMigration', () => {
         expect(basename(calls[0]!.command)).toBe(process.platform === 'win32' ? 'prisma-migrate.exe' : 'prisma-migrate');
         expect(calls[0]!.args).toEqual(['migrate', 'deploy', '--schema', join(artifactRoot, relativeSchema)]);
         expect(calls[0]!.cwd).toBe(artifactRoot);
+        // Prisma's own switch for its version check, which would otherwise report every run to its makers.
+        expect(calls[0]!.env.CHECKPOINT_DISABLE).toBe('1');
         expect(calls[0]!.env.PRISMA_SCHEMA_ENGINE_BINARY).toBe(
             join(artifactRoot, 'runtime', process.platform === 'win32' ? 'schema-engine.exe' : 'schema-engine'),
         );
@@ -134,7 +136,7 @@ describe('runFullRuntimeMigration', () => {
     it.each([
         [{ status: 23, signal: null }, 23],
         [{ status: null, signal: 'SIGTERM' }, 1],
-    ])('returns non-zero when packaged Prisma does not complete successfully %#', async (completion, expectedCode) => {
+    ] as const)('returns non-zero when packaged Prisma does not complete successfully %#', async (completion, expectedCode) => {
         const { executablePath } = await createArtifactFixture();
         const exitCode = await runFullRuntimeMigration({
             executablePath,

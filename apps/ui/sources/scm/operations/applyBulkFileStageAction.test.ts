@@ -85,7 +85,6 @@ describe('applyBulkFileStageAction', () => {
             commitStrategy: 'atomic',
             stage: true,
             paths: ['a.txt', 'b.txt'],
-            surface: 'files',
         });
 
         expect(storage.getState().getSessionProjectScmCommitSelectionPaths('s1').sort()).toEqual(['a.txt', 'b.txt']);
@@ -106,7 +105,6 @@ describe('applyBulkFileStageAction', () => {
             commitStrategy: 'git_staging',
             stage: true,
             paths: ['a.txt', 'a.txt', 'b.txt'],
-            surface: 'files',
         });
 
         expect(sessionScmChangeInclude).toHaveBeenCalledTimes(1);

@@ -83,7 +83,7 @@ test.describe('ui e2e: desktop sidebar chrome window controls', () => {
       ...process.env,
       EXPO_PUBLIC_DEBUG: '1',
       EXPO_PUBLIC_HAPPY_STORAGE_SCOPE: storageScope,
-      PIGGERCODE_E2E_UI_WEB_MODE: 'metro',
+      PIGGERCODE_E2E_UI_WEB_MODE: 'export',
       PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS: process.env.PIGGERCODE_E2E_UI_WEB_SCRIPT_FETCH_TIMEOUT_MS ?? '480000',
     };
 
@@ -127,8 +127,8 @@ test.describe('ui e2e: desktop sidebar chrome window controls', () => {
     await expect(page.getByTestId('desktop-window-controls-minimize')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('desktop-window-controls-toggle-maximize')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('desktop-window-controls-close')).toBeVisible({ timeout: 60_000 });
-    // Updates are in the sidebar's foot. This fresh account has no activity needing attention.
-    await expect(page.getByTestId('sidebar-foot').getByTestId('desktop-sidebar-updates-button')).toHaveCount(1, { timeout: 60_000 });
+    // This fresh account has no activity needing attention.
+    await expect(page.getByTestId('desktop-sidebar-updates-button')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.getByTestId('desktop-sidebar-action-operations')).toHaveCount(0);
 
     await dragFromMainContentTitlebar(page);

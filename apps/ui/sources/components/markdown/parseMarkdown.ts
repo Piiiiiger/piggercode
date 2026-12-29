@@ -1,5 +1,3 @@
-import { parseMarkdownBlock } from "./parseMarkdownBlock"
-
 export type MarkdownTableAlignment = 'left' | 'center' | 'right' | 'default';
 
 export type MarkdownSourceRange = {
@@ -49,8 +47,4 @@ export type MarkdownSpan = {
     styles: ('italic' | 'bold' | 'semibold' | 'code')[],
     text: string,
     url: string | null
-}
-
-export function parseMarkdown(markdown: string) {
-    return parseMarkdownBlock(markdown);
 }

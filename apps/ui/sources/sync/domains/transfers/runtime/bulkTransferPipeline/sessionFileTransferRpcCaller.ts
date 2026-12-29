@@ -18,12 +18,10 @@ import {
     INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
     resolveSessionFileTransferRouteAvailability,
     resolveSessionRelayTransferAvailability,
-    SERVER_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR,
 } from '@/sync/domains/transfers/runtime/resolveTransferAvailability';
 
 export {
     INACTIVE_SESSION_RPC_UNAVAILABLE_ERROR,
-    SERVER_ROUTED_FILE_TRANSFER_TOO_LARGE_ERROR,
 } from '@/sync/domains/transfers/runtime/resolveTransferAvailability';
 
 type TransferRpcSuccess = Readonly<{ success: true }>;
@@ -210,27 +208,4 @@ export function createMachineFileTransferRpcCaller(target: MachineFileTransferTa
             return assertRpcResponseWithSuccess<TResponse>(response);
         },
     };
-}
-
-export async function callSessionFileTransferRpc<TResponse extends TransferRpcSuccess | TransferRpcFailure, TRequest>(params: Readonly<{
-    sessionId: string;
-    request: TRequest;
-    machineMethod: string;
-    sessionMethod: string;
-    toMachineRequest?: ((input: Readonly<{
-        request: TRequest;
-        machineTarget: SessionFileTransferMachineTarget;
-    }>) => TRequest) | null;
-    sessionRpcTransferSizeBytes?: number | null;
-}>): Promise<TResponse> {
-    const caller = createSessionFileTransferRpcCaller({
-        sessionId: params.sessionId,
-        sessionRpcTransferSizeBytes: params.sessionRpcTransferSizeBytes,
-    });
-    return await caller.call<TResponse, TRequest>({
-        request: params.request,
-        machineMethod: params.machineMethod,
-        sessionMethod: params.sessionMethod,
-        toMachineRequest: params.toMachineRequest,
-    });
 }

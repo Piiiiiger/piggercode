@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import type { Session } from '@/sync/domains/state/storageTypes';
@@ -95,21 +94,6 @@ export function buildSessionViewShellSessionSignature(session: Session): string 
         agentStateRequests: buildShellVisibleAgentStateRequestSignatureValue(session.agentState),
         metadata: buildShellVisibleMetadataSignatureValue(session.metadata),
     });
-}
-
-export function useStableSessionViewShellSession(session: Session | null): Session | null {
-    const signature = React.useMemo(
-        () => (session ? buildSessionViewShellSessionSignature(session) : 'null'),
-        [session],
-    );
-    const ref = React.useRef<{ signature: string; session: Session | null }>({
-        signature,
-        session,
-    });
-    if (ref.current.signature !== signature) {
-        ref.current = { signature, session };
-    }
-    return ref.current.session;
 }
 
 const sessionViewShellSessionCache = new Map<string, { signature: string; session: Session }>();

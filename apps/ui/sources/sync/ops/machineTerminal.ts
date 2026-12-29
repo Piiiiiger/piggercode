@@ -1,6 +1,4 @@
 import {
-    DaemonTerminalCloseRequestSchema,
-    DaemonTerminalCloseResponseSchema,
     DaemonTerminalEnsureRequestSchema,
     DaemonTerminalEnsureResponseSchema,
     DaemonTerminalInputRequestSchema,
@@ -13,8 +11,6 @@ import {
     DaemonTerminalRestartResponseSchema,
     DaemonTerminalStreamReadRequestSchema,
     DaemonTerminalStreamReadResponseSchema,
-    type DaemonTerminalCloseRequest,
-    type DaemonTerminalCloseResponse,
     type DaemonTerminalEnsureRequest,
     type DaemonTerminalEnsureResponse,
     type DaemonTerminalInputRequest,
@@ -134,26 +130,6 @@ export async function machineTerminalResize(
     const parsed = DaemonTerminalResizeResponseSchema.safeParse(response);
     if (!parsed.success) {
         throwUnsupportedResponse(RPC_METHODS.DAEMON_TERMINAL_RESIZE);
-    }
-    return parsed.data;
-}
-
-export async function machineTerminalClose(
-    machineId: string,
-    input: DaemonTerminalCloseRequest,
-    opts?: MachineTerminalOpts,
-): Promise<DaemonTerminalCloseResponse> {
-    const payload = DaemonTerminalCloseRequestSchema.parse(input);
-    const response = await machineRpcWithServerScope<unknown, DaemonTerminalCloseRequest>({
-        machineId,
-        serverId: opts?.serverId,
-        timeoutMs: resolveTimeoutMs(opts?.timeoutMs, DEFAULT_MACHINE_TERMINAL_REPAINT_TIMEOUT_MS),
-        method: RPC_METHODS.DAEMON_TERMINAL_CLOSE,
-        payload,
-    });
-    const parsed = DaemonTerminalCloseResponseSchema.safeParse(response);
-    if (!parsed.success) {
-        throwUnsupportedResponse(RPC_METHODS.DAEMON_TERMINAL_CLOSE);
     }
     return parsed.data;
 }

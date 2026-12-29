@@ -1,15 +1,8 @@
 import { db } from "@/storage/db";
 import { log } from "@/utils/logging/log";
 import { sessionCacheCounter, databaseUpdatesSkippedCounter } from "@/app/monitoring/metrics2";
-import { checkSessionAccess } from "@/app/share/accessControl";
 import { isRetryableSqliteWriteError } from "@/storage/sqliteRetryClassifier";
 import { createMachinePresenceUpdateManyArgs } from "./machinePresenceWritePlan";
-
-interface SessionCacheEntry {
-    validUntil: number;
-    sessionId: string;
-    active: boolean;
-}
 
 interface MachineCacheEntry {
     validUntil: number;
@@ -36,7 +29,6 @@ function readShutdownFlushTimeoutMs(env: NodeJS.ProcessEnv = process.env): numbe
 }
 
 class ActivityCache {
-    private sessionCache = new Map<string, SessionCacheEntry>();
     private machineCache = new Map<string, MachineCacheEntry>();
     private batchTimer: NodeJS.Timeout | null = null;
     private dbFlushEnabled = false;
@@ -89,61 +81,6 @@ class ActivityCache {
         this.nextCleanupAt = now + this.CLEANUP_INTERVAL;
     }
 
-    async isSessionValid(sessionId: string, userId: string): Promise<boolean> {
-        const now = Date.now();
-        this.maybeCleanup(now);
-        const cacheKey = `${sessionId}:${userId}`;
-        const cached = this.sessionCache.get(cacheKey);
-        
-        // Check cache first
-        if (cached && cached.validUntil > now) {
-            sessionCacheCounter.inc({ operation: 'session_validation', result: 'hit' });
-            return true;
-        }
-        
-        sessionCacheCounter.inc({ operation: 'session_validation', result: 'miss' });
-        
-        // Cache miss - check database
-        try {
-            const access = await checkSessionAccess(userId, sessionId);
-            
-            if (access) {
-                const lastActiveAt = access.sessionLastActiveAt ?? null;
-                if (!lastActiveAt) {
-                    const session = await db.session.findUnique({
-                        where: { id: sessionId },
-                        select: { lastActiveAt: true, active: true },
-                    });
-                    if (!session?.lastActiveAt) {
-                        // Fail closed: presence should not mark unknown sessions as valid.
-                        return false;
-                    }
-
-                    // Cache the result
-                    this.sessionCache.set(cacheKey, {
-                        validUntil: now + this.CACHE_TTL,
-                        sessionId,
-                        active: session.active,
-                    });
-                    return true;
-                }
-
-                // Cache the result
-                this.sessionCache.set(cacheKey, {
-                    validUntil: now + this.CACHE_TTL,
-                    sessionId,
-                    active: access.sessionActive ?? true,
-                });
-                return true;
-            }
-            
-            return false;
-        } catch (error) {
-            log({ module: 'session-cache', level: 'error' }, `Error validating session ${sessionId}: ${error}`);
-            return false;
-        }
-    }
-
     async isMachineValid(machineId: string, userId: string): Promise<boolean> {
         const now = Date.now();
         this.maybeCleanup(now);
@@ -193,18 +130,6 @@ class ActivityCache {
         }
     }
 
-    isSessionObservedActive(sessionId: string, now = Date.now()): boolean {
-        this.maybeCleanup(now);
-        for (const entry of this.sessionCache.values()) {
-            if (entry.sessionId !== sessionId) continue;
-            if (entry.validUntil <= now) continue;
-            if (entry.active) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     queueMachineUpdate(machineId: string, timestamp: number): boolean {
         this.maybeCleanup(Date.now());
         const cached = this.machineCache.get(machineId);
@@ -229,13 +154,6 @@ class ActivityCache {
         
         databaseUpdatesSkippedCounter.inc({ type: 'machine' });
         return false; // No update needed
-    }
-
-    markSessionInactive(sessionId: string, _userId: string, _timestamp: number): void {
-        for (const [entryKey, entry] of this.sessionCache.entries()) {
-            if (entry.sessionId !== sessionId) continue;
-            this.sessionCache.delete(entryKey);
-        }
     }
 
     markMachineUpdateSent(machineId: string, timestamp: number): void {
@@ -347,13 +265,6 @@ class ActivityCache {
 
     // Cleanup old cache entries periodically
     cleanup(now = Date.now()): void {
-        
-        for (const [sessionId, entry] of this.sessionCache.entries()) {
-            if (entry.validUntil < now) {
-                this.sessionCache.delete(sessionId);
-            }
-        }
-        
         for (const [machineId, entry] of this.machineCache.entries()) {
             if (entry.validUntil < now) {
                 this.machineCache.delete(machineId);
@@ -379,7 +290,6 @@ class ActivityCache {
         } finally {
             // Ensure shutdown is a hard stop: cache entries must not leak across lifetimes
             // (and tests should not share state through the singleton).
-            this.sessionCache.clear();
             this.machineCache.clear();
         }
     }

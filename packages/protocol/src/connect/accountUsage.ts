@@ -29,35 +29,6 @@ const encoder = new TextEncoder();
 export const ProviderAccountUsageRecordIdSchema = z.string().regex(/^paug_v1_[A-Za-z0-9_-]{8,}$/);
 export type ProviderAccountUsageRecordId = z.infer<typeof ProviderAccountUsageRecordIdSchema>;
 
-const PROVIDER_ACCOUNT_USAGE_OPAQUE_REF_PART_MAX_LENGTH = 102;
-const ProviderAccountUsageOpaqueRefPartSchema = z.string()
-  .trim()
-  .min(1)
-  .max(PROVIDER_ACCOUNT_USAGE_OPAQUE_REF_PART_MAX_LENGTH)
-  .regex(/^[A-Za-z0-9_-]+$/);
-
-function isPathLikeLocalCredentialRef(value: string): boolean {
-  return value.startsWith('/')
-    || value.startsWith('~/')
-    || value.startsWith('~\\')
-    || value.startsWith('file:')
-    || /^[A-Za-z]:[\\/]/u.test(value)
-    || value.includes('\\')
-    || value.includes('/');
-}
-
-export function buildProviderAccountUsageOpaqueLocalCredentialRef(params: Readonly<{
-  providerId: string;
-  kind: string;
-  value: string;
-}>): string {
-  const providerId = ProviderAccountUsageOpaqueRefPartSchema.parse(params.providerId);
-  const kind = ProviderAccountUsageOpaqueRefPartSchema.parse(params.kind);
-  const value = z.string().trim().min(1).max(4096).parse(params.value);
-  const digest = sha256(encoder.encode(JSON.stringify({ providerId, kind, value })));
-  return `opaque:${providerId}:${kind}:${encodeBase64(digest, 'base64url')}`;
-}
-
 export const ProviderAccountUsageSubjectKindV1Schema = z.enum([
   'account',
   'workspace',

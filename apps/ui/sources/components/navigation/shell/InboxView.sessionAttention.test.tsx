@@ -156,31 +156,7 @@ installNavigationShellCommonModuleMocks({
             useFeedLoaded: () => true,
             useFriendsLoaded: () => true,
             useAllSessions: () => [makeAttentionSession()],
-            useAllSessionsForAttention: () => [makeAttentionSession()],
             useAllSessionListRenderables: () => [
-                {
-                    id: 'session-1',
-                    seq: 1,
-                    createdAt: 1,
-                    updatedAt: 1,
-                    active: true,
-                    activeAt: 1,
-                    archivedAt: null,
-                    metadataVersion: 1,
-                    agentStateVersion: 1,
-                    metadata: {
-                        name: 'Repo session',
-                        path: '/Users/leeroy/repo',
-                        homeDir: '/Users/leeroy',
-                        machineId: 'machine-stale',
-                    },
-                    thinking: false,
-                    thinkingAt: 0,
-                    presence: 'online',
-                    hasUnreadMessages: false,
-                },
-            ],
-            useAllSessionListRenderablesForAttention: () => [
                 {
                     id: 'session-1',
                     seq: 1,
@@ -243,10 +219,6 @@ vi.mock('expo-image', () => ({
 
 vi.mock('@expo/vector-icons', () => ({
     Ionicons: 'Ionicons',
-}));
-
-vi.mock('@/track', () => ({
-    trackFriendsProfileView: vi.fn(),
 }));
 
 vi.mock('@/sync/domains/state/storageStore', () => {
@@ -413,72 +385,7 @@ describe('InboxView session attention', () => {
                         ownerProfile: { username: 'friend', id: 'friend-1', firstName: null, lastName: null, avatar: null },
                     },
                 ],
-                useAllSessionsForAttention: () => [
-                    {
-                        id: 'session-shared',
-                        seq: 0,
-                        lastViewedSessionSeq: 0,
-                        updatedAt: 40,
-                        createdAt: 9,
-                        active: false,
-                        activeAt: 9,
-                        thinking: false,
-                        thinkingAt: 0,
-                        presence: 9,
-                        metadata: {
-                            name: 'Shared session',
-                            path: '/Users/leeroy/shared',
-                            homeDir: '/Users/leeroy',
-                        },
-                        metadataVersion: 0,
-                        agentState: null,
-                        agentStateVersion: 0,
-                        owner: 'friend-1',
-                        ownerProfile: { username: 'friend', id: 'friend-1', firstName: null, lastName: null, avatar: null },
-                    },
-                ],
                 useAllSessionListRenderables: () => [
-                    {
-                        id: 'session-unread',
-                        seq: 5,
-                        updatedAt: 50,
-                        createdAt: 10,
-                        active: false,
-                        activeAt: 10,
-                        thinking: false,
-                        thinkingAt: 0,
-                        presence: 10,
-                        metadata: {
-                            name: 'Unread session',
-                            path: '/Users/leeroy/unread',
-                            homeDir: '/Users/leeroy',
-                        },
-                        metadataVersion: 0,
-                        agentStateVersion: 0,
-                        hasUnreadMessages: true,
-                    },
-                    {
-                        id: 'session-shared',
-                        seq: 0,
-                        updatedAt: 40,
-                        createdAt: 9,
-                        active: false,
-                        activeAt: 9,
-                        thinking: false,
-                        thinkingAt: 0,
-                        presence: 9,
-                        metadata: {
-                            name: 'Shared session',
-                            path: '/Users/leeroy/shared',
-                            homeDir: '/Users/leeroy',
-                        },
-                        metadataVersion: 0,
-                        agentStateVersion: 0,
-                        owner: 'friend-1',
-                        hasUnreadMessages: false,
-                    },
-                ],
-                useAllSessionListRenderablesForAttention: () => [
                     {
                         id: 'session-unread',
                         seq: 5,

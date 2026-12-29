@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { View } from 'react-native';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { StyleSheet } from 'react-native-unistyles';
 
 import { Text } from '@/components/ui/text/Text';
 
@@ -30,7 +30,6 @@ const stylesheet = StyleSheet.create((theme) => ({
 export const ConnectedServiceQuotaBadgesView = React.memo(function ConnectedServiceQuotaBadgesView(props: Readonly<{
   badges: ReadonlyArray<{ meterId: string; text: string }>;
 }>) {
-  const { theme } = useUnistyles();
   const styles = stylesheet;
 
   if (!props.badges || props.badges.length === 0) return null;

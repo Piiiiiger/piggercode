@@ -41,7 +41,7 @@ export class CodexMcpClient {
     private pendingAmendments = new Map<string, string[]>();
 
     constructor(options?: { command?: string; mode?: CodexMcpClientSpawnMode; args?: string[]; env?: NodeJS.ProcessEnv }) {
-        this.codexCommand = options?.command ?? requireProviderCliCommand('codex');
+        this.codexCommand = options?.command ?? requireProviderCliCommand('codex', { processEnv: options?.env });
         this.mode = options?.mode ?? 'codex-cli';
         this.mcpServerArgs = options?.args ?? [];
         this.env = options?.env;
@@ -73,10 +73,6 @@ export class CodexMcpClient {
 
     setHandler(handler: ((event: any) => void) | null): void {
         this.handler = handler;
-    }
-
-    setPermissionHandler(handler: CodexMcpPermissionHandler): void {
-        this.permissionHandler = handler;
     }
 
     async connect(): Promise<void> {
@@ -274,10 +270,6 @@ export class CodexMcpClient {
         }
     }
 
-    getThreadId(): string | null {
-        return this.threadId;
-    }
-
     getSessionId(): string | null {
         return this.threadId;
     }
@@ -286,10 +278,6 @@ export class CodexMcpClient {
         this.threadId = threadId;
         this.conversationId = null;
         logger.debug('[CodexMCP] Session seeded for resume:', this.threadId);
-    }
-
-    hasActiveSession(): boolean {
-        return this.threadId !== null;
     }
 
     clearSession(): void {

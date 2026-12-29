@@ -7,23 +7,11 @@ import { resolveEffectiveProviderStateMode } from './resolveEffectiveProviderSta
 function buildDescriptor(input: Readonly<{ stateSupported: boolean }>): ConnectedServiceStateSharingDescriptor {
   return {
     providerId: 'claude',
-    providerSupportStatus: input.stateSupported ? 'supported' : 'unsupported',
-    config: {
-      supported: input.stateSupported,
-      modes: input.stateSupported ? ['linked', 'copied', 'isolated'] : ['isolated'],
-      entries: [],
-      ...(input.stateSupported ? {} : { unavailableReason: 'not_implemented' as const }),
-    },
+    config: { entries: [] },
     state: {
       supported: input.stateSupported,
-      modes: input.stateSupported ? ['isolated', 'shared'] : ['isolated'],
       entries: [],
       symlinkUnavailableDegradePolicy: 'block_continuity',
-      ...(input.stateSupported ? {} : { unavailableReason: 'not_implemented' as const }),
-    },
-    authIsolation: {
-      mode: 'materialized_home',
-      secretEntries: [],
     },
   };
 }

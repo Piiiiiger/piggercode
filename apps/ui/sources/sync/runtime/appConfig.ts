@@ -8,11 +8,6 @@ export interface AppConfig {
     variant?: string;
     identityVariant?: string;
     cliNpmDistTag?: string;
-    postHogKey?: string;
-    postHogHost?: string;
-    revenueCatAppleKey?: string;
-    revenueCatGoogleKey?: string;
-    revenueCatStripeKey?: string;
     serverUrl?: string;
     enableDevPushTokenRegistration?: boolean;
     socketForceWebsocketOnly?: boolean;
@@ -99,27 +94,6 @@ export function loadAppConfig(): AppConfig {
     // Why: Native config is baked at prebuild time, but EXPO_PUBLIC_* vars
     // are available at runtime via process.env. This allows devs to change
     // keys without rebuilding native code.
-    if (process.env.EXPO_PUBLIC_REVENUE_CAT_APPLE && config.revenueCatAppleKey !== process.env.EXPO_PUBLIC_REVENUE_CAT_APPLE) {
-        if (__DEV__) console.log('[loadAppConfig] Override revenueCatAppleKey from EXPO_PUBLIC_REVENUE_CAT_APPLE');
-        config.revenueCatAppleKey = process.env.EXPO_PUBLIC_REVENUE_CAT_APPLE;
-    }
-    if (process.env.EXPO_PUBLIC_REVENUE_CAT_GOOGLE && config.revenueCatGoogleKey !== process.env.EXPO_PUBLIC_REVENUE_CAT_GOOGLE) {
-        if (__DEV__) console.log('[loadAppConfig] Override revenueCatGoogleKey from EXPO_PUBLIC_REVENUE_CAT_GOOGLE');
-        config.revenueCatGoogleKey = process.env.EXPO_PUBLIC_REVENUE_CAT_GOOGLE;
-    }
-    if (process.env.EXPO_PUBLIC_REVENUE_CAT_STRIPE && config.revenueCatStripeKey !== process.env.EXPO_PUBLIC_REVENUE_CAT_STRIPE) {
-        if (__DEV__) console.log('[loadAppConfig] Override revenueCatStripeKey from EXPO_PUBLIC_REVENUE_CAT_STRIPE');
-        config.revenueCatStripeKey = process.env.EXPO_PUBLIC_REVENUE_CAT_STRIPE;
-    }
-    const posthogKeyFromEnv = process.env.EXPO_PUBLIC_POSTHOG_KEY || process.env.EXPO_PUBLIC_POSTHOG_API_KEY;
-    if (posthogKeyFromEnv && config.postHogKey !== posthogKeyFromEnv) {
-        if (__DEV__) console.log('[loadAppConfig] Override postHogKey from EXPO_PUBLIC_POSTHOG_KEY/EXPO_PUBLIC_POSTHOG_API_KEY');
-        config.postHogKey = posthogKeyFromEnv;
-    }
-    if (process.env.EXPO_PUBLIC_POSTHOG_HOST && config.postHogHost !== process.env.EXPO_PUBLIC_POSTHOG_HOST) {
-        if (__DEV__) console.log('[loadAppConfig] Override postHogHost from EXPO_PUBLIC_POSTHOG_HOST');
-        config.postHogHost = process.env.EXPO_PUBLIC_POSTHOG_HOST;
-    }
     const configuredServerUrl = readConfiguredServerUrlEnv();
     if (configuredServerUrl && config.serverUrl !== configuredServerUrl) {
         if (__DEV__) console.log('[loadAppConfig] Override serverUrl from EXPO_PUBLIC_PIGGERCODE_SERVER_URL/EXPO_PUBLIC_HAPPY_SERVER_URL/EXPO_PUBLIC_SERVER_URL');

@@ -1,9 +1,7 @@
 import {
-    deriveSessionListAttentionState,
     type SessionListAttentionState,
     type SessionListSecondaryLineMode,
 } from '../../../../sync/domains/session/listing/deriveSessionListActivity';
-import type { SessionStatus } from '@/utils/sessions/sessionUtils';
 
 export type SessionRowAttentionState =
     | 'quiet'
@@ -39,18 +37,6 @@ export type SessionRowPresentation = Readonly<{
      */
     backgroundActivityStatusLine?: true;
 }>;
-
-export function resolveLegacySessionRowAttentionState(input: Readonly<{
-    hasUnreadMessages: boolean;
-    pendingCount: number;
-    sessionStatus: SessionStatus;
-}>): SessionRowAttentionState {
-    return resolveSessionRowAttentionState(deriveSessionListAttentionState({
-        hasUnreadMessages: input.hasUnreadMessages,
-        pendingCount: input.pendingCount,
-        sessionState: input.sessionStatus.state,
-    }));
-}
 
 export function resolveSessionRowAttentionState(attentionState: SessionListAttentionState): SessionRowAttentionState {
     return attentionState === 'thinking' ? 'working' : attentionState;
@@ -183,18 +169,6 @@ export function resolveSessionRowPresentation(input: Readonly<{
     }
 
     return { attentionIndicator, titleTone, secondaryLine: 'none' };
-}
-
-export function shouldEmphasizeSessionRowTitle(input: Readonly<{
-    hasUnreadMessages: boolean;
-    pendingCount: number;
-    sessionStatus: SessionStatus;
-}>): boolean {
-    return resolveLegacySessionRowAttentionState(input) !== 'quiet';
-}
-
-export function shouldShowMinimalSessionStatusLine(_sessionStatus: SessionStatus): boolean {
-    return false;
 }
 
 function resolveAttentionIndicator(attentionState: SessionRowAttentionState): SessionRowAttentionIndicator {

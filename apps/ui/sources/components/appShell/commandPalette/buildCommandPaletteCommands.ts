@@ -1,5 +1,3 @@
-import type { ActionId } from '@piggercode/protocol';
-
 import type { Command } from './types';
 import type { KeyboardCommandId } from '@/keyboard';
 import { t } from '@/text';
@@ -38,7 +36,6 @@ export type PetCommandControls = Readonly<{
 export function buildCommandPaletteCommands(params: Readonly<{
   sessionsById: Record<string, any>;
   isDev: boolean;
-  activeSessionId: string | null;
   features: Readonly<{
     memorySearchEnabled: boolean;
     petsCompanionEnabled?: boolean;
@@ -51,20 +48,13 @@ export function buildCommandPaletteCommands(params: Readonly<{
     navigateToSession: (sessionId: string) => void;
   }>;
   auth: Readonly<{ logout: () => Promise<void> }>;
-  actions: Readonly<{
-    execute: (actionId: ActionId, parameters: unknown, ctx?: { defaultSessionId?: string | null }) => Promise<unknown>;
-  }>;
-  alert: (title: string, message: string) => void | Promise<void>;
 }>): Command[] {
   const {
     sessionsById,
     isDev,
-    activeSessionId,
     features,
     nav,
     auth,
-    actions,
-    alert,
   } = params;
 
   const cmds: Command[] = [

@@ -30,7 +30,7 @@ import { resolveAgentProbeVariant } from '@/capabilities/probes/resolveAgentProb
 import { createHash } from 'node:crypto';
 import { validateEnvVarRecordStrict } from '@/terminal/runtime/envVarSanitization';
 import { expandEnvironmentVariables } from '@/utils/expandEnvVars';
-import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR, parseExplicitSpawnEnvKeysFromProcessEnv } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
+import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
 import { logger } from '@/ui/logger';
 import { stripDaemonOwnedChildEnvOverrides } from '@/daemon/spawn/stripDaemonOwnedChildEnvOverrides';
 import { readCredentials } from '@/persistence';
@@ -235,14 +235,14 @@ type ConnectedServiceProbeEnvironment = Readonly<{
     cleanup: (() => Promise<void>) | null;
 }>;
 
-async function resolveProfileProbeEnvironment(params: Readonly<{
+/** The variables a start with this backend profile would be given. */
+async function resolveProfileProbeVariables(params: Readonly<{
     agentId: AgentCatalogEntry['id'];
     profileId: string | null;
     credentials: Awaited<ReturnType<typeof readCredentials>> | null;
     accountSettings: Record<string, unknown> | null;
-    processEnv: NodeJS.ProcessEnv;
-}>): Promise<NodeJS.ProcessEnv> {
-    if (!params.profileId) return params.processEnv;
+}>): Promise<Record<string, string>> {
+    if (!params.profileId) return {};
     if (!params.credentials || !params.accountSettings) {
         throw new Error('Profile credentials or account settings are unavailable for this preflight probe');
     }
@@ -258,18 +258,30 @@ async function resolveProfileProbeEnvironment(params: Readonly<{
         profile,
         accountSettings: params.accountSettings,
         credentials: params.credentials,
-        processEnv: params.processEnv,
+        processEnv: process.env,
         promptSecretFn: null,
     });
-    const envOverlay = stripDaemonOwnedChildEnvOverrides(overlay.envOverlayExpanded);
-    return {
-        ...params.processEnv,
-        ...envOverlay,
-        [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: JSON.stringify(Array.from(new Set([
-            ...parseExplicitSpawnEnvKeysFromProcessEnv(params.processEnv),
-            ...Object.keys(envOverlay),
-        ]))),
+    return stripDaemonOwnedChildEnvOverrides(overlay.envOverlayExpanded);
+}
+
+/**
+ * The environment of a look at the agent, as its start would have it: a login or an address comes only from what
+ * the request names, never from what this computer is set to. A named variable may still refer to one of the computer's.
+ */
+function buildProbeEnvironment(params: Readonly<{
+    profileVariables: Record<string, string>;
+    requestVariables: Record<string, string>;
+    loginEnvKeys: readonly string[];
+}>): NodeJS.ProcessEnv {
+    const named = {
+        ...params.profileVariables,
+        ...expandEnvironmentVariables(params.requestVariables, {
+            ...process.env, ...params.profileVariables, ...params.requestVariables,
+        }),
     };
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of params.loginEnvKeys) delete env[key];
+    return { ...env, ...named, [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: JSON.stringify(Object.keys(named)) };
 }
 
 async function resolveConnectedServiceProbeEnvironment(params: Readonly<{
@@ -467,19 +479,18 @@ async function prepareAndInvokeCliProbeMethod(
     const timeoutMs = typeof timeoutMsRaw === 'number' ? timeoutMsRaw : DEFAULT_PROBE_MODELS_TIMEOUT_MS;
     const cwd = await resolveProbeCwd((params ?? {}).cwd);
     const profileId = parseProbeProfileId(params);
-    let profileProcessEnv: NodeJS.ProcessEnv;
+    let profileVariables: Record<string, string>;
     try {
         // The GUI supplies the launch owner's fully materialized profile map, including an
         // empty map when the selected secret should come from the machine environment.
-        profileProcessEnv = method === 'probeCatalogs' && params?.environmentVariables !== undefined
-            ? process.env
-            : await resolveProfileProbeEnvironment({
-            agentId,
-            profileId,
-            credentials: probeContext.credentials,
-            accountSettings: probeContext.accountSettings,
-            processEnv: process.env,
-        });
+        profileVariables = method === 'probeCatalogs' && params?.environmentVariables !== undefined
+            ? {}
+            : await resolveProfileProbeVariables({
+                agentId,
+                profileId,
+                credentials: probeContext.credentials,
+                accountSettings: probeContext.accountSettings,
+            });
     } catch {
         lifecycle?.signal.throwIfAborted();
         return {
@@ -493,17 +504,13 @@ async function prepareAndInvokeCliProbeMethod(
     if (lifecycle) remainingCatalogProbeMs(lifecycle);
     const selectedEnv = validateEnvVarRecordStrict(params?.environmentVariables);
     if (!selectedEnv.ok) return { ok: false, error: { code: 'invalid-request', message: selectedEnv.error } };
-    const selectedEnvOverlay = stripDaemonOwnedChildEnvOverrides(selectedEnv.env);
-    profileProcessEnv = {
-        ...profileProcessEnv,
-        ...expandEnvironmentVariables(selectedEnvOverlay, { ...profileProcessEnv, ...selectedEnvOverlay }),
-        [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: JSON.stringify(Array.from(new Set([
-            ...parseExplicitSpawnEnvKeysFromProcessEnv(profileProcessEnv),
-            ...Object.keys(selectedEnvOverlay),
-        ]))),
-    };
+    const probeEnv = buildProbeEnvironment({
+        profileVariables,
+        requestVariables: stripDaemonOwnedChildEnvOverrides(selectedEnv.env),
+        loginEnvKeys: preflightAdapter?.loginEnvKeys ?? [],
+    });
     if (previewLaunchAccount && isTerminalSwitchAgentId(agentId)
-        && preflightAdapter?.environmentSelectsAuth?.(profileProcessEnv) !== true) {
+        && preflightAdapter?.environmentSelectsAuth?.(probeEnv) !== true) {
         const choice = await previewLaunchAccount(agentId);
         if (lifecycle) remainingCatalogProbeMs(lifecycle);
         const refusal = describeTerminalLaunchRefusal(choice);
@@ -527,7 +534,7 @@ async function prepareAndInvokeCliProbeMethod(
                 credentials: probeContext.credentials,
                 accountSettings: probeContext.accountSettings,
                 requiresMaterializedAuth,
-                processEnv: profileProcessEnv,
+                processEnv: probeEnv,
                 signal: probeLifecycle?.signal,
                 onCleanup: registerNativeCleanup,
             });
@@ -591,7 +598,7 @@ async function prepareAndInvokeCliProbeMethod(
     };
     if (method !== 'probeCatalogs' || params?.bypassCache === true) return await runProbe();
     const scopeFingerprint = createHash('sha256').update(JSON.stringify({
-        environment: Object.entries(profileProcessEnv).sort(([left], [right]) => left.localeCompare(right)),
+        environment: Object.entries(probeEnv).sort(([left], [right]) => left.localeCompare(right)),
         accountSettings: probeContext.accountSettings,
         connectedServices,
         profileId,
@@ -600,7 +607,7 @@ async function prepareAndInvokeCliProbeMethod(
     const scopeKey = buildAgentProbeCacheKey({
         agentId, cwd, backendTarget: probeContext.backendTarget,
         variant: `${resolveAgentProbeVariant({ agentId, backendTarget: probeContext.backendTarget,
-            accountSettings: probeContext.accountSettings, connectedServices, processEnv: profileProcessEnv })}:${scopeFingerprint}`,
+            accountSettings: probeContext.accountSettings, connectedServices, processEnv: probeEnv })}:${scopeFingerprint}`,
     });
     return await shareCatalogProbe(scopeKey, lifecycle!, runProbe, registerCleanup);
 }

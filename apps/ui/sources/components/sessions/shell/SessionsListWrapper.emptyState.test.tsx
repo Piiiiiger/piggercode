@@ -128,9 +128,6 @@ vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
         };
     },
     useHasHiddenInactiveSessions: () => emptyStateState.hasHiddenInactiveSessions,
-    countVisibleSessionListSessions: (data: Array<{ type?: string }> | null) => (
-        data?.reduce((count, item) => count + (item.type === 'session' ? 1 : 0), 0) ?? 0
-    ),
 }));
 vi.mock('@/components/sessions/shell/SessionsListStorageChrome', () => ({
     SessionsListStorageChrome: (props: any) => React.createElement('SessionsListStorageChrome', props),

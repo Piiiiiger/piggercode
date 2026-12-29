@@ -55,6 +55,39 @@ describe('readClaudeSessionActivity', () => {
 });
 
 describe('followClaudeSessionStatus', () => {
+  it('names the conversation Claude shows at every record it reads whole, changed or not', async () => {
+    const at = (sessionId: unknown, fields: Record<string, unknown> = { status: 'idle' }) => record({ sessionId, cwd: '/repo', ...fields });
+    scriptedReads.queue = [
+      at('c-1'),
+      at('c-1'),
+      // `/resume`: the list is open, then Claude goes to a conversation of another worktree.
+      at('c-1', { status: 'waiting', waitingFor: 'dialog open' }),
+      at('c-2', { status: 'idle', cwd: '/repo-tree' }),
+      // Half written, without an id, with one that leads elsewhere, without the folder: they name nothing.
+      '{"sessionId": "c-3", "cw',
+      at(undefined),
+      at('../c-4'),
+      record({ sessionId: 'c-5', status: 'idle' }),
+      at('c-6', { status: 'a state of a newer Claude' }),
+    ];
+    const shown: unknown[] = [];
+    const stop = followClaudeSessionStatus({
+      statusPath: 'scripted',
+      reportActivity: () => undefined,
+      reportConversation: (conversation) => shown.push(conversation),
+      intervalMs: 1,
+    });
+    await expect.poll(() => scriptedReads.queue?.length).toBe(0);
+    await stop();
+    expect(shown.slice(0, 5)).toEqual([
+      { claudeSessionId: 'c-1', cwd: '/repo' },
+      { claudeSessionId: 'c-1', cwd: '/repo' },
+      { claudeSessionId: 'c-1', cwd: '/repo' },
+      { claudeSessionId: 'c-2', cwd: '/repo-tree' },
+      { claudeSessionId: 'c-6', cwd: '/repo' },
+    ]);
+  });
+
   it('reports each change of the record Claude keeps for its process, once', async () => {
     const configDir = await mkdtemp(join(tmpdir(), 'claude-status-'));
     dirs.push(configDir);

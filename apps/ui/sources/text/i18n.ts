@@ -1,11 +1,11 @@
-import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, getLanguageEnglishName, getLanguageNativeName, type SupportedLanguage } from './_all';
+import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, getLanguageNativeName, type SupportedLanguage } from './_all';
 import type { TranslationStructure, Translations } from './_types';
 import { getDeviceLocales } from './deviceLocales';
 import { applyProductName, resolveConfiguredCliCommandName, resolveConfiguredProductName } from './productName';
 import { en } from './translations/en';
 import { zhHans } from './translations/zh-Hans';
 
-export { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, getLanguageEnglishName, getLanguageNativeName, type SupportedLanguage };
+export { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, getLanguageNativeName, type SupportedLanguage };
 
 /**
  * Locale trees are ~0.5 MB of source each and only one of them is ever the active language, yet
@@ -135,14 +135,6 @@ function resolveStringValue(key: string): string {
 function resolveCallableTranslation(key: TranslationKey): TranslationFunction | null {
     const value = resolveRawTranslationValue(key);
     return isTranslationFunction(value) ? value : null;
-}
-
-export function hasTranslation(key: string): boolean {
-    return resolveRawTranslationValue(key) !== undefined;
-}
-
-export function getTranslationValue(key: string): unknown {
-    return resolveRawTranslationValue(key);
 }
 
 export function setPreferredLanguageFromSettings(value: unknown): void {

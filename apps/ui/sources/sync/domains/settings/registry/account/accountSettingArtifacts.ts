@@ -2,7 +2,6 @@ import { buildSettingArtifacts, defineSettingDefinitions } from '@piggercode/pro
 
 import { ACCOUNT_ACTIONS_SETTING_DEFINITIONS } from './accountActionsSettingDefinitions';
 import { ACCOUNT_BACKEND_SETTING_DEFINITIONS } from './accountBackendSettingDefinitions';
-import { ACCOUNT_CODING_PROMPT_BEHAVIOR_SETTING_DEFINITIONS } from './accountCodingPromptBehaviorSettingDefinitions';
 import { ACCOUNT_CONNECTED_SERVICES_SETTING_DEFINITIONS } from './accountConnectedServicesSettingDefinitions';
 import { ACCOUNT_COLLECTION_SETTING_DEFINITIONS } from './accountCollectionSettingDefinitions';
 import { ACCOUNT_CORE_SETTING_DEFINITIONS } from './accountCoreSettingDefinitions';
@@ -22,13 +21,11 @@ import { ACCOUNT_SESSION_CREATION_SETTING_DEFINITIONS } from './accountSessionCr
 import { ACCOUNT_SESSION_REMINDER_SETTING_DEFINITIONS } from './accountSessionReminderSettingDefinitions';
 import { ACCOUNT_SERVER_SELECTION_SETTING_DEFINITIONS } from './accountServerSelectionSettingDefinitions';
 import { ACCOUNT_TRANSCRIPT_TOOL_SETTING_DEFINITIONS } from './accountTranscriptToolSettingDefinitions';
-import { ACCOUNT_VOICE_SETTING_DEFINITIONS } from './accountVoiceSettingDefinitions';
 import { ACCOUNT_WORKFLOW_SETTING_DEFINITIONS } from './accountWorkflowSettingDefinitions';
 
 export const ACCOUNT_SETTING_DEFINITIONS = defineSettingDefinitions({
     ...ACCOUNT_ACTIONS_SETTING_DEFINITIONS,
     ...ACCOUNT_BACKEND_SETTING_DEFINITIONS,
-    ...ACCOUNT_CODING_PROMPT_BEHAVIOR_SETTING_DEFINITIONS,
     ...ACCOUNT_CONNECTED_SERVICES_SETTING_DEFINITIONS,
     ...ACCOUNT_COLLECTION_SETTING_DEFINITIONS,
     ...ACCOUNT_CORE_SETTING_DEFINITIONS,
@@ -48,7 +45,6 @@ export const ACCOUNT_SETTING_DEFINITIONS = defineSettingDefinitions({
     ...ACCOUNT_SESSION_REMINDER_SETTING_DEFINITIONS,
     ...ACCOUNT_SERVER_SELECTION_SETTING_DEFINITIONS,
     ...ACCOUNT_TRANSCRIPT_TOOL_SETTING_DEFINITIONS,
-    ...ACCOUNT_VOICE_SETTING_DEFINITIONS,
     ...ACCOUNT_WORKFLOW_SETTING_DEFINITIONS,
 });
 

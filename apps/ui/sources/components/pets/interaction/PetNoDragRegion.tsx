@@ -74,18 +74,6 @@ export function usePetNoDragRegions(): readonly PetNoDragRegionRect[] {
     return React.useContext(PetNoDragRegionContext).regions;
 }
 
-export function pointIntersectsPetNoDragRegions(
-    point: Readonly<{ x: number; y: number }>,
-    regions: readonly PetNoDragRegionRect[],
-): boolean {
-    return regions.some((region) => (
-        point.x >= region.x
-        && point.x <= region.x + region.width
-        && point.y >= region.y
-        && point.y <= region.y + region.height
-    ));
-}
-
 export function PetNoDragRegion(props: Readonly<{
     children?: React.ReactNode;
     enabled?: boolean;

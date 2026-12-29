@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 

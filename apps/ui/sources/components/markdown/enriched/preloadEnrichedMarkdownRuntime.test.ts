@@ -22,7 +22,7 @@ describe('preloadEnrichedMarkdownRuntime', () => {
     it('does not immediately retry the web runtime fetch after a preload failure', async () => {
         const preloadFailure = new Error('runtime unavailable');
         preloadMarkdownRuntimeMock.mockRejectedValue(preloadFailure);
-        const { isEnrichedMarkdownRuntimePreloaded, preloadEnrichedMarkdownRuntime } = await import(
+        const { preloadEnrichedMarkdownRuntime } = await import(
             './preloadEnrichedMarkdownRuntime'
         );
 
@@ -30,6 +30,5 @@ describe('preloadEnrichedMarkdownRuntime', () => {
         await expect(preloadEnrichedMarkdownRuntime()).rejects.toBe(preloadFailure);
 
         expect(preloadMarkdownRuntimeMock).toHaveBeenCalledTimes(1);
-        expect(isEnrichedMarkdownRuntimePreloaded()).toBe(false);
     });
 });

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
                 ? (value as Record<string, unknown>)
                 : {};
         return {
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
             ...record,
         };
     });
@@ -49,7 +49,7 @@ const mocks = vi.hoisted(() => {
         importLegacySessionOrganization: vi.fn(async () => {}),
         storageState: {
             settings: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
             } as Record<string, unknown>,
             settingsVersion: 9,
             applySettings: vi.fn(),
@@ -61,10 +61,6 @@ const mocks = vi.hoisted(() => {
     };
 });
 
-vi.mock('@/track', () => ({
-    tracking: null,
-}));
-
 vi.mock('@/utils/errors/errors', () => ({
     HappyError: class HappyError extends Error {
         constructor(message: string) {
@@ -75,7 +71,7 @@ vi.mock('@/utils/errors/errors', () => ({
 
 vi.mock('@/sync/domains/settings/settings', () => ({
     applySettings: mocks.applySettingsFn,
-    settingsDefaults: { analyticsOptOut: false },
+    settingsDefaults: { useMachinePickerSearch: false },
     settingsParse: mocks.settingsParse,
 }));
 
@@ -124,9 +120,7 @@ vi.mock('@/sync/domains/state/persistence', () => ({
         version: mocks.storageState.settingsVersion,
     }),
     loadLocalSettings: () => ({}),
-    loadPurchases: () => ({}),
     loadProfile: () => ({}),
-    loadThemePreference: () => 'adaptive',
     loadLocalPetSourcesBySourceKey: () => ({}),
     loadSessionDrafts: () => ({}),
     loadSessionReviewCommentsDrafts: () => ({}),
@@ -144,7 +138,6 @@ vi.mock('@/sync/domains/state/persistence', () => ({
     loadAppInstallId: () => null,
     saveSettings: vi.fn(),
     saveLocalSettings: vi.fn(),
-    savePurchases: vi.fn(),
     saveProfile: vi.fn(),
     saveLocalPetSourcesBySourceKey: vi.fn(),
     saveSessionDrafts: vi.fn(),
@@ -172,7 +165,6 @@ vi.mock('@/sync/encryption/secretSettings', async (importOriginal) => {
     return {
         ...actual,
         sealSecretsDeep: (value: unknown) => value,
-        unsealSecretsDeep: (value: unknown) => value,
     };
 });
 
@@ -207,7 +199,7 @@ describe('syncSettings account settings ciphertext', () => {
         mocks.getRandomBytes.mockClear();
         mocks.serverProfileLegacyServerIds = ['localhost-52753'];
         mocks.storageState.settings = {
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
         };
         mocks.storageState.settingsVersion = 9;
         mocks.storageState.applySettings.mockReset();
@@ -219,14 +211,14 @@ describe('syncSettings account settings ciphertext', () => {
 
     it('refuses plaintext Account settings when the trusted local client pin requires E2EE', async () => {
         mocks.storageState.settings = {
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
             clientEncryptionRequirementLocalV1: 'require_e2ee',
             clientEncryptionRequirementV1: 'follow_account',
         };
         mocks.serverFetch
             .mockResolvedValueOnce(new Response(JSON.stringify({ mode: 'plain', updatedAt: 1 }), { status: 200 }))
             .mockResolvedValueOnce(new Response(JSON.stringify({
-                content: { t: 'plain', v: { analyticsOptOut: false } },
+                content: { t: 'plain', v: { useMachinePickerSearch: false } },
                 version: 10,
             }), { status: 200 }));
 
@@ -251,7 +243,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             payload: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 untouchedRawField: { preserved: true },
             },
             randomBytes: mocks.getRandomBytes,
@@ -280,7 +272,7 @@ describe('syncSettings account settings ciphertext', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { claudeLocalPermissionBridgeEnabled: true } as any,
+            pendingSettings: { claudeCodeIncludeInNativeHistory: true } as any,
             clearPendingSettings: vi.fn(),
         });
 
@@ -310,8 +302,8 @@ describe('syncSettings account settings ciphertext', () => {
         expect(opened?.format).toBe('account_scoped_v1');
         expect(opened?.value).toEqual(
             expect.objectContaining({
-                analyticsOptOut: false,
-                claudeLocalPermissionBridgeEnabled: true,
+                useMachinePickerSearch: false,
+                claudeCodeIncludeInNativeHistory: true,
                 untouchedRawField: { preserved: true },
             }),
         );
@@ -331,7 +323,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             payload: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 profiles: 'malformed-profiles-field',
             },
             randomBytes: mocks.getRandomBytes,
@@ -360,7 +352,7 @@ describe('syncSettings account settings ciphertext', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: true } as any,
+            pendingSettings: { useMachinePickerSearch: true } as any,
             clearPendingSettings: vi.fn(),
         });
 
@@ -374,7 +366,7 @@ describe('syncSettings account settings ciphertext', () => {
 
         expect(opened?.value).toEqual(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 profiles: 'malformed-profiles-field',
             }),
         );
@@ -391,7 +383,7 @@ describe('syncSettings account settings ciphertext', () => {
         const serverCiphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: false },
+            payload: { useMachinePickerSearch: false },
             randomBytes: mocks.getRandomBytes,
         });
         const clearPendingSettings = vi.fn();
@@ -413,7 +405,7 @@ describe('syncSettings account settings ciphertext', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: false } as any,
+            pendingSettings: { useMachinePickerSearch: false } as any,
             clearPendingSettings,
         });
 
@@ -451,7 +443,7 @@ describe('syncSettings account settings ciphertext', () => {
         await expect(syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: true } as any,
+            pendingSettings: { useMachinePickerSearch: true } as any,
             clearPendingSettings,
         })).rejects.toThrow(/decrypt|open|settings/i);
 
@@ -473,7 +465,7 @@ describe('syncSettings account settings ciphertext', () => {
         const ciphertext = (await import('@piggercode/protocol')).sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: true },
+            payload: { useMachinePickerSearch: true },
             randomBytes: mocks.getRandomBytes,
         });
 
@@ -500,7 +492,7 @@ describe('syncSettings account settings ciphertext', () => {
 
         expect((encryptionStub.decryptRaw as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
-            expect.objectContaining({ analyticsOptOut: true }),
+            expect.objectContaining({ useMachinePickerSearch: true }),
             12,
         );
     });
@@ -542,7 +534,7 @@ describe('syncSettings account settings ciphertext', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { claudeLocalPermissionBridgeEnabled: true } as any,
+            pendingSettings: { claudeCodeIncludeInNativeHistory: true } as any,
             clearPendingSettings: vi.fn(),
         });
 
@@ -572,13 +564,13 @@ describe('syncSettings account settings ciphertext', () => {
         const firstServerCiphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: false, firstOnlyRaw: 'preserve-first' },
+            payload: { useMachinePickerSearch: false, firstOnlyRaw: 'preserve-first' },
             randomBytes: mocks.getRandomBytes,
         });
         const currentCiphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: false, currentOnlyRaw: 'preserve-current' },
+            payload: { useMachinePickerSearch: false, currentOnlyRaw: 'preserve-current' },
             randomBytes: mocks.getRandomBytes,
         });
 
@@ -616,7 +608,7 @@ describe('syncSettings account settings ciphertext', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: true } as any,
+            pendingSettings: { useMachinePickerSearch: true } as any,
             clearPendingSettings: vi.fn(),
         });
 
@@ -632,7 +624,7 @@ describe('syncSettings account settings ciphertext', () => {
         });
         expect(opened?.value).toEqual(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 currentOnlyRaw: 'preserve-current',
             }),
         );
@@ -656,7 +648,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             payload: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 secrets: [
                     {
                         id: 'sec1',
@@ -718,7 +710,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             payload: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 pinnedSessionKeysV1: ['localhost-52753:session-a', 'srv_identity:session-b'],
                 sessionTagsV1: {
                     'localhost-52753:session-a': ['legacy-tag'],
@@ -786,7 +778,7 @@ describe('syncSettings account settings ciphertext', () => {
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             ciphertext: String(migrateBody.content?.c ?? ''),
         });
-        expect(opened?.value).toEqual({ analyticsOptOut: false });
+        expect(opened?.value).toEqual({ useMachinePickerSearch: false });
         expect(mocks.fetchSessionOrganizationSnapshot).toHaveBeenCalledWith(expect.objectContaining({
             credentials,
             serverUrl: 'http://127.0.0.1:3009',
@@ -809,7 +801,7 @@ describe('syncSettings account settings ciphertext', () => {
         expect(mocks.storageState.applySettingsForScope).toHaveBeenLastCalledWith(
             { serverId: 'srv_identity', accountId: 'account-a' },
             expect.objectContaining({
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 pinnedSessionKeysV1: ['srv_identity:session-a', 'srv_identity:session-b'],
                 sessionTagsV1: {
                     'srv_identity:session-a': ['legacy-tag'],
@@ -841,7 +833,7 @@ describe('syncSettings account settings ciphertext', () => {
                     content: {
                         t: 'plain',
                         v: {
-                            analyticsOptOut: false,
+                            useMachinePickerSearch: false,
                             pinnedSessionKeysV1: ['srv_identity:session-a', 'srv_identity:session-b'],
                         },
                     },
@@ -972,7 +964,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
             payload: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 sessionListGroupOrderV1: {
                     'server:192.168.1.115-52753:active:project:p2': ['192.168.1.115-52753:session-c'],
                 },
@@ -1016,7 +1008,7 @@ describe('syncSettings account settings ciphertext', () => {
         expect(mocks.storageState.applySettingsForScope).toHaveBeenLastCalledWith(
             { serverId: 'localhost-52753', accountId: 'account-a' },
             expect.objectContaining({
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 sessionListGroupOrderV1: {
                     'server:192.168.1.115-52753:active:project:p2': ['192.168.1.115-52753:session-c'],
                 },
@@ -1051,7 +1043,7 @@ describe('syncSettings account settings ciphertext', () => {
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey },
             payload: {
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 secrets: [
                     {
                         id: 'sec1',

@@ -1,8 +1,8 @@
-import type { CapabilitiesDetectRequest, CapabilityDetectRequest, CapabilityDetectResult, CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
+import type { CapabilityDetectRequest, CapabilityDetectResult, CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
 import type { CapabilitiesInvokeRequest } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { getMachineCapabilitiesSnapshot, prefetchMachineCapabilities, prefetchMachineCapabilitiesIfStale } from '@/hooks/server/useMachineCapabilitiesCache';
 import { machineCapabilitiesInvoke } from '@/sync/ops';
-import { getAgentResumeExperimentsFromSettings, getNewSessionRelevantInstallableDepKeys, type AgentId } from '@/agents/catalog/catalog';
+import { getNewSessionInstallableDepKeys, type AgentId } from '@/agents/catalog/catalog';
 import type { Settings } from '@/sync/domains/settings/settings';
 import { resolveInstallablePolicy } from '@piggercode/protocol/installablesPolicy';
 
@@ -111,7 +111,6 @@ export async function ensureAgentInstallablesBackground(
         machineId: string;
         serverId?: string | null;
         settings: Settings;
-        resumeSessionId: string | null;
     }>,
     depsOverrides: Partial<Deps> = {},
 ): Promise<void> {
@@ -138,13 +137,7 @@ export async function ensureAgentInstallablesBackground(
         }
     }
 
-    const experiments = getAgentResumeExperimentsFromSettings(opts.agentId, opts.settings);
-    const relevantKeys = getNewSessionRelevantInstallableDepKeys({
-        agentId: opts.agentId,
-        settings: opts.settings,
-        experiments,
-        resumeSessionId: opts.resumeSessionId ?? '',
-    });
+    const relevantKeys = getNewSessionInstallableDepKeys(opts.agentId, opts.settings);
     if (relevantKeys.length === 0) return;
 
     const entries = getInstallablesRegistryEntries().filter((e) => relevantKeys.includes(e.key));

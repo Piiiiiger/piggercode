@@ -6,10 +6,6 @@ import { z } from 'zod';
 import { dbgSettings } from '../debugSettings';
 import { AIBackendProfileSchema } from '../../profiles/profileCompatibility';
 import { SavedSecretSchema } from '../savedSecretTypes';
-import { voiceSettingsParse } from '../voiceSettings';
-import {
-    ExecutionRunsGuidanceEntrySchema,
-} from '../registry/account/accountRuntimeSettingDefinitions';
 
 type ParseContext = Readonly<{
     debug: boolean;
@@ -83,37 +79,11 @@ export function applyAccountSettingsPerEntryParsing(params: {
         return true;
     }
 
-    if (key === 'executionRunsGuidanceEntries') {
-        if (Array.isArray(value)) {
-            const parsedEntries: Array<z.infer<typeof ExecutionRunsGuidanceEntrySchema>> = [];
-            for (const rawEntry of value) {
-                const parsedEntry = ExecutionRunsGuidanceEntrySchema.safeParse(rawEntry);
-                if (parsedEntry.success) {
-                    parsedEntries.push(parsedEntry.data);
-                } else {
-                    logInvalidSettingEntry({
-                        context,
-                        key,
-                        issues: parsedEntry.error.issues,
-                        message: '[settingsParse] Dropping invalid executionRunsGuidance entry',
-                    });
-                }
-            }
-            result.executionRunsGuidanceEntries = parsedEntries;
-        }
-        return true;
-    }
-
     if (key === 'actionsSettingsV1') {
         const parsedActionsSettings = ActionsSettingsV1Schema.safeParse(value);
         if (parsedActionsSettings.success) {
             result.actionsSettingsV1 = parsedActionsSettings.data;
         }
-        return true;
-    }
-
-    if (key === 'voice') {
-        result.voice = voiceSettingsParse(value);
         return true;
     }
 

@@ -82,12 +82,3 @@ export function monkeyPatchConsoleForRemoteLoggingForFasterAiAutoDebuggingOnlyIn
 
   console.log('[RemoteLogger] Initialized with server:', url)
 }
-
-// For developer settings UI
-export function getLogBuffer() {
-  return [...logBuffer]
-}
-
-export function clearLogBuffer() {
-  logBuffer = []
-}

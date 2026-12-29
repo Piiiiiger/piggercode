@@ -1,10 +1,19 @@
 import * as React from 'react';
 
-/** What the bar over a session can do with the terminal under it. */
+import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
+import { resolveSessionPaneScopeId } from '@/components/sessions/panes/sessionPaneScopeId';
+import { useSessionCockpitSurfaceNavigation } from '@/components/workspaceCockpit/session/SessionCockpitSurfaceNavigation';
+import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
+import { deferOnWeb } from '@/utils/platform/deferOnWeb';
+import { fireAndForget } from '@/utils/system/fireAndForget';
+
+/** What the rest of a session's page can do with the terminal on it. */
 export type SessionTerminalActions = Readonly<{
     /** Attaches again. */
     refresh: () => void;
     clear: () => void;
+    /** Gives it the keyboard. */
+    focus: () => void;
 }>;
 
 type Host = Readonly<{
@@ -58,4 +67,25 @@ export function useOfferSessionTerminalActions(actions: SessionTerminalActions):
 export function useSessionTerminalActions(): SessionTerminalActions | null {
     const host = React.useContext(HostContext);
     return React.useSyncExternalStore(host?.subscribe ?? subscribeToNothing, host?.read ?? readNothing, readNothing);
+}
+
+/** Goes to a session's terminal from whatever shows something of that session: a pane over it, a phone's other surface, a page of its own. */
+export function useShowSessionTerminal(sessionId: string): () => void {
+    const host = React.useContext(HostContext);
+    const { closeDetails, closeRight } = useAppPaneScope(resolveSessionPaneScopeId(sessionId));
+    const cockpit = useSessionCockpitSurfaceNavigation();
+    const navigateToSession = useNavigateToSession();
+    return React.useCallback(() => {
+        deferOnWeb(() => {
+            if (!host) {
+                fireAndForget(navigateToSession(sessionId, { query: { mobileSurface: 'chat' } }), { tag: 'useShowSessionTerminal' });
+                return;
+            }
+            // Closing leaves the tabs and what was open in them.
+            closeDetails();
+            closeRight();
+            cockpit?.switchSurface('chat');
+            requestAnimationFrame(() => host.read()?.focus());
+        });
+    }, [closeDetails, closeRight, cockpit, host, navigateToSession, sessionId]);
 }

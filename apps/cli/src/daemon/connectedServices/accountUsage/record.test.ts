@@ -1,6 +1,5 @@
 import {
   buildProviderAccountUsageRecordId,
-  readProviderAccountUsageRecordIdsFromMetadata,
   type ConnectedServiceUsageSourceV1,
   type ProviderAccountUsageRecordKeyV1,
   type ProviderAccountUsageSnapshotV1,
@@ -8,13 +7,6 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 type RecordModule = Readonly<{
-  createProviderAccountUsageRecordIdMetadataPublisher(input: Readonly<{
-    now: () => number;
-    updateMetadata: (
-      sessionId: string,
-      updater: (metadata: Record<string, unknown>) => Record<string, unknown>,
-    ) => Promise<void>;
-  }>): (input: Readonly<{ sessionId: string; recordId: string }>) => Promise<void>;
   recordProviderAccountUsageSnapshotForSession(input: Readonly<{
     getChildren: () => readonly unknown[];
     store: Readonly<{
@@ -123,7 +115,6 @@ describe('recordProviderAccountUsageSnapshotForSession', () => {
     expect(module).not.toBeNull();
     let latestSnapshot: ProviderAccountUsageSnapshotV1 | null = null;
     let latestObservation: Readonly<{ sources?: readonly ConnectedServiceUsageSourceV1[] }> | undefined;
-    let metadata: Record<string, unknown> = {};
     const store = {
       recordSnapshot: vi.fn((snapshot: ProviderAccountUsageSnapshotV1, observation?: typeof latestObservation) => {
         latestSnapshot = snapshot;
@@ -135,13 +126,7 @@ describe('recordProviderAccountUsageSnapshotForSession', () => {
     const persistence = {
       recordInBandSnapshot: vi.fn(async () => ({ status: 'enqueued' as const })),
     };
-    const publishRecordId = module!.createProviderAccountUsageRecordIdMetadataPublisher({
-      now: () => 7_000,
-      updateMetadata: async (sessionId, updater) => {
-        expect(sessionId).toBe('sess_1');
-        metadata = updater(metadata);
-      },
-    });
+    const publishRecordId = vi.fn(async () => {});
     const snapshot = createSnapshot();
     const source = {
       serviceId: 'openai-codex',
@@ -173,7 +158,7 @@ describe('recordProviderAccountUsageSnapshotForSession', () => {
       recordId: snapshot.recordId,
       providerId: 'codex',
     }), expect.objectContaining({ sources: [source] }));
-    expect(readProviderAccountUsageRecordIdsFromMetadata(metadata)).toEqual([]);
+    expect(publishRecordId).not.toHaveBeenCalled();
   });
 
   it('publishes the metadata ref once a queued persistence write is confirmed', async () => {

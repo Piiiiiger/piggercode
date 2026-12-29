@@ -41,7 +41,6 @@ export async function createConnectedServiceSharedStateLink(params: Readonly<{
   sourcePath: string;
   destinationPath: string;
   sourceStat: ConnectedServiceHomeEntryStat;
-  allowHardLinkFallback: boolean;
 }>): Promise<void> {
   try {
     await createAbsolutePathSymlink({
@@ -51,7 +50,7 @@ export async function createConnectedServiceSharedStateLink(params: Readonly<{
     });
     return;
   } catch (symlinkError) {
-    if (!params.allowHardLinkFallback || params.sourceStat.isDirectory()) {
+    if (params.sourceStat.isDirectory()) {
       throw new ConnectedServiceSharedStateLinkUnavailableError({
         providerLabel: params.providerLabel,
         entryName: params.entryName,

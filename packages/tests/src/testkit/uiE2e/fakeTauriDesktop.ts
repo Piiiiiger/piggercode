@@ -1,9 +1,6 @@
 import type { Page } from '@playwright/test';
 
 const MAIN_WINDOW_LABEL = 'main';
-const DESKTOP_WINDOW_STATE_EVENT = 'desktopWindow://state';
-const WINDOW_MOVED_EVENT = 'tauri://move';
-const WINDOW_RESIZED_EVENT = 'tauri://resize';
 
 export type FakeTauriDesktopPlatform = 'macos' | 'windows' | 'linux';
 export type FakeTauriDesktopStrategy = 'none' | 'native-macos-traffic-lights' | 'custom-controls';
@@ -39,11 +36,6 @@ export type FakeTauriDesktopState = Readonly<{
   holdPercent: number;
 }>;
 
-export type FakeTauriDesktopCommandResult = Readonly<{
-  result: unknown;
-  state: FakeTauriDesktopState;
-}>;
-
 type MutableFakeTauriDesktopWindow = Window & {
   __PIGGERCODE_FAKE_TAURI_DESKTOP__?: FakeTauriDesktopState;
   __PIGGERCODE_FAKE_TAURI_EVENT_LISTENERS__?: Record<string, number[]>;
@@ -70,81 +62,6 @@ function resolveDefaultStrategy(platform: FakeTauriDesktopPlatform): FakeTauriDe
   return platform === 'macos' ? 'native-macos-traffic-lights' : 'custom-controls';
 }
 
-function resolveChromeStrategy(
-  state: Pick<FakeTauriDesktopState, 'currentWindowLabel' | 'platform' | 'strategy'>,
-): FakeTauriDesktopStrategy {
-  if (state.currentWindowLabel !== MAIN_WINDOW_LABEL) return 'none';
-  return state.strategy === 'none' ? resolveDefaultStrategy(state.platform) : state.strategy;
-}
-
-function createNextStateBase(
-  state: FakeTauriDesktopState,
-  command: string,
-  args?: Record<string, unknown>,
-): FakeTauriDesktopState {
-  return {
-    ...state,
-    controls: { ...state.controls },
-    invokeLog: [...state.invokeLog, { args: args ?? null, command }],
-  };
-}
-
-function applyWindowCommand(
-  state: FakeTauriDesktopState,
-  command: string,
-): FakeTauriDesktopCommandResult {
-  if (command === 'desktop_minimize_window') {
-    return {
-      result: true,
-      state: {
-        ...state,
-        controls: { ...state.controls, minimizeCount: state.controls.minimizeCount + 1 },
-      },
-    };
-  }
-
-  if (command === 'desktop_toggle_window_maximize') {
-    const isMaximized = !state.isMaximized;
-    return {
-      result: true,
-      state: {
-        ...state,
-        controls: {
-          ...state.controls,
-          toggleMaximizeCount: state.controls.toggleMaximizeCount + 1,
-        },
-        isMaximized,
-      },
-    };
-  }
-
-  if (command === 'desktop_close_window') {
-    return {
-      result: true,
-      state: {
-        ...state,
-        controls: { ...state.controls, closeCount: state.controls.closeCount + 1 },
-      },
-    };
-  }
-
-  if (command === 'desktop_start_window_dragging') {
-    return {
-      result: true,
-      state: {
-        ...state,
-        controls: { ...state.controls, dragCount: state.controls.dragCount + 1 },
-      },
-    };
-  }
-
-  if (command === 'desktop_get_window_state') {
-    return { result: { isMaximized: state.isMaximized }, state };
-  }
-
-  return { result: null, state };
-}
-
 export function createFakeTauriDesktopState(
   overrides: Partial<FakeTauriDesktopState> = {},
 ): FakeTauriDesktopState {
@@ -168,61 +85,6 @@ export function createFakeTauriDesktopState(
     updateDownload: overrides.updateDownload ?? 'succeed',
     holdPercent: overrides.holdPercent ?? 42,
   };
-}
-
-export async function applyFakeTauriDesktopCommand(
-  state: FakeTauriDesktopState,
-  command: string,
-  args?: Record<string, unknown>,
-): Promise<FakeTauriDesktopCommandResult> {
-  const nextStateBase = createNextStateBase(state, command, args);
-
-  switch (command) {
-    case 'plugin:event|listen':
-    case 'plugin:event|unlisten':
-    case 'plugin:event|emit':
-    case 'plugin:event|emit_to':
-    case 'desktop_show_main_window':
-      return { result: null, state: nextStateBase };
-    case 'desktop_get_window_chrome_policy':
-      return {
-        result: { strategy: resolveChromeStrategy(nextStateBase) },
-        state: nextStateBase,
-      };
-    case 'desktop_fetch_update':
-      return { result: nextStateBase.updateAvailable, state: nextStateBase };
-    case 'desktop_download_update':
-      if (nextStateBase.updateDownload === 'fail') throw new Error('error sending request for url');
-      return { result: nextStateBase.updateAvailable != null, state: nextStateBase };
-    case 'desktop_install_update': {
-      const updateAvailable = nextStateBase.updateAvailable
-        ? { ...nextStateBase.updateAvailable, installed: true }
-        : null;
-      return {
-        result: updateAvailable != null,
-        state: { ...nextStateBase, updateAvailable },
-      };
-    }
-    case 'desktop_set_tray_state':
-      return { result: null, state: { ...nextStateBase, trayState: args ?? null } };
-    case 'desktop_get_autostart_enabled':
-      return { result: nextStateBase.autostartEnabled, state: nextStateBase };
-    case 'desktop_set_autostart_enabled': {
-      const autostartEnabled = args?.enabled === true;
-      return {
-        result: autostartEnabled,
-        state: { ...nextStateBase, autostartEnabled },
-      };
-    }
-    case 'desktop_minimize_window':
-    case 'desktop_toggle_window_maximize':
-    case 'desktop_close_window':
-    case 'desktop_start_window_dragging':
-    case 'desktop_get_window_state':
-      return applyWindowCommand(nextStateBase, command);
-    default:
-      return { result: null, state: nextStateBase };
-  }
 }
 
 export async function installFakeTauriDesktopBridge(
@@ -427,23 +289,6 @@ export async function readFakeTauriDesktopState(page: Page): Promise<FakeTauriDe
     }
     return win.__PIGGERCODE_FAKE_TAURI_DESKTOP__;
   });
-}
-
-export async function invokeFakeTauriDesktopCommand(
-  page: Page,
-  command: string,
-  args?: Record<string, unknown>,
-): Promise<unknown> {
-  return page.evaluate(
-    async ({ resolvedArgs, resolvedCommand }) => {
-      const win = window as MutableFakeTauriDesktopWindow;
-      if (!win.__TAURI_INTERNALS__?.invoke) {
-        throw new Error('Fake Tauri desktop bridge is not installed.');
-      }
-      return win.__TAURI_INTERNALS__.invoke(resolvedCommand, resolvedArgs ?? undefined);
-    },
-    { resolvedArgs: args ?? null, resolvedCommand: command },
-  );
 }
 
 export async function navigateSpa(page: Page, path: string): Promise<void> {

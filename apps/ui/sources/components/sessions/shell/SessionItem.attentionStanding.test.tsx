@@ -46,7 +46,6 @@ installSessionShellCommonModuleMocks({
         return createStorageModuleMock({
             importOriginal,
             overrides: {
-                useHasUnreadMessages: () => false,
                 useProfile: () => ({
                     id: 'u1',
                     timestamp: 0,

@@ -1,9 +1,9 @@
 import type { PermissionMode } from '@/api/types';
 import { normalizePermissionModeToIntent } from '@/agent/runtime/permission/permissionModeCanonical';
 
-import { resolveCodexAppServerPolicyForPermissionMode } from '../utils/permissionModePolicy';
+import { refuseCodexOwnReadOnlySettings, resolveCodexAppServerPolicyForPermissionMode } from '../utils/permissionModePolicy';
 
-export type CodexAppServerPermissionProfileId = ':read-only' | ':workspace' | ':danger-no-sandbox';
+export type CodexAppServerPermissionProfileId = ':workspace' | ':danger-no-sandbox';
 
 export type CodexAppServerPermissionsParams = Readonly<{
     permissions?: Readonly<{
@@ -19,7 +19,7 @@ export function resolveCodexAppServerPermissionProfileId(
 ): CodexAppServerPermissionProfileId | null {
     switch (normalizePermissionModeToIntent(permissionMode)) {
         case 'read-only':
-            return ':read-only';
+            return refuseCodexOwnReadOnlySettings();
         case 'safe-yolo':
         case 'plan':
             return ':workspace';

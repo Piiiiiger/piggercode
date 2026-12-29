@@ -1,4 +1,4 @@
-import { getServerFetchUrl, matchServerFetchUrl } from '@/dev/testkit/mocks/serverFetch';
+import { matchServerFetchUrl } from '@/dev/testkit/mocks/serverFetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', async () => {
@@ -74,12 +74,10 @@ import { storage } from './domains/state/storage';
 import { setActiveServerId, upsertServerProfile } from './domains/server/serverProfiles';
 import { saveAccountSettings, savePendingAccountSettings } from './domains/state/accountSettingsPersistence';
 import { createAccountSettingsScope } from './domains/settings/scope/accountSettingsScope';
-import { loadPendingOutboxForSession } from './domains/state/pendingOutboxPersistence';
 import { settingsDefaults } from './domains/settings/settings';
 import { encodeBase64 } from '@/encryption/base64';
 import { encodeUTF8 } from '@/encryption/text';
 import type { Session } from './domains/state/storageTypes';
-import { buildServerFeaturesResponse } from '@/hooks/server/serverFeaturesTestUtils';
 import { resetServerFeaturesClientForTests } from '@/sync/api/capabilities/serverFeaturesClient';
 import { markSessionHidden, markSessionVisible } from './domains/session/activeViewingSession';
 import { createDeferred } from '@/dev/testkit/hooks/createDeferred';
@@ -144,27 +142,6 @@ function findRuntimeFetchCall(url: string) {
     const call = runtimeFetchMock.mock.calls.find(([input]) => matchServerFetchUrl(url).asymmetricMatch(input));
     expect(call, `expected runtimeFetch to be called with ${url}`).toBeTruthy();
     return call;
-}
-
-function expectRuntimeFetchMessagePageCall(
-    call: unknown[] | undefined,
-    params: { baseUrl: string; sessionId: string; beforeSeq: string; limit: string },
-): void {
-    expect(call).toBeDefined();
-    if (!call) {
-        throw new Error(`Expected runtimeFetch message page call for ${params.sessionId}`);
-    }
-    const [url, init] = call;
-    const requestUrl = new URL(String(url));
-    expect(`${requestUrl.origin}${requestUrl.pathname}`).toBe(
-        `${params.baseUrl}/v1/sessions/${encodeURIComponent(params.sessionId)}/messages`,
-    );
-    expect(requestUrl.searchParams.get('scope')).toBe('main');
-    expect(requestUrl.searchParams.get('beforeSeq')).toBe(params.beforeSeq);
-    expect(requestUrl.searchParams.get('limit')).toBe(params.limit);
-    expect(requestUrl.searchParams.has('afterSeq')).toBe(false);
-    expect(requestUrl.searchParams.has('sidechainId')).toBe(false);
-    expect(init).toEqual(expect.objectContaining({ method: 'GET' }));
 }
 
 function buildTokenWithSub(sub: string): string {
@@ -435,93 +412,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         expect(Object.values(messagesById).some((message) => message.kind === 'user-text' && message.text === 'hello scoped')).toBe(true);
     });
 
-    it('pages older persisted session messages through the preferred owner server when the owner is not active', async () => {
-        const sessionId = 'persisted_session_remote_older';
-        const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
-        const ownerServer = upsertServerProfile({ serverUrl: 'https://owner.example', name: 'Owner' });
-        setActiveServerId(activeServer.id, { scope: 'device' });
-        resolvePreferredServerIdForSessionIdMock.mockReturnValue(ownerServer.id);
-
-        storage.getState().applySessions([createSession(sessionId)]);
-
-        const ownerToken = buildTokenWithSub('owner-account');
-        getCredentialsForServerUrlMock.mockResolvedValue({ token: ownerToken, secret: 'owner-secret' });
-        createEncryptionFromAuthCredentialsMock.mockResolvedValue({});
-        runtimeFetchMock
-            .mockResolvedValueOnce(
-                new Response(
-                    JSON.stringify({
-                        messages: [
-                            {
-                                id: 'm2',
-                                seq: 2,
-                                localId: null,
-                                sidechainId: null,
-                                content: { t: 'encrypted', c: 'ciphertext-2' },
-                                createdAt: 1_002,
-                                updatedAt: 1_002,
-                            },
-                        ],
-                        hasMore: true,
-                        nextBeforeSeq: 2,
-                    }),
-                    { status: 200, headers: { 'Content-Type': 'application/json' } },
-                ),
-            )
-            .mockResolvedValueOnce(
-                new Response(
-                    JSON.stringify({
-                        messages: [
-                            {
-                                id: 'm1',
-                                seq: 1,
-                                localId: null,
-                                sidechainId: null,
-                                content: { t: 'encrypted', c: 'ciphertext-1' },
-                                createdAt: 1_001,
-                                updatedAt: 1_001,
-                            },
-                        ],
-                        hasMore: false,
-                        nextBeforeSeq: null,
-                    }),
-                    { status: 200, headers: { 'Content-Type': 'application/json' } },
-                ),
-            );
-
-        const { sync } = await import('./sync');
-        (sync as any).encryption = {
-            getSessionEncryption: () => ({
-                decryptMessages: async (messages: Array<{ id: string; seq: number; createdAt: number }>) =>
-                    messages.map((message) => ({
-                        id: message.id,
-                        seq: message.seq,
-                        localId: null,
-                        createdAt: message.createdAt,
-                        content: {
-                            role: 'user',
-                            content: { type: 'text', text: message.id === 'm2' ? 'latest' : 'older' },
-                        },
-                    })),
-            }),
-        };
-        (sync as any).activeServerSessionIds = new Set<string>();
-        (sync as any).hasFetchedSessionsSnapshotForActiveServer = true;
-
-        await (sync as any).fetchMessages(sessionId);
-        const result = await (sync as any).loadOlderMessages(sessionId);
-
-        expect(result).toEqual({ loaded: 1, hasMore: false, status: 'no_more' });
-        expect(requestMock).not.toHaveBeenCalled();
-        expectRuntimeFetchMessagePageCall(runtimeFetchMock.mock.calls[1], {
-            baseUrl: 'https://owner.example',
-            sessionId,
-            beforeSeq: '2',
-            limit: '150',
-        });
-        expectHeaderValue(runtimeFetchMock.mock.calls[1]?.[1]?.headers, 'Authorization', `Bearer ${ownerToken}`);
-    });
-
     it('fetches pending messages through the preferred owner server when the owner is not active', async () => {
         const sessionId = 'persisted_session_remote_pending_fetch';
         const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
@@ -580,99 +470,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         expect(storage.getState().sessionPending[sessionId]?.messages.map((message) => message.text)).toEqual(['queued remotely']);
     });
 
-    it('routes a pending mutation through the preferred owner server instead of active scope', async () => {
-        const sessionId = 'persisted_session_remote_pending_update';
-        const pendingId = 'remote-pending-1';
-        const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
-        const ownerServer = upsertServerProfile({ serverUrl: 'https://owner.example', name: 'Owner' });
-        setActiveServerId(activeServer.id, { scope: 'device' });
-        resolvePreferredServerIdForSessionIdMock.mockReturnValue(ownerServer.id);
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        storage.getState().upsertPendingMessage(sessionId, {
-            id: pendingId,
-            localId: pendingId,
-            createdAt: 100,
-            updatedAt: 100,
-            source: 'server_pending',
-            deliveryStatus: 'accepted',
-            text: 'old',
-            rawRecord: { role: 'user', content: { type: 'text', text: 'old' }, meta: {} },
-        });
-        const ownerToken = buildTokenWithSub('owner-account');
-        getCredentialsForServerUrlMock.mockResolvedValue({ token: ownerToken, secret: 'owner-secret' });
-        createEncryptionFromAuthCredentialsMock.mockResolvedValue({});
-        runtimeFetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
-
-        const { sync } = await import('./sync');
-        await expect((sync as any).updatePendingMessage(sessionId, pendingId, 'new')).resolves.toBeUndefined();
-
-        expect(requestMock).not.toHaveBeenCalled();
-        const call = findRuntimeFetchCall(`https://owner.example/v2/sessions/${sessionId}/pending/${pendingId}`);
-        if (!call) throw new Error('Expected remote owner PATCH request');
-        expect(call[1]).toEqual(expect.objectContaining({ method: 'PATCH' }));
-        expectHeaderValue(call[1]?.headers, 'Authorization', `Bearer ${ownerToken}`);
-        expect(storage.getState().sessionPending[sessionId]?.messages).toEqual([
-            expect.objectContaining({ id: pendingId, text: 'new' }),
-        ]);
-
-        runtimeFetchMock.mockClear();
-        await expect(sync.updatePendingRequestedAction(sessionId, '.', { v: 1, kind: 'send_now' }))
-            .rejects.toThrow('Pending message ID cannot be a dot path segment');
-        expect(runtimeFetchMock).not.toHaveBeenCalled();
-    });
-
-    it('resolves exact scoped reorder projection ids while preserving unmatched canonical local ids', async () => {
-        const sessionId = 'active_pending_reorder_projection_identity';
-        const canonicalLocalId = 'reorder-canonical-local-id';
-        const unmatchedCanonicalLocalId = 'reorder-unmatched-canonical-local-id';
-        const syntheticProjectionId = 'pending-outbox:collision-allocated-reorder-projection';
-        const server = upsertServerProfile({ serverUrl: 'https://active-reorder.example', name: 'Active reorder' });
-        const scope = { serverId: server.id, accountId: 'account-a' } as const;
-        setActiveServerId(server.id, { scope: 'device' });
-        storage.getState().activateProfileScope(scope);
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        storage.getState().upsertPendingMessage(sessionId, {
-            id: canonicalLocalId,
-            localId: 'raw-id-collider-local-id',
-            createdAt: 1,
-            updatedAt: 1,
-            source: 'server_pending',
-            pendingOutboxScope: { serverId: server.id, accountId: 'other-account' },
-            text: 'other-scope collider',
-            rawRecord: { role: 'user', content: { type: 'text', text: 'other-scope collider' }, meta: {} },
-        });
-        storage.getState().upsertPendingMessage(sessionId, {
-            id: syntheticProjectionId,
-            localId: canonicalLocalId,
-            createdAt: 2,
-            updatedAt: 2,
-            source: 'local_outbound',
-            deliveryStatus: 'queued',
-            pendingOutboxScope: scope,
-            pendingOutboxOperation: 'enqueue',
-            text: 'collision allocated projection',
-            rawRecord: { role: 'user', content: { type: 'text', text: 'collision allocated projection' }, meta: {} },
-        });
-        requestMock.mockImplementation(async (path: string, init?: RequestInit) => {
-            if (path.endsWith('/reorder')) {
-                expect(JSON.parse(String(init?.body))).toEqual({
-                    orderedLocalIds: [canonicalLocalId, unmatchedCanonicalLocalId],
-                });
-                return Response.json({ ok: true });
-            }
-            return Response.json({ pending: [] });
-        });
-
-        const { sync } = await import('./sync');
-        await expect(sync.reorderPendingMessages(sessionId, [syntheticProjectionId, unmatchedCanonicalLocalId]))
-            .resolves.toBeUndefined();
-
-        expect(requestMock).toHaveBeenCalledWith(
-            `/v2/sessions/${sessionId}/pending/reorder`,
-            expect.objectContaining({ method: 'POST' }),
-        );
-    });
-
     it('fences a captured active-owner request before dynamic transport after an account switch', async () => {
         const sessionId = 'active_pending_scope_preflight';
         const server = upsertServerProfile({ serverUrl: 'https://active-owner.example', name: 'Active owner' });
@@ -692,238 +489,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         await expect(owner.request(`/v2/sessions/${sessionId}/pending/p1/action`, { method: 'PATCH' }))
             .rejects.toThrow('Pending queue owner scope changed');
         expect(requestMock).not.toHaveBeenCalled();
-    });
-
-    it('routes a requested-action update through the preferred Pending owner scope', async () => {
-        const sessionId = 'persisted_session_remote_pending_action';
-        const localId = 'remote-pending-action-1';
-        const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
-        const ownerServer = upsertServerProfile({ serverUrl: 'https://owner.example', name: 'Owner' });
-        setActiveServerId(activeServer.id, { scope: 'device' });
-        resolvePreferredServerIdForSessionIdMock.mockReturnValue(ownerServer.id);
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        const ownerToken = buildTokenWithSub('owner-account');
-        getCredentialsForServerUrlMock.mockResolvedValue({ token: ownerToken, secret: 'owner-secret' });
-        createEncryptionFromAuthCredentialsMock.mockResolvedValue({});
-        runtimeFetchMock.mockImplementation(async (input, init) => {
-            const url = String(input);
-            if (url.endsWith('/health')) {
-                return Response.json({ ok: true });
-            }
-            if (url.endsWith('/v1/features')) {
-                return Response.json(buildServerFeaturesResponse());
-            }
-            if (matchServerFetchUrl(`https://owner.example/v2/sessions/${sessionId}/pending/${localId}/action`).asymmetricMatch(url)) {
-                expect(init).toEqual(expect.objectContaining({
-                    method: 'PATCH',
-                    body: JSON.stringify({ requestedAction: { v: 1, kind: 'steer_now' } }),
-                }));
-                return Response.json({ didUpdate: true });
-            }
-            return new Response(null, { status: 404 });
-        });
-
-        const { sync } = await import('./sync');
-        await expect(sync.updatePendingRequestedAction(
-            sessionId,
-            localId,
-            { v: 1, kind: 'steer_now' },
-        )).resolves.toBeUndefined();
-
-        expect(requestMock).not.toHaveBeenCalled();
-        const actionCall = findRuntimeFetchCall(
-            `https://owner.example/v2/sessions/${sessionId}/pending/${localId}/action`,
-        );
-        expectHeaderValue(actionCall?.[1]?.headers, 'Authorization', `Bearer ${ownerToken}`);
-    });
-
-    it('refreshes the canonical session projection after changing resume-on-availability authorization', async () => {
-        const sessionId = 'active_pending_activation_projection';
-        const localId = 'pending-activation-row';
-        const server = upsertServerProfile({ serverUrl: 'https://active-activation.example', name: 'Active activation' });
-        setActiveServerId(server.id, { scope: 'device' });
-        storage.getState().activateProfileScope({ serverId: server.id, accountId: 'account-a' });
-        storage.getState().applySessions([{
-            ...createSession(sessionId),
-            active: false,
-            activeAt: 100,
-            encryptionMode: 'plain',
-        } as Session]);
-        requestMock.mockImplementation(async (path: string, init?: RequestInit) => {
-            if (path === `/v2/sessions/${sessionId}/pending/${localId}/action`) {
-                expect(init).toEqual(expect.objectContaining({
-                    method: 'PATCH',
-                    body: JSON.stringify({
-                        requestedAction: { v: 1, kind: 'enqueue' },
-                        resumeWhenAvailable: true,
-                    }),
-                }));
-                return Response.json({ didUpdate: true });
-            }
-            if (path === `/v2/sessions/${sessionId}`) {
-                return Response.json({
-                    session: {
-                        id: sessionId,
-                        createdAt: 1,
-                        updatedAt: 2,
-                        seq: 3,
-                        active: false,
-                        activeAt: 100,
-                        encryptionMode: 'plain',
-                        dataEncryptionKey: null,
-                        metadataVersion: 1,
-                        metadata: JSON.stringify({ machineId: 'machine-1', path: '/repo', flavor: 'codex' }),
-                        agentStateVersion: 1,
-                        agentState: null,
-                        share: null,
-                        pendingCount: 1,
-                        pendingVersion: 2,
-                        pendingActivationAuthorization: {
-                            requestId: localId,
-                            requestedAt: 200,
-                            status: 'waiting',
-                        },
-                    },
-                });
-            }
-            return new Response(null, { status: 404 });
-        });
-        runtimeFetchMock.mockResolvedValue(Response.json(buildServerFeaturesResponse()));
-
-        const { sync } = await import('./sync');
-        const syncAccess = sync as unknown as SyncMetadataPatchTestAccess;
-        syncAccess.credentials = { token: 'active-token', secret: 'active-secret' };
-        syncAccess.encryption = {
-            decryptEncryptionKey: async () => null,
-            initializeSessions: async () => {},
-            getSessionEncryption: () => null,
-        };
-
-        await expect(sync.updatePendingRequestedAction(
-            sessionId,
-            localId,
-            { v: 1, kind: 'enqueue' },
-            { resumeWhenAvailable: true },
-        )).resolves.toBeUndefined();
-
-        expect(requestMock).toHaveBeenCalledWith(
-            `/v2/sessions/${sessionId}`,
-            expect.objectContaining({ method: 'GET' }),
-        );
-        expect(storage.getState().sessions[sessionId]?.pendingActivationAuthorization).toEqual({
-            requestId: localId,
-            requestedAt: 200,
-            status: 'waiting',
-        });
-    });
-
-    it('rechecks a captured active-owner request before applying local completion', async () => {
-        const sessionId = 'active_pending_scope_completion';
-        const server = upsertServerProfile({ serverUrl: 'https://active-owner-completion.example', name: 'Active owner completion' });
-        setActiveServerId(server.id, { scope: 'device' });
-        storage.getState().activateProfileScope({ serverId: server.id, accountId: 'account-a' });
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        requestMock.mockImplementation(async () => {
-            storage.getState().activateProfileScope({ serverId: server.id, accountId: 'account-b' });
-            return Response.json({ didUpdate: true });
-        });
-        runtimeFetchMock.mockResolvedValue(Response.json(buildServerFeaturesResponse()));
-
-        const { sync } = await import('./sync');
-        await expect(sync.updatePendingRequestedAction(sessionId, 'p1', { v: 1, kind: 'send_now' }))
-            .rejects.toThrow('Pending queue owner scope changed');
-        expect(requestMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('rejects a non-active mutation refresh after the owner account changes on the same server', async () => {
-        const sessionId = 'persisted_session_remote_pending_account_change';
-        const pendingId = 'remote-pending-account-change';
-        const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
-        const ownerServer = upsertServerProfile({ serverUrl: 'https://owner.example', name: 'Owner' });
-        setActiveServerId(activeServer.id, { scope: 'device' });
-        resolvePreferredServerIdForSessionIdMock.mockReturnValue(ownerServer.id);
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        storage.getState().upsertPendingMessage(sessionId, {
-            id: pendingId,
-            localId: pendingId,
-            createdAt: 100,
-            updatedAt: 100,
-            source: 'server_pending',
-            deliveryStatus: 'accepted',
-            text: 'must survive stale refresh',
-            rawRecord: { role: 'user', content: { type: 'text', text: 'must survive stale refresh' }, meta: {} },
-        });
-        const accountAToken = buildTokenWithSub('owner-account-a');
-        const accountBToken = buildTokenWithSub('owner-account-b');
-        getCredentialsForServerUrlMock.mockResolvedValue({ token: accountAToken, secret: 'owner-secret-a' });
-        createEncryptionFromAuthCredentialsMock.mockResolvedValue({});
-        runtimeFetchMock.mockImplementation(async (input) => {
-            const url = String(input);
-            if (getServerFetchUrl(input).pathname.endsWith(`/pending/${pendingId}/discard`)) {
-                getCredentialsForServerUrlMock.mockResolvedValue({ token: accountBToken, secret: 'owner-secret-b' });
-                return Response.json({ ok: true });
-            }
-            if (matchServerFetchUrl(`https://owner.example/v2/sessions/${sessionId}/pending?includeDiscarded=1`).asymmetricMatch(url)) {
-                return Response.json({ pending: [] });
-            }
-            return new Response(null, { status: 404 });
-        });
-
-        const { sync } = await import('./sync');
-        await expect(sync.discardPendingMessage(sessionId, pendingId)).resolves.toBeUndefined();
-
-        expect(requestMock).not.toHaveBeenCalled();
-        expect(storage.getState().sessionPending[sessionId]?.messages).toEqual([
-            expect.objectContaining({ id: pendingId, text: 'must survive stale refresh' }),
-        ]);
-    });
-
-    it('applies a non-active mutation refresh while the full owner account scope remains current', async () => {
-        const sessionId = 'persisted_session_remote_pending_account_stable';
-        const pendingId = 'remote-pending-account-stable';
-        const activeServer = upsertServerProfile({ serverUrl: 'https://active.example', name: 'Active' });
-        const ownerServer = upsertServerProfile({ serverUrl: 'https://owner.example', name: 'Owner' });
-        setActiveServerId(activeServer.id, { scope: 'device' });
-        resolvePreferredServerIdForSessionIdMock.mockReturnValue(ownerServer.id);
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' } as Session]);
-        storage.getState().upsertPendingMessage(sessionId, {
-            id: pendingId,
-            localId: pendingId,
-            createdAt: 100,
-            updatedAt: 100,
-            source: 'server_pending',
-            deliveryStatus: 'accepted',
-            text: 'remove after stable refresh',
-            rawRecord: { role: 'user', content: { type: 'text', text: 'remove after stable refresh' }, meta: {} },
-        });
-        const ownerToken = buildTokenWithSub('owner-account-stable');
-        getCredentialsForServerUrlMock.mockResolvedValue({ token: ownerToken, secret: 'owner-secret' });
-        createEncryptionFromAuthCredentialsMock.mockResolvedValue({});
-        runtimeFetchMock.mockImplementation(async (input) => matchServerFetchUrl(`https://owner.example/v2/sessions/${sessionId}/pending?includeDiscarded=1`).asymmetricMatch(input)
-            ? Response.json({ pending: [] })
-            : Response.json({ ok: true }));
-
-        const { sync } = await import('./sync');
-        await expect(sync.discardPendingMessage(sessionId, pendingId)).resolves.toBeUndefined();
-
-        expect(requestMock).not.toHaveBeenCalled();
-        expect(storage.getState().sessionPending[sessionId]?.messages ?? []).toEqual([]);
-    });
-
-    it('routes abortSession through the preferred owner server scope', async () => {
-        sessionRpcWithPreferredSessionScopeMock.mockResolvedValue(undefined);
-
-        const { sync } = await import('./sync');
-
-        await expect((sync as any).abortSession('session-1')).resolves.toBeUndefined();
-
-        expect(sessionRpcWithPreferredSessionScopeMock).toHaveBeenCalledWith({
-            sessionId: 'session-1',
-            method: 'abort',
-            payload: {
-                reason: expect.stringContaining("The user doesn't want to proceed"),
-            },
-        });
     });
 
     it('routes patchSessionMetadataWithRetry through the scoped metadata updater', async () => {
@@ -1163,158 +728,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         expect(machineDirectSessionTranscriptReadAfterMock).not.toHaveBeenCalled();
     });
 
-    it('pages older direct transcript messages using provider cursors and the requested page limit', async () => {
-        const sessionId = 'direct_session_paging';
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [
-                    {
-                        id: 'direct-msg-2',
-                        createdAtMs: 2,
-                        raw: { role: 'user', content: { type: 'text', text: 'latest' } },
-                    },
-                ],
-                nextCursor: 'older-cursor-2',
-                hasMore: true,
-            })
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [
-                    {
-                        id: 'direct-msg-1',
-                        createdAtMs: 1,
-                        raw: { role: 'user', content: { type: 'text', text: 'older' } },
-                    },
-                ],
-                nextCursor: null,
-                hasMore: false,
-            });
-        machineDirectSessionTranscriptReadAfterMock.mockResolvedValueOnce({
-            ok: true,
-            items: [],
-            nextCursor: 'tail-cursor-2',
-            truncated: false,
-        });
-
-        const { sync } = await import('./sync');
-        (sync as any).encryption = {
-            getSessionEncryption: () => null,
-        };
-        (sync as any).activeServerSessionIds = new Set<string>([sessionId]);
-        (sync as any).hasFetchedSessionsSnapshotForActiveServer = true;
-
-        await (sync as any).fetchMessages(sessionId);
-        const result = await (sync as any).loadOlderMessages(sessionId, { limit: 37 });
-
-        expect(result).toEqual({ loaded: 1, hasMore: false, status: 'no_more' });
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenNthCalledWith(2, expect.objectContaining({
-            remoteSessionId: 'vendor-session-1',
-            cursor: 'older-cursor-2',
-            direction: 'older',
-            maxItems: 37,
-        }), expect.anything());
-        const sessionMessages = storage.getState().sessionMessages[sessionId];
-        const orderedTexts = (sessionMessages?.messageIdsOldestFirst ?? [])
-            .map((id) => sessionMessages?.messagesById[id])
-            .filter((message): message is NonNullable<typeof message> => Boolean(message))
-            .filter((message) => message.kind === 'user-text')
-            .map((message) => message.text);
-        expect(orderedTexts).toEqual(['older', 'latest']);
-    });
-
-    it('replaces a direct transcript when older paging reports a discontinuity', async () => {
-        const sessionId = 'direct_session_discontinuity';
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{
-                    id: 'stale-direct-msg',
-                    createdAtMs: 1,
-                    raw: { role: 'user', content: { type: 'text', text: 'stale branch' } },
-                }],
-                nextCursor: 'stale-older-cursor',
-                tailCursor: 'stale-tail-cursor',
-                hasMore: true,
-            })
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [],
-                nextCursor: null,
-                tailCursor: 'current-tail-cursor',
-                hasMore: false,
-                truncated: true,
-            })
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{
-                    id: 'current-direct-msg',
-                    createdAtMs: 2,
-                    raw: { role: 'user', content: { type: 'text', text: 'current branch' } },
-                }],
-                nextCursor: null,
-                tailCursor: 'current-tail-cursor',
-                hasMore: false,
-            });
-
-        const { sync } = await import('./sync');
-        (sync as any).encryption = {
-            getSessionEncryption: () => null,
-        };
-        (sync as any).activeServerSessionIds = new Set<string>([sessionId]);
-        (sync as any).hasFetchedSessionsSnapshotForActiveServer = true;
-
-        await (sync as any).fetchMessages(sessionId);
-        const result = await (sync as any).loadOlderMessages(sessionId);
-
-        expect(result).toEqual({ loaded: 0, hasMore: false, status: 'not_ready' });
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenNthCalledWith(3, expect.objectContaining({
-            remoteSessionId: 'vendor-session-1',
-            direction: 'older',
-        }), expect.anything());
-        expect(machineDirectSessionTranscriptPageMock.mock.calls[2]?.[0]).not.toHaveProperty('cursor');
-        const sessionMessages = storage.getState().sessionMessages[sessionId];
-        const orderedTexts = (sessionMessages?.messageIdsOldestFirst ?? [])
-            .map((id) => sessionMessages?.messagesById[id])
-            .filter((message): message is NonNullable<typeof message> => Boolean(message))
-            .filter((message) => message.kind === 'user-text')
-            .map((message) => message.text);
-        expect(orderedTexts).toEqual(['current branch']);
-    });
-
-    it.each([true, false])('continues an older direct transcript page limit with legacy truncated=%s', async (truncated) => {
-        const sessionId = `direct_session_older_page_limit_${truncated}`;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'newer', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'newer' } } }],
-                nextCursor: 'older-page', tailCursor: 'tail', hasMore: true,
-            })
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'older', createdAtMs: 1, raw: { role: 'user', content: { type: 'text', text: 'older' } } }],
-                nextCursor: null, tailCursor: 'tail', hasMore: false,
-                truncated, truncationReason: 'page_limit',
-            });
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as { fetchMessages: (id: string) => Promise<void> };
-        await internals.fetchMessages(sessionId);
-
-        await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({
-            loaded: 1,
-            hasMore: false,
-            status: 'no_more',
-        });
-
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenCalledTimes(2);
-        const messages = storage.getState().sessionMessages[sessionId];
-        expect((messages?.messageIdsOldestFirst ?? []).map((id) => messages?.messagesById[id]?.realID))
-            .toEqual(['older', 'newer']);
-    });
-
     it('preserves the accepted direct transcript and cursors when replacement loading fails', async () => {
         const sessionId = 'direct_session_failed_replacement';
         storage.getState().applySessions([createDirectSession(sessionId)]);
@@ -1328,7 +741,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         const { sync } = await import('./sync');
         const internals = sync as unknown as {
             fetchMessages: (id: string) => Promise<void>;
-            directSessionOlderCursorBySessionId: Map<string, string | null>;
             getDirectSessionTailCursor: (id: string) => string | null;
         };
         await internals.fetchMessages(sessionId);
@@ -1341,85 +753,7 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         await expect(internals.fetchMessages(sessionId)).rejects.toThrow('machine unavailable');
 
         expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        expect(internals.directSessionOlderCursorBySessionId.get(sessionId)).toBe('accepted-older');
         expect(internals.getDirectSessionTailCursor(sessionId)).toBe('accepted-tail');
-    });
-
-    it.each([true, false])('defers direct history catch-up and keeps its anchor on a capped page with legacy truncated=%s', async (truncated) => {
-        const sessionId = `direct_history_page_limit_${truncated}`;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'anchor', createdAtMs: 1, raw: { role: 'user', content: { type: 'text', text: 'history anchor' } } }],
-            nextCursor: 'older', tailCursor: 'tail-1', hasMore: true,
-        });
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as { fetchMessages: (id: string) => Promise<void> };
-        await internals.fetchMessages(sessionId);
-        sync.onSessionViewportChange(sessionId, {
-            isPinned: false, offsetY: 123, shouldRestoreViewport: true,
-            anchor: { kind: 'message', messageId: 'anchor', itemId: 'anchor', itemOffsetPx: 12, capturedAtMs: 1 },
-        });
-        const accepted = storage.getState().sessionMessages[sessionId];
-        const viewport = sync.getSessionViewport(sessionId);
-        machineDirectSessionTranscriptPageMock.mockResolvedValue({
-            ok: true,
-            items: [{ id: 'latest', createdAtMs: 3, raw: { role: 'user', content: { type: 'text', text: 'latest' } } }],
-            nextCursor: null, tailCursor: 'latest-tail', hasMore: true,
-        });
-        machineDirectSessionTranscriptReadAfterMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'adjacent', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'next history page' } } }],
-            nextCursor: 'tail-2', truncated, truncationReason: 'page_limit',
-        });
-
-        await internals.fetchMessages(sessionId);
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        expect(machineDirectSessionTranscriptReadAfterMock).not.toHaveBeenCalled();
-        expect(sync.hasDeferredNewerMessages(sessionId)).toBe(true);
-        await expect(sync.loadNewerMessages(sessionId)).resolves.toMatchObject({ loaded: 1, hasMore: true });
-        expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}))
-            .toEqual(expect.arrayContaining([expect.objectContaining({ realID: 'anchor' }), expect.objectContaining({ realID: 'adjacent' })]));
-        expect(sync.getSessionViewport(sessionId)).toBe(viewport);
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenCalledTimes(1);
-        expect(requestMock).not.toHaveBeenCalled();
-        await internals.fetchMessages(sessionId);
-        expect(machineDirectSessionTranscriptReadAfterMock).toHaveBeenCalledTimes(1);
-    });
-
-    it.each(['pull', 'push'] as const)('replaces a hosted target window on live-tail handoff through %s even before the main transcript was loaded', async (entry) => {
-        const sessionId = `cold_target_window_direct_handoff_${entry}`;
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as {
-            encryption: { getSessionEncryption: () => null }; fetchMessages(id: string): Promise<void>;
-            handleDirectSessionTranscriptEphemeralUpdate(update: { sessionId: string; items: []; fromCursor: string; nextCursor: string }): Promise<void>;
-        };
-        internals.encryption = { getSessionEncryption: () => null };
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' }]);
-        requestMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'hosted-target', seq: 20, localId: null, createdAt: 20,
-            content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: 'hosted target' } } } }],
-            hasMore: true, nextBeforeSeq: 20 })).mockResolvedValueOnce(Response.json({ messages: [], hasMore: false, nextAfterSeq: null }));
-        await expect(sync.loadTargetWindowMessages(sessionId, { kind: 'seq', seq: 20 })).resolves.toMatchObject({ status: 'loaded' });
-        expect(storage.getState().sessionMessages[sessionId]?.isLoaded).toBe(false);
-        expect(sync.getSessionTargetWindowState(sessionId).isWindowMode).toBe(true);
-        const accepted = storage.getState().sessionMessages[sessionId];
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValue({ ok: true, items: [{ id: 'direct-current', createdAtMs: 40,
-            raw: { role: 'user', content: { type: 'text', text: 'direct current' } } }],
-            tailCursor: 'direct-tail', nextCursor: null, hasMore: false });
-        const refresh = () => entry === 'pull' ? internals.fetchMessages(sessionId)
-            : internals.handleDirectSessionTranscriptEphemeralUpdate({ sessionId, items: [], fromCursor: 'tail', nextCursor: 'push-tail' });
-        if (entry === 'pull') {
-            await refresh();
-            expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-            expect(sync.getSessionTargetWindowState(sessionId).isWindowMode).toBe(true);
-        }
-        sync.markSessionLiveTailIntent(sessionId);
-        await refresh();
-        expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}).map((message) => message.realID))
-            .toEqual(['direct-current']);
-        expect(sync.getSessionTargetWindowState(sessionId).isWindowMode).toBe(false);
-        await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({ status: 'no_more' });
     });
 
     it.each(['hosted', 'direct', 'direct-link'] as const)('discards a held %s initial page after the Session switches transcript source', async (source) => {
@@ -1510,240 +844,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         requestMock.mockResolvedValueOnce(Response.json({ messages: [], hasMore: false, nextBeforeSeq: null }));
         await internals.fetchMessages(sessionId);
         expect(storage.getState().sessionMessages[sessionId]?.messageIdsOldestFirst).toEqual([]);
-        expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toBeNull();
-    });
-
-    it.each(['older', 'newer', 'target', 'sidechain', 'repair'] as const)('discards held hosted %s pagination after a direct handoff', async (direction) => {
-        const sessionId = `held_hosted_${direction}_handoff`;
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as {
-            encryption: { getSessionEncryption: () => null };
-            fetchMessages(id: string): Promise<void>;
-            fetchStaleTranscriptRegion(id: string, stale: { minSeq: number; messageIds: string[] }): Promise<ReadonlySet<string>>;
-        };
-        internals.encryption = { getSessionEncryption: () => null };
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' }]);
-        const hostedPage = (seq: number) => Response.json({ messages: [{ id: `hosted-${seq}`, seq, localId: null, createdAt: seq,
-            content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: `hosted ${seq}` } } } }],
-            hasMore: true, nextBeforeSeq: seq, nextAfterSeq: seq });
-        requestMock.mockResolvedValueOnce(hostedPage(10));
-        await internals.fetchMessages(sessionId);
-        const accepted = storage.getState().sessionMessages[sessionId];
-        const started = createDeferred<void>();
-        const held = createDeferred<void>();
-        requestMock.mockImplementationOnce(async () => { started.resolve(); await held.promise; return hostedPage(direction === 'older' ? 5 : 20); });
-        requestMock.mockResolvedValue(hostedPage(30));
-        const oldRead = direction === 'older' ? sync.loadOlderMessages(sessionId)
-            : direction === 'newer' ? sync.loadNewerMessages(sessionId)
-            : direction === 'target' ? sync.loadTargetWindowMessages(sessionId, { kind: 'seq', seq: 20 })
-            : direction === 'sidechain' ? sync.ensureSidechainMessagesLoaded(sessionId, 'child-chain')
-            : internals.fetchStaleTranscriptRegion(sessionId, { minSeq: 20, messageIds: ['hosted-20'] });
-        await started.promise;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValue({ ok: true, items: [{ id: 'direct-current', createdAtMs: 30,
-            raw: { role: 'user', content: { type: 'text', text: 'direct' } } }],
-            tailCursor: 'current-tail', nextCursor: null, hasMore: false });
-        held.resolve();
-        await oldRead;
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        expect(sync.getSessionTargetWindowState(sessionId).isWindowMode).toBe(false);
-        await internals.fetchMessages(sessionId);
-        expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}).map((message) => message.realID))
-            .toEqual(['direct-current']);
-        expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toBeNull();
-        await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({ loaded: 0, hasMore: false, status: 'no_more' });
-    });
-
-    it('retains the direct transcript when a hosted handoff fails or the reader detaches before commit', async () => {
-        const sessionId = 'failed_hosted_handoff';
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as { encryption: { getSessionEncryption: () => null }; fetchMessages(id: string): Promise<void> };
-        internals.encryption = { getSessionEncryption: () => null };
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValue({ ok: true, items: [{ id: 'accepted-direct', createdAtMs: 1,
-            raw: { role: 'user', content: { type: 'text', text: 'accepted' } } }],
-            tailCursor: 'tail-1', nextCursor: 'older-1', hasMore: true });
-        await internals.fetchMessages(sessionId);
-        const accepted = storage.getState().sessionMessages[sessionId];
-        storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain' }]);
-        requestMock.mockRejectedValueOnce(new Error('offline'));
-        await expect(internals.fetchMessages(sessionId)).rejects.toThrow('offline');
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        const started = createDeferred<void>();
-        const held = createDeferred<void>();
-        const hostedPage = () => Response.json({ messages: [{ id: 'accepted-hosted', seq: 10, localId: null, createdAt: 10,
-            content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: 'hosted' } } } }],
-            hasMore: false, nextBeforeSeq: null });
-        requestMock.mockImplementationOnce(async () => { started.resolve(); await held.promise; return hostedPage(); });
-        requestMock.mockImplementation(async () => hostedPage());
-        const pending = internals.fetchMessages(sessionId);
-        await started.promise;
-        sync.onSessionViewportChange(sessionId, { isPinned: false, offsetY: 123, shouldRestoreViewport: true });
-        const viewport = sync.getSessionViewport(sessionId);
-        held.resolve();
-        await pending;
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        expect(sync.getSessionViewport(sessionId)).toBe(viewport);
-        expect(sync.hasDeferredNewerMessages(sessionId)).toBe(true);
-        await internals.fetchMessages(sessionId);
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        sync.markSessionLiveTailIntent(sessionId);
-        await internals.fetchMessages(sessionId);
-        expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}).map((message) => message.realID))
-            .toEqual(['accepted-hosted']);
-    });
-
-    it('preserves existing sidechain HTTP loading while a direct link remains current', async () => {
-        const sessionId = 'direct_sidechain_source_control';
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as { encryption: { getSessionEncryption: () => null } };
-        internals.encryption = { getSessionEncryption: () => null };
-        storage.getState().applySessions([{ ...createDirectSession(sessionId), encryptionMode: 'plain' }]);
-        requestMock.mockResolvedValue(Response.json({ messages: [{ id: 'server-sidechain-row', seq: 1, localId: null, createdAt: 1,
-            content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: 'sidechain' } } } }],
-            hasMore: false, nextBeforeSeq: null }));
-        await expect(sync.ensureSidechainMessagesLoaded(sessionId, 'sidechain-1')).resolves.toBe('loaded');
-        expect(storage.getState().sessionMessages[sessionId]?.reducerState.messageIds.has('server-sidechain-row')).toBe(true);
-    });
-
-    it.each(['older', 'newer'] as const)('discards a held direct %s page when its linked source changes before replacement', async (direction) => {
-        const sessionId = `held_direct_${direction}_rebind`;
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as { fetchMessages(id: string): Promise<void> };
-        const direct = createDirectSession(sessionId);
-        storage.getState().applySessions([direct]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({ ok: true, items: [{ id: 'accepted-direct', createdAtMs: 10,
-            raw: { role: 'user', content: { type: 'text', text: 'accepted' } } }],
-            tailCursor: 'tail-1', nextCursor: 'older-1', hasMore: true });
-        await internals.fetchMessages(sessionId);
-        const accepted = storage.getState().sessionMessages[sessionId];
-        const started = createDeferred<void>();
-        const held = createDeferred<void>();
-        const response = { ok: true, items: [{ id: 'retired-row', createdAtMs: 5,
-            raw: { role: 'user', content: { type: 'text', text: 'retired' } } }],
-            nextCursor: 'retired-cursor', hasMore: true, truncated: false };
-        const read = async () => { started.resolve(); await held.promise; return response; };
-        machineDirectSessionTranscriptPageMock.mockImplementationOnce(read);
-        machineDirectSessionTranscriptReadAfterMock.mockImplementationOnce(read);
-        const oldRead = direction === 'older' ? sync.loadOlderMessages(sessionId) : sync.loadNewerMessages(sessionId);
-        await started.promise;
-        storage.getState().applySessions([{ ...direct, metadata: { ...direct.metadata, directSessionV1: {
-            ...direct.metadata!.directSessionV1!, remoteSessionId: 'replacement-source',
-        } } }]);
-        held.resolve();
-        await oldRead;
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-    });
-
-    it.each(['push', 'older page'] as const)('keeps detached history through a source reset from %s until live-tail recovery succeeds', async (source) => {
-        const sessionId = `direct_history_source_reset_${source}`;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        // Index/offset cursors can become apparently valid again after a rewritten source regrows.
-        machineDirectSessionTranscriptReadAfterMock.mockResolvedValue({
-            ok: true, items: [], nextCursor: 'regrown-source-tail', truncated: false,
-        });
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'old-source', createdAtMs: 1, raw: { role: 'user', content: { type: 'text', text: 'old source' } } }],
-            nextCursor: 'older', tailCursor: 'old-tail', hasMore: true,
-        });
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as {
-            fetchMessages: (id: string) => Promise<void>;
-            handleDirectSessionTranscriptEphemeralUpdate: (update: { sessionId: string; items: []; truncated: true; truncationReason: 'source_discontinuity' }) => Promise<void>;
-            sessionViewport: Map<string, { isPinned: boolean }>;
-        };
-        await internals.fetchMessages(sessionId);
-        sync.onSessionViewportChange(sessionId, { isPinned: false, offsetY: 100, shouldRestoreViewport: true });
-        const accepted = storage.getState().sessionMessages[sessionId];
-        machineDirectSessionTranscriptPageMock.mockResolvedValue({
-            ok: true,
-            items: [{ id: 'new-source', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'new source' } } }],
-            nextCursor: null, tailCursor: 'new-tail', hasMore: false,
-        });
-        if (source === 'push') {
-            await internals.handleDirectSessionTranscriptEphemeralUpdate({ sessionId, items: [], truncated: true, truncationReason: 'source_discontinuity' });
-        } else {
-            machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({ ok: true, items: [], nextCursor: null, truncated: true });
-            await sync.loadOlderMessages(sessionId);
-        }
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        await expect(sync.loadNewerMessages(sessionId)).resolves.toMatchObject({ loaded: 0, status: 'not_ready' });
-        expect(machineDirectSessionTranscriptReadAfterMock).not.toHaveBeenCalled();
-        internals.sessionViewport.set(sessionId, { isPinned: true });
-        machineDirectSessionTranscriptPageMock.mockRejectedValueOnce(new Error('offline'));
-        await expect(internals.fetchMessages(sessionId)).rejects.toThrow('offline');
-        expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'new-source', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'new source' } } }],
-            nextCursor: null, tailCursor: 'new-tail', hasMore: false,
-        });
-        await internals.fetchMessages(sessionId);
-        expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}))
-            .toEqual([expect.objectContaining({ realID: 'new-source' })]);
-        expect(sync.hasDeferredNewerMessages(sessionId)).toBe(false);
-    });
-
-    it.each([
-        { direction: 'older', change: 'ordinary tail growth' },
-        { direction: 'older', change: 'source replacement' },
-        { direction: 'forward', change: 'ordinary tail growth' },
-        { direction: 'forward', change: 'source replacement' },
-        { direction: 'replacement', change: 'source replacement' },
-    ] as const)('admits a held $direction direct page only while its accepted window and cursor survive $change', async ({ direction, change }) => {
-        const sessionId = `direct_held_${direction}_${change}`;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        const row = (text: string) => ({ id: text, createdAtMs: 1,
-            raw: { role: 'user' as const, content: { type: 'text' as const, text } } });
-        // Reuse both cursor strings after replacement: byte/index positions
-        // alone cannot establish that this is still the same accepted window.
-        const page = (text: string) => ({ ok: true as const, items: [row(text)],
-            nextCursor: 'same-older', tailCursor: 'same-tail', hasMore: true, truncated: false });
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce(page('initial'));
-        const { sync } = await import('./sync');
-        const internals = sync as unknown as {
-            fetchMessages: (id: string) => Promise<void>;
-            getDirectSessionTailCursor: (id: string) => string | null;
-            handleDirectSessionTranscriptEphemeralUpdate: (update: {
-                sessionId: string; items: ReturnType<typeof row>[]; fromCursor: string; nextCursor: string;
-                truncated: boolean; truncationReason?: 'source_discontinuity' | 'page_limit';
-            }) => Promise<void>;
-        };
-        await internals.fetchMessages(sessionId);
-        const held = createDeferred<ReturnType<typeof page>>();
-        machineDirectSessionTranscriptPageMock.mockResolvedValue(page('replacement'));
-        const readMock = direction === 'forward' ? machineDirectSessionTranscriptReadAfterMock : machineDirectSessionTranscriptPageMock;
-        readMock.mockImplementationOnce(() => held.promise);
-        const pending = direction === 'older'
-            ? sync.loadOlderMessages(sessionId)
-            : direction === 'forward'
-                ? sync.loadNewerMessages(sessionId)
-                : internals.handleDirectSessionTranscriptEphemeralUpdate({
-                    sessionId, items: [], fromCursor: 'same-tail', nextCursor: 'grown-tail',
-                    truncated: true, truncationReason: 'source_discontinuity',
-                });
-        await vi.waitFor(() => expect(readMock).toHaveBeenCalledTimes(direction === 'forward' ? 1 : 2));
-        await internals.handleDirectSessionTranscriptEphemeralUpdate({
-            sessionId, items: change === 'source replacement' ? [] : [row('tail-growth')],
-            fromCursor: 'same-tail', nextCursor: 'grown-tail', truncated: change === 'source replacement',
-            ...(change === 'source replacement' ? { truncationReason: 'source_discontinuity' as const } : {}),
-        });
-        const accepted = storage.getState().sessionMessages[sessionId];
-        held.resolve(page('held-page'));
-        const mustDropHeldPage = change === 'source replacement' || direction === 'forward';
-        if (direction === 'replacement') await pending;
-        else await expect(pending).resolves.toMatchObject({ loaded: mustDropHeldPage ? 0 : 1 });
-        if (mustDropHeldPage) {
-            expect(storage.getState().sessionMessages[sessionId]).toBe(accepted);
-            expect(Object.values(accepted?.messagesById ?? {}).map((message) => message.realID))
-                .toEqual(change === 'source replacement' ? ['replacement'] : ['initial', 'tail-growth']);
-            expect(internals.getDirectSessionTailCursor(sessionId))
-                .toBe(change === 'source replacement' ? 'same-tail' : 'grown-tail');
-        } else {
-            expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}).map((message) => message.realID))
-                .toEqual(expect.arrayContaining(['initial', 'tail-growth', 'held-page']));
-        }
     });
 
     it.each(['warmed', 'advanced by a push'] as const)('admits an initial direct snapshot only while its cursor is current when %s', async (change) => {
@@ -1880,183 +980,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
             .filter((message) => message.kind === 'user-text')
             .map((message) => message.text);
         expect(orderedTexts).toEqual(['hello direct', 'followed direct']);
-    });
-
-    it.each([
-        { truncated: true, continuation: 'bridge' },
-        { truncated: false, continuation: 'bridge' },
-        { truncated: false, continuation: 'terminal' },
-        { truncated: false, continuation: 'stacked' },
-        { truncated: false, continuation: 'stalled' },
-        { truncated: false, continuation: 'authority switch' },
-    ] as const)('merges known capped live direct backlog and walks the gap ($continuation, legacy truncated=$truncated)', async ({ truncated, continuation }) => {
-        const sessionId = `direct_session_read_after_page_limit_${truncated}_${continuation}`;
-        storage.getState().applySessions([createDirectSession(sessionId)]);
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'direct-msg-1', createdAtMs: 1, raw: { role: 'user', content: { type: 'text', text: 'initial direct' } } }],
-            nextCursor: 'prefix-older',
-            tailCursor: 'tail-cursor-1',
-            hasMore: true,
-        }).mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'direct-msg-latest', createdAtMs: 10_000, raw: { role: 'user', content: { type: 'text', text: 'latest direct' } } }],
-            nextCursor: 'latest-older',
-            tailCursor: 'latest-tail',
-            hasMore: true,
-        });
-        machineDirectSessionTranscriptReadAfterMock
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'direct-msg-2', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'capped direct' } } }],
-                nextCursor: 'tail-cursor-2',
-                truncated,
-                truncationReason: 'page_limit',
-            })
-            .mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'direct-msg-3', createdAtMs: 3, raw: { role: 'user', content: { type: 'text', text: 'adjacent direct' } } }],
-                nextCursor: 'tail-cursor-3',
-                truncated: false,
-            });
-
-        const { sync } = await import('./sync');
-        (sync as any).encryption = { getSessionEncryption: () => null };
-        (sync as any).activeServerSessionIds = new Set<string>([sessionId]);
-        (sync as any).hasFetchedSessionsSnapshotForActiveServer = true;
-
-        await (sync as any).fetchMessages(sessionId);
-        await (sync as any).refreshSessionMessages(sessionId);
-
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenCalledTimes(1);
-        expect(sync.hasDeferredNewerMessages(sessionId)).toBe(true);
-        if (!truncated) {
-            // A loaded cache can predate raw-page receipts; recover its source witness
-            // from the real reducer instead of requiring another complete replay.
-            const internals = sync as unknown as {
-                directSessionTailStateBySessionId: Map<string, { lastSourceMessageIds?: readonly string[] }>;
-            };
-            delete internals.directSessionTailStateBySessionId.get(sessionId)?.lastSourceMessageIds;
-        }
-        await sync.refreshSessionMessages(sessionId);
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenCalledTimes(2);
-        expect(sync.hasDeferredNewerMessages(sessionId)).toBe(false);
-        expect(machineDirectSessionTranscriptReadAfterMock.mock.calls.map(([request]) => request.cursor))
-            .toEqual(['tail-cursor-1']);
-        const messages = storage.getState().sessionMessages[sessionId];
-        const orderedTexts = (messages?.messageIdsOldestFirst ?? [])
-            .map((id) => messages?.messagesById[id])
-            .filter((message): message is NonNullable<typeof message> => Boolean(message))
-            .filter((message) => message.kind === 'user-text')
-            .map((message) => message.text);
-        expect(orderedTexts).toEqual(['initial direct', 'capped direct', 'latest direct']);
-        const latestId = messages?.reducerState.messageIds.get('direct-msg-latest');
-        const boundary = storage.getState().getSessionTailContiguousBoundary(sessionId);
-        expect(boundary).toEqual({ kind: 'messageIds', messageIds: [latestId] });
-        expect(sync.getSessionTailDiscontinuityOlderAvailability(sessionId)).toBe(true);
-
-        if (continuation === 'authority switch') {
-            // Handoff changes the same session's storage authority by replacing
-            // its metadata; the hosted transcript cannot inherit opaque cursors.
-            storage.getState().applySessions([{ ...createSession(sessionId), encryptionMode: 'plain', seq: 1 }]);
-            requestMock.mockResolvedValueOnce(new Response(JSON.stringify({
-                messages: [{ id: 'hosted-row', seq: 1, localId: null, createdAt: 20_000,
-                    content: { t: 'plain', v: { role: 'user', content: { type: 'text', text: 'hosted' } } } }],
-                hasMore: false, nextBeforeSeq: null,
-            }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-            markSessionVisible(sessionId);
-            try {
-                await sync.refreshSessionMessages(sessionId);
-            } finally {
-                markSessionHidden(sessionId);
-            }
-            expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toBeNull();
-            expect(sync.getSessionTailDiscontinuityOlderAvailability(sessionId)).toBeNull();
-            expect(Object.values(storage.getState().sessionMessages[sessionId]?.messagesById ?? {}).map((message) => message.realID))
-                .toEqual(['hosted-row']);
-            return;
-        }
-        if (continuation === 'terminal') {
-            machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-                ok: true, items: [], nextCursor: null, hasMore: false,
-            });
-            await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({ loaded: 0, hasMore: false });
-            const requests = machineDirectSessionTranscriptPageMock.mock.calls.length;
-            await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({ loaded: 0, hasMore: false });
-            expect(machineDirectSessionTranscriptPageMock).toHaveBeenCalledTimes(requests);
-            expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toEqual(boundary);
-            expect(sync.getSessionTailDiscontinuityOlderAvailability(sessionId)).toBe(false);
-            return;
-        }
-        if (continuation === 'stalled') {
-            machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'direct-msg-latest', createdAtMs: 10_000, raw: { role: 'user', content: { type: 'text', text: 'latest direct' } } }],
-                nextCursor: 'latest-older', hasMore: true,
-            });
-            const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-            try {
-                await expect(sync.loadOlderMessages(sessionId)).resolves.toMatchObject({ loaded: 0, hasMore: true, status: 'not_ready' });
-                expect(error).toHaveBeenCalled();
-                expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toEqual(boundary);
-            } finally {
-                error.mockRestore();
-            }
-            return;
-        }
-        if (continuation === 'stacked') {
-            // The earlier hypothetical incremental page must not satisfy this new probe.
-            machineDirectSessionTranscriptReadAfterMock.mockReset();
-            machineDirectSessionTranscriptReadAfterMock.mockResolvedValueOnce({
-                ok: true, items: [], nextCursor: 'latest-tail', truncated: false, truncationReason: 'page_limit',
-            });
-            await sync.refreshSessionMessages(sessionId);
-            machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'stacked-latest', createdAtMs: 20_000, raw: { role: 'user', content: { type: 'text', text: 'stacked latest' } } }],
-                nextCursor: 'stacked-older', tailCursor: 'stacked-tail', hasMore: true,
-            });
-            await sync.refreshSessionMessages(sessionId);
-            machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-                ok: true,
-                items: [{ id: 'direct-msg-latest', createdAtMs: 10_000, raw: { role: 'user', content: { type: 'text', text: 'latest direct' } } }],
-                nextCursor: 'latest-older', hasMore: true,
-            });
-            await sync.loadOlderMessages(sessionId);
-            expect(machineDirectSessionTranscriptPageMock).toHaveBeenLastCalledWith(
-                expect.objectContaining({ cursor: 'stacked-older' }), expect.anything(),
-            );
-            // Reaching the intermediate island does not certify the original hole.
-            expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toEqual(boundary);
-        }
-
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'gap-row', createdAtMs: 5, raw: { role: 'user', content: { type: 'text', text: 'gap row' } } }],
-            nextCursor: 'gap-next', hasMore: true,
-        });
-        await sync.loadOlderMessages(sessionId);
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenLastCalledWith(
-            expect.objectContaining({ cursor: 'latest-older' }), expect.anything(),
-        );
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true,
-            items: [{ id: 'direct-msg-2', createdAtMs: 2, raw: { role: 'user', content: { type: 'text', text: 'capped direct' } } }],
-            nextCursor: 'overlap-page-older', hasMore: true,
-        });
-        await sync.loadOlderMessages(sessionId);
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenLastCalledWith(
-            expect.objectContaining({ cursor: 'gap-next' }), expect.anything(),
-        );
-        expect(storage.getState().getSessionTailContiguousBoundary(sessionId)).toBeNull();
-        expect(sync.getSessionTailDiscontinuityOlderAvailability(sessionId)).toBeNull();
-        machineDirectSessionTranscriptPageMock.mockResolvedValueOnce({
-            ok: true, items: [], nextCursor: null, hasMore: false,
-        });
-        await sync.loadOlderMessages(sessionId);
-        expect(machineDirectSessionTranscriptPageMock).toHaveBeenLastCalledWith(
-            expect.objectContaining({ cursor: 'prefix-older' }), expect.anything(),
-        );
     });
 
     it('applies pushed direct-session transcript deltas and advances the tail cursor for fallback paging', async () => {
@@ -2448,39 +1371,32 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         expect(orderedTexts).toEqual(['hello direct', 'partial direct', 'latest direct']);
     });
 
-    it('activates the account settings scope and reloads scoped pending settings for active credentials', async () => {
+    it('activates the account settings scope and reloads its pending settings', async () => {
         const server = upsertServerProfile({ serverUrl: 'https://settings-scope.example', name: 'Settings Scope' });
         setActiveServerId(server.id, { scope: 'device' });
         const scope = createAccountSettingsScope(server.id, 'account-settings-user');
         expect(scope).not.toBeNull();
-        saveAccountSettings(scope!, { ...settingsDefaults, viewInline: true }, 7);
-        savePendingAccountSettings(scope!, { viewInline: false });
+        saveAccountSettings(scope!, { ...settingsDefaults, wrapLinesInDiffs: true }, 7);
+        savePendingAccountSettings(scope!, { wrapLinesInDiffs: false });
 
         const { sync } = await import('./sync');
-        const credentials = {
-            token: buildTokenWithSub('account-settings-user'),
-            secret: encodeBase64(new Uint8Array(32).fill(3), 'base64url'),
-        };
 
-        (sync as any).activateAccountSettingsScopeForCredentials(credentials);
+        (sync as any).activateAccountSettingsScope('account-settings-user');
 
         expect(storage.getState().settingsScope).toEqual(scope);
         expect(storage.getState().settingsVersion).toBe(7);
-        expect(storage.getState().settings.viewInline).toBe(true);
+        expect(storage.getState().settings.wrapLinesInDiffs).toBe(true);
         expect((sync as any).pendingSettingsScope).toEqual(scope);
-        expect((sync as any).pendingSettings).toEqual({ viewInline: false });
+        expect((sync as any).pendingSettings).toEqual({ wrapLinesInDiffs: false });
     });
 
-    it('switches the active account pet library projection when credentials change account scope', async () => {
+    it('switches the active account pet library projection with the account scope', async () => {
         const server = upsertServerProfile({ serverUrl: 'https://settings-scope.example', name: 'Settings Scope' });
         setActiveServerId(server.id, { scope: 'device' });
 
         const { sync } = await import('./sync');
 
-        (sync as any).activateAccountSettingsScopeForCredentials({
-            token: buildTokenWithSub('account-a'),
-            secret: encodeBase64(new Uint8Array(32).fill(3), 'base64url'),
-        });
+        (sync as any).activateAccountSettingsScope('account-a');
         storage.getState().upsertAccountPet({
             accountPetId: 'pet-a',
             packageFormat: 'codex-compatible-atlas-v1',
@@ -2504,46 +1420,40 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         });
         expect(Object.keys(storage.getState().accountPetsById)).toEqual(['pet-a']);
 
-        (sync as any).activateAccountSettingsScopeForCredentials({
-            token: buildTokenWithSub('account-b'),
-            secret: encodeBase64(new Uint8Array(32).fill(4), 'base64url'),
-        });
+        (sync as any).activateAccountSettingsScope('account-b');
 
         expect(storage.getState().accountPetsById).toEqual({});
     });
 
-    it('clears the account settings scope when credentials contain a malformed token', async () => {
+    it('clears the account settings scope when a restore gets a malformed token', async () => {
         const server = upsertServerProfile({ serverUrl: 'https://settings-scope.example', name: 'Settings Scope' });
         setActiveServerId(server.id, { scope: 'device' });
         const scope = createAccountSettingsScope(server.id, 'account-settings-user');
         expect(scope).not.toBeNull();
-        saveAccountSettings(scope!, { ...settingsDefaults, viewInline: true }, 7);
-        savePendingAccountSettings(scope!, { viewInline: false });
+        saveAccountSettings(scope!, { ...settingsDefaults, wrapLinesInDiffs: true }, 7);
+        savePendingAccountSettings(scope!, { wrapLinesInDiffs: false });
 
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const previousDebugFlag = process.env.EXPO_PUBLIC_PIGGERCODE_DEBUG_SETTINGS_SYNC;
 
         try {
             const { sync } = await import('./sync');
-            (sync as any).activateAccountSettingsScopeForCredentials({
-                token: buildTokenWithSub('account-settings-user'),
-                secret: encodeBase64(new Uint8Array(32).fill(3), 'base64url'),
-            });
+            (sync as any).activateAccountSettingsScope('account-settings-user');
 
             process.env.EXPO_PUBLIC_PIGGERCODE_DEBUG_SETTINGS_SYNC = '1';
-            expect((sync as any).activateAccountSettingsScopeForCredentials({
+            await expect(sync.restore({
                 token: 'not-a-token',
                 secret: encodeBase64(new Uint8Array(32).fill(4), 'base64url'),
-            })).toBeNull();
+            }, {} as any)).rejects.toThrow('Invalid auth token');
 
             expect(storage.getState().settingsScope).toBeNull();
             expect(storage.getState().settingsVersion).toBeNull();
-            expect(storage.getState().settings.viewInline).toBe(settingsDefaults.viewInline);
+            expect(storage.getState().settings.wrapLinesInDiffs).toBe(settingsDefaults.wrapLinesInDiffs);
             expect(storage.getState().accountPetsById).toEqual({});
             expect((sync as any).pendingSettingsScope).toBeNull();
             expect((sync as any).pendingSettings).toEqual({});
             expect(warnSpy).toHaveBeenCalledWith(
-                '[settings-sync] Sync.activateAccountSettingsScopeForCredentials: invalid token',
+                '[settings-sync] Sync.parseAccountIdForSettingsScope: invalid token',
                 expect.objectContaining({ error: expect.stringContaining('Invalid token') }),
             );
         } finally {
@@ -2561,18 +1471,15 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         setActiveServerId(server.id, { scope: 'device' });
         const scope = createAccountSettingsScope(server.id, 'account-settings-user');
         expect(scope).not.toBeNull();
-        saveAccountSettings(scope!, { ...settingsDefaults, viewInline: true }, 7);
-        savePendingAccountSettings(scope!, { viewInline: false });
+        saveAccountSettings(scope!, { ...settingsDefaults, wrapLinesInDiffs: true }, 7);
+        savePendingAccountSettings(scope!, { wrapLinesInDiffs: false });
 
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const previousDebugFlag = process.env.EXPO_PUBLIC_PIGGERCODE_DEBUG_SETTINGS_SYNC;
 
         try {
             const { sync } = await import('./sync');
-            (sync as any).activateAccountSettingsScopeForCredentials({
-                token: buildTokenWithSub('account-settings-user'),
-                secret: encodeBase64(new Uint8Array(32).fill(3), 'base64url'),
-            });
+            (sync as any).activateAccountSettingsScope('account-settings-user');
             storage.getState().upsertAccountPet({
                 accountPetId: 'pet-a',
                 packageFormat: 'codex-compatible-atlas-v1',
@@ -2600,7 +1507,6 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
                 token: buildTokenWithSub(''),
                 secret: encodeBase64(new Uint8Array(32).fill(4), 'base64url'),
             }, {
-                anonID: 'anon-empty-sub',
                 initializeSessions: async () => undefined,
                 getContentPrivateKey: () => new Uint8Array(32).fill(5),
             } as any)).rejects.toThrow('Invalid auth token');
@@ -2611,7 +1517,7 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
             expect((sync as any).pendingSettingsScope).toBeNull();
             expect((sync as any).pendingSettings).toEqual({});
             expect(warnSpy).toHaveBeenCalledWith(
-                '[settings-sync] Sync.activateAccountSettingsScopeForCredentials: invalid token',
+                '[settings-sync] Sync.parseAccountIdForSettingsScope: invalid token',
                 expect.objectContaining({ error: expect.stringContaining('sub') }),
             );
         } finally {

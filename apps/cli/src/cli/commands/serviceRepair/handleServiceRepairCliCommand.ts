@@ -16,7 +16,7 @@ import { isInteractiveTerminal } from '../server/commandUtilities';
 import { assertRepairPlanSystemUserAvailable, resolveBackgroundServiceRepairSystemUser } from './repairSystemUser';
 import { renderDoctorRepairReport } from './renderDoctorRepairReport';
 import { renderPlannedServiceRemovals } from './sections/renderPlannedServiceRemovals';
-import { runGuidedRepair } from './runGuidedRepair';
+import { hasGuidedStep, runGuidedRepair } from './runGuidedRepair';
 
 function printMigrationBanner(params: Readonly<{ report: DoctorRepairReport }>): void {
   const activeProfile = params.report.authProfiles.find((p) => p.isActive);
@@ -291,7 +291,8 @@ export async function handleServiceRepairCliCommand(params: Readonly<{
       // contexts (`curl | bash`). Include the CTA footer so users who can't
       // answer prompts know there's a follow-up command to run.
       if (onMigration) printMigrationBanner({ report });
-      console.log(renderDoctorRepairReport(report, { includeInteractiveFooter: true }).join('\n'));
+      const includeInteractiveFooter = report.findings.some((finding) => hasGuidedStep(finding, report.currentCli));
+      console.log(renderDoctorRepairReport(report, { includeInteractiveFooter }).join('\n'));
       printPlannedServiceRemovals(plan);
       return;
     }
@@ -342,17 +343,14 @@ export async function handleServiceRepairCliCommand(params: Readonly<{
     console.log(chalk.green('✓'), `Applied ${result.executedActions.length} automatic startup repair action(s).`);
   }
 
-  // Only meaningful in `--yes` (non-interactive) mode: list findings that
-  // need the user to be prompted but couldn't be (because --yes applies
-  // only `autoApplyWithoutPrompt=true` findings). In interactive mode the
-  // user just walked through every finding via the guided walk, so this
-  // message would lie ("run `piggercode doctor repair`" — they just did).
+  // Only in `--yes` mode, which applies nothing that needs a question or that
+  // only the user can do. In interactive mode the user has just seen them all.
   if (parsed.execute) {
     const unappliedFindings = report.findings.filter((f) => f.autoApplyWithoutPrompt === false);
     if (unappliedFindings.length > 0) {
       console.log('');
-      const noun = unappliedFindings.length === 1 ? 'finding needs' : 'findings need';
-      console.log(chalk.yellow(`${unappliedFindings.length} ${noun} interactive confirmation — run \`piggercode doctor repair\` to address ${unappliedFindings.length === 1 ? 'it' : 'them'}.`));
+      const left = unappliedFindings.length === 1 ? '1 finding is left' : `${unappliedFindings.length} findings are left`;
+      console.log(chalk.yellow(`${left}. See: piggercode doctor repair`));
     }
   }
 }

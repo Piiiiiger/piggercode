@@ -56,22 +56,7 @@ export function installRouteRootCommonModuleMocks(
 
         const actual = await importOriginal<typeof import('@/modal')>();
         const { createModalModuleMock } = await import('@/dev/testkit/mocks/modal');
-        const modalMock = createModalModuleMock().module;
-        const modalMockWithUseModal = modalMock as typeof modalMock & {
-            useModal?: typeof actual.useModal;
-        };
-        return {
-            ...actual,
-            ...modalMockWithUseModal,
-            useModal:
-                modalMockWithUseModal.useModal ??
-                (() => ({
-                    state: { modals: [] },
-                    pushModal: vi.fn(),
-                    popModal: vi.fn(),
-                    clearModals: vi.fn(),
-                })),
-        };
+        return { ...actual, ...createModalModuleMock().module };
     });
 
     vi.mock('expo-router', async () => {

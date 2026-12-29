@@ -52,10 +52,10 @@ describe('buildSetupPlan', () => {
     expect(plan.steps.map((step) => step.kind)).toEqual(['alreadyConfigured']);
   });
 
-  it('goes straight to sign-in for Happier Cloud', () => {
+  it('sets up the background service before the sign-in that restarts it', () => {
     const plan = buildSetupPlan({ ...base, relaySelection: { kind: 'cloud' } });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin']);
   });
 
   it('selects a relay before signing in, because credentials are per relay', () => {
@@ -64,7 +64,7 @@ describe('buildSetupPlan', () => {
       relaySelection: { kind: 'existing', url: 'https://relay.example.com' },
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay', 'authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay', 'installBackgroundService', 'authLogin']);
     expect(plan.steps[0]).toMatchObject({ relayUrl: 'https://relay.example.com' });
   });
 
@@ -78,7 +78,7 @@ describe('buildSetupPlan', () => {
     });
 
     expect(plan.stop).toBeNull();
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin', 'setupAgents']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin', 'setupAgents']);
   });
 
   it('does not warn when at least one agent is installed', () => {
@@ -99,7 +99,7 @@ describe('buildSetupPlan', () => {
       relaySelection: { kind: 'existing', url: 'https://relay.example.com' },
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay', 'authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay', 'installBackgroundService', 'authLogin']);
   });
 
   it('installs before reporting the selected relay reachability', () => {
@@ -119,6 +119,7 @@ describe('buildSetupPlan', () => {
     expect(plan.steps.map((step) => step.kind)).toEqual([
       'installLocalRelay',
       'reportRelayReachability',
+      'installBackgroundService',
       'authLogin',
     ]);
     const reachability = { kind: 'tailnet', tailnetName: 'example.ts.net' };
@@ -169,6 +170,7 @@ describe('buildSetupPlan', () => {
       'installLocalRelay',
       'reportRelayReachability',
       'offerTailscaleSetup',
+      'installBackgroundService',
       'authLogin',
     ]);
     expect(plan.steps[1]).toMatchObject({ reachability: { kind: 'tailscaleNotInstalled' } });
@@ -198,14 +200,14 @@ describe('buildSetupPlan — choosing Happier Cloud', () => {
       relaySelection: { kind: 'cloud' },
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['selectCloudRelay', 'authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['selectCloudRelay', 'installBackgroundService', 'authLogin']);
   });
 
   it('does not switch relays when none is configured yet', () => {
     // A fresh machine already defaults to Cloud; selecting it is a no-op.
     const plan = buildSetupPlan({ ...base, relaySelection: { kind: 'cloud' } });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin']);
+    expect(plan.steps.map((step) => step.kind)).not.toContain('selectCloudRelay');
   });
 });
 
@@ -225,7 +227,7 @@ describe('buildSetupPlan — readiness is more than credential bytes', () => {
     expect(plan.steps).toEqual([]);
     expect(plan.stop?.reason).toBe('relay-unavailable');
     expect(plan.stop?.detail).toContain('temporarily-unavailable.example.com');
-    expect(plan.stop?.detail).toContain('piggercode setup --cloud');
+    expect(plan.stop?.detail).toContain('piggercode setup --relay');
   });
 
   it('does not call a machine whose credentials the relay rejected already set up', () => {
@@ -249,7 +251,7 @@ describe('buildSetupPlan — readiness is more than credential bytes', () => {
       activeRelayUrl: 'https://api.happier.dev',
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin']);
     expect(plan.stop).toBeNull();
   });
 
@@ -260,7 +262,7 @@ describe('buildSetupPlan — readiness is more than credential bytes', () => {
       activeRelayUrl: 'https://api.happier.dev',
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin']);
   });
 
   it('offers agent setup on interactive re-entry when the configured machine still has no agent', () => {
@@ -271,7 +273,7 @@ describe('buildSetupPlan — readiness is more than credential bytes', () => {
       installedAgentIds: [],
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['authLogin', 'setupAgents']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin', 'setupAgents']);
   });
 });
 
@@ -313,7 +315,7 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
       relaySelection: { kind: 'cloud' },
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['selectCloudRelay']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['selectCloudRelay', 'installBackgroundService']);
     expect(plan.stop?.reason).toBe('needs-sign-in');
     expect(plan.stop?.detail).toContain('piggercode auth login');
   });
@@ -325,7 +327,7 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
       relaySelection: { kind: 'existing', url: 'https://relay.example.com' },
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['selectRelay', 'installBackgroundService']);
     expect(plan.steps.map((step) => step.kind)).not.toContain('authLogin');
     expect(plan.stop?.reason).toBe('needs-sign-in');
   });
@@ -343,6 +345,7 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
     expect(plan.steps.map((step) => step.kind)).toEqual([
       'installLocalRelay',
       'reportRelayReachability',
+      'installBackgroundService',
     ]);
     expect(plan.stop?.reason).toBe('needs-sign-in');
   });
@@ -355,7 +358,7 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
 
     expect(plan.steps).toEqual([]);
     expect(plan.stop?.reason).toBe('needs-relay-choice');
-    expect(plan.stop?.detail).toContain('--cloud');
+    expect(plan.stop?.detail).toContain('--this-computer');
   });
 
   it('still warns about a missing coding agent', () => {
@@ -366,10 +369,10 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
       installedAgentIds: [],
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['warnNoAgent']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'warnNoAgent']);
   });
 
-  it('leaves an already configured machine alone', () => {
+  it('makes up for a missing or stopped background service on a machine that is already set up', () => {
     const plan = buildSetupPlan({
       ...base,
       autonomy: 'unattended',
@@ -377,14 +380,14 @@ describe('buildSetupPlan — unattended runs (--yes)', () => {
       activeRelayUrl: 'https://api.happier.dev',
     });
 
-    expect(plan.steps.map((step) => step.kind)).toEqual(['alreadyConfigured']);
+    expect(plan.steps.map((step) => step.kind)).toEqual(['installBackgroundService', 'authLogin']);
     expect(plan.stop).toBeNull();
   });
 });
 
 describe('parseSetupArgs', () => {
   it('reads a relay chosen on the command line', () => {
-    expect(parseSetupArgs(['--relay', 'https://relay.example.com'])).toEqual({
+    expect(parseSetupArgs(['--relay', 'https://relay.example.com'], { builtinRelay: true })).toEqual({
       kind: 'run',
       relaySelection: { kind: 'existing', url: 'https://relay.example.com' },
       assumeYes: false,
@@ -393,42 +396,49 @@ describe('parseSetupArgs', () => {
   });
 
   it('rejects two different answers to the same question', () => {
-    const parsed = parseSetupArgs(['--cloud', '--relay', 'https://relay.example.com']);
+    const parsed = parseSetupArgs(['--cloud', '--relay', 'https://relay.example.com'], { builtinRelay: true });
 
     expect(parsed.kind).toBe('invalid');
   });
 
   it('rejects --this-computer combined with --cloud', () => {
-    expect(parseSetupArgs(['--this-computer', '--cloud']).kind).toBe('invalid');
+    expect(parseSetupArgs(['--this-computer', '--cloud'], { builtinRelay: true }).kind).toBe('invalid');
   });
 
   it('rejects --relay without a URL', () => {
-    expect(parseSetupArgs(['--relay']).kind).toBe('invalid');
-    expect(parseSetupArgs(['--relay', '--cloud']).kind).toBe('invalid');
+    expect(parseSetupArgs(['--relay'], { builtinRelay: true }).kind).toBe('invalid');
+    expect(parseSetupArgs(['--relay', '--cloud'], { builtinRelay: true }).kind).toBe('invalid');
   });
 
   it('rejects an option it does not know', () => {
     // Silently ignoring a typo is how `--this-computer` misspelled once became a
     // Cloud account nobody asked for.
-    expect(parseSetupArgs(['--this-comptuer']).kind).toBe('invalid');
+    expect(parseSetupArgs(['--this-comptuer'], { builtinRelay: true }).kind).toBe('invalid');
+  });
+
+  it('knows the built-in relay only where this computer names one', () => {
+    const parsed = parseSetupArgs(['--cloud'], { builtinRelay: false });
+
+    expect(parsed.kind).toBe('invalid');
+    expect(parsed.kind === 'invalid' ? parsed.message : '').toMatch(/Known options: --relay, --this-computer/);
   });
 
   it('recognises help', () => {
-    expect(parseSetupArgs(['--help']).kind).toBe('help');
-    expect(parseSetupArgs(['-h']).kind).toBe('help');
+    expect(parseSetupArgs(['--help'], { builtinRelay: true }).kind).toBe('help');
+    expect(parseSetupArgs(['-h'], { builtinRelay: true }).kind).toBe('help');
   });
 
   it('keeps --yes and --non-interactive apart, because they now ask for opposite things', () => {
     // `--yes` says "do everything that needs no answer"; `--non-interactive`
     // says "change nothing". Collapsing them into one boolean is what made
     // `--yes` refuse to do the work it was asked to do.
-    expect(parseSetupArgs(['--yes', '--cloud'])).toEqual({
+    expect(parseSetupArgs(['--yes', '--cloud'], { builtinRelay: true })).toEqual({
       kind: 'run',
       relaySelection: { kind: 'cloud' },
       assumeYes: true,
       forcedNonInteractive: false,
     });
-    expect(parseSetupArgs(['--non-interactive'])).toEqual({
+    expect(parseSetupArgs(['--non-interactive'], { builtinRelay: true })).toEqual({
       kind: 'run',
       relaySelection: null,
       assumeYes: false,
@@ -437,7 +447,7 @@ describe('parseSetupArgs', () => {
   });
 
   it('refuses --yes together with --non-interactive', () => {
-    const parsed = parseSetupArgs(['--cloud', '--yes', '--non-interactive']);
+    const parsed = parseSetupArgs(['--cloud', '--yes', '--non-interactive'], { builtinRelay: true });
 
     expect(parsed.kind).toBe('invalid');
   });

@@ -11,7 +11,6 @@ export {
   ToolHappierMetaV2Schema,
   ToolEnvelopeMetaContainerV2Schema,
   ToolNormalizationProtocolSchema,
-  resolveToolEnvelopeMetaV2,
   type ToolHappyMetaV2,
   type ToolHappierMetaV2,
   type ToolNormalizationProtocol,
@@ -33,7 +32,6 @@ export {
 export {
   LEGACY_SUBAGENT_TOOL_NAME_ALIASES,
   GENERIC_SUBAGENT_TOOL_NAME_ALIASES,
-  canonicalizeGenericSubAgentToolName,
   isGenericSubAgentToolName,
   isSubAgentTranscriptToolName,
   type LegacySubAgentToolNameAlias,

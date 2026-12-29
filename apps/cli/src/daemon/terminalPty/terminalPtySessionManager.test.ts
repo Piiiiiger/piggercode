@@ -15,9 +15,10 @@ class FakePty implements PtyProcess {
   private readonly onDataListeners = new Set<(data: string) => void>();
   private readonly onExitListeners = new Set<(e: PtyExitEvent) => void>();
 
-  constructor(private readonly resizeError?: Error) {}
+  constructor(private readonly resizeError?: Error, private readonly writeError?: Error) {}
 
   write(data: string): void {
+    if (this.writeError) throw this.writeError;
     this.writes.push(String(data));
   }
 
@@ -145,8 +146,26 @@ describe('TerminalPtySessionManager', () => {
     expect(manager.repaint({ terminalId: attach.terminalId })).toMatchObject({ ok: false, errorCode: 'terminal_repaint_unsupported' });
   });
 
-  it('reports resize-unavailable without recording unsupported dimensions', () => {
-    const provider = new FakePtyProvider(() => new FakePty(new Error('terminal_resize_unavailable')));
+  it('asks the helper that owns a terminal to have it drawn again, which knows the program\'s process group', () => {
+    const redraws: string[] = [];
+    const provider = new FakePtyProvider(() => Object.assign(new FakePty(), { pid: undefined, redraw: () => { redraws.push('redraw'); } }));
+    const manager = createTerminalPtySessionManager({
+      ptyProvider: provider,
+      config: defaultConfig(),
+      now: () => 0,
+      env: { SHELL: '/bin/bash' },
+      platform: 'linux',
+      signalProcessGroup: () => { throw new Error('the terminal has no process of its own'); },
+    });
+    const attach = manager.ensure({ terminalKey: 'session-attach:s1', cwd: '/tmp', launch: { file: 'piggercode', args: ['attach', 's1'] }, repaintable: true });
+    if (!attach.ok) throw new Error('expected ok');
+
+    expect(manager.repaint({ terminalId: attach.terminalId })).toEqual({ ok: true, cursor: 0 });
+    expect(redraws).toEqual(['redraw']);
+  });
+
+  it('reports a failed resize without recording its dimensions', () => {
+    const provider = new FakePtyProvider(() => new FakePty(new Error('terminal_pty_input_closed')));
     const manager = createTerminalPtySessionManager({
       ptyProvider: provider,
       config: defaultConfig(),
@@ -161,8 +180,8 @@ describe('TerminalPtySessionManager', () => {
 
     expect(manager.resize({ terminalId: ensured.terminalId, cols: 120, rows: 40 })).toEqual({
       ok: false,
-      errorCode: 'terminal_resize_unavailable',
-      error: 'terminal_resize_unavailable',
+      errorCode: 'terminal_not_found',
+      error: 'terminal_not_found',
     });
     expect(manager.ensure({ terminalKey: 'k-resize', cwd: '/tmp' })).toEqual({
       ok: true,
@@ -170,6 +189,33 @@ describe('TerminalPtySessionManager', () => {
       reused: true,
     });
     expect(provider.spawned[0]?.pty.resizes).toEqual([]);
+  });
+
+  it('still shows what a program says that ends before it reads what was typed', async () => {
+    const provider = new FakePtyProvider(() => new FakePty(undefined, new Error('terminal_pty_input_closed')));
+    const manager = createTerminalPtySessionManager({
+      ptyProvider: provider,
+      config: defaultConfig(),
+      now: () => 0,
+      env: { SHELL: '/bin/bash' },
+      platform: 'linux',
+    });
+    const attach = manager.ensure({
+      terminalKey: 'session-attach:s1',
+      cwd: '/tmp',
+      launch: { file: 'piggercode', args: ['attach', 's1'] },
+      readsOnceItDraws: true,
+    });
+    if (!attach.ok) throw new Error('expected ok');
+    expect(manager.input({ terminalId: attach.terminalId, data: 'typed early\r' })).toEqual({ ok: true });
+
+    provider.spawned[0]!.pty.emitData('the session is not running');
+    provider.spawned[0]!.pty.emitExit({ exitCode: 1 });
+
+    await expect(manager.read({ terminalId: attach.terminalId, cursor: 0, maxBytes: 1_000, maxEvents: 10 })).resolves.toMatchObject({
+      events: [{ t: 'data', data: 'the session is not running' }, { t: 'exit', exitCode: 1 }],
+      done: true,
+    });
   });
 
   it('streams PTY output via cursor reads', async () => {

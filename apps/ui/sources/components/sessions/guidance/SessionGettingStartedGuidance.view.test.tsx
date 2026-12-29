@@ -22,7 +22,7 @@ const centeredInfoTileMockState = vi.hoisted(() => ({
 vi.mock('expo-clipboard', () => clipboardMocks);
 
 vi.mock('expo-constants', () => ({
-  default: { expoConfig: null, manifest: null },
+  default: { expoConfig: { extra: { app: { repositoryUrl: 'https://git.example.test/owner/app' } } }, manifest: null },
 }));
 
 vi.mock('expo-updates', () => ({
@@ -128,8 +128,7 @@ describe('SessionGettingStartedGuidanceView', () => {
     // Desktop already installed the command line on this computer, so the terminal path starts at
     // setup rather than re-teaching the install (U13).
     expect(screen.findByTestId('session-getting-started-step-install_cli')).toBeNull();
-    expect(expandedContent).not.toContain('curl -fsSL https://happier.dev/install');
-    expect(expandedContent).not.toContain('npm i -g @piggercode/cli');
+    expect(expandedContent).not.toContain('install.sh');
     expect(expandedContent).not.toContain('piggercode service install');
     expect(expandedContent).toContain('piggercode setup --relay "https://api.company.example"');
     expect(expandedContent).not.toContain('piggercode daemon install');
@@ -139,7 +138,7 @@ describe('SessionGettingStartedGuidanceView', () => {
     modalMocks.alert.mockClear();
     await screen.pressByTestIdAsync('session-getting-started-copy-auth_login');
     expect(clipboardMocks.setStringAsync).toHaveBeenCalledWith('piggercode setup --relay "https://api.company.example"');
-    expect(modalMocks.alert).not.toHaveBeenCalledWith('common.copied', 'items.copiedToClipboard');
+    expect(modalMocks.alert).not.toHaveBeenCalled();
     expect(screen.findByTestId('session-getting-started-copy-auth_login-copied')).not.toBeNull();
   });
 
@@ -201,9 +200,9 @@ describe('SessionGettingStartedGuidanceView', () => {
       });
 
       expect(screen.findByTestId('session-getting-started-cli-follow-up')).not.toBeNull();
-      // PiggerCode never tells people to install upstream's CLI from happier.dev: the steps start at setup.
-      expect(screen.findByTestId('session-getting-started-step-install_cli')).toBeNull();
-      expect(screen.getTextContent()).not.toContain('happier.dev/install');
+      // A phone installs nothing on the computer, so the steps start with this build's own installer.
+      expect(screen.findByTestId('session-getting-started-step-install_cli')).not.toBeNull();
+      expect(screen.getTextContent()).toContain('curl -fsSL https://git.example.test/owner/app/raw/HEAD/install.sh | sh');
       expect(screen.findByTestId('session-getting-started-step-auth_login')).not.toBeNull();
     } finally {
       vi.useRealTimers();

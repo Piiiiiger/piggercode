@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
+import { readClaudeSessionId } from '@/backends/claude/utils/findClaudeTranscript';
 import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 import { logger } from '@/ui/logger';
 
@@ -14,6 +15,16 @@ import { logger } from '@/ui/logger';
  */
 export function claudeSessionStatusPath(claudeConfigDir: string, claudePid: number): string {
   return join(claudeConfigDir, 'sessions', `${claudePid}.json`);
+}
+
+/** The conversation Claude shows, and the folder it works in (another one once it went to a worktree). */
+export type ClaudeShownConversation = Readonly<{ claudeSessionId: string; cwd: string }>;
+
+function readClaudeShownConversation(record: unknown): ClaudeShownConversation | null {
+  if (!record || typeof record !== 'object') return null;
+  const { sessionId, cwd } = record as { sessionId?: unknown; cwd?: unknown };
+  const claudeSessionId = readClaudeSessionId(sessionId);
+  return claudeSessionId && typeof cwd === 'string' && cwd ? { claudeSessionId, cwd } : null;
 }
 
 /** What the record says Claude shows; null for a record this cannot read, or a dialog the user opened. */
@@ -37,15 +48,18 @@ const STATUS_READ_INTERVAL_MS = 1_000;
 /**
  * Reports what Claude shows each time its record changes, and once that it cannot tell (no record, an
  * unreadable one, or a state it does not know); the record read after that is reported even if it is
- * the one reported before. Returns how to stop.
+ * the one reported before. `reportConversation` gets the conversation at every read of a whole record, changed or
+ * not, whatever Claude does. Returns how to stop.
  */
 export function followClaudeSessionStatus(params: Readonly<{
   statusPath: string;
   reportActivity: (activity: NativeTerminalActivity) => void;
   reportStarted?: () => void;
+  reportConversation?: (conversation: ClaudeShownConversation) => void;
   intervalMs?: number;
 }>): () => Promise<void> {
   let lastRaw: string | null = null;
+  let conversation: ClaudeShownConversation | null = null;
   let unknownReported = false;
   let backgroundReported = false;
   let idleHeldBack = false;
@@ -71,6 +85,7 @@ export function followClaudeSessionStatus(params: Readonly<{
     }
     if (raw === lastRaw) {
       idleHeldBack = false;
+      if (conversation) params.reportConversation?.(conversation);
       return;
     }
     let record: unknown;
@@ -81,6 +96,8 @@ export function followClaudeSessionStatus(params: Readonly<{
       reportUnknown();
       return;
     }
+    conversation = readClaudeShownConversation(record);
+    if (conversation) params.reportConversation?.(conversation);
     const activity = readClaudeSessionActivity(record);
     if (!activity) {
       reportUnknown();

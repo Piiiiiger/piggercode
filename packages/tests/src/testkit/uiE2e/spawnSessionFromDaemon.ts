@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { useApiKeyAccount } from '../connectedAccounts';
 import type { StartedDaemon } from '../daemon/daemon';
 import { daemonControlPostJson } from '../daemon/controlServerClient';
 
@@ -17,11 +20,13 @@ function isSpawnSessionSuccessResponse(value: unknown): value is SpawnSessionSuc
   );
 }
 
+/** Starts a session on the computer of `authenticateAndStartDaemon`. It needs tmux. */
 export async function spawnSessionFromDaemon(params: Readonly<{
   daemon: StartedDaemon;
   directory: string;
-  agent?: string;
+  agent?: 'claude' | 'codex';
 }>): Promise<string> {
+  const agentId = params.agent ?? 'claude';
   const token = params.daemon.state.controlToken;
   if (!token) throw new Error('daemon control token missing');
 
@@ -31,9 +36,9 @@ export async function spawnSessionFromDaemon(params: Readonly<{
     controlToken: token,
     body: {
       directory: params.directory,
-      ...(params.agent
-        ? { backendTarget: { kind: 'builtInAgent', agentId: params.agent } }
-        : {}),
+      spawnNonce: randomUUID(),
+      backendTarget: { kind: 'builtInAgent', agentId },
+      connectedServices: useApiKeyAccount(agentId === 'codex' ? 'openai' : 'anthropic'),
     },
   });
   if (response.status < 200 || response.status >= 300 || !isSpawnSessionSuccessResponse(response.data)) {

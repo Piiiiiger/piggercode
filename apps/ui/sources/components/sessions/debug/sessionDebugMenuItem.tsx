@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';

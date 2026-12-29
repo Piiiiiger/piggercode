@@ -21,22 +21,6 @@ describe('actionSettingsTargets', () => {
         expect(resolveActionSettingsTargetControlState({ settings: allowed, actionId, targetId: 'contextual_ui' }))
             .toMatchObject({ kind: 'approval', value: 'allowed', approvalSurface: 'ui_button' });
     });
-    it('enables opt-in placements through enabledPlacements', () => {
-        const next = setActionTargetSelected({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'agent_input_chips',
-            selected: true,
-        });
-
-        expect(next.actions['review.start']).toEqual({
-            enabledPlacements: ['agent_input_chips'],
-            disabledSurfaces: [],
-            disabledPlacements: [],
-            approvalRequiredSurfaces: [],
-        });
-    });
-
     it('stores approval required surfaces through approvalRequiredSurfaces', () => {
         const next = setActionTargetApprovalRequired({
             settings: DEFAULT_ACTIONS_SETTINGS_V1,
@@ -53,43 +37,27 @@ describe('actionSettingsTargets', () => {
         });
     });
 
-    it('stores approval required surfaces for slash_command targets as ui_slash_command', () => {
-        const next = setActionTargetApprovalRequired({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'slash_command',
-            approvalRequired: true,
-        });
-
-        expect(next.actions['review.start']).toEqual({
-            enabledPlacements: [],
+    it('keeps stored choices this page does not show', () => {
+        const stored = {
+            enabledPlacements: ['agent_input_chips' as const],
             disabledSurfaces: [],
-            disabledPlacements: [],
-            approvalRequiredSurfaces: ['ui_slash_command'],
-        });
-    });
-
-    it('preserves approvalRequiredSurfaces when mutating other target settings', () => {
-        const seeded = setActionTargetApprovalRequired({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
+            disabledPlacements: ['command_palette' as const],
+            approvalRequiredSurfaces: ['ui_slash_command' as const, 'voice_tool' as const],
+        };
+        const off = applyActionSettingsTargetControlState({
+            settings: {
+                ...DEFAULT_ACTIONS_SETTINGS_V1,
+                actions: { ...DEFAULT_ACTIONS_SETTINGS_V1.actions, 'review.start': { ...stored, toolExposureModes: {} } },
+            },
             actionId: 'review.start',
-            targetId: 'mcp',
-            approvalRequired: true,
+            targetId: 'voice_tool',
+            value: 'off',
         });
-
-        const next = setActionTargetSelected({
-            settings: seeded,
-            actionId: 'review.start',
-            targetId: 'agent_input_chips',
-            selected: true,
+        expect(off.actions['review.start']).toEqual({ ...stored, disabledSurfaces: ['voice_tool'] });
+        const on = applyActionSettingsTargetControlState({
+            settings: off, actionId: 'review.start', targetId: 'voice_tool', value: 'on',
         });
-
-        expect(next.actions['review.start']).toEqual({
-            enabledPlacements: ['agent_input_chips'],
-            disabledSurfaces: [],
-            disabledPlacements: [],
-            approvalRequiredSurfaces: ['mcp'],
-        });
+        expect(on.actions['review.start']).toEqual(stored);
     });
 
     it('disables integration surfaces through disabledSurfaces', () => {

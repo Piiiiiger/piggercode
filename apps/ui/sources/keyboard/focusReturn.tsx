@@ -54,10 +54,3 @@ export function useFocusReturnFallbackRef<T extends FocusReturnTarget>() {
     const fallbackRef = context?.fallbackRef ?? localFallbackRef;
     return fallbackRef as React.MutableRefObject<T>;
 }
-
-export function useRestoreFocusToTrigger(triggerRef: FocusReturnRef) {
-    const context = React.useContext(FocusReturnContext);
-    return React.useCallback(() => {
-        return restoreFocusToBestTarget(triggerRef, context?.fallbackRef);
-    }, [context?.fallbackRef, triggerRef]);
-}

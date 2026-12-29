@@ -8,7 +8,7 @@ import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropd
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { SettingsActionFooter } from '@/components/ui/settingsSurface/SettingsActionFooter';
-import { Text, TextInput } from '@/components/ui/text/Text';
+import { TextInput } from '@/components/ui/text/Text';
 import { t } from '@/text';
 
 import { McpInputMappingEditor } from './McpInputMappingEditor';

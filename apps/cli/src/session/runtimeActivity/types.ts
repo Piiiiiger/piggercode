@@ -9,7 +9,6 @@ export type SessionRuntimeActivityContribution = SessionRuntimeActivitySnapshot;
 
 export type SessionRuntimeActivityContributionHandle = Readonly<{
     report(snapshot: SessionRuntimeActivityContribution, reason: string): Promise<void>;
-    markUnknown(reason: string): Promise<void>;
     dispose(): Promise<void>;
 }>;
 

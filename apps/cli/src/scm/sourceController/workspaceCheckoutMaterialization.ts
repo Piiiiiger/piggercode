@@ -36,12 +36,6 @@ export function resolveScmSourceControllerWorkspaceCheckoutMaterializationKind(
     return input.kind;
 }
 
-export function resolveScmSourceControllerWorkspaceCheckoutMaterializationSourcePath(
-    input: ScmSourceControllerWorkspaceCheckoutMaterializationRequest,
-): string {
-    return input.sourcePath;
-}
-
 export function resolveScmSourceControllerWorkspaceCheckoutMaterializationTargetPath(
     input: ScmSourceControllerWorkspaceCheckoutMaterializationRequest,
 ): string {
@@ -58,14 +52,6 @@ export function resolveScmSourceControllerWorkspaceCheckoutMaterializationBaseRe
     input: ScmSourceControllerWorkspaceCheckoutMaterializationRequest,
 ): string | null {
     return input.baseRef;
-}
-
-export function createScmSourceControllerWorkspaceCheckoutMaterializationResult(
-    input: ScmSourceControllerWorkspaceCheckoutMaterializationResult,
-): ScmSourceControllerWorkspaceCheckoutMaterializationResult {
-    return {
-        targetPath: input.targetPath,
-    };
 }
 
 export function resolveScmSourceControllerWorkspaceCheckoutMaterializationResultTargetPath(

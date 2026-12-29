@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { t } from '@/text';
-
 import {
-    formatConnectedServiceGroupMemberSubtitle,
-    formatConnectedServiceGroupSubtitle,
     normalizeConnectedServiceGroupPolicy,
-    normalizeConnectedServiceGroupMember,
     parseConnectedServiceGroupViewModels,
     resolveConnectedServiceGroupMemberIdentity,
     resolveConnectedServiceGroupProfileTitle,
@@ -26,21 +21,6 @@ describe('connectedServiceGroupViewModel', () => {
         });
     });
 
-    it('surfaces the automatic model-entitlement disable reason instead of a generic plan failure', () => {
-        const member = normalizeConnectedServiceGroupMember({
-            profileId: 'free-account',
-            enabled: false,
-            state: {
-                lastFailureKind: 'plan',
-                lastFailureCode: 'model_not_entitled',
-                autoDisabledReason: 'model_not_entitled',
-            },
-        });
-        expect(member).not.toBeNull();
-        expect(formatConnectedServiceGroupMemberSubtitle(member!, null)).toContain(
-            t('connectedServices.detail.groups.memberAutoDisabledModelNotEntitled'),
-        );
-    });
     it('normalizes legacy group projections into a stable group view model', () => {
         const [group] = parseConnectedServiceGroupViewModels([{
             groupId: 'primary',
@@ -82,29 +62,6 @@ describe('connectedServiceGroupViewModel', () => {
         });
     });
 
-    it('formats member subtitle state from the normalized model', () => {
-        const [group] = parseConnectedServiceGroupViewModels([{
-            groupId: 'primary',
-            activeProfileId: 'work',
-            members: [{
-                profileId: 'work',
-                priority: 10,
-                enabled: true,
-                state: {
-                    cooldownUntilMs: 1_800_000_000_000,
-                    lastFailureKind: 'auth_expired',
-                },
-            }],
-        }]);
-
-        const subtitle = formatConnectedServiceGroupMemberSubtitle(group.members[0]!, group.activeProfileId);
-
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberActive'));
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberEnabled'));
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberPriority', { priority: 10 }));
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberLastFailure', { reason: 'auth_expired' }));
-    });
-
     it('normalizes typed limiter fields and surfaces the concrete blocker in member subtitles', () => {
         const [group] = parseConnectedServiceGroupViewModels([{
             groupId: 'primary',
@@ -127,7 +84,6 @@ describe('connectedServiceGroupViewModel', () => {
         }]);
 
         const member = group.members[0]!;
-        const subtitle = formatConnectedServiceGroupMemberSubtitle(member, group.activeProfileId);
 
         expect(member).toMatchObject({
             quotaExhaustedUntilMs: 1_800_000_010_000,
@@ -141,10 +97,6 @@ describe('connectedServiceGroupViewModel', () => {
             },
             readiness: 'auth_invalid',
         });
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberAuthInvalidUntil', {
-            time: new Date(1_800_000_040_000).toLocaleString(),
-        }));
-        expect(subtitle).toContain(t('connectedServices.detail.groups.memberLastFailure', { reason: 'usage_limit' }));
     });
 
     it('does not surface expired limiter timestamps as active member blockers', () => {
@@ -169,15 +121,10 @@ describe('connectedServiceGroupViewModel', () => {
             }]);
 
             const member = group.members[0]!;
-            const subtitle = formatConnectedServiceGroupMemberSubtitle(member, group.activeProfileId);
 
             expect(member.quotaExhaustedUntilMs).toBe(1_800_000_010_000);
             expect(member.blocker).toBeNull();
             expect(member.readiness).toBe('ready');
-            expect(subtitle).not.toContain(t('connectedServices.detail.groups.memberQuotaExhaustedUntil', {
-                time: new Date(1_800_000_010_000).toLocaleString(),
-            }));
-            expect(subtitle).toContain(t('connectedServices.detail.groups.memberLastFailure', { reason: 'usage_limit' }));
         } finally {
             vi.useRealTimers();
         }
@@ -208,22 +155,12 @@ describe('connectedServiceGroupViewModel', () => {
             blocker: { kind: 'plan_unavailable', untilMs: 1_800_000_050_000 },
             readiness: 'plan_unavailable',
         });
-        expect(formatConnectedServiceGroupMemberSubtitle(group.members[0]!, group.activeProfileId)).toContain(
-            t('connectedServices.detail.groups.memberPlanUnavailableUntil', {
-                time: new Date(1_800_000_050_000).toLocaleString(),
-            }),
-        );
 
         expect(group.members[1]).toMatchObject({
             validationBlockedUntilMs: 1_800_000_060_000,
             blocker: { kind: 'validation_blocked', untilMs: 1_800_000_060_000 },
             readiness: 'validation_blocked',
         });
-        expect(formatConnectedServiceGroupMemberSubtitle(group.members[1]!, group.activeProfileId)).toContain(
-            t('connectedServices.detail.groups.memberValidationBlockedUntil', {
-                time: new Date(1_800_000_060_000).toLocaleString(),
-            }),
-        );
     });
 
     it('resolves a unified member identity with the display label primary and raw id only when distinct', () => {
@@ -243,60 +180,6 @@ describe('connectedServiceGroupViewModel', () => {
             labelsByKey: {},
         });
         expect(unlabelled).toMatchObject({ label: 'work', id: 'work', hasDistinctId: false });
-    });
-
-    it('shows the active member by display label in the group subtitle, not the raw profile id', () => {
-        const [group] = parseConnectedServiceGroupViewModels([{
-            groupId: 'primary',
-            activeProfileId: 'batiplus',
-            members: [{ profileId: 'batiplus', priority: 10, enabled: true }],
-        }]);
-
-        const subtitle = formatConnectedServiceGroupSubtitle(group, {
-            serviceId: 'claude-subscription',
-            labelsByKey: { 'claude-subscription/batiplus': 'leeroy' },
-        });
-
-        expect(subtitle).toContain('leeroy');
-        expect(subtitle).not.toContain(t('connectedServices.detail.groups.activeMember', {
-            member: 'batiplus',
-        }));
-        expect(subtitle).toContain(t('connectedServices.detail.groups.activeMember', {
-            member: 'leeroy · batiplus',
-        }));
-    });
-
-    it('falls back to the raw profile id in the group subtitle when no label is configured', () => {
-        const [group] = parseConnectedServiceGroupViewModels([{
-            groupId: 'primary',
-            activeProfileId: 'batiplus',
-            members: [{ profileId: 'batiplus', priority: 10, enabled: true }],
-        }]);
-
-        const subtitle = formatConnectedServiceGroupSubtitle(group);
-
-        expect(subtitle).toContain(t('connectedServices.detail.groups.activeMember', { member: 'batiplus' }));
-    });
-
-    it('keeps provider email visible when a custom member label masks the stable identity', () => {
-        const [group] = parseConnectedServiceGroupViewModels([{
-            groupId: 'primary',
-            activeProfileId: 'leeroy',
-            members: [{ profileId: 'leeroy', priority: 10, enabled: true }],
-        }]);
-
-        const identity = {
-            serviceId: 'claude-subscription' as const,
-            labelsByKey: { 'claude-subscription/leeroy': 'Personal' },
-            profiles: [{ profileId: 'leeroy', providerEmail: 'leeroy.brun@gmail.com' }],
-        };
-        const summarySubtitle = formatConnectedServiceGroupSubtitle(group, identity);
-        const memberSubtitle = formatConnectedServiceGroupMemberSubtitle(group.members[0]!, group.activeProfileId, identity);
-
-        expect(summarySubtitle).toContain(t('connectedServices.detail.groups.activeMember', {
-            member: 'Personal · leeroy.brun@gmail.com',
-        }));
-        expect(memberSubtitle).toContain('leeroy.brun@gmail.com');
     });
 
     it('uses profile labels when resolving group member titles', () => {

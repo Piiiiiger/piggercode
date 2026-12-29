@@ -4,6 +4,7 @@ import { MachineKeyBasisV1Schema } from '../machines/machineContentKeyTransition
 import { AccountEncryptionModeSchema } from '../features/payload/capabilities/encryptionCapabilities.js';
 import {
   ConnectedServiceCredentialRecordV1Schema,
+  ConnectedServiceCredentialRevisionV1Schema,
   ConnectedServiceIdSchema,
   ConnectedServiceProfileIdSchema,
   SealedConnectedServiceCredentialV1Schema,
@@ -52,6 +53,8 @@ const ConnectedServiceCredentialMigrationItemSchema = z
     record: ConnectedServiceCredentialRecordV1Schema.optional(),
     sealed: SealedConnectedServiceCredentialV1Schema.optional(),
     metadata: ConnectedServiceCredentialMetadataSchema.optional(),
+    // The revision of the login this item was made from: a login that changed since then keeps its account from switching.
+    expectedCredentialRevision: ConnectedServiceCredentialRevisionV1Schema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

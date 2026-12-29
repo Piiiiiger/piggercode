@@ -94,7 +94,6 @@ vi.mock("@/app/session/pending/pendingMessageService", async (importOriginal) =>
         materializeNextPendingMessageForCurrentPublisher,
         materializeNextPendingMessageForCurrentPublisherInTx: materializeNextPendingMessageForCurrentPublisher,
         mapPendingMaterializationError: (error: unknown) => ({ ok: false, error: "internal", cause: error }),
-        readSessionPendingState,
     };
 });
 vi.mock("@/app/events/eventRouter", () => ({
@@ -127,10 +126,6 @@ vi.mock("@/app/share/sessionParticipants", () => ({
 }));
 const markAccountChanged = vi.fn(async () => 1);
 vi.mock("@/app/changes/markAccountChanged", () => ({ markAccountChanged }));
-const isSessionValid = vi.fn(async () => true);
-vi.mock("@/app/presence/sessionCache", () => ({
-    activityCache: { isSessionValid },
-}));
 vi.mock("@/storage/inTx", async (importOriginal) => ({
     ...await importOriginal<typeof import("@/storage/inTx")>(),
     inTx: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => await fn({})),
@@ -186,8 +181,6 @@ describe("sessionUpdateHandler", () => {
         getSessionParticipantUserIds.mockClear();
         markAccountChanged.mockReset();
         markAccountChanged.mockResolvedValue(1);
-        isSessionValid.mockClear();
-        isSessionValid.mockResolvedValue(true);
         log.mockClear();
         warn.mockClear();
         errorLog.mockClear();

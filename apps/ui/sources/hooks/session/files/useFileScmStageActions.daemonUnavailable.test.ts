@@ -55,11 +55,6 @@ vi.mock('@/scm/scmStatusSync', () => ({
 
 vi.mock('@/scm/operations/reporting', () => ({
   reportSessionScmOperation: () => {},
-  trackBlockedScmOperation: () => {},
-}));
-
-vi.mock('@/track', () => ({
-  tracking: null,
 }));
 
 describe('useFileScmStageActions (daemon unavailable)', () => {

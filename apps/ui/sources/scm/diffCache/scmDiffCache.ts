@@ -94,18 +94,6 @@ export class ScmDiffCache {
         this.evictIfNeeded();
     }
 
-    invalidateSession(sessionId: string): void {
-        if (!sessionId) return;
-        for (const [storageKey, pending] of this.inFlight) {
-            if (pending.key.sessionId === sessionId) this.inFlight.delete(storageKey);
-        }
-        for (const [storageKey, entry] of this.entries) {
-            if (entry.sessionId !== sessionId) continue;
-            this.entries.delete(storageKey);
-            this.totalBytes -= entry.byteSize;
-        }
-    }
-
     invalidatePaths(input: Readonly<{ sessionId: string; paths: ReadonlySet<string> }>): void {
         const sessionId = input.sessionId;
         if (!sessionId) return;

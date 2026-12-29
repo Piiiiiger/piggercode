@@ -34,10 +34,6 @@ export function resolveWorkspaceScopeForSessionFromState(
     return tryBuildWorkspaceCacheKey(scope) ? scope : null;
 }
 
-export function resolveWorkspaceScopeForSession(sessionId: string): WorkspaceScopeBase | null {
-    return resolveWorkspaceScopeForSessionFromState(storage.getState(), sessionId);
-}
-
 export function useWorkspaceScopeForSession(sessionId: string | null | undefined): WorkspaceScopeBase | null {
     const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
     const selector = useShallow((state: StorageState): WorkspaceScopeBase | null => {

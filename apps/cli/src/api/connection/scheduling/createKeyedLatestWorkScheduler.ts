@@ -24,9 +24,7 @@ export type KeyedLatestWorkEnqueueResult =
 
 export type KeyedLatestWorkScheduler<TKey extends string, TPayload> = {
   enqueue: (key: TKey, payload: TPayload, opts?: Readonly<{ material?: boolean }>) => KeyedLatestWorkEnqueueResult;
-  flushKey: (key: TKey, timeoutMs: number) => Promise<boolean>;
   flushAll: (timeoutMs: number) => Promise<void>;
-  cancelKey: (key: TKey) => void;
   dispose: () => void;
   notifyConnectivityChanged: () => void;
   getCounters: () => KeyedLatestWorkCounters;
@@ -380,15 +378,6 @@ export function createKeyedLatestWorkScheduler<TKey extends string, TPayload>(
       scheduleKey(key, { force: false });
       return { type: resultType };
     },
-    flushKey: async (key, timeoutMs) => {
-      const entry = entries.get(key);
-      if (!entry) return true;
-      if (entry.pending) {
-        clearEntryTimer(entry);
-        scheduleKey(key, { force: true });
-      }
-      return await waitForKeySettled(key, timeoutMs);
-    },
     flushAll: async (timeoutMs) => {
       for (const [key, entry] of entries) {
         if (entry.pending) {
@@ -406,15 +395,6 @@ export function createKeyedLatestWorkScheduler<TKey extends string, TPayload>(
           resolve();
         });
       });
-    },
-    cancelKey: (key) => {
-      const entry = entries.get(key);
-      if (!entry) return;
-      clearEntryTimer(entry);
-      entry.pending = null;
-      entry.queued = false;
-      removeFromReadyQueue(key);
-      maybeDeleteEntry(key, entry);
     },
     dispose: () => {
       disposed = true;

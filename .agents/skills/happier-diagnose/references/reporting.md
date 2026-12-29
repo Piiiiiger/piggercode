@@ -4,8 +4,8 @@ Use only after presenting the diagnosis and receiving explicit user consent for 
 
 ## Choose private, public, or both
 
-- **Private diagnostics upload:** logs and selected transcripts are sent to Happier's diagnostics service for maintainers.
-- **Public GitHub issue:** a sanitized, searchable report is created at `happier-dev/happier`.
+- **Private diagnostics upload:** logs and selected transcripts are sent to the report service the relay names (`PIGGERCODE_FEATURE_BUG_REPORTS__PROVIDER_URL`). Without one, which is the default, nothing is uploaded and `bug-report` prints a link for a public issue instead.
+- **Public GitHub issue:** a sanitized, searchable report is created at `Piiiiiger/piggercode`.
 
 The paths are complementary. If the user selects both, upload privately first so the public issue can include the returned `reportId`. Consent to one path does not authorize the other.
 

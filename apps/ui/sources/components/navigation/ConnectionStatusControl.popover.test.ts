@@ -1,3 +1,4 @@
+import '@/dev/testkit/setup/configuredRelay';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import renderer, { act } from 'react-test-renderer';

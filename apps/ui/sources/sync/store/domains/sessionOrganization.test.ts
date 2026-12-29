@@ -64,33 +64,6 @@ describe('createSessionOrganizationDomain', () => {
         expect(harness.get().sessionOrganizationAttentionStandingsBySessionKey['srv-a:s1']).toEqual(latest);
     });
 
-    it('does not publish unchanged loading, error, assignment, or ignored reconciliation state', () => {
-        const harness = createHarness();
-        harness.get().setSessionOrganizationLoading('srv-a', false);
-        harness.get().setSessionOrganizationError('srv-a', null);
-        harness.get().applySessionOrganizationSnapshot('srv-a', emptySnapshot({ version: 2 }));
-        harness.get().applySessionFolderAssignments('srv-a', [{ sessionId: 's1', folderId: null }]);
-        const before = harness.get();
-        let notifications = 0;
-        const unsubscribe = harness.subscribe(() => { notifications += 1; });
-        harness.get().setSessionFolderAssignmentsLoading('srv-a', false);
-        harness.get().setSessionOrganizationError('srv-a', null);
-        harness.get().applySessionFolderAssignments('srv-a', [{ sessionId: 's1', folderId: null }]);
-        harness.get().applySessionOrganizationSnapshot('srv-a', emptySnapshot({ version: 1 }));
-        harness.get().reconcileSessionOrganizationFolderDelete('srv-a', ['missing'], null);
-        harness.get().reconcileSessionOrganizationTagDelete('srv-a', 'missing');
-        harness.get().rollbackSessionOrganizationOptimistic('missing');
-        harness.get().commitSessionOrganizationOptimistic('missing');
-        expect(harness.get()).toBe(before);
-        expect(notifications).toBe(0);
-
-        harness.get().setSessionOrganizationLoading('srv-a', true);
-        expect(harness.get().sessionOrganizationLoadingByServerId['srv-a']).toBe(true);
-        expect(harness.get().sessionFolderAssignmentsLoadingByServerId['srv-a']).toBe(true);
-        expect(notifications).toBe(1);
-        unsubscribe();
-    });
-
     it('keeps known sessions known when a full snapshot drops their folder assignment', () => {
         const harness = createHarness();
         harness.get().applySessionOrganizationSnapshot('srv-a', emptySnapshot({
@@ -309,19 +282,4 @@ describe('createSessionOrganizationDomain', () => {
             .toEqual({ sessionId: 's1', standing: true, updatedAt: 4 });
     });
 
-    it('clears attention standings for one server without touching another server', () => {
-        const harness = createHarness();
-        harness.get().applySessionOrganizationSnapshot('srv-a', emptySnapshot({
-            attentionStandings: [{ sessionId: 's1', standing: true, updatedAt: 1 }],
-        }));
-        harness.get().applySessionOrganizationSnapshot('srv-b', emptySnapshot({
-            attentionStandings: [{ sessionId: 's1', standing: true, updatedAt: 2 }],
-        }));
-
-        harness.get().clearSessionOrganizationForServer('srv-a');
-
-        expect(harness.get().sessionOrganizationAttentionStandingsBySessionKey).toEqual({
-            [buildSessionOrganizationServerKey('srv-b', 's1')]: { sessionId: 's1', standing: true, updatedAt: 2 },
-        });
-    });
 });

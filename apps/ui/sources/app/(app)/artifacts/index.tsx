@@ -4,7 +4,6 @@ import { Text } from '@/components/ui/text/Text';
 import { useArtifacts } from '@/sync/domains/state/storage';
 import { DecryptedArtifact } from '@/sync/domains/artifacts/artifactTypes';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { t } from '@/text';
 import { layout } from '@/components/ui/layout/layout';
@@ -116,7 +115,6 @@ const stylesheet = StyleSheet.create((theme) => ({
 export default function ArtifactsScreen() {
     const { theme } = useUnistyles();
     const styles = stylesheet;
-    const safeArea = useSafeAreaInsets();
     const router = useRouter();
     const artifacts = useArtifacts();
     const [isLoading, setIsLoading] = React.useState(false);

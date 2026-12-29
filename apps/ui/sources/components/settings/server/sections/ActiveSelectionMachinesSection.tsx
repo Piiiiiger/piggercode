@@ -27,7 +27,7 @@ function renderMachineSubtitle(params: Readonly<{
     textSecondaryColor: string;
 }>): React.ReactNode {
     const isOnline = isMachineOnline(params.machine);
-    const host = params.machine.metadata?.host || 'Unknown';
+    const host = params.machine.metadata?.host || t('status.unknown');
     const displayName = params.machine.metadata?.displayName;
     const platform = params.machine.metadata?.platform || '';
 
@@ -84,9 +84,8 @@ export const ActiveSelectionMachinesSection = React.memo(function ActiveSelectio
                                 : group.status === 'error'
                                     ? t('status.error')
                                     : null;
-                    const serverSubtitle = serverStatusLabel
-                        ? `${group.machines.length} machine${group.machines.length === 1 ? '' : 's'} • ${serverStatusLabel}`
-                        : `${group.machines.length} machine${group.machines.length === 1 ? '' : 's'}`;
+                    const machineCount = t('settings.machineCount', { count: group.machines.length });
+                    const serverSubtitle = serverStatusLabel ? `${machineCount} • ${serverStatusLabel}` : machineCount;
 
                     return (
                         <ItemGroup
@@ -104,7 +103,7 @@ export const ActiveSelectionMachinesSection = React.memo(function ActiveSelectio
                             ) : null}
                             {group.machines.map((machine) => {
                                 const isOnline = isMachineOnline(machine);
-                                const host = machine.metadata?.host || 'Unknown';
+                                const host = machine.metadata?.host || t('status.unknown');
                                 const displayName = machine.metadata?.displayName;
                                 const title = displayName || host;
 
@@ -136,7 +135,7 @@ export const ActiveSelectionMachinesSection = React.memo(function ActiveSelectio
                 <ItemGroup title={props.machinesTitle}>
                     {[...props.allMachines].map((machine) => {
                         const isOnline = isMachineOnline(machine);
-                        const host = machine.metadata?.host || 'Unknown';
+                        const host = machine.metadata?.host || t('status.unknown');
                         const displayName = machine.metadata?.displayName;
                         const title = displayName || host;
 

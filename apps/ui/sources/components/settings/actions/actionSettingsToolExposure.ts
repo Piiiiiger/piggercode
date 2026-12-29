@@ -45,7 +45,7 @@ function resolveToolExposureTarget(params: Readonly<{
     surface: ActionToolExposureSurface;
 }> | null {
     const target = getActionSettingsTargetDefinition(params.actionId, params.targetId);
-    if (target.kind !== 'surface' || !isToolExposureSurface(target.surface)) {
+    if (!isToolExposureSurface(target.surface)) {
         return null;
     }
     return { surface: target.surface };

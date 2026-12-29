@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { providerCliPathRequiresJavaScriptRuntime, resolveHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
@@ -105,20 +104,6 @@ export function readStringField(record: Record<string, unknown>, key: string): s
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export function resolveCommonApiKeyStatus(envKeys: readonly string[]): Readonly<{
-  state: 'logged_in' | 'logged_out';
-  method?: 'api_key_env';
-  source?: 'env';
-}> {
-  const hasKey = envKeys.some((key) => {
-    const raw = process.env[key];
-    return typeof raw === 'string' && raw.trim().length > 0;
-  });
-  return hasKey
-    ? { state: 'logged_in', method: 'api_key_env', source: 'env' }
-    : { state: 'logged_out' };
-}
-
 export function decodeJwtEmail(token: string | null | undefined): string | null {
   const raw = typeof token === 'string' ? token.trim() : '';
   if (!raw) return null;
@@ -132,8 +117,4 @@ export function decodeJwtEmail(token: string | null | undefined): string | null 
   } catch {
     return null;
   }
-}
-
-export function joinHomePath(...parts: string[]): string {
-  return join(resolveCliAuthHomeDir(), ...parts);
 }

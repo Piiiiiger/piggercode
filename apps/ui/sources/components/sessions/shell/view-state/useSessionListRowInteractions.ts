@@ -44,7 +44,6 @@ import type {
     SessionListFolderSortMode,
     SessionListTreeDropResult,
 } from '../drop-resolution/sessionListTreeTypes';
-import { treeRowId } from '../drop-resolution/treeRowId';
 import type { SessionListIndexItem } from '@/sync/domains/session/listing/sessionListIndex';
 import type { SessionListViewItem } from '@/sync/domains/session/listing/sessionListViewData';
 import {
@@ -103,21 +102,6 @@ const DATE_ORDERING_BLOCKED_RESOLVED_DROP: UseSessionInlineDragResolvedDrop = Ob
     result: DATE_ORDERING_BLOCKED_TREE_DROP_RESULT,
     geometry: Object.freeze({ kind: 'none' }),
 });
-
-/**
- * Maps a `useSessionInlineDrag` drag key to its stable tree row id. Folder and
- * workspace-root keys are already row ids; a `server:session` key expands to a
- * `session:` row id.
- */
-function resolveSessionListSourceRowIdFromDragKey(sessionKey: string): string {
-    if (sessionKey.startsWith('folder:')) return sessionKey;
-    if (sessionKey.startsWith('workspace-root:')) return sessionKey;
-    const separatorIndex = sessionKey.indexOf(':');
-    if (separatorIndex <= 0) return `session:${sessionKey}`;
-    const serverId = sessionKey.slice(0, separatorIndex);
-    const sessionId = sessionKey.slice(separatorIndex + 1);
-    return treeRowId.session(serverId, sessionId);
-}
 
 function normalizeSessionListSectionMode(value: SessionListOrderingSectionMode | undefined): SessionListOrderingSectionMode {
     return value === 'single' ? 'single' : 'activity';

@@ -188,7 +188,6 @@ describe('theme profile runtime', () => {
         const setAdaptiveThemes = vi.fn();
         const setTheme = vi.fn();
         const setRootViewBackgroundColor = vi.fn();
-        const recordBreadcrumb = vi.fn();
 
         applyThemeRuntimeSelection({
             themePreference: 'dark',
@@ -202,7 +201,6 @@ describe('theme profile runtime', () => {
                 setRootViewBackgroundColor,
             },
             setSystemBackgroundColor: vi.fn(),
-            recordBreadcrumb,
         });
 
         expect(updateTheme).toHaveBeenCalledTimes(1);
@@ -210,11 +208,6 @@ describe('theme profile runtime', () => {
         expect(setAdaptiveThemes).toHaveBeenCalledWith(false);
         expect(setTheme).toHaveBeenCalledWith('dark');
         expect(setRootViewBackgroundColor).toHaveBeenCalledWith('#0a0a0a');
-        expect(recordBreadcrumb).toHaveBeenCalledWith(expect.objectContaining({
-            phase: 'update-visual-theme',
-            visualTheme: 'dark',
-            platform: 'ios',
-        }));
     });
 
     it('updates both registered Unistyles themes on native when adaptive mode can switch visual themes later', () => {

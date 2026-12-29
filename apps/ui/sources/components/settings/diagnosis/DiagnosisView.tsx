@@ -16,7 +16,6 @@ import { ItemList } from '@/components/ui/lists/ItemList';
 import { layout } from '@/components/ui/layout/layout';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { useHappyAction } from '@/hooks/ui/useHappyAction';
-import { Modal } from '@/modal';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { listServerProfiles } from '@/sync/domains/server/serverProfiles';
 import { useMachineListByServerId, useProfile } from '@/sync/domains/state/storage';
@@ -25,7 +24,6 @@ import { machineCollectBugReportDiagnostics } from '@/sync/ops/machines';
 import { t } from '@/text';
 import { failureReasonText } from '@/utils/errors/describeFailure';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
-import { fireAndForget } from '@/utils/system/fireAndForget';
 
 import { readCachedMachineDoctorSnapshot, writeCachedMachineDoctorSnapshot } from '../systemStatus/cache/machineDoctorSnapshotCache';
 import { buildDiagnosisReport, type DiagnosisFinding, type DiagnosisReport, type ServerDiagnosticsStatus } from './engine/diagnosisEngine';

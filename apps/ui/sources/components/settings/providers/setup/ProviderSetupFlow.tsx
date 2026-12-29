@@ -1,13 +1,12 @@
 import * as React from 'react';
 import { View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { useUnistyles } from 'react-native-unistyles';
-import { isTauriDesktop } from '@/utils/platform/tauri';
 
 import { AGENT_IDS, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { isAgentOffered } from '@/agents/catalog/enabled';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
-import { getProviderLocalAuthPlugin } from '@/agents/providers/registry/providerLocalAuthRegistry';
 import { usePrimaryMachineFromActiveSelection } from '@/components/settings/server/hooks/usePrimaryMachineFromActiveSelection';
 import { ActionCard } from '@/components/ui/cards/ActionCard';
 import { Item } from '@/components/ui/lists/Item';
@@ -17,17 +16,6 @@ import { Modal } from '@/modal';
 import { useMachine } from '@/sync/domains/state/storage';
 import { getActiveServerId } from '@/sync/domains/server/serverProfiles';
 import { t } from '@/text';
-import { ProviderAuthenticationCard } from '../authentication/ProviderAuthenticationCard';
-import { ProviderAuthenticationTerminalPane } from '../authentication/ProviderAuthenticationTerminalPane';
-import { ProviderAuthenticationLinkLogin } from '../authentication/ProviderAuthenticationLinkLogin';
-import { useProviderAuthenticationState } from '../authentication/useProviderAuthenticationState';
-import type { ProviderLocalAuthLaunch } from '@/agents/providers/shared/providerLocalAuthPlugin';
-import {
-    completeActiveProviderSetupStep,
-    createProviderSetupQueueState,
-    skipActiveProviderSetupStep,
-    type ProviderSetupQueueState,
-} from './providerSetupQueue';
 import { useProviderCliInstallQueue, type ProviderCliInstallStatus } from './useProviderCliInstallQueue';
 import { Icon } from '@/components/ui/icons/Icon';
 
@@ -35,39 +23,22 @@ function listDefaultProviderIds(): AgentId[] {
     return AGENT_IDS.filter((agentId) => isAgentOffered(agentId));
 }
 
-function resolveProviderStepState(params: Readonly<{
-    providerId: AgentId;
-    queueState: ProviderSetupQueueState | null;
-}>): 'idle' | 'active' | 'done' | 'skipped' {
-    if (!params.queueState) return 'idle';
-    if (params.queueState.activeProviderId === params.providerId) return 'active';
-    if (params.queueState.completedProviderIds.includes(params.providerId)) return 'done';
-    if (params.queueState.skippedProviderIds?.includes(params.providerId)) return 'skipped';
-    return 'idle';
-}
-
-function buildProviderStepDetail(stepState: 'idle' | 'active' | 'done' | 'skipped'): string | undefined {
-    if (stepState === 'active') return t('settingsProviders.setup.activeStatus');
-    if (stepState === 'done') return t('settingsProviders.setup.completedStatus');
-    if (stepState === 'skipped') return t('settingsProviders.setup.skippedStatus');
+function buildInstallDetail(status: ProviderCliInstallStatus): string | undefined {
+    if (status === 'queued') return t('settingsProviders.cliInstaller.queued');
+    if (status === 'installing') return t('settingsProviders.cliInstaller.installing');
+    if (status === 'installed') return t('settingsProviders.cliInstaller.installed');
+    if (status === 'failed') return t('settingsProviders.cliInstaller.installFailed');
     return undefined;
 }
 
-function buildInstallStepDetail(stepState: ProviderCliInstallStatus): string | undefined {
-    if (stepState === 'queued') return t('settingsNotifications.badges.queuedTitle');
-    if (stepState === 'installing') return t('settingsProviders.setup.activeStatus');
-    if (stepState === 'installed') return t('settingsProviders.cliInstaller.installed');
-    if (stepState === 'failed') return t('settingsProviders.cliInstaller.installFailed');
-    return undefined;
-}
-
+/** Installs the CLIs of the selected agents on a machine; their accounts are signed in under Accounts & usage. */
 export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Readonly<{
     providerIds?: readonly AgentId[];
     machineId?: string | null;
     serverId?: string | null;
 }>) {
-    const supportsDesktopControls = isTauriDesktop();
     const { theme } = useUnistyles();
+    const router = useRouter();
     const defaultMachineId = usePrimaryMachineFromActiveSelection();
     const providerIds = React.useMemo(
         () => (props.providerIds?.length ? [...props.providerIds] : listDefaultProviderIds()),
@@ -79,11 +50,6 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
     const machineLabel = machine?.metadata?.displayName ?? machine?.metadata?.host ?? machineId ?? t('machine.detectedCliUnknown');
 
     const [selectedProviderIds, setSelectedProviderIds] = React.useState<AgentId[]>(() => [...providerIds]);
-    const [queueState, setQueueState] = React.useState<ProviderSetupQueueState | null>(null);
-    const [terminalAuthSelection, setTerminalAuthSelection] = React.useState<Readonly<{
-        providerId: AgentId;
-        kind: ProviderLocalAuthLaunch['kind'];
-    }> | null>(null);
 
     React.useEffect(() => {
         setSelectedProviderIds((previous) => {
@@ -92,33 +58,11 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
         });
     }, [providerIds]);
 
-    const activeProviderId = queueState?.activeProviderId ?? null;
-    const activeCore = activeProviderId ? getAgentCore(activeProviderId) : null;
-    const authPlugin = activeProviderId ? getProviderLocalAuthPlugin(activeProviderId) : null;
     const cliAvailability = useCLIDetection(machineId, {
         autoDetect: Boolean(machineId),
         agentIds: selectedProviderIds,
-        includeLoginStatus: Boolean(activeProviderId),
-        includeLoginStatusForAgentIds: activeProviderId ? [activeProviderId] : [],
         serverId,
     });
-    const authState = useProviderAuthenticationState({
-        providerId: activeProviderId ?? 'codex',
-        cliAvailability,
-        authPlugin,
-        desktopControls: supportsDesktopControls,
-        primaryMachine: machine ?? null,
-    });
-    const selectedAuthLaunch = terminalAuthSelection?.providerId === activeProviderId
-        ? authState.authLaunches.find((launch) => launch.kind === terminalAuthSelection.kind) ?? null
-        : null;
-    const selectedAuthLaunchSurface = !selectedAuthLaunch
-        ? null
-        : selectedAuthLaunch.kind === 'primary'
-            ? authState.primaryLaunchSurface
-            : authState.deviceCodeLaunchSurface;
-    /** A new number starts the link login over (a new link). */
-    const [linkLoginAttempt, setLinkLoginAttempt] = React.useState(0);
     const providerDetectKeys = React.useMemo(() => {
         const out: Partial<Record<AgentId, string>> = {};
         for (const providerId of selectedProviderIds) {
@@ -133,25 +77,25 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
         providerDetectKeys,
         installedByProviderId: cliAvailability.available,
     });
+    const { hasStarted, isRunning } = installQueue.state;
 
     const toggleProvider = React.useCallback((providerId: AgentId) => {
-        if (queueState || installQueue.state.hasStarted) return;
         setSelectedProviderIds((previous) => {
             if (previous.includes(providerId)) {
                 return previous.filter((entry) => entry !== providerId);
             }
             return [...previous, providerId];
         });
-    }, [installQueue.state.hasStarted, queueState]);
+    }, []);
 
-    const canStart = selectedProviderIds.length > 0 && Boolean(machineId) && !installQueue.state.isRunning;
-    const isFinished = queueState != null && queueState.activeProviderId == null;
+    const canStart = selectedProviderIds.length > 0 && Boolean(machineId) && !isRunning;
+    const failedCount = selectedProviderIds.filter((providerId) => installQueue.resolveStatus(providerId).status === 'failed').length;
 
     return (
         <View style={{ gap: 14 }}>
             <ItemGroup
-                title={t('settingsProviders.installSetupTitle')}
-                footer={t('settingsProviders.setup.selectionFooter')}
+                title={t('settingsProviders.setup.title')}
+                footer={t('settingsProviders.setup.footer')}
             >
                 <Item
                     title={t('settingsProviders.targetMachineTitle')}
@@ -162,21 +106,20 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
                 {providerIds.map((providerId) => {
                     const core = getAgentCore(providerId);
                     const selected = selectedProviderIds.includes(providerId);
-                    const stepState = resolveProviderStepState({ providerId, queueState });
                     const installStatus = installQueue.resolveStatus(providerId).status;
-                    const canRetryInstall = installQueue.state.hasStarted && !installQueue.state.isRunning && installStatus === 'failed';
+                    const canRetryInstall = hasStarted && !isRunning && installStatus === 'failed';
                     return (
                         <Item
                             key={providerId}
                             testID={`provider-setup-option-${providerId}`}
                             title={t(core.displayNameKey)}
-                            subtitle={installQueue.state.hasStarted ? buildInstallStepDetail(installStatus) : buildProviderStepDetail(stepState)}
+                            subtitle={hasStarted ? buildInstallDetail(installStatus) : undefined}
                             selected={selected}
                             showChevron={false}
-                            disabled={installQueue.state.hasStarted ? (installQueue.state.isRunning || !canRetryInstall) : Boolean(queueState)}
+                            disabled={hasStarted && !canRetryInstall}
                             icon={<AgentIcon agentId={providerId} size={24} color={theme.colors.text.secondary} />}
                             rightElement={
-                                installQueue.state.hasStarted
+                                hasStarted
                                     ? installStatus === 'installing'
                                         ? <ActivitySpinner size="small" color={theme.colors.text.secondary} />
                                         : installStatus === 'installed'
@@ -191,145 +134,63 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
                                         : undefined
                             }
                             onPress={async () => {
-                                if (installQueue.state.hasStarted) {
-                                    if (canRetryInstall) {
-                                        await installQueue.retry(providerId);
-                                    }
+                                if (!hasStarted) {
+                                    toggleProvider(providerId);
                                     return;
                                 }
-                                toggleProvider(providerId);
+                                if (canRetryInstall) await installQueue.retry(providerId);
                             }}
                         />
                     );
                 })}
             </ItemGroup>
 
-            {!queueState && !installQueue.state.hasStarted ? (
+            {!hasStarted ? (
                 <ActionCard
                     testID="provider-setup-start-card"
                     title={t('settingsProviders.setup.startTitle')}
                     description={t('settingsProviders.setup.startDescription')}
                     disabled={!canStart}
                     primaryAction={{
-                        label: t('common.start'),
+                        label: t('settingsProviders.cliInstaller.confirmInstallConfirm'),
                         onPress: async () => {
                             if (!canStart) return;
 
                             const confirmed = await Modal.confirm(
-                                t('settingsProviders.setup.startTitle'),
+                                t('settingsProviders.setup.confirmTitle'),
                                 t('settingsProviders.setup.startDescription'),
                                 {
                                     cancelText: t('common.cancel'),
-                                    confirmText: t('common.start'),
+                                    confirmText: t('settingsProviders.cliInstaller.confirmInstallConfirm'),
                                 },
                             );
                             if (!confirmed) return;
 
-                            const summary = await installQueue.start(selectedProviderIds);
-                            setQueueState(createProviderSetupQueueState(summary.installedProviderIds));
+                            await installQueue.start(selectedProviderIds);
                         },
                     }}
                 />
             ) : null}
 
-            {activeProviderId && activeCore ? (
-                <>
-                    <ItemGroup title={t('settingsProviders.setup.queueTitle')}>
-                        <Item
-                            testID={`provider-setup-active-${activeProviderId}`}
-                            title={t(activeCore.displayNameKey)}
-                            subtitle={t('settingsProviders.setup.activeDescription')}
-                            icon={<AgentIcon agentId={activeProviderId} size={24} color={theme.colors.accent.blue} />}
-                            showChevron={false}
-                            mode="info"
-                        />
-                    </ItemGroup>
-                    <ProviderAuthenticationCard
-                        providerId={activeProviderId}
-                        state={authState}
-                        showActions={authState.showActions}
-                        onCheckNow={() => {
-                            cliAvailability.refresh({
-                                bypassCache: true,
-                                includeLoginStatusForAgentIds: [activeProviderId],
-                            });
-                        }}
-                        activeAuthLaunchKind={terminalAuthSelection?.providerId === activeProviderId ? terminalAuthSelection.kind : null}
-                        onLaunchAuth={(kind) => {
-                            const surface = kind === 'primary' ? authState.primaryLaunchSurface : authState.deviceCodeLaunchSurface;
-                            if (!surface) return;
-                            setTerminalAuthSelection({ providerId: activeProviderId, kind });
-                        }}
-                    />
-                    {selectedAuthLaunch && selectedAuthLaunchSurface === 'link' ? (
-                        <ProviderAuthenticationLinkLogin
-                            key={`${machineId ?? 'none'}:${activeProviderId}:${linkLoginAttempt}`}
-                            providerId={activeProviderId}
-                            machineId={machineId}
-                            machineHomeDir={authState.machineHomeDir}
-                            authLaunch={selectedAuthLaunch}
-                            onEnded={() => {
-                                cliAvailability.refresh({
-                                    bypassCache: true,
-                                    includeLoginStatusForAgentIds: [activeProviderId],
-                                });
-                            }}
-                            onRequestClose={() => setTerminalAuthSelection(null)}
-                            onRestart={() => setLinkLoginAttempt((attempt) => attempt + 1)}
-                        />
-                    ) : null}
-                    {selectedAuthLaunch && selectedAuthLaunchSurface === 'terminal' && terminalAuthSelection ? (
-                        <View style={{ minHeight: 320 }}>
-                            <ProviderAuthenticationTerminalPane
-                                providerId={activeProviderId}
-                                machineId={machineId}
-                                machineHomeDir={authState.machineHomeDir}
-                                authLaunch={selectedAuthLaunch}
-                                onRequestClose={() => setTerminalAuthSelection(null)}
-                                onTerminalExit={() => {
-                                    cliAvailability.refresh({
-                                        bypassCache: true,
-                                        includeLoginStatusForAgentIds: [activeProviderId],
-                                    });
-                                }}
-                            />
-                        </View>
-                    ) : null}
-                    <ActionCard
-                        testID="provider-setup-queue-card"
-                        title={t('settingsProviders.setup.queueTitle')}
-                        description={t('settingsProviders.setup.queueDescription', { provider: t(activeCore.displayNameKey) })}
-                        primaryAction={{
-                            label: (queueState?.pendingProviderIds.length ?? 0) > 0 ? t('common.continue') : t('common.done'),
-                            onPress: () => {
-                                setTerminalAuthSelection(null);
-                                setQueueState((current) => (current ? completeActiveProviderSetupStep(current) : current));
-                            },
-                        }}
-                        secondaryAction={{
-                            label: t('settingsProviders.setup.skipAction'),
-                            onPress: () => {
-                                setTerminalAuthSelection(null);
-                                setQueueState((current) => (current ? skipActiveProviderSetupStep(current) : current));
-                            },
-                        }}
-                    />
-                </>
-            ) : null}
-
-            {isFinished ? (
+            {hasStarted && !isRunning && failedCount > 0 ? (
                 <ActionCard
                     testID="provider-setup-complete-card"
-                    title={t('settingsProviders.setup.completedTitle')}
-                    description={t('settingsProviders.setup.completedDescription')}
+                    title={t('settingsProviders.setup.failedTitle', { count: failedCount })}
+                    description={t('settingsProviders.setup.failedDescription')}
+                    primaryAction={{ label: t('common.done'), onPress: installQueue.reset }}
+                />
+            ) : null}
+
+            {hasStarted && !isRunning && failedCount === 0 ? (
+                <ActionCard
+                    testID="provider-setup-complete-card"
+                    title={t('settingsProviders.setup.installedTitle')}
+                    description={t('settingsProviders.setup.installedDescription')}
                     primaryAction={{
-                        label: t('common.done'),
-                        onPress: () => {
-                            setQueueState(null);
-                            setTerminalAuthSelection(null);
-                            installQueue.reset();
-                        },
+                        label: t('settingsProviders.setup.signInAction'),
+                        onPress: () => router.push('/settings/connected-services'),
                     }}
+                    secondaryAction={{ label: t('common.done'), onPress: installQueue.reset }}
                 />
             ) : null}
         </View>

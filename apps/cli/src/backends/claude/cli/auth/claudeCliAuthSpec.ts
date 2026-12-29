@@ -1,6 +1,5 @@
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
-import { getAgentAuthProbeConfig } from '@piggercode/agents';
 import { createCatalogCliAuthSpec } from '@/capabilities/cliAuth/createCatalogCliAuthSpec';
 import {
   CLI_AUTH_COMMAND_PROBE_TIMEOUT_MS,
@@ -45,11 +44,7 @@ function readClaudeAccountLabel(configDir: string, fallbackRecord?: Record<strin
 
 function readClaudeCredentialsStatus(env: NodeJS.ProcessEnv): CliAuthStatusDraft {
   const configDir = resolveConfiguredClaudeConfigDir({ env });
-  const credentialFiles = Array.from(new Set([
-    ...(getAgentAuthProbeConfig('claude').credentialPaths?.map((credentialPath) => basename(credentialPath)) ?? []),
-    '.credentials.json',
-    'credentials.json',
-  ]));
+  const credentialFiles = ['.credentials.json', '.claude.json', 'credentials.json'];
   let expiredCredentialsStatus: CliAuthStatusDraft | null = null;
 
   for (const credentialFile of credentialFiles) {

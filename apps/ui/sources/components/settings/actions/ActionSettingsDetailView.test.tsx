@@ -229,7 +229,7 @@ afterEach(() => {
 });
 
 describe('ActionSettingsDetailView', () => {
-    it('renders approval-capable targets as mode tabs and ordinary placements as switches', async () => {
+    it('renders approval-capable targets as mode tabs and voice as a switch', async () => {
         const { ActionSettingsDetailContent } = await import('./ActionSettingsDetailView');
 
         const screen = await renderScreen(<ActionSettingsDetailContent actionId="review.start" />);
@@ -250,18 +250,17 @@ describe('ActionSettingsDetailView', () => {
             && bar.activeTabId === 'allowed',
         )).toBe(true);
         expect(capture.switches.some((switchProps) =>
-            switchProps.testID === 'settings-actions:action:review.start:target:command_palette:enabled',
+            switchProps.testID === 'settings-actions:action:review.start:target:voice_tool:enabled',
         )).toBe(true);
     });
 
-    it('offers no search on the page of an action that has no places', async () => {
+    it('has no page for an action nothing about which can be set', async () => {
         const { en } = await import('@/text/translations/en');
         const { ActionSettingsDetailContent } = await import('./ActionSettingsDetailView');
 
-        const screen = await renderScreen(<ActionSettingsDetailContent actionId="prompt_registry.install" />);
+        await renderScreen(<ActionSettingsDetailContent actionId="prompt_registry.install" />);
 
-        expect(capture.searchHeaders).toHaveLength(0);
-        expect(screen.getTextContent()).toContain(en.settingsActions.noTargets);
+        expect(capture.items.map((item) => item.title)).toEqual([en.settingsActions.invalidActionTitle]);
     });
 
     it('persists ask-first approval mode through the canonical settings writer', async () => {
@@ -433,7 +432,7 @@ describe('ActionSettingsDetailView', () => {
         ]);
         expect(capture.dropdownMenus.some((menu) => {
             const itemTrigger = menu.itemTrigger as { itemProps?: { testID?: string } } | undefined;
-            return itemTrigger?.itemProps?.testID === 'settings-actions:action:review.start:target:agent_input_chips:tool-exposure';
+            return itemTrigger?.itemProps?.testID === 'settings-actions:action:review.start:target:voice_tool:tool-exposure';
         })).toBe(false);
         expect(await screen.findByTestId(
             'settings-actions:action:review.start:target:session_agent:tool-exposure:resolved:discoverable_only',

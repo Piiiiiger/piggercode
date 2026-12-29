@@ -808,43 +808,6 @@ export class ApiClient {
   }
 
   /**
-   * Register a vendor API token with the server
-   * The token is sent as a JSON string - server handles encryption
-   */
-  async registerVendorToken(vendor: 'openai' | 'anthropic', apiKey: any): Promise<void> {
-    const serverUrl = resolveServerHttpBaseUrl();
-    try {
-      const response = await axios.post(
-        `${serverUrl}/v1/connect/${vendor}/register`,
-        {
-          token: JSON.stringify(apiKey)
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${this.credential.token}`,
-            'Content-Type': 'application/json'
-          },
-          timeout: resolveConnectedServicesServerApiTimeoutMs()
-        }
-      );
-
-      if (response.status !== 200 && response.status !== 201) {
-        throw new Error(`Server returned status ${response.status}`);
-      }
-
-      logger.debug(`[API] Vendor token for ${vendor} registered successfully`);
-    } catch (error) {
-      // Never log raw Axios errors: they can contain bearer tokens or vendor keys.
-      logServerEndpointFailure({
-        logger,
-        operation: 'Failed to register vendor token',
-        error,
-      });
-      throw new Error(`Failed to register vendor token: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  /**
    * Register a sealed connected service credential (v2).
    *
    * The server stores the ciphertext as-is and only keeps non-secret metadata for UX.
@@ -938,19 +901,23 @@ export class ApiClient {
 
     const promise = this.fetchConnectedServiceProfilesFromServer(params);
     this.connectedServiceProfileListCache.set(params.serviceId, { kind: 'in_flight', promise });
+    // Not once a request made later, or a change of an account, has taken its place.
+    const isLatest = (): boolean => {
+      const latest = this.connectedServiceProfileListCache.get(params.serviceId);
+      return latest?.kind === 'in_flight' && latest.promise === promise;
+    };
     try {
       const value = await promise;
-      this.connectedServiceProfileListCache.set(params.serviceId, {
-        kind: 'value',
-        value,
-        expiresAtMs: Date.now() + CONNECTED_SERVICE_PROFILE_LIST_CACHE_TTL_MS,
-      });
+      if (isLatest()) {
+        this.connectedServiceProfileListCache.set(params.serviceId, {
+          kind: 'value',
+          value,
+          expiresAtMs: Date.now() + CONNECTED_SERVICE_PROFILE_LIST_CACHE_TTL_MS,
+        });
+      }
       return value;
     } catch (error) {
-      const latest = this.connectedServiceProfileListCache.get(params.serviceId);
-      if (latest?.kind === 'in_flight' && latest.promise === promise) {
-        this.connectedServiceProfileListCache.delete(params.serviceId);
-      }
+      if (isLatest()) this.connectedServiceProfileListCache.delete(params.serviceId);
       throw error;
     }
   }
@@ -1146,64 +1113,6 @@ export class ApiClient {
     }
   }
 
-  async createConnectedServiceAuthGroupMember(params: {
-    serviceId: ConnectedServiceId;
-    groupId: string;
-    profileId: string;
-    priority?: number;
-    enabled?: boolean;
-    expectedGeneration: number;
-  }): Promise<ConnectedServiceAuthGroupV1> {
-    const expectedGeneration = assertConnectedServiceExpectedGeneration(
-      params.expectedGeneration,
-      'Connected service auth group member create',
-    );
-    const serverUrl = resolveServerHttpBaseUrl();
-    const serviceId = encodeURIComponent(params.serviceId);
-    const groupId = encodeURIComponent(params.groupId);
-
-    try {
-      const response = await axios.post(
-        appendConnectedServiceAuthGroupReaderCapabilities(`${serverUrl}/v3/connect/${serviceId}/groups/${groupId}/members`),
-        {
-          profileId: params.profileId,
-          ...(params.priority === undefined ? {} : { priority: params.priority }),
-          ...(params.enabled === undefined ? {} : { enabled: params.enabled }),
-          expectedGeneration,
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${this.credential.token}`,
-            'Content-Type': 'application/json',
-            [CONNECTED_SERVICE_AUTO_QUOTA_RESET_HEADER]: CONNECTED_SERVICE_AUTO_QUOTA_RESET_HEADER_VALUE,
-          },
-          timeout: resolveConnectedServicesServerApiTimeoutMs(),
-        },
-      );
-      if (response.status !== 200) {
-        throw new Error(`Server returned status ${response.status}`);
-      }
-      const parsed = ConnectedServiceAuthGroupResponseV1Schema.safeParse(response.data);
-      if (!parsed.success) {
-        throw new Error('Invalid connected service auth group response');
-      }
-      return parsed.data.group;
-    } catch (error: unknown) {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
-        const parsed = ConnectedServiceAuthGroupErrorResponseV1Schema.safeParse(error.response.data);
-        if (parsed.success && parsed.data.error === 'connect_group_generation_conflict' && parsed.data.generation !== undefined) {
-          throw new ConnectedServiceAuthGroupGenerationConflictError(parsed.data.generation);
-        }
-      }
-      logServerEndpointFailure({
-        logger,
-        operation: 'Failed to create connected service auth group member',
-        error,
-      });
-      throw new Error(`Failed to create connected service auth group member: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
   async updateConnectedServiceAuthGroupMember(params: {
     serviceId: ConnectedServiceId;
     groupId: string;
@@ -1272,58 +1181,6 @@ export class ApiClient {
         error,
       });
       throw new Error(`Failed to update connected service auth group member: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  async deleteConnectedServiceAuthGroupMember(params: {
-    serviceId: ConnectedServiceId;
-    groupId: string;
-    profileId: string;
-    expectedGeneration: number;
-  }): Promise<ConnectedServiceAuthGroupV1> {
-    const expectedGeneration = assertConnectedServiceExpectedGeneration(
-      params.expectedGeneration,
-      'Connected service auth group member delete',
-    );
-    const serverUrl = resolveServerHttpBaseUrl();
-    const serviceId = encodeURIComponent(params.serviceId);
-    const groupId = encodeURIComponent(params.groupId);
-    const profileId = encodeURIComponent(params.profileId);
-
-    try {
-      const response = await axios.delete(
-        appendConnectedServiceAuthGroupReaderCapabilities(`${serverUrl}/v3/connect/${serviceId}/groups/${groupId}/members/${profileId}`),
-        {
-          headers: {
-            'Authorization': `Bearer ${this.credential.token}`,
-            'Content-Type': 'application/json',
-            [CONNECTED_SERVICE_AUTO_QUOTA_RESET_HEADER]: CONNECTED_SERVICE_AUTO_QUOTA_RESET_HEADER_VALUE,
-          },
-          params: { expectedGeneration },
-          timeout: resolveConnectedServicesServerApiTimeoutMs(),
-        },
-      );
-      if (response.status !== 200) {
-        throw new Error(`Server returned status ${response.status}`);
-      }
-      const parsed = ConnectedServiceAuthGroupResponseV1Schema.safeParse(response.data);
-      if (!parsed.success) {
-        throw new Error('Invalid connected service auth group response');
-      }
-      return parsed.data.group;
-    } catch (error: unknown) {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
-        const parsed = ConnectedServiceAuthGroupErrorResponseV1Schema.safeParse(error.response.data);
-        if (parsed.success && parsed.data.error === 'connect_group_generation_conflict' && parsed.data.generation !== undefined) {
-          throw new ConnectedServiceAuthGroupGenerationConflictError(parsed.data.generation);
-        }
-      }
-      logServerEndpointFailure({
-        logger,
-        operation: 'Failed to delete connected service auth group member',
-        error,
-      });
-      throw new Error(`Failed to delete connected service auth group member: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 

@@ -20,6 +20,7 @@ export type ConnectedServicesMaterializationDiagnostic = Readonly<{
   effectiveStateMode?: string;
   entryName?: string;
   reason?: string;
+  fsCode?: string;
   credentialRefreshFailure?: Readonly<{
     category: ConnectedServiceRefreshFailureCategory;
     providerStatus?: number;
@@ -76,7 +77,7 @@ export type ConnectedServicesProviderMaterializerInput = Readonly<{
   processEnv?: NodeJS.ProcessEnv;
   vendorResumeId?: string | null;
   candidatePersistedSessionFile?: string | null;
-  /** Existing-state handoff publishes credentials without copying or reconciling provider state. */
+  /** The conversation is already here: settings and login are prepared, the conversations stay as they are. */
   sessionStateMode?: 'existing';
   /** Discovery owns a disposable home, never an account's durable conversation store. */
   materializationPurpose?: 'probe';

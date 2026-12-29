@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { View } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +19,6 @@ const { module: capturedFlashList, state: flashListState } = createCapturingFlas
 
 vi.mock('@/components/ui/lists/flashListCompat/FlashListCompat', () => ({
     FlashList: capturedFlashList.FlashList,
-    flashListRuntime: { usingFallback: true },
 }));
 
 function makeOptions(count: number, prefix = 'opt'): ReadonlyArray<SelectionListOption> {

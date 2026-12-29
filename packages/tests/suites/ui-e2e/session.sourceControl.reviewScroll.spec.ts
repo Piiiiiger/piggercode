@@ -17,6 +17,8 @@ import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi
 import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 import { collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
+import { sessionListRow } from '../../src/testkit/uiE2e/sessionListRow';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -134,12 +136,9 @@ test.describe('ui e2e: SCM review position + tab state', () => {
       const sessionId2 = await spawnSessionFromDaemon({ daemon: runDaemon, directory: repoDir2 });
 
       await page.goto(`${sessionUrl}?right=files`, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+      await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
 
-    // Right pane should open from URL state, but that can race with hydration. Ensure it is open before interacting.
-    if ((await rightPaneLocator(page).count()) === 0) {
-      await page.getByTestId('session-open-source-control').click();
-    }
+    // The address names the pane to open.
     await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
 
     // Some RN-web render paths don't forward `testID` onto the segmented tab buttons; fall back to role/name.
@@ -327,17 +326,13 @@ test.describe('ui e2e: SCM review position + tab state', () => {
     if (await sidebarExpand.count()) {
       await sidebarExpand.click({ force: true });
     }
-    await expect(page.getByTestId(`session-list-item-${sessionId2}`)).toHaveCount(1, { timeout: 90_000 });
-    await page.getByTestId(`session-list-item-${sessionId2}`).click();
+    await expect(sessionListRow(page, sessionId2)).toHaveCount(1, { timeout: 90_000 });
+    await sessionListRow(page, sessionId2).click();
     await expect(page).toHaveURL(new RegExp(`/session/${sessionId2}(\\?|$)`), { timeout: 90_000 });
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 120_000 });
 
     // Per-session pane state: closing the right pane in session 2 should not affect session 1.
     // Ensure the right pane is open so we can close it explicitly.
-    if ((await rightPaneLocator(page).count()) === 0) {
-      await page.getByTestId('session-open-source-control').click();
-    }
-    await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
     const session2GitAction = page.getByTestId('session-action-rail:git');
     const session2GitSurface = rightPaneLocator(page).getByTestId('session-rightpanel-surface-git');
     if (!(await session2GitSurface.isVisible().catch(() => false))) {
@@ -347,25 +342,25 @@ test.describe('ui e2e: SCM review position + tab state', () => {
     await session2GitAction.click();
     await expect(rightPaneLocator(page)).toHaveCount(0, { timeout: 60_000 });
 
-    await expect(page.getByTestId(`session-list-item-${sessionId}`)).toHaveCount(1, { timeout: 90_000 });
-    await page.getByTestId(`session-list-item-${sessionId}`).click();
+    await expect(sessionListRow(page, sessionId)).toHaveCount(1, { timeout: 90_000 });
+    await sessionListRow(page, sessionId).click();
     await expect(page).toHaveURL(new RegExp(`/session/${sessionId}(\\?|$)`), { timeout: 90_000 });
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 120_000 });
 
     // The pane layout should restore for this session.
     await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
     await expect(detailsPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
 
     // Switch back to session 2 and ensure it remembers the closed right pane state.
-    await page.getByTestId(`session-list-item-${sessionId2}`).click();
+    await sessionListRow(page, sessionId2).click();
     await expect(page).toHaveURL(new RegExp(`/session/${sessionId2}(\\?|$)`), { timeout: 90_000 });
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 120_000 });
     await expect(rightPaneLocator(page)).toHaveCount(0, { timeout: 60_000 });
 
     // Return to session 1 for the remaining assertions.
-    await page.getByTestId(`session-list-item-${sessionId}`).click();
+    await sessionListRow(page, sessionId).click();
     await expect(page).toHaveURL(new RegExp(`/session/${sessionId}(\\?|$)`), { timeout: 90_000 });
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 120_000 });
 
     // Return to Review before restoring the retained file tab.
     await page.getByTestId(`session-details-tab-${toTestIdSafeValue(reviewTabKey)}`).click();

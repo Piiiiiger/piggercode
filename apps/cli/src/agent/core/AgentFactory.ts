@@ -1,11 +1,7 @@
-import type { AgentBackend } from './AgentBackend';
-
 export interface AgentFactoryOptions {
   /** Working directory for the agent */
   cwd: string;
 
-  /** Environment variables to pass to the agent */
+  /** The agent's whole environment; without one it is this process's own. */
   env?: NodeJS.ProcessEnv;
 }
-
-export type AgentFactory<TBackend extends AgentBackend = AgentBackend> = (opts: AgentFactoryOptions) => TBackend;

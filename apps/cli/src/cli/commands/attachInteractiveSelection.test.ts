@@ -4,7 +4,6 @@ import { encodeBase64, encryptLegacy } from '@/api/encryption';
 import type { Credentials } from '@/persistence';
 import type { RawSessionListRow } from '@/session/transport/http/sessionsHttp';
 import type { TerminalAttachmentInfo } from '@/terminal/attachment/terminalAttachmentInfo';
-import { accountSettingsParse } from '@piggercode/protocol';
 
 import { buildAttachSelectionModel, formatAttachIneligibilityFooter } from './attachInteractiveSelection';
 
@@ -14,8 +13,7 @@ import { buildAttachSelectionModel, formatAttachIneligibilityFooter } from './at
  *    `disabled: true` with a "started outside tmux" reason — this used to
  *    silently filter them out and produce "No active local sessions".
  * 2. Attachable rows sort above disabled rows.
- * 3. The footer hint reflects the user's actual `sessionUseTmux` state,
- *    including per-machine overrides.
+ * 3. The footer hint names what helps with the most common reason.
  *
  * We use a real e2ee credentials/payload pair instead of mocks for the
  * encryption layer so we exercise the same decryption path the real
@@ -100,7 +98,6 @@ describe('buildAttachSelectionModel', () => {
       fetchSessionsPageFn,
       readTerminalAttachmentInfoFn,
       isTmuxAvailableFn,
-      accountSettings: accountSettingsParse({ sessionUseTmux: false }),
     });
 
     expect(model.rows).toHaveLength(1);
@@ -113,7 +110,6 @@ describe('buildAttachSelectionModel', () => {
     expect(model.hint.attachableCount).toBe(0);
     expect(model.hint.ineligibleCount).toBe(1);
     expect(model.hint.dominantCategory).toBe('started_outside_tmux');
-    expect(model.hint.effectiveSessionTmux?.useTmux).toBe(false);
   });
 
   it('sorts attachable rows above disabled rows, newest first within each group', async () => {
@@ -150,7 +146,6 @@ describe('buildAttachSelectionModel', () => {
       fetchSessionsPageFn,
       readTerminalAttachmentInfoFn,
       isTmuxAvailableFn,
-      accountSettings: accountSettingsParse({ sessionUseTmux: false }),
     });
 
     // Both disabled (plain-mode), but newer should be first within group.
@@ -179,7 +174,6 @@ describe('buildAttachSelectionModel', () => {
       fetchSessionsPageFn: vi.fn(async () => ({ sessions: [rawSession], nextCursor: null, hasNext: false })),
       readTerminalAttachmentInfoFn: vi.fn(async () => null),
       isTmuxAvailableFn: vi.fn(async () => true),
-      accountSettings: accountSettingsParse({ sessionUseTmux: true }),
     });
 
     expect(model.rows).toHaveLength(1);
@@ -210,7 +204,6 @@ describe('buildAttachSelectionModel', () => {
       fetchSessionsPageFn: vi.fn(async () => ({ sessions: [remoteSession], nextCursor: null, hasNext: false })),
       readTerminalAttachmentInfoFn: vi.fn(async () => null),
       isTmuxAvailableFn: vi.fn(async () => true),
-      accountSettings: accountSettingsParse({ sessionUseTmux: true }),
     });
 
     expect(model.rows).toHaveLength(0);
@@ -224,29 +217,18 @@ describe('formatAttachIneligibilityFooter', () => {
       dominantCategory: null,
       attachableCount: 3,
       ineligibleCount: 0,
-      effectiveSessionTmux: { useTmux: true, source: 'global' },
     })).toBeNull();
   });
 
-  it('suggests enabling Spawn Sessions in Tmux when the dominant cause is plain mode + tmux disabled', () => {
+  it.each([1, 2])('says how %i sessions started outside tmux can be attached', (ineligibleCount) => {
     const text = formatAttachIneligibilityFooter({
       dominantCategory: 'started_outside_tmux',
       attachableCount: 0,
-      ineligibleCount: 2,
-      effectiveSessionTmux: { useTmux: false, source: 'global' },
+      ineligibleCount,
     });
     expect(text).toMatch(/started outside tmux/i);
-    expect(text).toMatch(/Spawn Sessions in Tmux/i);
-  });
-
-  it('switches the wording when tmux is already enabled (sessions are pre-toggle)', () => {
-    const text = formatAttachIneligibilityFooter({
-      dominantCategory: 'started_outside_tmux',
-      attachableCount: 1,
-      ineligibleCount: 1,
-      effectiveSessionTmux: { useTmux: true, source: 'global' },
-    });
-    expect(text).toMatch(/before "Spawn Sessions in Tmux" was enabled/i);
+    expect(text).toContain('piggercode session stop <session-id>');
+    expect(text).toContain('piggercode resume <session-id>');
   });
 
   it('explains tmux missing when the dominant cause is tmux not installed', () => {
@@ -254,7 +236,6 @@ describe('formatAttachIneligibilityFooter', () => {
       dominantCategory: 'tmux_unavailable',
       attachableCount: 0,
       ineligibleCount: 3,
-      effectiveSessionTmux: { useTmux: true, source: 'global' },
     });
     expect(text).toMatch(/install tmux/i);
   });
@@ -264,7 +245,6 @@ describe('formatAttachIneligibilityFooter', () => {
       dominantCategory: 'windows_hidden',
       attachableCount: 0,
       ineligibleCount: 2,
-      effectiveSessionTmux: { useTmux: true, source: 'global' },
     });
     expect(text).toMatch(/hidden Windows/i);
     expect(text).toMatch(/visible terminal/i);
@@ -276,7 +256,6 @@ describe('formatAttachIneligibilityFooter', () => {
       dominantCategory: 'archived_or_inactive',
       attachableCount: 0,
       ineligibleCount: 2,
-      effectiveSessionTmux: null,
     });
     expect(text).toMatch(/piggercode resume/i);
   });

@@ -21,10 +21,8 @@ export {
   type SessionWorkStateWriteSnapshotV1,
 } from './sessionWorkStateV1.js';
 export {
-  buildDeterministicSessionWorkStateItemId,
   buildVendorSessionWorkStateItemId,
 } from './sessionWorkStateItemIds.js';
-export { boundSessionWorkStateItemsV1 } from './sessionWorkStateBounds.js';
 export {
   resolveSkillCatalogItemIdentityV1,
   type SkillCatalogItemIdentityV1,

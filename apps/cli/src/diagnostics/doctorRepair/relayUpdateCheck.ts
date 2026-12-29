@@ -5,10 +5,6 @@ import { fetchGitHubReleaseByTag } from '@piggercode/release-runtime/github';
 import type { PublicReleaseRingLabel } from '@piggercode/release-runtime/releaseRings';
 
 import { configuration } from '@/configuration';
-import {
-  resolveHappierGithubRepo,
-  resolveRelayReleaseTag,
-} from '@/capabilities/systemTasks/relayRuntime/_releaseTagsAndRepo';
 
 import { extractSemverFromReleaseJson, withTimeout } from './_updateCheck';
 
@@ -22,12 +18,15 @@ import { extractSemverFromReleaseJson, withTimeout } from './_updateCheck';
  * do a live GitHub fetch; the cache is just a fallback when the network call
  * fails or times out. Scripted/preflight consumers can pass `skipNetwork: true`
  * to stay purely offline.
- *
- * GitHub tag + repo resolution is shared with `liveRelayRuntime.ts` via
- * `capabilities/systemTasks/relayRuntime/_releaseTagsAndRepo.ts`.
  */
 const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const DEFAULT_FETCH_TIMEOUT_MS = 2_500;
+
+const RELAY_RELEASE_TAGS: Readonly<Record<PublicReleaseRingLabel, string>> = {
+  stable: 'server-stable',
+  preview: 'server-preview',
+  dev: 'server-dev',
+};
 
 function relayUpdateCacheFilePath(channel: PublicReleaseRingLabel): string {
   const fileName = channel === 'stable'
@@ -58,8 +57,8 @@ export async function readLatestRelayVersion(
 
   const release = await withTimeout(
     fetchGitHubReleaseByTag({
-      githubRepo: resolveHappierGithubRepo(),
-      tag: resolveRelayReleaseTag(channel),
+      githubRepo: String(process.env.PIGGERCODE_GITHUB_REPO ?? '').trim() || 'Piiiiiger/piggercode',
+      tag: RELAY_RELEASE_TAGS[channel],
       userAgent: 'happier-cli/doctor-repair',
     }),
     opts.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,

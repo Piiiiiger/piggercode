@@ -10,48 +10,22 @@ import { banner, createStepPrinter, fail, neutral, ok, sectionTitle, warn } from
 import { configuration } from '@/configuration'
 import { readSettings, readCredentials } from '@/persistence'
 import { checkIfDaemonRunningAndCleanupStaleState } from '@/daemon/controlClient'
-import { findRunawayHappyProcesses, findAllHappyProcesses } from '@/daemon/doctor'
+import { findAllHappyProcesses } from '@/daemon/doctor'
 import { readDaemonState, type DaemonLocallyPersistedState } from '@/persistence'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import packageJson from '../../package.json'
 import { buildDoctorSnapshot, type DoctorSnapshot } from '@/ui/doctorSnapshot'
-import { formatAccountIdentity, formatRelayHost } from '@/auth/describeSignedInIdentity'
+import { formatAccountIdentity, formatRelayHost, formatRelayUrl } from '@/auth/describeSignedInIdentity'
 import { formatDoctorLocalRelayLines } from '@/ui/doctorLocalRelays'
 import {
     buildDoctorRuntimeDiagnostics,
     formatDoctorRuntimeLabel,
     formatDoctorSpawnPathLabel,
 } from '@/ui/doctorRuntimeDiagnostics'
-import {
-    renderDoctorCleanupOwnershipSummary,
-    type DoctorCleanupOwnershipSummary,
-} from '@/ui/doctorCleanupOwnershipSummary'
 import { getReleaseRingCatalogEntry } from '@piggercode/release-runtime/releaseRings'
 import { resolveDaemonStartupSourceServiceManagedState } from '@/daemon/ownership/daemonOwnershipMetadata'
 import { DIAGNOSTIC_RECENT_DAEMON_LOG_COUNT, DIAGNOSTIC_RECENT_SESSION_LOG_COUNT } from '@/utils/logs/logRetention'
-
-export function maskValue(value: string): string;
-export function maskValue(value: string | undefined): string | undefined;
-export function maskValue(value: string | undefined): string | undefined {
-    if (value === undefined) return undefined;
-    if (value.trim() === '') return '<empty>';
-
-    // Treat ${VAR} templates as safe to display (they do not contain secrets themselves).
-    if (/^\$\{[A-Z_][A-Z0-9_]*\}$/.test(value)) return value;
-
-    // For templates with default values, preserve the template structure but mask the fallback.
-    // Example: ${OPENAI_API_KEY:-sk-...} -> ${OPENAI_API_KEY:-<N chars>}
-    const matchWithFallback = value.match(/^\$\{([A-Z_][A-Z0-9_]*)(:-|:=)(.*)\}$/);
-    if (matchWithFallback) {
-        const [, sourceVar, operator, fallback] = matchWithFallback;
-        if (fallback === '') return `\${${sourceVar}${operator}}`;
-        return `\${${sourceVar}${operator}${maskValue(fallback)}}`;
-    }
-
-    return `<${value.length} chars>`;
-}
 
 type SettingsForDisplay = Awaited<ReturnType<typeof readSettings>>;
 
@@ -166,13 +140,6 @@ function getLogFiles(logDir: string): { file: string, path: string, modified: Da
     }
 }
 
-/**
- * Run doctor command specifically for daemon diagnostics
- */
-export async function runDoctorDaemon(): Promise<void> {
-    return runDoctorCommand('daemon');
-}
-
 export function shouldShowGlobalProcessInventory(filter: 'all' | 'daemon'): boolean {
     return filter === 'all';
 }
@@ -210,8 +177,6 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
 
     // For 'all' filter, show everything. For 'daemon', only show daemon-related info
     if (filter === 'all') {
-        let cleanupOwnershipSummary: ReturnType<typeof renderDoctorCleanupOwnershipSummary> | null = null;
-
         // Version and basic info
         console.log(sectionTitle('Basic information'));
         console.log(`PiggerCode CLI Version: ${String(packageJson.version)}`);
@@ -239,7 +204,7 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
 		        // Configuration
 		        console.log(sectionTitle('Configuration'));
 		        console.log(`PiggerCode Home: ${String(configuration.happyHomeDir)}`);
-		        console.log(`Relay URL: ${String(configuration.serverUrl)}`);
+		        console.log(`Relay URL: ${formatRelayUrl(configuration.serverUrl)}`);
 		        console.log(`Logs Dir: ${String(configuration.logsDir)}`);
 
         // Environment
@@ -255,7 +220,7 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
 		        if (snapshot) {
 		            console.log(`\n${sectionTitle('Connections')}`);
 		            console.log(`Resolved relay profile ID: ${String(snapshot.server.activeServerId)}`);
-		            console.log(`Resolved relay URL: ${String(snapshot.server.serverUrl)}`);
+		            console.log(`Resolved relay URL: ${formatRelayUrl(snapshot.server.serverUrl)}`);
 	            if (snapshot.accountId) {
 	                console.log(`Account: ${String(snapshot.accountId)}`);
 	            } else {
@@ -323,11 +288,6 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
 
     // Daemon status - shown for both 'all' and 'daemon' filters
     console.log(`\n${sectionTitle('Daemon status')}`);
-    let cleanupOwnershipSummary: DoctorCleanupOwnershipSummary | null = null;
-    let cleanupOwnershipSummarySource: Readonly<{
-        ownerLabel: string;
-        serviceManaged: boolean | null;
-    }> | null = null;
     try {
         const snapshotDaemonStatus = snapshot?.daemonStatus;
 
@@ -370,10 +330,6 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
                                 : '  Restart the running daemon before trying to switch this installation.',
                     ));
                 }
-                cleanupOwnershipSummarySource = {
-                    ownerLabel,
-                    serviceManaged,
-                };
             } else {
                 console.log(neutral('Daemon is not running'));
             }
@@ -409,15 +365,6 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
                             : '  Restart the running daemon before trying to switch this installation.',
                 ));
             }
-            cleanupOwnershipSummarySource = {
-                ownerLabel: formatDaemonOwnerLabel({
-                    startedWithPublicReleaseChannel: state.startedWithPublicReleaseChannel ?? null,
-                    startedWithCliVersion: state.startedWithCliVersion ?? null,
-                    serviceManaged: resolveDaemonStartupSourceServiceManagedState(state.startupSource, state.serviceLabel),
-                    serviceLabel: state.serviceLabel ?? null,
-                }),
-                serviceManaged: resolveDaemonStartupSourceServiceManagedState(state.startupSource, state.serviceLabel),
-            };
             } else if (state && !isRunning) {
                 console.log(warn('Daemon state exists but process not running (stale)'));
             } else {
@@ -470,34 +417,9 @@ export async function runDoctorCommand(filter?: 'all' | 'daemon'): Promise<void>
             } else {
                 console.log(fail('No piggercode processes found'));
             }
-
-            if (allProcesses.length > 1) { // More than just current process
-                console.log(`\n${sectionTitle('Process management')}`);
-                console.log(chalk.gray('To clean up runaway processes: piggercode doctor clean'));
-            }
-
-            const cleanupSummary = cleanupOwnershipSummary;
-            if (cleanupSummary !== null) {
-                const renderedCleanupSummary = cleanupSummary as DoctorCleanupOwnershipSummary;
-                console.log(`\n${sectionTitle(renderedCleanupSummary.title)}`);
-                renderedCleanupSummary.lines.forEach((line: string, index: number) => {
-                    console.log(index === 0 ? line : chalk.gray(line));
-                });
-            }
         }
     } catch (error) {
         console.log(fail('Error checking daemon status'));
-    }
-
-    if (filter === 'all' && cleanupOwnershipSummarySource) {
-        cleanupOwnershipSummary = renderDoctorCleanupOwnershipSummary(cleanupOwnershipSummarySource);
-        const summary = cleanupOwnershipSummary;
-        if (summary !== null) {
-            console.log(`\n${sectionTitle(summary.title)}`);
-            summary.lines.forEach((line, index) => {
-                console.log(index === 0 ? line : chalk.gray(line));
-            });
-        }
     }
 
     // Log files - only show for 'all' filter

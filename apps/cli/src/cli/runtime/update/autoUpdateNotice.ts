@@ -4,10 +4,9 @@ import { existsSync } from 'node:fs';
 import {
   acquireSingleFlightLock,
   releaseSingleFlightLock,
-  compareVersions,
   type DetachedSpawnResult,
-  doesVersionMatchReleaseRing,
   formatUpdateNotice,
+  readCachedCliUpdateState,
   readUpdateCache,
   resolveCliUpdateCachePath,
   resolveCliUpdateCheckLockPath,
@@ -174,6 +173,8 @@ export function maybeAutoUpdateNotice(params: Readonly<{
   isTTY: boolean;
   homeDir: string;
   cliRootDir: string;
+  /** The version this process runs. The cached check may have been made by the version an update replaced. */
+  currentVersion: string;
   env: NodeJS.ProcessEnv;
   publicReleaseRing?: PublicReleaseRingId;
   nowMs?: number;
@@ -209,35 +210,24 @@ export function maybeAutoUpdateNotice(params: Readonly<{
 
   const shouldCheck = !checkedAt || (Number.isFinite(checkInterval) && now - checkedAt > checkInterval);
 
-  const cachedLatest = typeof cached?.latest === 'string' ? cached.latest : null;
-  // Cross-channel cache entries can exist if the cache was populated before
-  // the `self check` filter was added. Suppress the notice; it'll self-heal.
-  const latestMatchesRing = doesVersionMatchReleaseRing(cachedLatest, publicReleaseRing);
-  const latest = latestMatchesRing ? cachedLatest : null;
-  const current = typeof cached?.current === 'string' ? cached.current : null;
-  const effectiveCurrent = current
-    ?? (typeof cached?.runtimeVersion === 'string' ? cached.runtimeVersion : null)
-    ?? (typeof cached?.invokerVersion === 'string' ? cached.invokerVersion : null);
-  const candidateIsNewer = !latest || !effectiveCurrent || compareVersions(latest, effectiveCurrent) > 0;
-  const updateAvailable = Boolean(cached?.updateAvailable) && latestMatchesRing && candidateIsNewer;
+  const update = readCachedCliUpdateState({ homeDir: params.homeDir, publicReleaseRing, currentVersion: params.currentVersion });
   const notifiedAt = typeof cached?.notifiedAt === 'number' ? cached.notifiedAt : null;
 
   const shouldNotify = shouldNotifyUpdate({
     isTTY: params.isTTY,
     cmd,
-    updateAvailable,
-    latest,
+    updateAvailable: update?.updateAvailable === true,
+    latest: update?.latestVersion ?? null,
     notifiedAt,
     notifyIntervalMs: notifyInterval,
     nowMs: now,
   });
 
-  if (shouldNotify && cached) {
-    const from = current || cached.runtimeVersion || cached.invokerVersion || 'current';
+  if (shouldNotify && cached && update?.latestVersion) {
     const msg = formatUpdateNotice({
       toolName: resolveManagedCliToolNameForRing(publicReleaseRing),
-      from,
-      to: latest ?? 'latest',
+      from: update.currentVersion,
+      to: update.latestVersion,
       updateCommand: resolveUpdateCommand(publicReleaseRing),
     });
     console.error(msg);

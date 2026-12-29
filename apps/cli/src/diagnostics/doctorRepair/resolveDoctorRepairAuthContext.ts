@@ -3,6 +3,7 @@ import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
 import { resolveServerProfileApiUrl } from '@/server/serverProfileApiUrl';
 import { normalizeServerHttpBaseUrl, resolveServerHttpBaseUrl } from '@/api/client/serverHttpBaseUrl';
 import { configuration } from '@/configuration';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { readCredentials, readSettings } from '@/persistence';
 import type { AuthSignalsForProfile } from './classifyAuth';
 import { checkAuthLive } from './authLiveCheck';
@@ -48,9 +49,10 @@ export async function resolveDoctorRepairAuthContext(params: Readonly<{
   const runtimeServerId = configuration.activeServerId;
   const machineIdByServerId = settings?.machineIdByServerId ?? {};
   const lastTokenSubByServerId = settings?.lastTokenSubByServerId ?? {};
-  const profiles = Object.values(servers).filter((p): p is NonNullable<typeof p> => Boolean(p));
+  // The stand-in for a relay this computer has not got yet is no profile to sign in to.
+  const profiles = Object.values(servers).filter((p): p is NonNullable<typeof p> => Boolean(p) && !isUnsetRelayUrl(p?.serverUrl));
   // Runtime selection is authoritative even when an env-selected profile is not saved yet.
-  if (!profiles.some((profile) => profile.id === runtimeServerId)) {
+  if (!isUnsetRelayUrl(configuration.serverUrl) && !profiles.some((profile) => profile.id === runtimeServerId)) {
     profiles.push({ id: runtimeServerId, name: runtimeServerId, serverUrl: configuration.serverUrl,
       webappUrl: configuration.webappUrl, createdAt: 0, updatedAt: 0, lastUsedAt: 0 });
   }

@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 
 import { tailscaleServeHttpsUrlForInternalServerUrlFromStatus } from "@piggercode/cli-common/tailscale";
 
+import { resolveApiPort } from "@/app/serverUrls/effectiveServerUrls";
 import { parseBooleanEnv, parseIntEnv } from "@/config/env";
 
 type TailscaleServeStatusRunner = (params: Readonly<{
@@ -32,11 +33,6 @@ async function runLocalTailscaleServeStatus(params: Readonly<{
 function resolveTailscaleServeStatusTimeoutMs(env: NodeJS.ProcessEnv): number {
     const raw = String(env.PIGGERCODE_TAILSCALE_SERVE_STATUS_TIMEOUT_MS ?? "").trim();
     return parseIntEnv(raw, 750, { min: 1, max: 10_000 });
-}
-
-function resolveApiPort(env: NodeJS.ProcessEnv): number {
-    const raw = String(env.PORT ?? "").trim();
-    return parseIntEnv(raw, 3005, { min: 1, max: 65_535 });
 }
 
 function resolveInternalServerUrl(port: number): string {

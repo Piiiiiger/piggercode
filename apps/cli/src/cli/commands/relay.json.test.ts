@@ -460,6 +460,9 @@ describe('piggercode relay --json', () => {
             expect(parsed.data?.mode).toBe('user');
             expect(parsed.data?.relayUrl).toBe('http://127.0.0.1:3005');
             expect(process.exitCode).toBe(0);
+            // That address is the other computer's own; here it would lead nowhere.
+            const { listServerProfiles } = await import('@/server/serverProfiles');
+            expect((await listServerProfiles()).map((profile) => profile.serverUrl)).not.toContain('http://127.0.0.1:3005');
         } finally {
             output.restore();
             process.exitCode = prevExitCode;
@@ -566,8 +569,8 @@ describe('piggercode relay --json', () => {
         vi.doMock('@piggercode/cli-common/relayHost', () => ({
             createRelayHostEngine: () => ({
                 readStatus: async () => ({
-                    installed: true,
-                    version: '0.2.4',
+                    installed: false,
+                    version: null,
                     service: { active: true, enabled: true },
                     baseUrl: relayUrl,
                     healthy: true,
@@ -644,8 +647,8 @@ describe('piggercode relay --json', () => {
         vi.doMock('@piggercode/cli-common/relayHost', () => ({
             createRelayHostEngine: () => ({
                 readStatus: async () => ({
-                    installed: true,
-                    version: '0.2.4',
+                    installed: false,
+                    version: null,
                     service: { active: true, enabled: true },
                     baseUrl: relayUrl,
                     healthy: true,
@@ -726,8 +729,8 @@ describe('piggercode relay --json', () => {
         vi.doMock('@piggercode/cli-common/relayHost', () => ({
             createRelayHostEngine: () => ({
                 readStatus: async () => ({
-                    installed: true,
-                    version: '0.2.4',
+                    installed: false,
+                    version: null,
                     service: { active: true, enabled: true },
                     baseUrl: localRelayUrl,
                     healthy: true,

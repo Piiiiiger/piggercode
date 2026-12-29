@@ -15,7 +15,6 @@ export type ActionSettingsEntryStatusSummary = Readonly<{
     allowedCount: number;
     askFirstCount: number;
     offCount: number;
-    unavailableCount: number;
 }>;
 
 export type ActionSettingsEntryStatusPart = Readonly<{
@@ -33,14 +32,10 @@ export function resolveActionSettingsEntryStatusSummary(params: Readonly<{
         allowedCount: 0,
         askFirstCount: 0,
         offCount: 0,
-        unavailableCount: 0,
     };
 
     for (const target of params.targets) {
-        if (target.state === 'unavailable') {
-            summary.unavailableCount += 1;
-            continue;
-        }
+        if (target.state === 'unavailable') continue;
 
         const controlState = resolveActionSettingsTargetControlState({
             settings: params.settings,

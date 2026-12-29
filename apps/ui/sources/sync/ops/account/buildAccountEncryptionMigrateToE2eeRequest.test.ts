@@ -156,7 +156,11 @@ describe('buildAccountEncryptionMigrateToE2eeRequest', () => {
       settings: { schemaVersion: 2, backendEnabledById: {}, pushEnabled: true } as any,
       connectedServiceProfiles: [{ serviceId: 'openai-codex', profileId: 'work' }],
       automations: [{ id: 'auto_1', templateCiphertext: plainTemplateCiphertext }],
-      fetchConnectedServiceCredentialPlain: async () => ({ content: { t: 'plain', v: record } }),
+      fetchConnectedServiceCredentialPlain: async () => ({
+        content: { t: 'plain', v: record },
+        revisionSemantics: 'revisioned',
+        credentialRevision: 'csr_1234567890123456789012',
+      }),
     });
 
     expect(request.connectedServices.action).toBe('migrate');
@@ -165,6 +169,7 @@ describe('buildAccountEncryptionMigrateToE2eeRequest', () => {
     const cred = request.connectedServices.credentials[0];
     assertObject(cred, 'connected service credential');
     expect(cred.kind).toBe('sealed');
+    expect(cred.expectedCredentialRevision).toBe('csr_1234567890123456789012');
     assertObject(cred.sealed, 'sealed connected service credential');
     expect(cred.sealed.format).toBe('account_scoped_v1');
     assertString(cred.sealed.ciphertext, 'sealed ciphertext');
@@ -210,7 +215,11 @@ describe('buildAccountEncryptionMigrateToE2eeRequest', () => {
       settings: { schemaVersion: 2, backendEnabledById: {} } as any,
       connectedServiceProfiles: [{ serviceId: 'openai-codex', profileId: 'work' }],
       automations: [],
-      fetchConnectedServiceCredentialPlain: async () => ({ content: { t: 'plain', v: misboundRecord } }),
+      fetchConnectedServiceCredentialPlain: async () => ({
+        content: { t: 'plain', v: misboundRecord },
+        revisionSemantics: 'legacy_unfenced',
+        credentialRevision: null,
+      }),
     })).rejects.toMatchObject({ code: 'connected_service_credential_binding_mismatch' });
   });
 });

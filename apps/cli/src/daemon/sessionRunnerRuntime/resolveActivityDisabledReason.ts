@@ -1,23 +1,22 @@
 import type { SessionRunnerRestartDisabledReason } from '@piggercode/protocol';
 
-export type SessionRunnerActivityDisabledReasonReaders = Readonly<{
-  isTurnInProgress?: (sessionId: string) => boolean;
-  hasPendingApproval?: (sessionId: string) => boolean;
-  isTerminalDetached?: (sessionId: string) => boolean;
-  isTerminalHostAttached?: (sessionId: string) => boolean;
-}>;
+import { resolveTrackedSessionActiveTurn } from '@/daemon/sessions/trackedSessionActiveTurn';
+import type { TrackedSession } from '@/daemon/types';
 
+/**
+ * Whether this daemon knows the session to be working. A session's process reports its turns only to the daemon
+ * that runs at that moment; a turn an earlier daemon was told of is kept with the process (`activeTurnId`).
+ */
 export function resolveSessionRunnerActivityDisabledReason(
   sessionId: string,
-  readers: SessionRunnerActivityDisabledReasonReaders,
+  readers: Readonly<{
+    isTurnInFlight: (sessionId: string) => boolean;
+    trackedSessions: () => Iterable<TrackedSession>;
+  }>,
 ): SessionRunnerRestartDisabledReason | null {
-  const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-  if (!normalizedSessionId) return null;
-
-  if (readers.isTurnInProgress?.(normalizedSessionId) === true) return 'turn_in_progress';
-  if (readers.hasPendingApproval?.(normalizedSessionId) === true) return 'approval_pending';
-  if (readers.isTerminalDetached?.(normalizedSessionId) === true) return 'terminal_detached';
-  if (readers.isTerminalHostAttached?.(normalizedSessionId) === true) return 'terminal_host_attached';
-
+  if (readers.isTurnInFlight(sessionId)) return 'turn_in_progress';
+  for (const tracked of readers.trackedSessions()) {
+    if (resolveTrackedSessionActiveTurn(tracked)?.sessionId === sessionId) return 'turn_in_progress';
+  }
   return null;
 }

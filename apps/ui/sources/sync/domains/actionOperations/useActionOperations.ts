@@ -1,16 +1,14 @@
 import * as React from 'react';
 
-import type { ActionOperationSnapshotV1, ActionOperationStateV1 } from '@piggercode/protocol';
+import type { ActionOperationSnapshotV1 } from '@piggercode/protocol';
 
 import {
     createActionOperationActivitySummarySelector,
     createInboxActionOperationEntriesSelector,
     createInboxActionOperationSummarySelector,
-    createActionOperationSelector,
     type ActionOperationActivitySummary,
     type InboxActionOperationEntry,
     type InboxActionOperationSummary,
-    selectActionOperationObservation,
     selectActionOperationObservationForOperation,
     selectActionOperationsNeedAttention,
 } from './actionOperationSelectors';
@@ -18,7 +16,6 @@ import { actionOperationReentry } from './actionOperationReentry';
 import {
     actionOperationStore,
     type ActionOperationObservation,
-    type ActionOperationScope,
     type ActionOperationStoreState,
 } from './actionOperationStore';
 
@@ -94,26 +91,6 @@ export function createUnavailableActionOperationIdsSelector(accountId: string) {
         previous = next;
         return previous;
     };
-}
-
-export function useActionOperations(scope: ActionOperationScope & Readonly<{
-    sessionId?: string;
-    actionId?: string;
-    states?: readonly ActionOperationStateV1[];
-}>): readonly ActionOperationSnapshotV1[] {
-    const statesKey = scope.states?.join('\u0001') ?? '';
-    const selector = React.useMemo(() => createActionOperationSelector(scope), [
-        scope.accountId,
-        scope.machineId,
-        scope.sessionId,
-        scope.actionId,
-        statesKey,
-    ]);
-    return React.useSyncExternalStore(
-        actionOperationStore.subscribe,
-        () => selector(actionOperationStore.getState()),
-        () => selector(actionOperationStore.getState()),
-    );
 }
 
 export function useActionOperation(operationId: string | null): ActionOperationSnapshotV1 | null {
@@ -228,13 +205,5 @@ export function useActionOperationObservationForOperation(
         actionOperationStore.subscribe,
         () => selectActionOperationObservationForOperation(actionOperationStore.getState(), operation),
         () => selectActionOperationObservationForOperation(actionOperationStore.getState(), operation),
-    );
-}
-
-export function useActionOperationObservation(scope: ActionOperationScope): ActionOperationObservation {
-    return React.useSyncExternalStore(
-        actionOperationStore.subscribe,
-        () => selectActionOperationObservation(actionOperationStore.getState(), scope),
-        () => selectActionOperationObservation(actionOperationStore.getState(), scope),
     );
 }

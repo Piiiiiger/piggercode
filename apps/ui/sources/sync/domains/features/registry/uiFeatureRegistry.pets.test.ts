@@ -16,7 +16,6 @@ describe('UI pets feature registry', () => {
             featureId: 'pets.companion',
             isExperimental: false,
             defaultEnabled: true,
-            serverVisibilityScope: 'main_selection',
         });
     });
 

@@ -32,7 +32,6 @@ installNewSessionScreenModelCommonModuleMocks();
 vi.mock('@/scm/repository/repoScmBranchService', () => ({
     repoScmBranchService: {
         fetchBranchesForMachinePath: vi.fn(async () => []),
-        readCachedBranchesForMachinePath: vi.fn(() => []),
     },
 }));
 
@@ -342,7 +341,7 @@ describe('useNewSessionCheckoutActionChip', () => {
 
             const tickedRoot = captures[captures.length - 1];
             // The chip must rebuild rootStep when nowMs ticks (referential identity change),
-            // so RelativeTimeText / stale recomputation observes the new clock.
+            // so WorktreeRelativeTimeText / stale recomputation observes the new clock.
             expect(tickedRoot).not.toBe(initialRoot);
             // ...but the rebuild describes the SAME destination. `SelectionList` keys its
             // "a rebuilt root is a refresh, not navigation" rule on the root step id

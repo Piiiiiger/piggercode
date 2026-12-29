@@ -4,7 +4,6 @@ import type {
     SessionOrganizationLabel,
     SessionOrganizationOrderEntry,
     SessionOrganizationPin,
-    SessionOrganizationSnapshot,
     SessionOrganizationSnapshotRequest,
     SessionOrganizationTag,
 } from '@piggercode/protocol';

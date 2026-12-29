@@ -17,7 +17,6 @@ const {
     setFilesDiffSyntaxHighlightingMode,
     setFilesDiffRendererMode,
     setFilesDiffPresentationStyle,
-    setFilesChangedFilesRowDensity,
     setScmCommitMessageGeneratorEnabled,
     setScmCommitMessageGeneratorBackendId,
     setScmCommitMessageGeneratorInstructions,
@@ -30,7 +29,6 @@ const {
     setFilesDiffSyntaxHighlightingMode: vi.fn(),
     setFilesDiffRendererMode: vi.fn(),
     setFilesDiffPresentationStyle: vi.fn(),
-    setFilesChangedFilesRowDensity: vi.fn(),
     setScmCommitMessageGeneratorEnabled: vi.fn(),
     setScmCommitMessageGeneratorBackendId: vi.fn(),
     setScmCommitMessageGeneratorInstructions: vi.fn(),
@@ -55,7 +53,6 @@ installSettingsViewCommonModuleMocks({
                     if (name === 'filesDiffSyntaxHighlightingMode') return ['off', setFilesDiffSyntaxHighlightingMode];
                     if (name === 'filesDiffRendererMode') return ['pierre', setFilesDiffRendererMode];
                     if (name === 'filesDiffPresentationStyle') return [filesDiffPresentationStyleValue, setFilesDiffPresentationStyle];
-                    if (name === 'filesChangedFilesRowDensity') return ['comfortable', setFilesChangedFilesRowDensity];
                     if (name === 'scmCommitMessageGeneratorEnabled') return [true, setScmCommitMessageGeneratorEnabled];
                     if (name === 'scmCommitMessageGeneratorBackendId') return [DEFAULT_AGENT_ID, setScmCommitMessageGeneratorBackendId];
                     if (name === 'scmCommitMessageGeneratorInstructions') return ['', setScmCommitMessageGeneratorInstructions];
@@ -179,17 +176,6 @@ describe('SourceControlSettingsView', () => {
         screen.pressRowByTitle('settingsSourceControl.filesDisplay.diffPresentation.options.unified.title');
 
         expect(setFilesDiffPresentationStyle).toHaveBeenCalledWith('unified');
-    });
-
-    it('allows updating changed files row density', async () => {
-        setFilesChangedFilesRowDensity.mockClear();
-
-        const { SourceControlSettingsView } = await import('./SourceControlSettingsView');
-        const screen = await renderSettingsView(React.createElement(SourceControlSettingsView));
-        expect(screen.findRowByTitle('settingsSourceControl.filesDisplay.changedFilesDensity.options.compact.title')).toBeTruthy();
-        screen.pressRowByTitle('settingsSourceControl.filesDisplay.changedFilesDensity.options.compact.title');
-
-        expect(setFilesChangedFilesRowDensity).toHaveBeenCalledWith('compact');
     });
 
     it('renders commit message generator settings and allows disabling', async () => {

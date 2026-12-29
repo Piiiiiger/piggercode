@@ -10,6 +10,7 @@ import {
   assertConnectedServiceCredentialRecordBinding,
   sealAccountScopedBlobCiphertext,
   sealConnectedServiceCredentialCiphertext,
+  type ConnectedServiceCredentialRevisionBoundaryV1,
   type ConnectedServiceId,
 } from '@piggercode/protocol';
 
@@ -31,13 +32,6 @@ import {
   type AccountEncryptionSessionDraftMigrationCandidate,
 } from './buildAccountEncryptionSessionDraftsDirective';
 
-type ConnectedServiceCredentialMetadataInput = Readonly<{
-  kind: 'oauth' | 'token';
-  providerEmail?: string | null;
-  providerAccountId?: string | null;
-  expiresAt?: number | null;
-}>;
-
 export async function buildAccountEncryptionMigrateToE2eeRequest(params: Readonly<{
   credentials: AuthCredentials;
   expectedSettingsVersion: number;
@@ -49,8 +43,7 @@ export async function buildAccountEncryptionMigrateToE2eeRequest(params: Readonl
   machineEncryption?: Encryption;
   fetchConnectedServiceCredentialPlain: (args: Readonly<{ serviceId: ConnectedServiceId; profileId: string }>) => Promise<Readonly<{
     content: Readonly<{ t: 'plain'; v: unknown }>;
-    metadata?: ConnectedServiceCredentialMetadataInput;
-  }>>;
+  }> & ConnectedServiceCredentialRevisionBoundaryV1>;
 }>): Promise<AccountEncryptionMigrateRequest> {
   if (!isLegacyAuthCredentials(params.credentials)) {
     throw new Error('Legacy credentials are required to migrate to e2ee');
@@ -111,6 +104,7 @@ export async function buildAccountEncryptionMigrateToE2eeRequest(params: Readonl
           providerAccountId,
           expiresAt: record.expiresAt ?? null,
         },
+        ...(fetched.credentialRevision ? { expectedCredentialRevision: fetched.credentialRevision } : {}),
       });
     }
     return { action: 'migrate' as const, credentials };

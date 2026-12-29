@@ -1,7 +1,7 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installPersistenceModuleMock } from '@/dev/testkit';
-import { purchasesDefaults } from '@/sync/domains/purchases/purchases';
 import { profileDefaults } from '@/sync/domains/profiles/profile';
 import { localSettingsDefaults } from '@/sync/domains/settings/localSettings';
 import { buildSessionListRenderableFromSession } from '../../domains/session/listing/sessionListRenderable';
@@ -38,7 +38,6 @@ function mockSessionPersistenceBoundaries(): void {
             version: null,
         })),
         loadLocalSettings: vi.fn(() => ({ ...localSettingsDefaults })),
-        loadPurchases: vi.fn(() => ({ ...purchasesDefaults })),
         saveSessionModelModeUpdatedAts: vi.fn(),
         saveSessionModelModes: vi.fn(),
         saveSessionPermissionModeUpdatedAts: vi.fn(),
@@ -47,7 +46,6 @@ function mockSessionPersistenceBoundaries(): void {
         saveSessionReviewCommentsDrafts: vi.fn(),
         saveWorkspaceReviewCommentsDrafts: vi.fn(),
         saveLocalSettings: vi.fn(),
-        savePurchases: vi.fn(),
         saveSettings: vi.fn(),
     }));
     vi.doMock('../../domains/state/warmCachePersistence', () => ({
@@ -56,7 +54,6 @@ function mockSessionPersistenceBoundaries(): void {
         readPersistedSessionListWarmCacheEntries: vi.fn(() => undefined),
     }));
     vi.doMock('@/sync/domains/models/modelOptions', () => ({
-        isModelSelectableForSession: vi.fn(() => true),
     }));
     vi.doMock('@/agents/catalog/catalog', () => ({
         AGENT_IDS: [],
@@ -81,7 +78,6 @@ function createHarness(createSessionsDomain: any, initialState: Record<string, a
     let state: any = {
         sessions: {},
         sessionListRenderables: {},
-        sessionsData: null,
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionScmStatus: {},
@@ -1204,38 +1200,6 @@ describe('sessions domain: sessionListViewData rebuild gating', () => {
         expect(get().sessions.s1.latestReadyEventAt).toBe(2_000);
         expect(get().sessionListRenderables.s1.latestReadyEventSeq).toBe(10);
         expect(get().sessionListRenderables.s1.latestReadyEventAt).toBe(2_000);
-    });
-
-    it('does not maintain the legacy sessionsData list during applySessions updates', async () => {
-        vi.doMock('../../runtime/orchestration/projectManager', () => ({
-            projectManager: { updateSessions: vi.fn() },
-        }));
-        mockSessionPersistenceBoundaries();
-
-        const { createSessionsDomain } = await import('./sessions');
-        const { get, domain } = createHarness(createSessionsDomain);
-
-        domain.applySessions([
-            {
-                id: 's1',
-                seq: 1,
-                createdAt: 1,
-                updatedAt: 1,
-                active: true,
-                activeAt: 1,
-                metadata: { machineId: 'm1', path: '/home/u/repo', homeDir: '/home/u' },
-                metadataVersion: 1,
-                agentState: null,
-                agentStateVersion: 0,
-                thinking: false,
-                thinkingAt: 0,
-                presence: 1,
-            } as any,
-        ]);
-
-        expect(get().sessions.s1).toBeTruthy();
-        expect(Array.isArray(get().sessionListViewData)).toBe(true);
-        expect(get().sessionsData).toBeNull();
     });
 
     it('keeps store collection references stable for idempotent applySessions refreshes', async () => {

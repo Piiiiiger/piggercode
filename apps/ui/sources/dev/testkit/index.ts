@@ -5,7 +5,6 @@ export * from './fixtures/machineFixtures';
 export * from './fixtures/permissionFixtures';
 export * from './fixtures/sessionAgentTransitionFixtures';
 export * from './fixtures/sessionFixtures';
-export * from './fixtures/sessionWorkflowActivityFixtures';
 export * from './fixtures/themeFixtures';
 export * from './fixtures/transcriptFixtures';
 export * from './harness/composerKeyboardScaffoldHarness';

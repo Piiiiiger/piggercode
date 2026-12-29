@@ -191,7 +191,7 @@ async function resolveRelayServiceTarget(
   if (managed && managed.service.managedBy !== 'desktop') {
     throw new systemTasks.SystemTaskExecutionError(
       'service_user_owned',
-      `This computer's background service for ${relayUrl} was set up outside Happier, so it was left as it is.`,
+      `This computer's background service for ${relayUrl} was set up outside PiggerCode, so it was left as it is.`,
     );
   }
   if (managed?.status) {
@@ -451,7 +451,7 @@ export function createDaemonServiceRelayDisconnectHandler() {
     if (serving.some((item) => item.service.managedBy !== 'desktop')) {
       throw new systemTasks.SystemTaskExecutionError(
         'service_user_owned',
-        `This computer's background service for ${relayUrl} was set up outside Happier, so it was left as it is.`,
+        `This computer's background service for ${relayUrl} was set up outside PiggerCode, so it was left as it is.`,
       );
     }
     if (serving.length === 0) {
@@ -526,7 +526,7 @@ async function applyManagedServiceChanges(
       }
       if (change.action === 'autostart') {
         if (status.service.autostart === null) {
-          throw new systemTasks.SystemTaskExecutionError('daemon_service_autostart_unsupported', 'The installed Happier CLI does not report the background service autostart mode.');
+          throw new systemTasks.SystemTaskExecutionError('daemon_service_autostart_unsupported', 'The installed PiggerCode CLI does not report the background service autostart mode.');
         }
         if (status.service.autostart !== change.autostart) {
           throw new systemTasks.SystemTaskExecutionError('daemon_service_autostart_not_applied', 'The background service still declares a different autostart mode than requested.');

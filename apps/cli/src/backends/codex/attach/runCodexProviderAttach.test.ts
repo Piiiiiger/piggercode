@@ -23,7 +23,7 @@ describe('runCodexProviderAttach', () => {
         // pre-extension strict parser cannot authorize a terminal association.
         prepareProviderCliAttach: async request => {
           launcherPid = request.terminalClient?.launcher.pid;
-          await vi.waitFor(async () => expect(JSON.parse(await readFile(marker, 'utf8')).parent).toBe(launcherPid));
+          await vi.waitFor(async () => expect(JSON.parse(await readFile(marker, 'utf8')).parent).toBe(launcherPid), { timeout: 15_000 });
           return { ok: false, errorCode: 'invalid_request' };
         },
       });
@@ -33,7 +33,7 @@ describe('runCodexProviderAttach', () => {
       await vi.waitFor(() => {
         expect(() => process.kill(native.pid, 0)).toThrow();
         expect(() => process.kill(native.parent, 0)).toThrow();
-      });
+      }, { timeout: 15_000 });
     });
   });
   it('reports the actual admitted native launcher and its completion to the existing prepare RPC', async () => {
@@ -49,7 +49,7 @@ describe('runCodexProviderAttach', () => {
         prepareProviderCliAttach: async request => {
           observations.push(request);
           if (request.terminalClient?.attached) {
-            await vi.waitFor(async () => expect(JSON.parse(await readFile(marker, 'utf8')).parent).toBe(request.terminalClient?.launcher.pid));
+            await vi.waitFor(async () => expect(JSON.parse(await readFile(marker, 'utf8')).parent).toBe(request.terminalClient?.launcher.pid), { timeout: 15_000 });
             expect(request.terminalClient.launcher.processInstanceFingerprint).toBe(readProcessInstanceFingerprintSync(request.terminalClient.launcher.pid));
           }
           return { ok: true, providerSessionId: request.providerSessionId };

@@ -20,12 +20,9 @@ export type { TmuxSessionListRow } from './sessionSelector';
 export { parseTmuxSessionList, selectPreferredTmuxSessionName } from './sessionSelector';
 
 export {
-  buildTmuxSessionIdentifier,
-  extractSessionAndWindow,
   formatTmuxSessionIdentifier,
   parseTmuxSessionIdentifier,
   TmuxSessionIdentifierError,
-  validateTmuxSessionIdentifier,
 } from './identifiers';
 
 export { normalizeExitCode, prepareTmuxClientProcess, resolveTmuxCommandTimeoutMs } from './env';
@@ -36,14 +33,9 @@ export { evaluateTmuxPaneLiveness, type TmuxPaneLivenessExecutor } from './paneL
 export { createTmuxTerminalHostAdapter } from './adapter';
 export { prepareTmuxSocketRoot, resolveMacOSTmuxSocketRoot, type TmuxSocketRuntime } from './socketRoot';
 
-export { createTmuxSession, getTmuxUtilities, isTmuxAvailable } from './factory';
+export { isTmuxAvailable } from './factory';
 
 export {
-  TmuxControlState,
   type TmuxCommandResult,
-  type TmuxControlSequence,
-  type TmuxEnvironment,
   type TmuxSessionIdentifier,
-  type TmuxSessionInfo,
-  type TmuxWindowOperation,
 } from './types';

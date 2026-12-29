@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { act } from 'react-test-renderer';
-import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installSessionDetailsPanelCommonModuleMocks } from '../sessionDetailsPanelTestHelpers';
@@ -152,7 +151,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
         getPluginForSnapshot: () => ({
             displayName: 'Git',
             commitActionConfig: () => ({ label: 'Commit' }),
-            remoteActionConfig: () => ({ fetch: true, pull: true, push: true }),
             inferRemoteTarget: () => ({ remote: 'origin', branch: 'main' }),
             mapCapabilitiesToUiPolicy: () => ({ supportedDiffAreas: ['pending'], changeSetModel: 'index' }),
         }),

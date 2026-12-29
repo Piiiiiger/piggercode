@@ -55,7 +55,7 @@ describe('session organization optimistic ops', () => {
         apiMocks.upsertSessionOrganizationTag.mockReset();
 
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('allocates a stable folder id before optimistic create requests that omit one', async () => {
@@ -176,38 +176,4 @@ describe('session organization optimistic ops', () => {
         await promise;
     });
 
-    it('optimistically moves scoped folder assignments and rolls them back when the request fails', async () => {
-        const { getStorage } = await import('@/sync/domains/state/storageStore');
-        const { moveSessionFolderAssignments } = await import('./moveSessionFolderAssignments');
-        const pending = createDeferred<Awaited<ReturnType<typeof apiMocks.moveSessionFolderAssignments>>>();
-        apiMocks.moveSessionFolderAssignments.mockReturnValueOnce(pending.promise);
-        getStorage().getState().applySessionFolderAssignments('server-a', [
-            { sessionId: 's1', folderId: 'folder-a' },
-            { sessionId: 's2', folderId: 'folder-b' },
-            { sessionId: 's3', folderId: 'folder-c' },
-        ]);
-
-        const promise = moveSessionFolderAssignments({
-            credentials,
-            serverId: 'server-a',
-            fromFolderIds: ['folder-a', 'folder-b'],
-            toFolderId: 'folder-target',
-        }).catch(() => undefined);
-
-        await vi.waitFor(() => expect(apiMocks.moveSessionFolderAssignments).toHaveBeenCalledTimes(1));
-        expect(getStorage().getState().sessionOrganizationFolderAssignmentsBySessionKey).toMatchObject({
-            'server-a:s1': 'folder-target',
-            'server-a:s2': 'folder-target',
-            'server-a:s3': 'folder-c',
-        });
-
-        pending.reject(new Error('bulk move failed'));
-        await promise;
-
-        expect(getStorage().getState().sessionOrganizationFolderAssignmentsBySessionKey).toMatchObject({
-            'server-a:s1': 'folder-a',
-            'server-a:s2': 'folder-b',
-            'server-a:s3': 'folder-c',
-        });
-    });
 });

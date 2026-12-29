@@ -110,7 +110,6 @@ export type NewSessionSimplePanelProps = Readonly<{
     agentType: React.ComponentProps<typeof AgentInput>['agentType'];
     agentLabel?: React.ComponentProps<typeof AgentInput>['agentLabel'];
     handleAgentClick: React.ComponentProps<typeof AgentInput>['onAgentClick'];
-    agentPickerTitle?: React.ComponentProps<typeof AgentInput>['agentPickerTitle'];
     agentPickerOptions?: React.ComponentProps<typeof AgentInput>['agentPickerOptions'];
     agentPickerSelectedOptionId?: React.ComponentProps<typeof AgentInput>['agentPickerSelectedOptionId'];
     onAgentPickerSelect?: React.ComponentProps<typeof AgentInput>['onAgentPickerSelect'];
@@ -139,7 +138,6 @@ export type NewSessionSimplePanelProps = Readonly<{
     showResumePicker: boolean;
     resumeSessionId: string | null;
     resumePopover?: React.ComponentProps<typeof AgentInput>['resumePopover'];
-    isResumeSupportChecking: boolean;
     useProfiles: boolean;
     selectedProfileId: string | null;
     profilePopover?: React.ComponentProps<typeof AgentInput>['profilePopover'];
@@ -553,7 +551,6 @@ function NewSessionSimplePanelComposer({
                         resumeSessionId={props.showResumePicker ? props.resumeSessionId : undefined}
                         onResumeClick={undefined}
                         resumePopover={props.showResumePicker ? props.resumePopover : undefined}
-                        resumeIsChecking={props.isResumeSupportChecking}
                         contentPaddingHorizontal={0}
                         maxWidthCap={null}
                         {...(props.useProfiles

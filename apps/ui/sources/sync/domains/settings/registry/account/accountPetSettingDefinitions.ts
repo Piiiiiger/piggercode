@@ -24,7 +24,6 @@ export const ACCOUNT_PET_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: false,
         description: 'Enable Happier pet companions for the account',
         storageScope: 'account',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'person' },
     },
     petsSelectedPetRef: {
         schema: AccountPetReferenceSchema,
@@ -37,13 +36,11 @@ export const ACCOUNT_PET_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: true,
         description: 'Default desktop companion overlay setting for the account',
         storageScope: 'account',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'person' },
     },
     petsDesktopOverlayDefaultVisibilityMode: {
         schema: AccountPetDesktopOverlayVisibilityModeSchema,
         default: 'alwaysWhenEnabled',
         description: 'Default desktop companion overlay visibility mode',
         storageScope: 'account',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'person' },
     },
 });

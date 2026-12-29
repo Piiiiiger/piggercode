@@ -24,7 +24,6 @@ export interface ManagedEndpointSupervisor {
     probe: Exclude<ReadinessProbeResult, Readonly<{ status: 'ready' }>>,
     scope?: ManagedProbeReportScope,
   ): void;
-  waitUntilOnline(params?: Readonly<{ timeoutMs?: number }>): Promise<void>;
   getState(): ManagedEndpointSupervisorState;
   subscribe(listener: (state: ManagedEndpointSupervisorState) => void): () => void;
 }

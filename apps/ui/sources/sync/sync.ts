@@ -1,34 +1,25 @@
 import Constants from 'expo-constants';
-import { parsePermissionIntentAlias, resolvePermissionIntentFromSessionMetadata } from '@piggercode/agents';
 import { apiSocket } from '@/sync/api/session/apiSocket';
-import { ensureSessionRuntimeForPendingInput } from '@/sync/ops';
-import { shouldDelegatePendingActivationToDaemon } from '@/sync/domains/session/input/pendingActivationWakeDecision';
-import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import { type AuthCredentials } from '@/auth/storage/tokenStorage';
 import {
     ClientVersionCheckRequestV1Schema,
     ClientVersionCheckResponseV1Schema,
-    SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY,
     isRecoveredHistoryTranscriptObservationProvenance,
     projectSessionMetadataForWire,
     readPendingLocalId,
     type DirectTranscriptRawMessageV1,
     type DirectTranscriptTruncationReason,
     resolveDirectTranscriptContinuation,
-    type PendingDeliveryBlockedReason,
-    type SessionUserMessageSendResponse,
 } from '@piggercode/protocol';
 import { readCurrentUiClientCompatibilityDeclaration } from '@/sync/runtime/clientCompatibility/uiClientCompatibility';
 import { applyUiClientUpgradeRequired } from '@/sync/runtime/clientCompatibility/uiClientUpgradeRequired';
 import { createEncryptionFromAuthCredentials } from '@/auth/encryption/createEncryptionFromAuthCredentials';
 import { Encryption } from '@/sync/encryption/encryption';
-import { encodeBase64 } from '@/encryption/base64';
 import {
     clearActiveViewingSessionsForServerScopeReset,
     getActiveViewingSessionId,
     getVisibleSessionIds,
 } from '@/sync/domains/session/activeViewingSession';
-import { resolveSessionActionDefaultBackend } from '@/sync/domains/session/resolveSessionActionDefaultBackend';
 import { storage } from './domains/state/storage';
 import type { ApiEphemeralActivityUpdate } from './api/types/apiTypes';
 import { Session, MetadataSchema, type Metadata } from './domains/state/storageTypes';
@@ -40,10 +31,7 @@ import {
     stopServerReachabilitySupervisors,
 } from '@/sync/runtime/connectivity/serverReachabilitySupervisorPool';
 import { bindManagedConnectionStateToRealtimeStore } from '@/sync/runtime/connectivity/bindManagedConnectionStateToRealtimeStore';
-import { assertEndpointAuthenticatedWithProbe } from '@/sync/runtime/connectivity/assertEndpointAuthenticatedWithProbe';
 import { isTerminalAuthError } from '@/sync/runtime/connectivity/authErrors';
-import { isTransientConnectivityError } from '@/sync/runtime/connectivity/transientConnectivityErrors';
-import { isSocketIoAckTimeoutError } from '@piggercode/protocol/rpcErrors';
 import { applyInitialAppStateConnectivityGate } from '@/sync/runtime/connectivity/appStateConnectivityGate';
 import { loadSyncTuning, type SyncTuning } from '@/sync/runtime/syncTuning';
 import {
@@ -51,19 +39,11 @@ import {
     type SessionMessagesPaginationState,
 } from '@/sync/runtime/sessionMessagesPagination';
 import {
-    applyTailDiscontinuityOlderPage,
-    applyTailDiscontinuityOpaqueOlderPage,
     applyTailDiscontinuityOpaqueForwardPage,
     openTailDiscontinuityFromSnapshot,
     openTailDiscontinuityFromOpaqueSnapshot,
     type SessionMessagesTailDiscontinuity,
 } from '@/sync/runtime/sessionMessagesTailDiscontinuity';
-import {
-    createInactiveSessionMessagesWindowState,
-    resetSessionMessagesWindowForLiveTail,
-    resetSessionMessagesWindowForSessionSwitch,
-    type SessionMessagesWindowState,
-} from '@/sync/runtime/sessionMessagesWindowState';
 import {
     acknowledgeStaleTranscriptRepair,
     acknowledgeTranscriptGap,
@@ -100,14 +80,10 @@ import { fetchAndApplySessionOrganizationSnapshot } from '@/sync/ops/sessionOrga
 import { createSessionListOrganizationSnapshotRequest } from '@/sync/engine/sessions/sessionListOrganizationSnapshotRequest';
 import { ActivityUpdateAccumulator, type ActivityUpdateAccumulatorFlushOptions } from './reducer/activityUpdateAccumulator';
 import { MachineActivityAccumulator, type MachineActivityUpdate } from './reducer/machineActivityAccumulator';
-import { randomUUID } from '@/platform/randomUUID';
 import { Platform, AppState } from 'react-native';
-import { buildOutgoingUserTextRecord } from './domains/messages/outgoingUserMessage';
-import { resolveSentFrom } from './domains/messages/sentFrom';
-import { NormalizedMessage, normalizeRawMessage, RawRecord, RawRecordSchema } from './typesRaw';
+import { NormalizedMessage } from './typesRaw';
 import { Settings } from './domains/settings/settings';
 import {
-    assertUiSessionEncryptionModeAllowed,
     resolveUiClientEncryptionRequirement,
 } from './domains/settings/clientEncryptionRequirement';
 import { profileDefaults } from './domains/profiles/profile';
@@ -127,13 +103,11 @@ import {
     savePendingAccountSettings,
 } from './domains/state/accountSettingsPersistence';
 import {
-    assertSafePendingIdPathSegment,
     listPendingOutboxSessionIds,
 } from './domains/state/pendingOutboxPersistence';
 import {
     deletePersistedSessionViewport,
     loadPersistedSessionViewports,
-    upsertPersistedSessionViewport,
 } from './domains/state/sessionViewportPersistence';
 import { sessionViewportStorageKey } from './domains/state/sessionLocalStateKeys';
 import { getActiveServerAccountScope } from './domains/scope/activeServerAccountScope';
@@ -162,40 +136,7 @@ type ResolvedPendingQueueOwnerContext = Readonly<{
     readEncryption: PendingQueueReadEncryption;
 }>;
 
-export type LoadTargetWindowMessagesTarget =
-    | Readonly<{ kind: 'seq'; seq: number }>
-    | Readonly<{ kind: 'route-message-id'; routeMessageId: string; seqHint: number }>;
-
-export type LoadTargetWindowMessagesOptions = Readonly<{
-    limit?: number;
-    direction?: 'initial' | 'older' | 'newer';
-}>;
-
-export type LoadTargetWindowMessagesResult = Readonly<{
-    status: 'loaded' | 'not_found' | 'skipped_missing_session' | 'stale' | 'not_ready' | 'retryable_error';
-    windowId: string;
-    targetSeq: number;
-    targetPresent: boolean;
-    rawSeqs: readonly number[];
-    appliedSeqs: readonly number[];
-    olderCursor: number | null;
-    newerCursor: number | null;
-    hasMoreOlder: boolean | null;
-    hasMoreNewer: boolean | null;
-}>;
-
-function isRetryableTargetWindowLoadError(error: unknown): boolean {
-    if (error instanceof SessionMessagePageDecryptionError || isTransientConnectivityError(error) || isSocketIoAckTimeoutError(error)) {
-        return true;
-    }
-    // React Native's fetch boundary uses this exact TypeError before endpoint
-    // supervision can turn later attempts into a named connectivity timeout.
-    return error instanceof TypeError
-        && error.message.trim().toLowerCase() === 'network request failed';
-}
-
 import { createSyncGenerationGuard } from './domains/scope/syncGenerationGuard';
-import { SessionMessagePageDecryptionError } from './engine/sessions/sessionMessagesPagePipeline';
 import {
     clearWarmCacheAccountScope,
     loadMachineDisplayWarmCacheEntries,
@@ -216,13 +157,9 @@ import {
     isTerminalTaskLifecycleEventType,
     type TaskLifecycleEvent,
 } from '@/sync/engine/sessions/taskLifecycle';
-import { initializeTracking, tracking, trackLogout } from '@/track';
-import { applyCrashReportsOptOut } from '@/utils/system/sentry';
 import { parseToken } from '@/utils/auth/parseToken';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { isTauriDesktop } from '@/utils/platform/tauri';
-import { purchasesDefaults } from './domains/purchases/purchases';
-import { trackPaywallPresented, trackPaywallPurchased, trackPaywallCancelled, trackPaywallRestored, trackPaywallError } from '@/track';
 import { getActiveServerSnapshot } from './domains/server/serverRuntime';
 import {
     areServerProfileIdentifiersEquivalent,
@@ -233,7 +170,6 @@ import { migratePendingSetupIntentScopes } from './domains/pending/pendingSetupI
 import { migratePendingTerminalConnectScopes } from './domains/pending/pendingTerminalConnect';
 import { migratePendingNotificationActionScopes } from './domains/pending/pendingNotificationAction';
 import { migratePendingNotificationNavScopes } from './domains/pending/pendingNotificationNav';
-import type { SettingsAnalyticsSource } from '@/track/settingsAnalytics/types';
 import { setActiveServerSessionListCache } from './store/sessionListCache';
 import { config } from '@/config';
 import { log } from '@/log';
@@ -244,27 +180,11 @@ import { projectManager } from './runtime/orchestration/projectManager';
 import { clearMountedSessionRealtimeScmConsumerScopes } from './runtime/sessionRealtimeScmConsumers';
 import { notifyActivityReady } from '@/activity/notifications/runtime/activityLocalNotificationBus';
 import { Message } from './domains/messages/messageTypes';
-import { EncryptionCache } from './encryption/encryptionCache';
 import { nowServerMs } from './runtime/time';
-import { getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
 import { computeNextReadStateV1 } from './domains/state/readStateV1';
 import { updateSessionMetadataWithRetry as updateSessionMetadataWithRetryRpc } from './domains/session/metadata/updateSessionMetadataWithRetry';
-import type { ArtifactHeader, DecryptedArtifact } from './domains/artifacts/artifactTypes';
-import type { Automation, AutomationRun } from './domains/automations/automationTypes';
+import type { DecryptedArtifact } from './domains/artifacts/artifactTypes';
 import { getUserProfile } from './api/social/apiFriends';
-import {
-    createAutomation as createAutomationApi,
-    deleteAutomation as deleteAutomationApi,
-    pauseAutomation as pauseAutomationApi,
-    replaceAutomationAssignments as replaceAutomationAssignmentsApi,
-    resumeAutomation as resumeAutomationApi,
-    runAutomationNow as runAutomationNowApi,
-    type AutomationAssignmentInput,
-    type AutomationCreateInput,
-    type AutomationPatchInput,
-    updateAutomation as updateAutomationApi,
-} from './api/automations/apiAutomations';
-import { kvBulkGet } from './api/account/apiKv';
 import { UserProfile } from './domains/social/friendTypes';
 import { HappyError } from '@/utils/errors/errors';
 import {
@@ -276,16 +196,6 @@ import {
 import { dbgSettings, warnSettings } from './domains/settings/debugSettings';
 import { stripLocalOnlyAccountSettings } from './domains/settings/localOnlyAccountSettings';
 import { decryptSecretValueWithKeys, deriveSettingsSecretsKeySet, encryptSecretString } from './encryption/secretSettings';
-import type { SessionMessageDirectBypassReason } from './domains/session/control/submitMode';
-import { buildResumeCapabilityOptionsFromUiState } from '@/agents/registry/registryUiBehavior';
-import { submitSessionUserMessage } from './domains/session/input/submitSessionUserMessage';
-import type {
-    SessionMessageCallerSurface,
-    SessionSubmitPort,
-    SubmitSessionUserMessageResult,
-} from './domains/session/input/types';
-import type { PermissionMode } from './domains/permissions/permissionTypes';
-import { getPermissionModeOverrideForSpawn } from './domains/permissions/permissionModeOverride';
 import { scheduleDebouncedPendingSettingsFlush } from './engine/pending/pendingSettings';
 import {
     applySettingsLocalDelta,
@@ -299,7 +209,6 @@ import {
     type PreparedAccountSettingsForDaemonSpawn,
 } from './engine/settings/prepareAccountSettingsForDaemonSpawn';
 import { registerAccountSettingsDaemonSpawnPreparation } from './ops/accountSettingsDaemonSpawnPreparation';
-import { getOfferings as getOfferingsEngine, presentPaywall as presentPaywallEngine, purchaseProduct as purchaseProductEngine, syncPurchases as syncPurchasesEngine } from './engine/purchases/syncPurchases';
 import { fetchChanges, fetchCurrentChangesCursor } from './api/session/apiChanges';
 import {
     resolveWebSyncClientIdentity,
@@ -338,10 +247,6 @@ import {
     createSessionTranscriptRetentionController,
     type SessionTranscriptRetentionController,
 } from './engine/sessions/sessionTranscriptRetention';
-import {
-    isVersionSupported,
-    MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION,
-} from '@/utils/system/versionUtils';
 import { applyMessageCatchUpDecision } from '@/sync/runtime/orchestration/applyMessageCatchUpDecision';
 import { readDirectSessionLink, type DirectSessionLink } from '@/sync/domains/session/directSessions/readDirectSessionLink';
 import { useSessionTrashStore } from '@/sync/domains/session/trash/sessionTrashStore';
@@ -364,42 +269,26 @@ import {
 import { resolveServerScopedSessionContext } from '@/sync/runtime/orchestration/serverScopedRpc/resolveServerScopedSessionContext';
 import { resolveScopedPendingSessionEncryption } from '@/sync/runtime/orchestration/serverScopedRpc/resolveScopedPendingSessionEncryption';
 import { getServerFeaturesSnapshot } from '@/sync/api/capabilities/serverFeaturesClient';
-import { sessionRpcWithPreferredSessionScope } from '@/sync/runtime/orchestration/serverScopedRpc/sessionRpcWithPreferredSessionScope';
 import {
     machineDirectSessionTranscriptPage,
     machineDirectSessionTranscriptReadAfter,
 } from '@/sync/ops/machineDirectSessions';
-import { createArtifactViaApi, createArtifactWithHeaderViaApi, fetchAndApplyArtifactsList, fetchArtifactWithBodyFromApi, updateArtifactViaApi, updateArtifactWithHeaderViaApi, type ArtifactDataKeyCache } from './engine/artifacts/syncArtifacts';
+import { createArtifactViaApi, fetchAndApplyArtifactsList, fetchArtifactWithBodyFromApi, updateArtifactViaApi, type ArtifactDataKeyCache } from './engine/artifacts/syncArtifacts';
 import { fetchAndApplyFeed } from './engine/social/syncFeed';
 import { fetchAndApplyFriends } from './engine/social/syncFriends';
 import { fetchAndApplyProfile, registerPushTokenIfAvailable } from './engine/account/syncAccount';
 import { fetchAndApplyMachines, readMachinesOnce, type MachineDataKeyCacheEntry } from './engine/machines/syncMachines';
-import { fetchAndApplyAutomationRuns, fetchAndApplyAutomations } from './engine/automations/syncAutomations';
+import { fetchAndApplyAutomations } from './engine/automations/syncAutomations';
 import { fetchAndApplyAccountPets } from './engine/pets/syncAccountPets';
-import { applyTodoSocketUpdates as applyTodoSocketUpdatesEngine, fetchTodos as fetchTodosEngine } from './engine/todos/syncTodos';
 import { applyPlannedChangeActions } from './runtime/orchestration/changesApplier';
 import { runSocketReconnectCatchUpViaChanges } from './runtime/orchestration/socketReconnectViaChanges';
 import {
     SessionDraftRuntimeHydrationGate,
-    materializeVisibleExistingSessionDraft,
     materializeSessionDraftSocketWake,
     parseSessionDraftSocketWake,
 } from './runtime/orchestration/sessionDraftSyncRuntime';
 import { verifyChangesCursorMaterializationProofs } from './runtime/orchestration/cursorMaterializationDetector';
 import { fetchAndApplySessionFolderAssignments } from '@/sync/ops/sessionOrganization';
-import { readMachineControlTargetForSession } from './ops/sessionMachineTarget';
-import { deriveSessionAuthoringSnapshot } from './domains/sessionAuthoring/deriveSessionAuthoringSnapshot';
-import { socketEmitWithAckFallback } from './engine/socket/socketEmitWithAckFallback';
-import { publishPermissionModeToMetadata as publishPermissionModeToMetadataEngine } from './engine/overrides/permissionModePublish';
-import { publishAcpSessionModeOverrideToMetadata as publishAcpSessionModeOverrideToMetadataEngine } from './engine/overrides/acpSessionModeOverridePublish';
-import { publishModelOverrideToMetadata as publishModelOverrideToMetadataEngine } from './engine/overrides/modelOverridePublish';
-import { publishSessionModelsSeedToMetadata as publishSessionModelsSeedToMetadataEngine } from './engine/overrides/sessionModelsSeedPublish';
-import type { PreflightModelList } from '@/sync/domains/models/modelOptions';
-import { getModelScopedConfigTombstonesV1Supported } from './domains/state/agentStateCapabilities';
-import { publishAcpConfigOptionOverrideToMetadata as publishAcpConfigOptionOverrideToMetadataEngine, type AcpConfigOptionOverrideValueId } from './engine/overrides/acpConfigOptionOverridePublish';
-import { RPC_ERROR_CODES, SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
-import { isRpcMethodNotAvailableError, readRpcErrorCode } from '@/sync/runtime/rpcErrors';
-import { MessageAckResponseSchema, type MessageAckResponse } from '@piggercode/protocol/updates';
 import { resolveAccountScopedCryptoMaterialFromCredentials } from '@/sync/domains/connectedServices/resolveAccountScopedCryptoMaterialFromCredentials';
 import { getRandomBytes } from '@/platform/cryptoRandom';
 import { isRuntimeFeatureEnabled } from '@/sync/domains/features/featureDecisionInputs';
@@ -414,8 +303,7 @@ import {
 import { migrateLegacySessionDrafts } from '@/sync/domains/input/drafts/sessionDraftLegacyMigration';
 import { serverFetch } from './http/client';
 import { logNativeUpdateFetchFailure } from '@/sync/runtime/nativeUpdate/logNativeUpdateFetchFailure';
-import { fetchAndApplySessions, fetchAndApplyMessages, fetchAndApplyNewerMessages, fetchAndApplyOlderMessages, handleDeleteSessionSocketUpdate, repairInvalidReadStateV1 as repairInvalidReadStateV1Engine } from './engine/sessions/syncSessions';
-import { fetchAndApplyTargetWindowMessages, clearTargetWindowRequestEpochs } from './engine/sessions/fetchAndApplyTargetWindowMessages';
+import { fetchAndApplySessions, fetchAndApplyMessages, fetchAndApplyNewerMessages, handleDeleteSessionSocketUpdate, repairInvalidReadStateV1 as repairInvalidReadStateV1Engine } from './engine/sessions/syncSessions';
 import { fetchAndApplyTranscriptRepair } from './engine/sessions/fetchAndApplyTranscriptRepair';
 import {
     buildSessionListFetchHydrationTelemetryFields,
@@ -427,29 +315,12 @@ import {
     USER_MESSAGE_HISTORY_REMOTE_PAGE_SIZE,
     type FetchUserMessageHistoryPageResult,
 } from './engine/sessions/fetchUserMessageHistoryPage';
-import { getForkedTranscriptSnapshotCached } from './domains/sessionFork/forkedTranscriptSnapshot';
-import { resolveSessionMessageRouteId } from './domains/messages/messageRouteIds';
 import {
-    computeForkedTranscriptHasMoreOlder,
-    resolveNextForkedTranscriptLoadOlderRequest,
-} from './domains/sessionFork/forkedTranscriptPaging';
-import {
-    blockPendingDeliveryV2,
-    deleteDiscardedPendingMessageV2,
-    deletePendingMessageV2,
-    discardPendingMessageV2,
-    dismissPendingDeliveryV2,
     enqueuePendingMessageV2,
     fetchAndApplyPendingMessagesV2,
-    markPendingDeliveryHandledV2,
-    sendPendingDeliveryAsNewV2,
-    reorderPendingMessagesV2,
     replayPersistedPendingOutboxForSession,
     retryPendingOutboxOperationV2,
-    restoreDiscardedPendingMessageV2,
     setPendingMessageSendState,
-    updatePendingMessageV2,
-    updatePendingRequestedActionV2,
     type PendingMessageEnqueueResultV2,
     type PendingQueueEncryption,
     type PendingQueueReadEncryption,
@@ -457,7 +328,6 @@ import {
 import { createPendingQueueRequest } from './engine/pending/createPendingQueueRequest';
 import { resolvePendingInputServerWireMode } from './engine/pending/pendingInputServerWireContract';
 import {
-    isPendingOutboxProjectionForIdentity,
     pendingOutboxProjectionIdentityKey,
 } from './engine/pending/pendingOutboxProjectionIdentity';
 import { flushActivityUpdates as flushActivityUpdatesEngine, flushMachineActivityUpdates as flushMachineActivityUpdatesEngine, handleEphemeralSocketUpdate, handleSocketUpdate, resetSocketSessionProjectionStateForServerScope } from './engine/socket/socket';
@@ -499,111 +369,10 @@ export type SessionViewportSnapshot = Readonly<{
     source: SessionViewportSource;
 }>;
 
-export type SessionViewportChangeState = Readonly<{
-    isPinned: boolean;
-    /**
-     * Distance metadata for observed viewports. Omitted (or non-finite) means
-     * "position unknown": only the pin/detach intent applies and the previously
-     * stored offset metadata is preserved (live-tail geometry when none exists).
-     */
-    offsetY?: number;
-    shouldPersistViewport?: boolean;
-    shouldRestoreViewport?: boolean;
-    anchor?: SessionViewportAnchorSnapshot | null;
-}>;
-
-function isSessionViewportAnchorKind(value: unknown): value is SessionViewportAnchorKind {
-    return value === 'message' || value === 'toolGroup' || value === 'item';
-}
-
-function sanitizeSessionViewportAnchor(value: unknown): SessionViewportAnchorSnapshot | null {
-    if (!value || typeof value !== 'object') return null;
-    const candidate = value as Partial<Record<keyof SessionViewportAnchorSnapshot, unknown>>;
-    if (!isSessionViewportAnchorKind(candidate.kind)) return null;
-    if (typeof candidate.itemId !== 'string') return null;
-    const itemId = candidate.itemId.trim();
-    if (!itemId) return null;
-    const messageId = candidate.messageId;
-    if (messageId != null && (typeof messageId !== 'string' || !messageId.trim())) return null;
-    const seq = typeof candidate.seq === 'number' && Number.isFinite(candidate.seq)
-        ? Math.trunc(candidate.seq)
-        : null;
-    if (typeof candidate.itemOffsetPx !== 'number' || !Number.isFinite(candidate.itemOffsetPx)) return null;
-    if (typeof candidate.capturedAtMs !== 'number' || !Number.isFinite(candidate.capturedAtMs) || candidate.capturedAtMs < 0) return null;
-
-    return {
-        kind: candidate.kind,
-        ...(typeof messageId === 'string' ? { messageId: messageId.trim() } : {}),
-        ...(seq != null ? { seq } : {}),
-        itemId,
-        itemOffsetPx: candidate.itemOffsetPx,
-        capturedAtMs: candidate.capturedAtMs,
-    };
-}
-
 type SessionMessagesScope = 'main' | 'sidechain';
-
-export type SyncMessageTransport = Readonly<{
-    emitWithAck: <T = unknown>(event: string, payload: unknown, opts?: { timeoutMs?: number }) => Promise<T>;
-    send: (event: string, payload: unknown) => unknown;
-}>;
-
-function createDefaultMessageTransport(): SyncMessageTransport {
-    return {
-        emitWithAck: <T>(event: string, payload: unknown, opts?: { timeoutMs?: number }) =>
-            apiSocket.emitWithAck<T>(event, payload, opts),
-        send: (event: string, payload: unknown) => apiSocket.send(event, payload),
-    };
-}
 
 function hasAuthoritativeSessionRouteData(session: Session | null | undefined): boolean {
     return Boolean(session?.metadata != null);
-}
-
-function isFallbackSafeSessionUserMessageRpcError(error: unknown): boolean {
-    // Fallback here is compatibility with older daemons / preview CLIs that may expose
-    // the active-session send surface under a different method set or during reconnect churn.
-    if (isRpcMethodNotAvailableError(error) || readRpcErrorCode(error) === RPC_ERROR_CODES.METHOD_NOT_FOUND) {
-        return true;
-    }
-
-    const errorMessage = error instanceof Error ? error.message : String(error ?? '');
-    if (errorMessage === 'Method not found' || errorMessage === 'Socket connect timeout') {
-        return true;
-    }
-
-    const normalizedMessage = errorMessage.toLowerCase();
-    return (
-        normalizedMessage.includes('connect_error')
-        // Default sends may still fall back to the socket commit path for older daemons
-        // and transient startup transport churn. Required runtime delivery handles these
-        // errors by retrying instead, because transcript commit is not provider delivery.
-        || normalizedMessage.includes('econnreset')
-        || normalizedMessage.includes('econnrefused')
-    );
-}
-
-function createSessionMessageSubmitFailureError(
-    errorCode: string | undefined,
-    errorMessage: string | undefined,
-    fallbackMessage: string,
-): Error {
-    const resolvedMessage = errorCode === 'action-conflict'
-        ? t('session.pendingMessages.errors.actionConflict')
-        : errorMessage ?? fallbackMessage;
-    return Object.assign(
-        new Error(resolvedMessage),
-        ...(errorCode ? [{ code: errorCode }] : []),
-    );
-}
-
-async function assertActiveEndpointAuthenticated(options?: Readonly<{ forceProbe?: boolean }>): Promise<void> {
-    const activeServer = getActiveServerSnapshot();
-    await assertEndpointAuthenticatedWithProbe({
-        serverId: activeServer.serverId,
-        serverUrl: activeServer.serverUrl,
-        forceProbe: options?.forceProbe === true,
-    });
 }
 
 function recordTerminalAuthSyncError(
@@ -710,110 +479,6 @@ function createSessionRouteHydrationInFlightKey(sessionId: string, serverId?: st
     return `${serverId ?? ''}\n${sessionId}`;
 }
 
-function canUseSessionUserMessageRuntimeRpc(session: Readonly<{
-    metadata?: { version?: unknown } | null;
-}> | null | undefined): boolean {
-    const cliVersion = typeof session?.metadata?.version === 'string' ? session.metadata.version.trim() : '';
-    if (cliVersion.length === 0) {
-        return true;
-    }
-    return isVersionSupported(cliVersion, MINIMUM_CLI_SESSION_USER_MESSAGE_RPC_VERSION);
-}
-
-function ensureSessionRuntimeAfterCommittedPrompt(params: Readonly<{
-    sessionId: string;
-    session: Session;
-    seq: number;
-    requestId: string;
-    tag: string;
-}>): void {
-    const controlTarget = readMachineControlTargetForSession(params.sessionId);
-    const machineId = controlTarget?.machineId ?? (typeof params.session.metadata?.machineId === 'string'
-        ? params.session.metadata.machineId.trim()
-        : '');
-    const directory = controlTarget?.basePath ?? (typeof params.session.metadata?.path === 'string'
-        ? params.session.metadata.path.trim()
-        : '');
-    if (!machineId || !directory) return;
-
-    const resolvedBackend = resolveSessionActionDefaultBackend({ session: params.session });
-    if (!resolvedBackend) return;
-
-    const authoringSnapshot = deriveSessionAuthoringSnapshot({ session: params.session });
-
-    fireAndForget(
-        ensureSessionRuntimeForPendingInput({
-            sessionId: params.sessionId,
-            machineId,
-            directory,
-            backendTarget: resolvedBackend.backendTarget,
-            ...(authoringSnapshot.connectedServices !== null
-                ? { connectedServices: authoringSnapshot.connectedServices }
-                : {}),
-            ...(typeof authoringSnapshot.connectedServicesUpdatedAt === 'number'
-                ? { connectedServicesUpdatedAt: authoringSnapshot.connectedServicesUpdatedAt }
-                : {}),
-            ...(authoringSnapshot.permissionMode && typeof authoringSnapshot.permissionModeUpdatedAt === 'number'
-                ? {
-                    permissionMode: authoringSnapshot.permissionMode as PermissionMode,
-                    permissionModeUpdatedAt: authoringSnapshot.permissionModeUpdatedAt,
-                }
-                : {}),
-            ...(authoringSnapshot.agentModeId && typeof authoringSnapshot.agentModeUpdatedAt === 'number'
-                ? {
-                    agentModeId: authoringSnapshot.agentModeId,
-                    agentModeUpdatedAt: authoringSnapshot.agentModeUpdatedAt,
-                }
-                : {}),
-            ...(authoringSnapshot.modelId && typeof authoringSnapshot.modelUpdatedAt === 'number'
-                ? {
-                    modelId: authoringSnapshot.modelId,
-                    modelUpdatedAt: authoringSnapshot.modelUpdatedAt,
-                }
-                : {}),
-            initialTranscriptAfterSeq: Math.max(0, params.seq - 1),
-            executionAuthorization: {
-                provenance: 'user_request',
-                requestId: params.requestId,
-            },
-        }).then((result) => {
-            // Runtime ensure reports failures as resolved values, not rejections; without this
-            // a failed wake is invisible and the queued prompt never gets a runner.
-            if (result.type !== 'success') {
-                log.log(`[sync] Wake after committed prompt failed for ${params.sessionId} (${params.tag}): ${JSON.stringify(result)}`);
-            }
-        }),
-        { tag: params.tag },
-    );
-}
-
-export type SendPendingMessageNowResult =
-    | Readonly<{
-        type: 'committed';
-        persistence: 'provider_direct' | 'transcript_committed';
-        providerAcceptancePending?: boolean;
-    }>
-    | Readonly<{ type: 'retry_scheduled'; persistence: 'pending' }>;
-
-export type SendPendingMessageNowDeliveryIntent =
-    | 'steer_now'
-    | 'interrupt_and_send';
-
-function sanitizePendingMessageMetaForExplicitSubmit(rawRecord: unknown): Record<string, unknown> | undefined {
-    const parsed = RawRecordSchema.safeParse(rawRecord);
-    if (!parsed.success) {
-        return undefined;
-    }
-    const meta = parsed.data.meta;
-    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
-        return undefined;
-    }
-
-    const sanitized = { ...(meta as Record<string, unknown>) };
-    delete sanitized[SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY];
-    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
-}
-
 type FetchSessionsOptions = Readonly<{
     awaitSessionListHydration?: boolean;
     requiredHydrationSessionIds?: ReadonlyArray<string>;
@@ -911,7 +576,6 @@ class Sync {
 
         encryption!: Encryption;
         serverID!: string;
-        anonID: string | null = null;
         private credentials!: AuthCredentials;
         private pauseController = new PauseController();
         private syncTuning: SyncTuning = loadSyncTuning();
@@ -922,7 +586,6 @@ class Sync {
       private pendingOutboxRearmInFlightByScope = new Map<string, Promise<void>>();
       private readonly usesPersistentDesktopSync = isTauriDesktop();
       private isForeground = this.usesPersistentDesktopSync || AppState.currentState === 'active';
-      public encryptionCache = new EncryptionCache();
     private sessionsSync: InvalidateSync;
     private fetchSessionsInFlight: { generation: number; promise: Promise<void> } | null = null;
     private fetchMoreSessionsInFlight: Promise<void> | null = null;
@@ -946,17 +609,10 @@ class Sync {
       private sessionReceivedMessages = new Map<string, Map<string, number>>();
       private sessionMessagesBeforeSeqByKey = new Map<string, number>();
       private sessionMessagesHasMoreOlderByKey = new Map<string, boolean>();
-      private sessionMessagesFetchLatestInFlightByKey = new Set<string>();
-      private sessionMessagesFetchedLatestByKey = new Set<string>();
-      private sessionMessagesLoadingOlderByKey = new Set<string>();
-      private sessionMessagesLoadingNewerByKey = new Set<string>();
       private deferredMessagesFetchSessionIds = new Set<string>();
       private sessionMessagesPaginationSupportedByKey = new Map<string, boolean>();
       // Tail-reset discontinuity walks (MAIN chain only) — see sessionMessagesTailDiscontinuity.ts.
       private sessionMessagesTailDiscontinuityBySessionId = new Map<string, SessionMessagesTailDiscontinuity>();
-      private sessionMessagesWindowStateBySessionId = new Map<string, SessionMessagesWindowState>();
-      private directSessionOlderCursorBySessionId = new Map<string, string | null>();
-      private directSessionHasMoreOlderBySessionId = new Map<string, boolean>();
       private directSessionLatestSnapshotPendingBySessionId = new Set<string>();
       // An observed source reset cannot be forgotten: index/offset cursors may become valid
       // again after the replacement source grows, without restoring the accepted history.
@@ -968,12 +624,6 @@ class Sync {
       }>();
       private sessionViewport = new Map<string, SessionViewportSnapshot>();
       private sessionViewportHydratedStorageKey: string | null = null;
-      /**
-       * Hot-path cache of sessionIds this instance has persisted. It supports
-       * local bookkeeping only: cross-tab writes mean it must never authorize
-       * skipping the unconditional durable live-tail delete.
-       */
-      private persistedSessionViewportIds = new Set<string>();
       private deferredForwardLoadingSessions = new Set<string>();
       private explicitSessionTailProbeIds = new Set<string>();
       private sessionDataKeys = new Map<string, Uint8Array>(); // Store session data encryption keys internally
@@ -984,7 +634,6 @@ class Sync {
     private readStateV1RepairInFlight = new Set<string>();
     private settingsSync: InvalidateSync;
     private profileSync: InvalidateSync;
-    private purchasesSync: InvalidateSync;
     private machinesSync: InvalidateSync;
     private pushTokenSync: InvalidateSync;
     private nativeUpdateSync: InvalidateSync;
@@ -992,9 +641,7 @@ class Sync {
     private friendsSync: InvalidateSync;
     private friendRequestsSync: InvalidateSync;
     private feedSync: InvalidateSync;
-    private pendingMessageCommitRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private pendingOutboxOperationRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-    private todosSync: InvalidateSync;
     private automationsSync: InvalidateSync;
     private accountPetsSync: InvalidateSync;
     private activityAccumulator: ActivityUpdateAccumulator;
@@ -1027,19 +674,14 @@ class Sync {
               private socketOfflineCatchUpConsumedSessionIds = new Set<string>();
               private socketStatus: 'disconnected' | 'connecting' | 'connected' | 'error' = 'disconnected';
               private postSubscriptionChangesCatchUpPending = false;
-	      revenueCatInitialized = false;
 	    private settingsSecretsKey: Uint8Array | null = null;
 	    private settingsSecretsReadKeys: readonly Uint8Array[] = [];
-	    private messageTransport: SyncMessageTransport = createDefaultMessageTransport();
     private updatesSubscribed = false;
     private sessionDraftSyncEnabled = false;
     private sessionDraftOfflineCatchUpPending = false;
     private sessionDraftRepositoryConfiguredScope: ServerAccountScope | null = null;
     private readonly sessionDraftRuntimeHydrationGate = new SessionDraftRuntimeHydrationGate();
 
-    // Generic locking mechanism
-    private recalculationLockCount = 0;
-    private lastRecalculationTime = 0;
 	    private machinesRefreshInFlight: Promise<void> | null = null;
 	    private lastMachinesRefreshAt = 0;
 	    private lastNativeUpdateCheckAt = 0;
@@ -1251,14 +893,12 @@ class Sync {
                 backoff,
             });
             this.profileSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchProfile), { onError, onSuccess, onRetry, pause, backoff });
-            this.purchasesSync = new InvalidateSync(limitSnapshotSyncAttempt(this.syncPurchases), { onError, onSuccess, onRetry, pause, backoff });
             this.machinesSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchMachines), { onError, onSuccess, onRetry, pause, backoff });
             this.nativeUpdateSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchNativeUpdate), { pause, backoff });
             this.artifactsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchArtifactsList), { pause, backoff });
             this.friendsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchFriends), { pause, backoff });
             this.friendRequestsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchFriendRequests), { pause, backoff });
             this.feedSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchFeed), { pause, backoff });
-            this.todosSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchTodos), { pause, backoff });
             this.automationsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchAutomations), { pause, backoff });
             this.accountPetsSync = new InvalidateSync(limitSnapshotSyncAttempt(this.fetchAccountPets), { pause, backoff });
 
@@ -1446,10 +1086,6 @@ class Sync {
           }
       }
 
-      public getSyncTuning(): SyncTuning {
-          return this.syncTuning;
-      }
-
       public acquireUserRequestLease(): () => void {
           const lease = Symbol('user-request');
           this.userRequestLeases.add(lease);
@@ -1587,8 +1223,6 @@ class Sync {
       }
 
       private configureEncryptionRuntime(encryption: Encryption, accountId: string): void {
-          if (encryption.anonID) initializeTracking(encryption.anonID);
-          else trackLogout();
           const serverId = String(getActiveServerSnapshot().serverId ?? '').trim() || null;
           encryption.configureAesBatchConcurrencyLimit(this.syncTuning.encryptionAesBatchConcurrencyLimit);
           // Routing is NOT set here. It arrives with the instance: Encryption resolves it
@@ -1730,14 +1364,6 @@ class Sync {
        * needs a third opinion.
        */
 
-    setMessageTransport(transport: SyncMessageTransport): void {
-        this.messageTransport = transport;
-    }
-
-    resetMessageTransport(): void {
-        this.messageTransport = createDefaultMessageTransport();
-    }
-
     private getWebSyncClientIdentity(): WebSyncClientIdentity | null {
         if (Platform.OS !== 'web') return null;
         if (this.webSyncClientIdentity) return this.webSyncClientIdentity;
@@ -1846,17 +1472,12 @@ class Sync {
             return parseToken(credentials.token);
         } catch (error) {
             this.clearActiveAccountSettingsScope();
-            warnSettings('Sync.activateAccountSettingsScopeForCredentials: invalid token', {
+            warnSettings('Sync.parseAccountIdForSettingsScope: invalid token', {
                 context,
                 error: error instanceof Error ? error.message : 'Unknown error',
             });
             return null;
         }
-    }
-
-    private activateAccountSettingsScopeForCredentials(credentials: AuthCredentials): AccountSettingsScope | null {
-        const accountId = this.parseAccountIdForSettingsScope(credentials, 'activate');
-        return accountId ? this.activateAccountSettingsScope(accountId) : null;
     }
 
     /**
@@ -1915,7 +1536,6 @@ class Sync {
         this.configureEncryptionRuntime(encryption, accountId);
         this.credentials = credentials;
         this.encryption = encryption;
-        this.anonID = encryption.anonID;
         this.serverID = accountId;
         setWarmCacheAccountScope(this.serverID);
         this.activateAccountSettingsScope(accountId);
@@ -1940,7 +1560,6 @@ class Sync {
         await Promise.all([
             this.settingsSync.awaitQueue({ timeoutMs: initialAwaitTimeoutMs }),
             this.profileSync.awaitQueue({ timeoutMs: initialAwaitTimeoutMs }),
-            this.purchasesSync.awaitQueue({ timeoutMs: initialAwaitTimeoutMs }),
         ]);
     }
 
@@ -1948,11 +1567,9 @@ class Sync {
         const accountId = this.parseAccountIdForSettingsScope(credentials, 'restore');
         if (!accountId) throw new Error('Invalid auth token');
         // NOTE: No awaiting anything here, we're restoring from a disk (ie app restarted)
-        // Purchases sync is invalidated in #init() and will complete asynchronously
         this.configureEncryptionRuntime(encryption, accountId);
         this.credentials = credentials;
         this.encryption = encryption;
-        this.anonID = encryption.anonID;
         this.serverID = accountId;
         setWarmCacheAccountScope(this.serverID);
         this.activateAccountSettingsScope(accountId);
@@ -2021,10 +1638,6 @@ class Sync {
         this.activityAccumulator.reset();
         this.machineActivityAccumulator.reset();
 
-        for (const timer of this.pendingMessageCommitRetryTimers.values()) {
-            clearTimeout(timer);
-        }
-        this.pendingMessageCommitRetryTimers.clear();
         for (const timer of this.pendingOutboxOperationRetryTimers.values()) {
             clearTimeout(timer);
         }
@@ -2037,21 +1650,9 @@ class Sync {
         this.sessionReceivedMessages.clear();
         this.sessionMessagesBeforeSeqByKey.clear();
         this.sessionMessagesHasMoreOlderByKey.clear();
-        for (const sessionId of [...this.sessionMessagesTailDiscontinuityBySessionId.keys()]) {
-            storage.getState().setSessionTailContiguousBoundary(sessionId, null);
-        }
         this.sessionMessagesTailDiscontinuityBySessionId.clear();
-        this.sessionMessagesFetchLatestInFlightByKey.clear();
-        this.sessionMessagesFetchedLatestByKey.clear();
-        this.sessionMessagesLoadingOlderByKey.clear();
-        this.sessionMessagesLoadingNewerByKey.clear();
         this.deferredMessagesFetchSessionIds.clear();
         this.sessionMessagesPaginationSupportedByKey.clear();
-        this.sessionMessagesWindowStateBySessionId.clear();
-        for (const sessionId of [...this.sessionTargetWindowStateListeners.keys()]) {
-            this.notifySessionTargetWindowStateListeners(sessionId);
-        }
-        clearTargetWindowRequestEpochs(); // invalidate any in-flight window fetches so stale commits fail the epoch guard
         this.directSessionTailStateBySessionId.clear();
         this.sessionViewport.clear();
         // Re-hydrate persisted viewport anchors for whichever scope becomes
@@ -2092,7 +1693,6 @@ class Sync {
             profile: { ...profileDefaults },
             sessions: {},
             sessionListRenderables: {},
-            sessionsData: null,
             sessionListViewData: null,
             sessionListViewDataByServerId: setActiveServerSessionListCache(
                 state.sessionListViewDataByServerId,
@@ -2121,7 +1721,6 @@ class Sync {
             sessionMessagesHistoryStartLoaded: {},
             sessionPending: {},
             artifacts: {},
-            artifactsLoaded: false,
             automations: {},
             automationRunsByAutomationId: {},
             friends: {},
@@ -2130,21 +1729,15 @@ class Sync {
             feedItems: [],
             feedHead: null,
             feedTail: null,
-            feedHasMore: false,
             feedLoaded: false,
-            todoState: null,
-            todosLoaded: false,
             isDataReady: false,
-            realtimeStatus: 'disconnected',
             socketStatus: 'disconnected',
             socketLastError: null,
             socketLastErrorAt: null,
             syncError: null,
             accountSettingsSyncStatus: createAccountSettingsIdleStatus(),
             lastSyncAt: null,
-            purchases: { ...purchasesDefaults },
         }));
-        this.revenueCatInitialized = false;
     };
 
     public async switchServer(credentials: AuthCredentials): Promise<void> {
@@ -2186,17 +1779,6 @@ class Sync {
             this.subscribeToUpdates();
             this.updatesSubscribed = true;
         }
-
-        // Sync initial PostHog opt-out state with stored settings
-        if (tracking) {
-            const currentSettings = storage.getState().settings;
-            if (currentSettings.analyticsOptOut) {
-                tracking.optOut();
-            } else {
-                tracking.optIn();
-            }
-        }
-        applyCrashReportsOptOut(storage.getState().settings.crashReportsOptOut);
 
         // Initial bootstrap sync is orchestrated to avoid request storms.
         fireAndForget(this.bootstrapSync(), { tag: 'Sync.bootstrapSync' });
@@ -2241,52 +1823,12 @@ class Sync {
             }
             this.replayDeferredMessagesFetch(sessionId);
             this.getOrCreateMessagesSync(sessionId).invalidateCoalesced();
-
     }
-
-        materializeExistingSessionDraft = async (sessionId: string): Promise<void> => {
-            const capturedDraftScope = getActiveServerAccountScope();
-            if (!capturedDraftScope) return;
-            await materializeVisibleExistingSessionDraft({
-                sessionId,
-                capturedScope: capturedDraftScope,
-                readActiveScope: getActiveServerAccountScope,
-                ensureRuntimeReady: () => this.ensureSessionDraftRepositoryRuntimeReady(),
-                materializeExact: materializeExactSessionDraft,
-            });
-        }
 
         refreshSessionMessages = async (sessionId: string): Promise<void> => {
             const normalized = String(sessionId ?? '').trim();
             if (!normalized) return;
             await this.getOrCreateMessagesSync(normalized).invalidateAndAwait();
-        }
-
-        /**
-         * A reader's retry of a transcript the machine could not read. It reads again now, not
-         * after the messages sync's backoff, and settles with that one read, which records its
-         * own outcome (`sessionTranscriptReadFailure`).
-         */
-        retrySessionTranscriptRead = (sessionId: string): Promise<void> => {
-            const normalized = String(sessionId ?? '').trim();
-            if (!normalized) return Promise.resolve();
-            return this.getOrCreateMessagesSync(normalized).retryNow();
-        }
-
-        refreshSessionForSubmit = async (
-            sessionId: string,
-            options?: Readonly<{ serverId?: string | null }>,
-        ): Promise<Session | null> => {
-            const normalized = String(sessionId ?? '').trim();
-            if (!normalized) return null;
-            const serverId = typeof options?.serverId === 'string' && options.serverId.trim().length > 0
-                ? options.serverId.trim()
-                : undefined;
-            await this.ensureSessionVisibleForMessageRoute(normalized, {
-                forceRefresh: true,
-                ...(serverId ? { serverId } : {}),
-            });
-            return storage.getState().sessions[normalized] ?? null;
         }
 
         /**
@@ -2501,544 +2043,6 @@ class Sync {
         }
     }
 
-    async sendMessage(
-        sessionId: string,
-        text: string,
-        displayText?: string,
-        metaOverrides?: Record<string, unknown>,
-        options?: Readonly<{
-            profileId?: string | null;
-            localId?: string | null;
-            bypassPendingQueueReason?: SessionMessageDirectBypassReason;
-            onLocalPendingProjectionCreated?: (event: Readonly<{ localId: string }>) => void;
-        }>
-    ) {
-        let session = storage.getState().sessions[sessionId] ?? null;
-        if (!session) {
-            try {
-                await this.ensureSessionVisibleForMessageRoute(sessionId, { forceRefresh: true });
-            } catch {
-                // Best effort only. Fall through to the missing-session error below if the hydrate did not land.
-            }
-            session = storage.getState().sessions[sessionId] ?? null;
-        }
-        if (!session) {
-            storage.getState().clearSessionOptimisticThinking(sessionId);
-            throw new Error(`Session ${sessionId} not found in storage`);
-        }
-
-        this.markSessionLiveTailIntent(sessionId);
-        storage.getState().markSessionOptimisticThinking(sessionId);
-
-        const sessionEncryptionMode: 'e2ee' | 'plain' = session.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-        const currentSettings = storage.getState().settings;
-        assertUiSessionEncryptionModeAllowed({
-            mode: sessionEncryptionMode,
-            requirement: resolveUiClientEncryptionRequirement({
-                syncedSettings: currentSettings,
-                localSettings: currentSettings,
-            }),
-        });
-
-        try {
-            const permissionPublicationScope = getActiveServerAccountScope();
-            const isPermissionPublicationScopeCurrent = this.createServerScopeGuard();
-
-            // Read permission mode from session state
-            const permissionMode = session.permissionMode || 'default';
-            
-            // Read model mode - default is agent-specific
-            const flavor = session.metadata?.flavor;
-            const agentId = resolveAgentIdFromFlavor(flavor);
-            const modelMode = session.modelMode || (agentId ? getAgentCore(agentId).model.defaultMode : 'default');
-
-            if (options?.localId != null && readPendingLocalId(options.localId) === null) {
-                throw new Error('Pending localId must not be blank');
-            }
-            const requestedLocalId = readPendingLocalId(options?.localId) ?? '';
-            const localId = requestedLocalId || randomUUID();
-            const pendingMessageBeforeSend = (storage.getState().sessionPending[sessionId]?.messages ?? [])
-                .find((message) => message.id === localId || message.localId === localId);
-            if (pendingMessageBeforeSend?.pendingOutboxScope) {
-                throw new Error('A durable pending operation already owns this local message');
-            }
-            const pendingMessageExistedBeforeSend = pendingMessageBeforeSend != null;
-            const removePendingMessageCreatedForSend = () => {
-                if (!pendingMessageExistedBeforeSend) {
-                    storage.getState().removePendingMessage(sessionId, localId);
-                }
-            };
-
-            const sentFrom = resolveSentFrom();
-            const content = buildOutgoingUserTextRecord({
-                text,
-                sentFrom,
-                displayText,
-                agentId,
-                modelMode,
-                permissionMode,
-                settings: storage.getState().settings,
-                session,
-                metaOverrides,
-            });
-            const publishNextPromptPermissionModeIfNeeded = () => this.publishNextPromptPermissionModeAfterAdmission({
-                sessionId,
-                admittedPermissionMode: content.meta?.permissionMode,
-                expectedAccountScope: permissionPublicationScope,
-                isCurrent: isPermissionPublicationScopeCurrent,
-            });
-
-            const messagePayload =
-                sessionEncryptionMode === 'plain'
-                    ? { t: 'plain' as const, v: content }
-                    : await (async () => {
-                        const encryption = this.encryption.getSessionEncryption(sessionId);
-                        if (!encryption) {
-                            throw new Error(`Session ${sessionId} encryption not found`);
-                        }
-                        return await encryption.encryptRawRecord(content);
-                    })();
-
-            // Track this outbound user message in the local pending queue until it is committed.
-            // This prevents “ghost” optimistic transcript items when the send fails, and it lets the UI
-            // show a pending bubble while we await ACK / catch-up.
-            const createdAt = nowServerMs();
-            storage.getState().upsertPendingMessage(sessionId, {
-                id: localId,
-                localId,
-                createdAt,
-                updatedAt: createdAt,
-                source: 'local_outbound',
-                text,
-                displayText,
-                rawRecord: content,
-            });
-            options?.onLocalPendingProjectionCreated?.({ localId });
-
-            let runtimeRpcFallbackRequiresWake = false;
-            if (session.active === true && canUseSessionUserMessageRuntimeRpc(session)) {
-                try {
-                    const rpcAck = await apiSocket.sessionRPC<SessionUserMessageSendResponse, {
-                        text: string;
-                        localId: string;
-                        meta: Record<string, unknown>;
-                    }>(
-                        sessionId,
-                        SESSION_RPC_METHODS.SESSION_USER_MESSAGE_SEND,
-                        {
-                            text,
-                            localId,
-                            meta:
-                                content.meta && typeof content.meta === 'object' && !Array.isArray(content.meta)
-                                    ? (content.meta as Record<string, unknown>)
-                                    : {},
-                        },
-                        { timeoutMs: this.syncTuning.sessionRpcTimeoutMs },
-                    );
-                    storage.getState().upsertPendingMessage(sessionId, {
-                        id: localId,
-                        localId,
-                        createdAt,
-                        updatedAt: nowServerMs(),
-                        source: 'local_outbound',
-                        deliveryStatus: 'accepted',
-                        text,
-                        displayText,
-                        rawRecord: content,
-                    });
-                    await publishNextPromptPermissionModeIfNeeded();
-                    return {
-                        localId,
-                        persistence: 'provider_direct' as const,
-                        ...(rpcAck.ok === true && rpcAck.providerAcceptancePending === true
-                            ? { providerAcceptancePending: true }
-                            : {}),
-                    };
-                } catch (error) {
-                    if (isSocketIoAckTimeoutError(error)) {
-                        storage.getState().upsertPendingMessage(sessionId, {
-                            id: localId,
-                            localId,
-                            createdAt,
-                            updatedAt: nowServerMs(),
-                            source: 'local_outbound',
-                            deliveryStatus: 'queued',
-                            sendState: 'unconfirmed',
-                            text,
-                            displayText,
-                            rawRecord: content,
-                        });
-                        return { localId, persistence: 'pending' as const };
-                    }
-                    if (!isFallbackSafeSessionUserMessageRpcError(error)) {
-                        removePendingMessageCreatedForSend();
-                        throw error;
-                    }
-
-                    if (options?.bypassPendingQueueReason === 'selected_direct') {
-                        // A runtime-RPC readiness failure means this active runner has not accepted
-                        // custody. Reuse the canonical durable pending queue with the same idempotency
-                        // key so materialization/provider acceptance owns the message end to end.
-                        removePendingMessageCreatedForSend();
-                        const queued = await this.enqueuePendingMessage(
-                            sessionId,
-                            text,
-                            displayText,
-                            metaOverrides,
-                            { localId, requestedAction: { v: 1, kind: 'enqueue' } },
-                        );
-                        return { localId: queued.localId, persistence: 'pending' as const };
-                    }
-                    runtimeRpcFallbackRequiresWake = true;
-                }
-            }
-
-            const payload = {
-                sid: sessionId,
-                message: messagePayload,
-                localId,
-                sentFrom,
-                permissionMode: permissionMode || 'default',
-                messageRole: 'user' as const,
-            };
-
-            const rawAck = await (async () => {
-                try {
-                    await assertActiveEndpointAuthenticated();
-                    return await socketEmitWithAckFallback<MessageAckResponse>({
-                        emitWithAck: (event, payload, opts) =>
-                            this.messageTransport.emitWithAck<MessageAckResponse>(event, payload, opts),
-                        send: (event, payload) => this.messageTransport.send(event, payload),
-                        event: 'message',
-                        payload,
-                        timeoutMs: this.syncTuning.socketAckTimeoutMs,
-                        onNoAck: () => this.schedulePendingMessageCommitRetry({ sessionId, localId }),
-                        beforeFallback: () => assertActiveEndpointAuthenticated({ forceProbe: true }),
-                    });
-                } catch (error) {
-                    storage.getState().removePendingMessage(sessionId, localId);
-                    throw error;
-                }
-            })();
-
-            if (!rawAck) {
-                storage.getState().clearSessionOptimisticThinking(sessionId);
-                return { localId, persistence: 'pending' as const };
-            }
-
-            const parsedAck = MessageAckResponseSchema.safeParse(rawAck);
-            if (!parsedAck.success) {
-                // Treat malformed ACKs as "no ACK": keep the pending bubble and retry later.
-                this.schedulePendingMessageCommitRetry({ sessionId, localId });
-                return { localId, persistence: 'pending' as const };
-            }
-
-            const ack = parsedAck.data;
-
-            if (ack.ok !== true) {
-                storage.getState().removePendingMessage(sessionId, localId);
-                throw new Error(ack.error || 'Message send rejected');
-            }
-
-            // Message is committed. Insert it into the canonical transcript without waiting for
-            // broadcast updates, which can be missed on backgrounded devices. `applyMessages`
-            // retires the matching pending projection in the SAME store update, so the transcript
-            // never publishes a frame with neither row; a standalone removal here would be a
-            // second writer for the same retirement.
-            const committed = normalizeRawMessage(ack.id, localId, createdAt, content, { seq: ack.seq });
-            if (committed) {
-                this.applyMessages(sessionId, [committed]);
-            } else {
-                storage.getState().removePendingMessage(sessionId, localId);
-            }
-            this.markSessionAckedMessageSeq(sessionId, ack.seq);
-
-            // If we miss the broadcast socket update, we still need to advance session.seq so
-            // catch-up (`afterSeq`) works correctly across reconnects.
-            const currentSession = storage.getState().sessions[sessionId];
-            if (currentSession) {
-                this.applySessions([
-                    {
-                        ...currentSession,
-                        updatedAt: nowServerMs(),
-                        seq: Math.max(currentSession.seq ?? 0, ack.seq),
-                    }
-                ]);
-            }
-
-            // For "next prompt" apply timing, the permission mode change is intentionally not published
-            // immediately when the user toggles the picker. Instead, once the user actually sends a message,
-            // we publish the newer local selection as the session-wide permission mode so it propagates
-	            // across devices.
-	            await publishNextPromptPermissionModeIfNeeded();
-
-            if (session.active !== true || runtimeRpcFallbackRequiresWake) {
-                ensureSessionRuntimeAfterCommittedPrompt({
-                    sessionId,
-                    session,
-                    seq: ack.seq,
-                    requestId: localId,
-                    tag: 'Sync.sendMessage.wakeAfterSend',
-                });
-            }
-
-	            // Server ACK means the user message is committed (or idempotently confirmed).
-	            // Do NOT clear optimistic thinking here: the agent can still be mid-turn (streaming / tool calls).
-            // We clear optimistic thinking only when we see a terminal lifecycle marker,
-            // when the session enters a permission/action-required gate, when the session is marked thinking by live
-            // activity updates, or when the optimistic timeout expires.
-            return { localId, seq: ack.seq, persistence: 'transcript_committed' as const };
-        } catch (e) {
-            if (isTerminalAuthError(e)) {
-                recordTerminalAuthSyncError(e);
-            }
-            storage.getState().clearSessionOptimisticThinking(sessionId);
-            throw e;
-        }
-    }
-
-    async sendPendingMessageNow(sessionId: string, pending: {
-        localId: string;
-        createdAt: number;
-        rawRecord: unknown;
-        text: string;
-        displayText?: string;
-        deliveryIntent?: SendPendingMessageNowDeliveryIntent;
-    }): Promise<SendPendingMessageNowResult> {
-        const session = storage.getState().sessions[sessionId];
-        if (!session) {
-            throw new Error(`Session ${sessionId} not found in storage`);
-        }
-
-        const deliveryIntent = pending.deliveryIntent ?? 'interrupt_and_send';
-        this.markSessionLiveTailIntent(sessionId);
-        try {
-            const state = storage.getState();
-            const result = await submitSessionUserMessage(this.createSessionSubmitPort(), {
-                sessionId,
-                session,
-                text: pending.text,
-                displayText: pending.displayText,
-                metaOverrides: sanitizePendingMessageMetaForExplicitSubmit(pending.rawRecord),
-                localId: pending.localId,
-                configuredMode: state.settings.sessionMessageSendMode,
-                busySteerSendPolicy: state.settings.sessionBusySteerSendPolicy,
-                sessionInactiveResumePolicy: state.settings.sessionInactiveResumePolicy,
-                permissionModeApplyTiming: state.settings.sessionPermissionModeApplyTiming,
-                nonSteerableSendPrompt: state.settings.sessionNonSteerableSendPrompt,
-                resumeCapabilityOptions: buildResumeCapabilityOptionsFromUiState({
-                    settings: state.settings,
-                    results: undefined,
-                }),
-                permissionOverride: getPermissionModeOverrideForSpawn(session),
-                callerSurface: deliveryIntent === 'interrupt_and_send'
-                    ? 'pending_message_send_now'
-                    : 'pending_message_steer_now',
-                requestedAction: deliveryIntent === 'interrupt_and_send'
-                    ? { v: 1, kind: 'send_now' as const }
-                    : { v: 1, kind: 'steer_now' as const },
-                existingDurablePendingMessage: true,
-            });
-
-            if (result.type === 'send_failed' || result.type === 'rejected' || result.type === 'wake_failed') {
-                storage.getState().clearSessionOptimisticThinking(sessionId);
-                throw createSessionMessageSubmitFailureError(
-                    result.errorCode,
-                    result.errorMessage,
-                    'Message send rejected',
-                );
-            }
-
-            switch (result.persistence) {
-                case 'pending':
-                    return { type: 'retry_scheduled', persistence: 'pending' };
-                case 'provider_direct':
-                    return {
-                        type: 'committed',
-                        persistence: 'provider_direct',
-                        ...(result.providerAcceptancePending === true ? { providerAcceptancePending: true } : {}),
-                    };
-                case 'transcript_committed':
-                    return { type: 'committed', persistence: 'transcript_committed' };
-                default:
-                    storage.getState().clearSessionOptimisticThinking(sessionId);
-                    throw createSessionMessageSubmitFailureError(
-                        result.errorCode,
-                        result.errorMessage,
-                        'Message send rejected',
-                    );
-            }
-        } catch (e) {
-            if (isTerminalAuthError(e)) {
-                recordTerminalAuthSyncError(e);
-            }
-            storage.getState().clearSessionOptimisticThinking(sessionId);
-            throw e;
-        }
-    }
-
-    private schedulePendingMessageCommitRetry(params: { sessionId: string; localId: string }): void {
-        const key = `${params.sessionId}:${params.localId}`;
-        if (this.pendingMessageCommitRetryTimers.has(key)) {
-            return;
-        }
-
-        const clearRetry = (): void => {
-            const existing = this.pendingMessageCommitRetryTimers.get(key);
-            if (existing) {
-                clearTimeout(existing);
-            }
-            this.pendingMessageCommitRetryTimers.delete(key);
-        };
-
-        const run = async (attempt: number): Promise<void> => {
-            const pendingState = storage.getState().sessionPending[params.sessionId];
-            const pending = pendingState?.messages?.find((m) => m.id === params.localId) ?? null;
-            if (!pending) {
-                clearRetry();
-                return;
-            }
-
-            const scheduleRetryWithBackoff = () => {
-                // If the session isn't available (e.g. session list was cleared or the app is mid-rehydrate),
-                // don't leave this retry stuck. Ask for a sessions refresh and reschedule with backoff.
-                fireAndForget(this.fetchSessions(), { tag: 'Sync.pendingMessageCommitRetry.fetchSessions' });
-
-                const nextAttempt = attempt + 1;
-                if (nextAttempt >= 6) {
-                    clearRetry();
-                    return;
-                }
-
-                const baseDelayMs = Math.min(30_000, 1_000 * Math.pow(2, nextAttempt));
-                const jitterMs = Math.floor(Math.random() * 250);
-                const timeout = setTimeout(() => {
-                    fireAndForget(run(nextAttempt), { tag: `Sync.pendingMessageCommitRetry:${key}` });
-                }, baseDelayMs + jitterMs);
-                this.pendingMessageCommitRetryTimers.set(key, timeout);
-            };
-
-            const session = storage.getState().sessions[params.sessionId] ?? null;
-            if (!session) {
-                scheduleRetryWithBackoff();
-                return;
-            }
-
-            const sessionEncryptionMode: 'e2ee' | 'plain' = session.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-            const parsed = RawRecordSchema.safeParse(pending.rawRecord);
-            const rawRecord: RawRecord = parsed.success ? parsed.data : {
-                role: 'user',
-                content: { type: 'text', text: pending.text },
-                meta: {},
-            };
-
-            const messagePayload =
-                sessionEncryptionMode === 'plain'
-                    ? { t: 'plain' as const, v: rawRecord }
-                    : await (async () => {
-                        const sessionEncryption = this.encryption.getSessionEncryption(params.sessionId);
-                        if (!sessionEncryption) {
-                            scheduleRetryWithBackoff();
-                            return null;
-                        }
-                        return await sessionEncryption.encryptRawRecord(rawRecord);
-                    })();
-            if (!messagePayload) {
-                return;
-            }
-
-            const payload = {
-                sid: params.sessionId,
-                message: messagePayload,
-                localId: params.localId,
-                sentFrom: 'retry',
-                permissionMode: 'default',
-                messageRole: 'user' as const,
-            };
-
-            let terminalAuthFailure = false;
-            const rawAck = await (async () => {
-                try {
-                    await assertActiveEndpointAuthenticated();
-                    return await this.messageTransport.emitWithAck<MessageAckResponse>('message', payload, {
-                        timeoutMs: this.syncTuning.socketAckTimeoutMs,
-                    });
-                } catch (error) {
-                    let terminalError = error;
-                    if (!isTerminalAuthError(terminalError)) {
-                        try {
-                            await assertActiveEndpointAuthenticated({ forceProbe: true });
-                        } catch (probeError) {
-                            terminalError = probeError;
-                        }
-                    }
-                    if (isTerminalAuthError(terminalError)) {
-                        terminalAuthFailure = true;
-                        recordTerminalAuthSyncError(terminalError);
-                        storage.getState().removePendingMessage(params.sessionId, params.localId);
-                        storage.getState().clearSessionOptimisticThinking(params.sessionId);
-                        clearRetry();
-                    }
-                    return null;
-                }
-            })();
-            if (terminalAuthFailure) {
-                return;
-            }
-
-            const ack = rawAck ? MessageAckResponseSchema.safeParse(rawAck) : null;
-
-            if (ack?.success && ack.data.ok === true) {
-                // `applyMessages` retires the matching pending projection in the same store update.
-                const committed = normalizeRawMessage(ack.data.id, params.localId, pending.createdAt, rawRecord, { seq: ack.data.seq });
-                if (committed) {
-                    this.applyMessages(params.sessionId, [committed]);
-                } else {
-                    storage.getState().removePendingMessage(params.sessionId, params.localId);
-                }
-                this.markSessionAckedMessageSeq(params.sessionId, ack.data.seq);
-
-                const currentSession = storage.getState().sessions[params.sessionId];
-                if (currentSession) {
-                    this.applySessions([
-                        {
-                            ...currentSession,
-                            updatedAt: nowServerMs(),
-                            seq: Math.max(currentSession.seq ?? 0, ack.data.seq),
-                        }
-                    ]);
-                }
-
-                clearRetry();
-                return;
-            }
-
-            if (ack?.success && ack.data.ok === false) {
-                storage.getState().removePendingMessage(params.sessionId, params.localId);
-                clearRetry();
-                return;
-            }
-
-            const nextAttempt = attempt + 1;
-            if (nextAttempt >= 6) {
-                clearRetry();
-                return;
-            }
-
-            const baseDelayMs = Math.min(30_000, 1_000 * Math.pow(2, nextAttempt));
-            const jitterMs = Math.floor(Math.random() * 250);
-            const timeout = setTimeout(() => {
-                fireAndForget(run(nextAttempt), { tag: `Sync.pendingMessageCommitRetry:${key}` });
-            }, baseDelayMs + jitterMs);
-            this.pendingMessageCommitRetryTimers.set(key, timeout);
-        };
-
-        const timeout = setTimeout(() => {
-            fireAndForget(run(0), { tag: `Sync.pendingMessageCommitRetry:${key}` });
-        }, 1_000);
-        this.pendingMessageCommitRetryTimers.set(key, timeout);
-    }
-
     schedulePendingOutboxOperationRetry(params: {
         sessionId: string;
         localId: string;
@@ -3122,155 +2126,6 @@ class Sync {
             fireAndForget(run(0), { tag: `Sync.pendingOutboxOperationRetry:${key}` });
         }, 1_000);
         this.pendingOutboxOperationRetryTimers.set(key, timeout);
-    }
-
-    async abortSession(sessionId: string): Promise<void> {
-        await sessionRpcWithPreferredSessionScope<void, { reason: string }>({
-            sessionId,
-            method: 'abort',
-            payload: {
-            reason: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.`
-            },
-        });
-    }
-
-    async updatePendingRequestedAction(
-        sessionId: string,
-        localId: string,
-        requestedAction: import('@piggercode/protocol').PendingRequestedActionV1,
-        options?: Readonly<{ resumeWhenAvailable?: boolean }>,
-    ): Promise<void> {
-        assertSafePendingIdPathSegment(localId);
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        const wireMode = resolvePendingInputServerWireMode(await getServerFeaturesSnapshot({
-            serverId: ownerContext.outboxScope.serverId,
-        }));
-        try {
-            await updatePendingRequestedActionV2({
-                sessionId,
-                localId,
-                requestedAction,
-                ...(options?.resumeWhenAvailable !== undefined
-                    ? { resumeWhenAvailable: options.resumeWhenAvailable }
-                    : {}),
-                request: ownerContext.request,
-                outboxScope: ownerContext.outboxScope,
-                wireMode,
-            });
-        } catch (error) {
-            const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-            if (code === 'action-conflict' || code === 'not-found') {
-                try {
-                    await this.fetchPendingMessages(sessionId);
-                } catch (refreshError) {
-                    log.log('Failed to reconcile pending messages after a stale requested action: ' + String(refreshError));
-                }
-            }
-            throw error;
-        }
-        if (options?.resumeWhenAvailable !== undefined) {
-            await this.refreshSessionForSubmit(sessionId, {
-                serverId: ownerContext.outboxScope.serverId,
-            });
-        }
-    }
-
-    private createSessionSubmitPort(): SessionSubmitPort {
-        const machineEncryptionReader = this.encryption as Readonly<{
-            getMachineEncryption?: (machineId: string) => unknown;
-        }>;
-        const canWakeMachineId = typeof machineEncryptionReader.getMachineEncryption === 'function'
-            ? (machineId: string) => Boolean(machineEncryptionReader.getMachineEncryption?.(machineId))
-            : undefined;
-
-        return {
-            enqueuePendingMessage: (targetSessionId, targetText, targetDisplayText, targetMetaOverrides, options) =>
-                this.enqueuePendingMessage(targetSessionId, targetText, targetDisplayText, targetMetaOverrides, options),
-            sendMessage: (targetSessionId, targetText, targetDisplayText, targetMetaOverrides, options) =>
-                this.sendMessage(targetSessionId, targetText, targetDisplayText, targetMetaOverrides, options),
-            abortSession: (targetSessionId) => this.abortSession(targetSessionId),
-            updatePendingRequestedAction: (targetSessionId, localId, requestedAction, options) =>
-                this.updatePendingRequestedAction(targetSessionId, localId, requestedAction, options),
-            ensureSessionRuntimeForPendingInput: (options) => ensureSessionRuntimeForPendingInput(options),
-            shouldDelegatePendingActivationToDaemon: (session, serverId, machineId) =>
-                shouldDelegatePendingActivationToDaemon({
-                    session,
-                    serverId,
-                    machineId,
-                    getServerFeaturesSnapshot,
-                    getMachine: (machineId) => storage.getState().machines[machineId],
-                }),
-            isMachineReachable: (machineId) => {
-                const machine = storage.getState().machines[machineId];
-                return Boolean(machine && isMachineOnline(machine));
-            },
-            refreshSessionForSubmit: (targetSessionId, options) =>
-                this.refreshSessionForSubmit(targetSessionId, options),
-            ...(canWakeMachineId ? { canWakeMachineId } : {}),
-        };
-    }
-
-    async submitMessage(
-        sessionId: string,
-        text: string,
-        displayText?: string,
-        metaOverrides?: Record<string, unknown>,
-        options?: Readonly<{
-            callerSurface?: SessionMessageCallerSurface | null;
-            forceImmediate?: boolean;
-        }>,
-    ): Promise<SubmitSessionUserMessageResult> {
-        let state = storage.getState();
-        let session = state.sessions[sessionId] ?? null;
-        if (!session) {
-            try {
-                await this.ensureSessionVisibleForMessageRoute(sessionId, { forceRefresh: true });
-            } catch {
-                // Best effort only. Fall through to the low-level missing-session error if hydrate did not land.
-            }
-            state = storage.getState();
-            session = state.sessions[sessionId] ?? null;
-        }
-        if (!session) {
-            throw new Error(`Session ${sessionId} not available for pending-aware submit`);
-        }
-
-        const port = this.createSessionSubmitPort();
-
-        const result = await submitSessionUserMessage(port, {
-            sessionId,
-            session,
-            text,
-            displayText,
-            metaOverrides,
-            configuredMode: state.settings.sessionMessageSendMode,
-            busySteerSendPolicy: state.settings.sessionBusySteerSendPolicy,
-            sessionInactiveResumePolicy: state.settings.sessionInactiveResumePolicy,
-            permissionModeApplyTiming: state.settings.sessionPermissionModeApplyTiming,
-            // Programmatic path: never prompt here; 'ask' still hardens the decision (queue).
-            nonSteerableSendPrompt: state.settings.sessionNonSteerableSendPrompt,
-            resumeCapabilityOptions: buildResumeCapabilityOptionsFromUiState({
-                settings: state.settings,
-                results: undefined,
-            }),
-            permissionOverride: getPermissionModeOverrideForSpawn(session),
-            ...(options?.forceImmediate === true
-                ? {
-                    explicitMode: 'server_pending' as const,
-                    forceImmediate: true,
-                }
-                : {}),
-            callerSurface: options?.callerSurface ?? 'sync_submit_message',
-        });
-
-        if (result.type === 'send_failed' || result.type === 'rejected' || result.type === 'wake_failed') {
-            throw createSessionMessageSubmitFailureError(
-                result.errorCode,
-                result.errorMessage,
-                'Failed to submit message',
-            );
-        }
-        return result;
     }
 
     private async updateSessionMetadataWithRetry(
@@ -3470,124 +2325,6 @@ class Sync {
         });
     }
 
-    async publishSessionPermissionModeToMetadata(params: {
-        sessionId: string;
-        permissionMode: PermissionMode;
-        permissionModeUpdatedAt: number;
-        shouldContinue?: () => boolean;
-    }): Promise<void> {
-        await publishPermissionModeToMetadataEngine({
-            sessionId: params.sessionId,
-            permissionMode: params.permissionMode,
-            permissionModeUpdatedAt: params.permissionModeUpdatedAt,
-            updateSessionMetadataWithRetry: (sessionId, updater) => this.updateSessionMetadataWithRetry(sessionId, updater, { shouldContinue: params.shouldContinue }),
-        });
-    }
-
-    async publishNextPromptPermissionModeAfterAdmission(params: Readonly<{
-        sessionId: string;
-        admittedPermissionMode: unknown;
-        expectedAccountScope: ServerAccountScope | null;
-        isCurrent?: () => boolean;
-    }>): Promise<boolean> {
-        const admitted = typeof params.admittedPermissionMode === 'string'
-            ? parsePermissionIntentAlias(params.admittedPermissionMode) : null;
-        if (!admitted || storage.getState().settings.sessionPermissionModeApplyTiming !== 'next_prompt') return false;
-        const isServerScopeCurrent = this.createServerScopeGuard();
-        const shouldContinue = () => {
-            const latest = storage.getState().sessions[params.sessionId];
-            return isServerScopeCurrent()
-                && params.isCurrent?.() !== false
-                && areServerAccountScopesEqual(params.expectedAccountScope, getActiveServerAccountScope())
-                && (typeof latest?.permissionMode === 'string' ? parsePermissionIntentAlias(latest.permissionMode) : 'default') === admitted;
-        };
-        if (!shouldContinue()) return false;
-        const latest = storage.getState().sessions[params.sessionId];
-        const updatedAt = latest?.permissionModeUpdatedAt;
-        const committed = resolvePermissionIntentFromSessionMetadata(latest?.metadata);
-        if (!(typeof updatedAt === 'number' && Number.isFinite(updatedAt) && updatedAt > (committed?.updatedAt ?? 0))) return false;
-        try {
-            await this.publishSessionPermissionModeToMetadata({
-                sessionId: params.sessionId,
-                permissionMode: admitted,
-                permissionModeUpdatedAt: updatedAt,
-                shouldContinue,
-            });
-            return shouldContinue();
-        } catch (error) {
-            console.warn('[sync] Could not publish the admitted permission intent', error);
-            return false;
-        }
-    }
-
-    async publishSessionAcpSessionModeOverrideToMetadata(params: {
-        sessionId: string;
-        modeId: string;
-        updatedAt: number;
-    }): Promise<void> {
-        await publishAcpSessionModeOverrideToMetadataEngine({
-            sessionId: params.sessionId,
-            modeId: params.modeId,
-            updatedAt: params.updatedAt,
-            updateSessionMetadataWithRetry: (sessionId, updater) => this.updateSessionMetadataWithRetry(sessionId, updater),
-        });
-    }
-
-    async publishSessionModelOverrideToMetadata(params: {
-        sessionId: string;
-        modelId: string;
-        updatedAt: number;
-    }): Promise<void> {
-        await publishModelOverrideToMetadataEngine({
-            sessionId: params.sessionId,
-            modelId: params.modelId,
-            updatedAt: params.updatedAt,
-                retireModelScopedConfigOverrides: getModelScopedConfigTombstonesV1Supported(
-                storage.getState().sessions[params.sessionId]?.agentState?.capabilities,
-            ),
-            updateSessionMetadataWithRetry: (sessionId, updater) => this.updateSessionMetadataWithRetry(sessionId, updater),
-        });
-    }
-
-    /**
-     * Seed `sessionModelsV1` from the new-session wizard's preflight probe. Best-effort and
-     * seed-only: providers without a static catalog publish the authoritative list once their
-     * runtime starts, and that publish overwrites this seed.
-     */
-    async publishSessionModelsSeedToMetadata(params: {
-        sessionId: string;
-        serverId?: string | null;
-        agentId: string;
-        currentModelId: string;
-        availableModels: PreflightModelList['availableModels'];
-        updatedAt: number;
-    }): Promise<void> {
-        await publishSessionModelsSeedToMetadataEngine({
-            sessionId: params.sessionId,
-            serverId: params.serverId,
-            provider: params.agentId,
-            currentModelId: params.currentModelId,
-            availableModels: params.availableModels,
-            updatedAt: params.updatedAt,
-            updateSessionMetadataWithRetry: (sessionId, updater, options) => this.updateSessionMetadataWithRetry(sessionId, updater, options),
-        });
-    }
-
-    async publishSessionAcpConfigOptionOverrideToMetadata(params: {
-        sessionId: string;
-        configId: string;
-        value: AcpConfigOptionOverrideValueId;
-        updatedAt: number;
-    }): Promise<void> {
-        await publishAcpConfigOptionOverrideToMetadataEngine({
-            sessionId: params.sessionId,
-            configId: params.configId,
-            value: params.value,
-            updatedAt: params.updatedAt,
-            updateSessionMetadataWithRetry: (sessionId, updater) => this.updateSessionMetadataWithRetry(sessionId, updater),
-        });
-    }
-
     async fetchPendingMessages(
         sessionId: string,
         expectedOutboxScope?: ServerAccountScope,
@@ -3702,187 +2439,7 @@ class Sync {
         return result;
     }
 
-    /**
-     * User-initiated retry of the row's durable outbox operation. Enqueue reuses the exact body;
-     * cancellation reissues idempotent DELETE. Neither substitutes the active server/account.
-     */
-    async retryPendingMessageSend(sessionId: string, localId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        const outboxScope = ownerContext.outboxScope;
-        const pending = storage.getState().sessionPending[sessionId]?.messages?.find((message) =>
-            isPendingOutboxProjectionForIdentity(message, { sessionId, localId, outboxScope })
-        );
-        if (!pending) throw new Error('Pending retry requires its persisted server-account scope');
-        this.markSessionLiveTailIntent(sessionId);
-        await setPendingMessageSendState(sessionId, localId, 'unconfirmed', outboxScope);
-        try {
-            const wireMode = resolvePendingInputServerWireMode(await getServerFeaturesSnapshot({
-                serverId: outboxScope.serverId,
-            }));
-            const result = await retryPendingOutboxOperationV2({
-                sessionId,
-                localId,
-                request: ownerContext.request,
-                outboxScope,
-                wireMode,
-                onWireContractMismatch: async () => {
-                    await getServerFeaturesSnapshot({ serverId: outboxScope.serverId, force: true });
-                },
-            });
-            if (!result.accepted && !result.terminal && !result.waitingForWireMode) {
-                this.schedulePendingOutboxOperationRetry({ sessionId, localId, outboxScope });
-            }
-        } catch (error) {
-            if (isTerminalAuthError(error)) {
-                recordTerminalAuthSyncError(error);
-            }
-            await setPendingMessageSendState(sessionId, localId, 'failed', outboxScope);
-        }
-    }
-
-    async updatePendingMessage(sessionId: string, pendingId: string, text: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await updatePendingMessageV2({
-            sessionId,
-            pendingId,
-            text,
-            encryption: ownerContext.enqueueEncryption,
-            fetchArtifactWithBody: (artifactId) => this.fetchArtifactWithBody(artifactId),
-            updateArtifact: (artifact) => storage.getState().updateArtifact(artifact),
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-        });
-    }
-
-    async deletePendingMessage(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await deletePendingMessageV2({
-            sessionId,
-            pendingId,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-        });
-    }
-
-    async discardPendingMessage(
-        sessionId: string,
-        pendingId: string,
-        opts?: { reason?: 'switch_to_local' | 'manual' }
-    ): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await discardPendingMessageV2({
-            sessionId,
-            pendingId,
-            reason: opts?.reason ?? 'manual',
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async markPendingDeliveryHandled(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await markPendingDeliveryHandledV2({
-            sessionId,
-            pendingId,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async blockPendingDelivery(
-        sessionId: string,
-        pendingId: string,
-        reason: PendingDeliveryBlockedReason,
-    ): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await blockPendingDeliveryV2({
-            sessionId,
-            pendingId,
-            reason,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(
-                sessionId,
-                ownerContext.outboxScope,
-            ),
-        });
-    }
-
-    async dismissPendingDelivery(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await dismissPendingDeliveryV2({
-            sessionId,
-            pendingId,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async sendPendingDeliveryAsNew(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await sendPendingDeliveryAsNewV2({
-            sessionId,
-            pendingId,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async restoreDiscardedPendingMessage(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await restoreDiscardedPendingMessageV2({
-            sessionId,
-            pendingId,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async deleteDiscardedPendingMessage(sessionId: string, pendingId: string): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        await deleteDiscardedPendingMessageV2({
-            sessionId,
-            pendingId,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    async reorderPendingMessages(sessionId: string, orderedLocalIds: string[]): Promise<void> {
-        const ownerContext = await this.resolvePendingQueueOwnerContext(sessionId);
-        const pendingMessages = storage.getState().sessionPending[sessionId]?.messages ?? [];
-        const canonicalOrderedLocalIds = orderedLocalIds.map((identifier) => {
-            const exactScopedProjection = pendingMessages.find((message) =>
-                message.id === identifier
-                && message.pendingOutboxQuarantineReason === undefined
-                && areServerAccountScopesEqual(message.pendingOutboxScope, ownerContext.outboxScope)
-            );
-            return exactScopedProjection?.localId ?? identifier;
-        });
-        await reorderPendingMessagesV2({
-            sessionId,
-            orderedLocalIds: canonicalOrderedLocalIds,
-            encryption: ownerContext.readEncryption,
-            request: ownerContext.request,
-            outboxScope: ownerContext.outboxScope,
-            isOutboxScopeCurrent: () => this.isPendingQueueOwnerScopeCurrent(sessionId, ownerContext.outboxScope),
-        });
-    }
-
-    applySettings = (delta: Partial<Settings>, options?: { source?: SettingsAnalyticsSource }) => {
+    applySettings = (delta: Partial<Settings>) => {
         applySettingsLocalDelta({
             delta,
             settingsSecretsKey: this.settingsSecretsKey,
@@ -3891,12 +2448,7 @@ class Sync {
                 this.pendingSettings = next;
             },
             schedulePendingSettingsFlush: () => this.schedulePendingSettingsFlush(),
-            source: options?.source,
         });
-    }
-
-    refreshPurchases = () => {
-        this.purchasesSync.invalidate();
     }
 
     /**
@@ -3937,42 +2489,6 @@ class Sync {
             machineDataKeys: this.machineDataKeys,
             request: (path, init) => serverFetch(path, init, { includeAuth: false, retry: 'none' }),
             shouldContinue: () => this.serverScopeGeneration === generation,
-        });
-    }
-
-    purchaseProduct = async (productId: string): Promise<{ success: boolean; error?: string }> => {
-        const generation = this.serverScopeGeneration;
-        const { shouldContinue } = createSyncGenerationGuard({
-            capturedGeneration: generation,
-            getCurrentGeneration: () => this.serverScopeGeneration,
-        });
-        return await purchaseProductEngine({
-            revenueCatInitialized: this.revenueCatInitialized,
-            productId,
-            shouldContinue,
-            applyPurchases: (customerInfo) => storage.getState().applyPurchases(customerInfo),
-        });
-    }
-
-    getOfferings = async (): Promise<{ success: boolean; offerings?: any; error?: string }> => {
-        return await getOfferingsEngine({ revenueCatInitialized: this.revenueCatInitialized });
-    }
-
-    presentPaywall = async (): Promise<{ success: boolean; purchased?: boolean; error?: string }> => {
-        const generation = this.serverScopeGeneration;
-        const { shouldContinue } = createSyncGenerationGuard({
-            capturedGeneration: generation,
-            getCurrentGeneration: () => this.serverScopeGeneration,
-        });
-        return await presentPaywallEngine({
-            revenueCatInitialized: this.revenueCatInitialized,
-            shouldContinue,
-            trackPaywallPresented,
-            trackPaywallPurchased,
-            trackPaywallCancelled,
-            trackPaywallRestored,
-            trackPaywallError,
-            syncPurchases: () => shouldContinue() ? this.syncPurchases() : Promise.resolve(),
         });
     }
 
@@ -4585,16 +3101,6 @@ class Sync {
     }
 
     /**
-     * Export the per-session data key for UI-assisted resume (dataKey mode only).
-     * Returns null when the session uses legacy encryption or the key is unavailable.
-     */
-    public getSessionEncryptionKeyBase64ForResume(sessionId: string): string | null {
-        const key = this.sessionDataKeys.get(sessionId);
-        if (!key) return null;
-        return encodeBase64(key, 'base64');
-    }
-
-    /**
      * Get the decrypted per-session data encryption key (DEK) if available.
      *
      * @remarks
@@ -4763,7 +3269,6 @@ class Sync {
 
                     await runTasksWithLimit(
                         [
-                            () => invalidateBounded(this.purchasesSync, this.syncTuning.resumeQuickInvalidateTimeoutMs),
                             () => invalidateBounded(this.pushTokenSync, this.syncTuning.resumeQuickInvalidateTimeoutMs),
                             () => invalidateBounded(this.nativeUpdateSync, this.syncTuning.resumeQuickInvalidateTimeoutMs),
                         ],
@@ -4805,7 +3310,6 @@ class Sync {
                       () => invalidateBounded(this.machinesSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.artifactsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.accountPetsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
-                      () => invalidateBounded(this.purchasesSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   ],
                   bootstrapConcurrencyLimit
               );
@@ -4834,7 +3338,6 @@ class Sync {
               await runTasksWithLimit(
                   [
                       () => invalidateBounded(this.automationsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
-                      () => invalidateBounded(this.todosSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.friendsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.friendRequestsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                       () => invalidateBounded(this.feedSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
@@ -4909,7 +3412,6 @@ class Sync {
                   () => invalidateBounded(this.artifactsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.accountPetsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.automationsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
-                  () => invalidateBounded(this.todosSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.friendsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.friendRequestsSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
                   () => invalidateBounded(this.feedSync, this.syncTuning.invalidateSyncAwaitTimeoutMs),
@@ -4962,94 +3464,6 @@ class Sync {
         options?: Readonly<{ serverId?: string | null }>,
     ): Promise<void> => {
         await this.updateSessionMetadataWithRetry(sessionId, updater, options);
-    }
-
-    public refreshAutomations = async () => {
-        return this.automationsSync.invalidateAndAwait();
-    }
-
-    public async fetchAutomationRuns(automationId: string, limit: number = 20): Promise<{ nextCursor: string | null }> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const generation = this.serverScopeGeneration;
-        const { shouldContinue } = createSyncGenerationGuard({
-            capturedGeneration: generation,
-            getCurrentGeneration: () => this.serverScopeGeneration,
-        });
-
-        return await fetchAndApplyAutomationRuns({
-            credentials: this.credentials,
-            automationId,
-            limit,
-            shouldContinue,
-            setAutomationRuns: (id, runs) => storage.getState().setAutomationRuns(id, runs),
-        });
-    }
-
-    public async createAutomation(input: AutomationCreateInput): Promise<Automation> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const created = await createAutomationApi(this.credentials, input);
-        storage.getState().upsertAutomation(created);
-        return created;
-    }
-
-    public async updateAutomation(automationId: string, input: AutomationPatchInput): Promise<Automation> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const updated = await updateAutomationApi(this.credentials, automationId, input);
-        storage.getState().upsertAutomation(updated);
-        return updated;
-    }
-
-    public async replaceAutomationAssignments(
-        automationId: string,
-        assignments: ReadonlyArray<AutomationAssignmentInput>,
-    ): Promise<Automation> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const updated = await replaceAutomationAssignmentsApi(this.credentials, automationId, assignments);
-        storage.getState().upsertAutomation(updated);
-        return updated;
-    }
-
-    public async pauseAutomation(automationId: string): Promise<Automation> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const updated = await pauseAutomationApi(this.credentials, automationId);
-        storage.getState().upsertAutomation(updated);
-        return updated;
-    }
-
-    public async resumeAutomation(automationId: string): Promise<Automation> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const updated = await resumeAutomationApi(this.credentials, automationId);
-        storage.getState().upsertAutomation(updated);
-        return updated;
-    }
-
-    public async deleteAutomation(automationId: string): Promise<void> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        await deleteAutomationApi(this.credentials, automationId);
-        storage.getState().removeAutomation(automationId);
-    }
-
-    public async runAutomationNow(automationId: string): Promise<AutomationRun> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-        const run = await runAutomationNowApi(this.credentials, automationId);
-        storage.getState().upsertAutomationRun(run);
-        return run;
     }
 
     public getCredentials() {
@@ -5105,21 +3519,6 @@ class Sync {
         });
     }
 
-    public async createArtifactWithHeader(header: ArtifactHeader, body: string | null): Promise<string> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-
-        return await createArtifactWithHeaderViaApi({
-            credentials: this.credentials,
-            header,
-            body,
-            encryption: this.encryption,
-            artifactDataKeys: this.artifactDataKeys,
-            addArtifact: (artifact) => storage.getState().addArtifact(artifact),
-        });
-    }
-
     public async updateArtifact(
         artifactId: string, 
         title: string | null, 
@@ -5138,23 +3537,6 @@ class Sync {
             body,
             sessions,
             draft,
-            encryption: this.encryption,
-            artifactDataKeys: this.artifactDataKeys,
-            getArtifact: (id) => storage.getState().artifacts[id],
-            updateArtifact: (artifact) => storage.getState().updateArtifact(artifact),
-        });
-    }
-
-    public async updateArtifactWithHeader(artifactId: string, header: ArtifactHeader, body: string | null): Promise<void> {
-        if (!this.credentials) {
-            throw new Error('Not authenticated');
-        }
-
-        await updateArtifactWithHeaderViaApi({
-            credentials: this.credentials,
-            artifactId,
-            header,
-            body,
             encryption: this.encryption,
             artifactDataKeys: this.artifactDataKeys,
             getArtifact: (id) => storage.getState().artifacts[id],
@@ -5212,16 +3594,6 @@ class Sync {
         log.log('👥 fetchFriendRequests called - now handled by fetchFriends');
     }
 
-    private fetchTodos = async () => {
-        if (!this.credentials) return;
-        const generation = this.serverScopeGeneration;
-        const { shouldContinue } = createSyncGenerationGuard({
-            capturedGeneration: generation,
-            getCurrentGeneration: () => this.serverScopeGeneration,
-        });
-        await fetchTodosEngine({ credentials: this.credentials, shouldContinue });
-    }
-
     private fetchAutomations = async () => {
         const generation = this.serverScopeGeneration;
         const { shouldContinue } = createSyncGenerationGuard({
@@ -5249,15 +3621,6 @@ class Sync {
             readScope: () => storage.getState().petsScope,
             applyAccountPets: (pets) => storage.getState().applyAccountPets(pets),
             applyAccountPetsForScope: (scope, pets) => storage.getState().applyAccountPetsForScope(scope, pets),
-        });
-    }
-
-    private applyTodoSocketUpdates = async (changes: any[]) => {
-        if (!this.credentials || !this.encryption) return;
-        await applyTodoSocketUpdatesEngine({
-            changes,
-            encryption: this.encryption,
-            invalidateTodosSync: () => this.todosSync.invalidate(),
         });
     }
 
@@ -5477,24 +3840,6 @@ class Sync {
         }
     }
 
-    private syncPurchases = async () => {
-        const generation = this.serverScopeGeneration;
-        const { shouldContinue } = createSyncGenerationGuard({
-            capturedGeneration: generation,
-            getCurrentGeneration: () => this.serverScopeGeneration,
-        });
-        await syncPurchasesEngine({
-            serverID: this.serverID,
-            revenueCatInitialized: this.revenueCatInitialized,
-            shouldContinue,
-            setRevenueCatInitialized: (next) => {
-                if (!shouldContinue()) return;
-                this.revenueCatInitialized = next;
-            },
-            applyPurchases: (customerInfo) => storage.getState().applyPurchases(customerInfo),
-        });
-    }
-
     private applySessionThinkingFromTaskLifecycle = (
         sessionId: string,
         event: TaskLifecycleEvent,
@@ -5547,16 +3892,6 @@ class Sync {
         ]);
     }
 
-    private hasUserOlderLoadInFlight(sessionId: string): boolean {
-        const prefix = `${sessionId}:`;
-        for (const key of this.sessionMessagesLoadingOlderByKey) {
-            if (key.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private replayDeferredMessagesFetch(sessionId: string): void {
         if (this.deferredMessagesFetchSessionIds.delete(sessionId)) {
             // A deferred fetch may have been discovered by the currently running
@@ -5577,15 +3912,6 @@ class Sync {
             // can be transiently unresolved while a deep-link session row is being applied; do not
             // publish that race as a successful empty transcript. Route hydration / the next
             // visibility invalidation replays this deferred fetch once ownership is known.
-            this.deferredMessagesFetchSessionIds.add(sessionId);
-            return;
-        }
-
-        if (this.hasUserOlderLoadInFlight(sessionId)) {
-            // Defer-not-drop: background catch-up must not apply messages while a user-triggered
-            // older-page load is in flight for this session (it would prepend uncoordinated content
-            // under the transcript viewport). Returning is a safe success for InvalidateSync; the
-            // deferral is replayed from loadOlderMessagesForChain once the in-flight load settles.
             this.deferredMessagesFetchSessionIds.add(sessionId);
             return;
         }
@@ -5627,14 +3953,12 @@ class Sync {
               // Target/sidechain pages can accept source rows before the main
               // initial-load flag. They still need normal handoff/viewport admission.
               const hasAcceptedRows = (storage.getState().sessionMessages[sessionId]?.reducerState.messageIds.size ?? 0) > 0;
-              if (!hasLoadedMessages && !hasAcceptedRows && !this.getSessionTargetWindowState(sessionId).isWindowMode) {
+              if (!hasLoadedMessages && !hasAcceptedRows) {
                   await this.fetchDirectSessionMessages(sessionId, directSessionLink);
                   return;
               }
 
-              await this.catchUpDirectSessionMessages(sessionId, directSessionLink, {
-                  surfaceCatchUp: hasExplicitTailProbe,
-              });
+              await this.catchUpDirectSessionMessages(sessionId, directSessionLink);
               this.explicitSessionTailProbeIds.delete(sessionId);
               return;
           }
@@ -5684,12 +4008,7 @@ class Sync {
                   ...this.getMessageDecryptBatchOptions(),
                   log,
               });
-              // A loaded zero-row transcript is warm state, not a first-ever load. When the
-              // session shell now reports durable activity, this snapshot is the on-open catch-up
-              // operation and must share the same canonical signal as every other newer repair.
-              await (hasLoadedMessages
-                  ? this.withSessionCatchUpNewer(sessionId, fetchSnapshot)
-                  : fetchSnapshot());
+              await fetchSnapshot();
               if (replacesDirectTranscript && !this.isDirectSessionLiveTail(sessionId)) return;
               if (hasExplicitTailProbe) {
                   this.explicitSessionTailProbeIds.delete(sessionId);
@@ -5717,14 +4036,8 @@ class Sync {
                 },
             });
 
-          // §13: the on-open incremental/snapshot catch-up runs its newer fetches directly here
-          // (NOT through `loadNewerMessages`), so it must bracket the catch-up signal itself —
-          // otherwise opening a normal session that advanced in the background performs real
-          // newer-message fetching with no "Catching up…" overlay. `do_nothing` decisions and the
-          // first-ever snapshot load (handled earlier) are intentionally NOT bracketed.
           const isCatchUpWork = decision.kind === 'incremental_batched' || decision.kind === 'tail_reset_latest_page';
           const canRefreshLiveTail = () => (this.sessionViewport.get(sessionId)?.isPinned ?? true)
-              && !this.getSessionTargetWindowState(sessionId).isWindowMode
               && this.isForeground && !this.pauseController.isPaused()
               && resolveSessionLiveConsumption(sessionId).isFullContentConsumer;
           const applyCatchUpDecision = () => applyMessageCatchUpDecision({
@@ -5819,9 +4132,7 @@ class Sync {
                   }
               },
           });
-          await (isCatchUpWork
-              ? this.withSessionCatchUpNewer(sessionId, applyCatchUpDecision)
-              : applyCatchUpDecision());
+          await applyCatchUpDecision();
           if (hasExplicitTailProbe) {
               this.explicitSessionTailProbeIds.delete(sessionId);
           }
@@ -5844,76 +4155,6 @@ class Sync {
           return `${sessionId}:sidechain:${sidechainId}`;
       }
 
-      private readTargetWindowTargetSeq(target: LoadTargetWindowMessagesTarget): number | null {
-          const value = target.kind === 'seq' ? target.seq : target.seqHint;
-          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-          return Math.trunc(value);
-      }
-
-      private buildTargetWindowId(
-          sessionId: string,
-          target: LoadTargetWindowMessagesTarget,
-          targetSeq: number,
-      ): string {
-          if (target.kind === 'seq') {
-              return `${sessionId}:main:seq:${targetSeq}`;
-          }
-          return `${sessionId}:main:route:${encodeURIComponent(target.routeMessageId)}:seq:${targetSeq}`;
-      }
-
-      private isRouteMessageIdLoaded(sessionId: string, routeMessageId: string): boolean {
-          const sessionMessages = storage.getState().sessionMessages[sessionId];
-          if (!sessionMessages) return false;
-          return resolveSessionMessageRouteId({
-              routeMessageId,
-              messagesById: sessionMessages.messagesById,
-              reducerState: sessionMessages.reducerState,
-          }) !== null;
-      }
-
-      // Stable identity for absent sessions: consumers subscribe via useSyncExternalStore
-      // and referential churn would loop; window transitions also do not always coincide
-      // with message-store changes, so the canonical owner must notify its own listeners.
-      private readonly inactiveSessionMessagesWindowState = createInactiveSessionMessagesWindowState();
-      private sessionTargetWindowStateListeners = new Map<string, Set<() => void>>();
-
-      public getSessionTargetWindowState(sessionId: string): SessionMessagesWindowState {
-          const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-          if (!normalizedSessionId) return this.inactiveSessionMessagesWindowState;
-          return this.sessionMessagesWindowStateBySessionId.get(normalizedSessionId)
-              ?? this.inactiveSessionMessagesWindowState;
-      }
-
-      public subscribeSessionTargetWindowState(sessionId: string, listener: () => void): () => void {
-          const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-          if (!normalizedSessionId) return () => undefined;
-          let listeners = this.sessionTargetWindowStateListeners.get(normalizedSessionId);
-          if (!listeners) {
-              listeners = new Set();
-              this.sessionTargetWindowStateListeners.set(normalizedSessionId, listeners);
-          }
-          listeners.add(listener);
-          return () => {
-              listeners?.delete(listener);
-              if (listeners && listeners.size === 0) {
-                  this.sessionTargetWindowStateListeners.delete(normalizedSessionId);
-              }
-          };
-      }
-
-      private notifySessionTargetWindowStateListeners(sessionId: string): void {
-          const listeners = this.sessionTargetWindowStateListeners.get(sessionId);
-          if (!listeners) return;
-          for (const listener of [...listeners]) {
-              listener();
-          }
-      }
-
-      private setSessionTargetWindowState(sessionId: string, state: SessionMessagesWindowState): void {
-          this.sessionMessagesWindowStateBySessionId.set(sessionId, state);
-          this.notifySessionTargetWindowStateListeners(sessionId);
-      }
-
       private deleteSessionMessagesPaginationStateForSession(sessionId: string): void {
           if (this.sessionMessagesTailDiscontinuityBySessionId.has(sessionId)) {
               this.commitSessionTailDiscontinuity(sessionId, null);
@@ -5934,28 +4175,6 @@ class Sync {
                   this.sessionMessagesPaginationSupportedByKey.delete(key);
               }
           }
-          for (const key of [...this.sessionMessagesFetchLatestInFlightByKey]) {
-              if (key.startsWith(prefix)) {
-                  this.sessionMessagesFetchLatestInFlightByKey.delete(key);
-              }
-          }
-          for (const key of [...this.sessionMessagesFetchedLatestByKey]) {
-              if (key.startsWith(prefix)) {
-                  this.sessionMessagesFetchedLatestByKey.delete(key);
-              }
-          }
-          for (const key of [...this.sessionMessagesLoadingOlderByKey]) {
-              if (key.startsWith(prefix)) {
-                  this.sessionMessagesLoadingOlderByKey.delete(key);
-              }
-          }
-          for (const key of [...this.sessionMessagesLoadingNewerByKey]) {
-              if (key.startsWith(prefix)) {
-                  this.sessionMessagesLoadingNewerByKey.delete(key);
-              }
-          }
-          this.directSessionOlderCursorBySessionId.delete(sessionId);
-          this.directSessionHasMoreOlderBySessionId.delete(sessionId);
           this.directSessionLatestSnapshotPendingBySessionId.delete(sessionId);
           this.clearDirectSessionTailCursor(sessionId);
       }
@@ -6039,8 +4258,7 @@ class Sync {
       }
 
       private isDirectSessionLiveTail(sessionId: string): boolean {
-          return this.getSessionViewport(sessionId)?.isPinned !== false
-              && !this.getSessionTargetWindowState(sessionId).isWindowMode;
+          return this.getSessionViewport(sessionId)?.isPinned !== false;
       }
 
       private recordDirectSessionSourcePage(sessionId: string, items: ReadonlyArray<DirectTranscriptRawMessageV1>): void {
@@ -6078,19 +4296,6 @@ class Sync {
           return [...ids];
       }
 
-      /**
-       * The machine's answer to one Direct transcript read decides what the reader is told: an
-       * `{ ok: false }` answer is kept, with its reason, until a later read succeeds.
-       */
-      private recordDirectTranscriptReadAnswer(
-          sessionId: string,
-          answer: Readonly<{ ok: true } | { ok: false; errorCode: string; error: string }>,
-      ): void {
-          storage.getState().setSessionTranscriptReadFailure(sessionId, answer.ok
-              ? null
-              : { code: answer.errorCode, message: answer.error, failedAt: Date.now() });
-      }
-
       private async fetchDirectSessionMessages(
           sessionId: string,
           directSessionLink: ReturnType<typeof readDirectSessionLink> extends infer T ? Exclude<T, null> : never,
@@ -6117,7 +4322,6 @@ class Sync {
           }, { serverId: this.getDirectSessionServerScope(sessionId) });
           if (!shouldContinue()) return;
 
-          this.recordDirectTranscriptReadAnswer(sessionId, page);
           if (!page.ok) {
               throw new Error(page.error);
           }
@@ -6132,7 +4336,6 @@ class Sync {
                   cursor: 'tail',
               }, { serverId: this.getDirectSessionServerScope(sessionId) });
               if (!shouldContinue()) return;
-              this.recordDirectTranscriptReadAnswer(sessionId, tail);
               if (!tail.ok) throw new Error(tail.error);
               tailCursor = tail.nextCursor;
           }
@@ -6158,9 +4361,6 @@ class Sync {
                   snapshotMaterializedMessageIds: this.readDirectSessionPageMaterializedIds(sessionId, page.items, changedMessageIds),
                   nextCursor: page.hasMore ? page.nextCursor ?? null : null,
               }));
-          } else {
-              this.directSessionOlderCursorBySessionId.set(sessionId, page.nextCursor ?? null);
-              this.directSessionHasMoreOlderBySessionId.set(sessionId, page.hasMore === true);
           }
           this.setDirectSessionTailCursor(sessionId, tailCursor ?? null);
           this.directSessionTailStateBySessionId.set(sessionId, {
@@ -6173,115 +4373,78 @@ class Sync {
           storage.getState().applyMessagesLoaded(sessionId);
       }
 
-      /**
-       * §13: bracket a unit of "catching up to newer activity" work with the UI-observable
-       * per-session signal (ref-counted) so the transcript shows the "Catching up…" overlay for
-       * its duration. The canonical bracket for newer-catch-up that has no other co-lifecycle:
-       * the on-open incremental/snapshot catch-up (`fetchMessages`), the direct-session tail
-       * catch-up, and reconnect invalidation all funnel through here. (`loadNewerMessages` brackets
-       * the same signal inline because its begin/end share one lifecycle with its paging-key guard.)
-       * Ref-counting makes overlapping brackets safe (e.g. an on-open catch-up overlapping a drain).
-       */
-      private async withSessionCatchUpNewer<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
-          storage.getState().beginSessionCatchUpNewer(sessionId);
-          try {
-              return await work();
-          } finally {
-              storage.getState().endSessionCatchUpNewer(sessionId);
-          }
-      }
-
-      /**
-       * §13: the catch-up signal describes a DELIBERATE catch-up (resume, recovery), never the
-       * steady-state tail poll. `useDirectSessionRuntime` re-invalidates this path on a
-       * self-rescheduling timer — 250ms while the agent is running, 2s otherwise — so bracketing
-       * the probe itself raised and lowered the UI-observable signal several times a second for
-       * the life of an open direct session, against the overlay's own stated contract ("never
-       * around normal streaming"). The sibling incremental path gates the same signal on
-       * `isCatchUpWork`; `surfaceCatchUp` is its direct-session equivalent.
-       */
       private async catchUpDirectSessionMessages(
           sessionId: string,
           directSessionLink: ReturnType<typeof readDirectSessionLink> extends infer T ? Exclude<T, null> : never,
-          options?: Readonly<{ surfaceCatchUp?: boolean; allowAdjacentPage?: boolean }>,
+          options?: Readonly<{ allowAdjacentPage?: boolean }>,
       ): Promise<number> {
-          const probeAndApply = async (): Promise<number> => {
-              if (this.getSessionTargetWindowState(sessionId).isWindowMode
-                  || (!this.isDirectSessionLiveTail(sessionId) && options?.allowAdjacentPage !== true)) {
-                  this.deferredForwardLoadingSessions.add(sessionId);
-                  return 0;
-              }
-              const replacesSource = !this.hasAcceptedDirectSessionSource(sessionId, directSessionLink);
-              if (replacesSource || this.directSessionTailStateBySessionId.get(sessionId)?.requiresRefresh === true
-                  || (this.directSessionLatestSnapshotPendingBySessionId.has(sessionId) && this.isDirectSessionLiveTail(sessionId))) {
-                  this.deferredForwardLoadingSessions.add(sessionId);
-                  if (this.isDirectSessionLiveTail(sessionId)) {
-                      await this.withSessionCatchUpNewer(sessionId, () => this.fetchDirectSessionMessages(
-                          sessionId, directSessionLink,
-                          replacesSource || this.directSessionTailStateBySessionId.get(sessionId)?.requiresRefresh === true
-                              ? { mode: 'replace' }
-                              : { mode: 'merge_latest' },
-                      ));
-                  }
-                  return 0;
-              }
-              const shouldContinue = this.createSessionTranscriptSourceGuard(sessionId, directSessionLink);
-              const cursor = this.getDirectSessionTailCursor(sessionId) ?? 'tail';
-              const acceptedWindow = this.directSessionTailStateBySessionId.get(sessionId);
-              const tail = await machineDirectSessionTranscriptReadAfter({
-                  machineId: directSessionLink.machineId,
-                  providerId: directSessionLink.providerId,
-                  remoteSessionId: directSessionLink.remoteSessionId,
-                  source: directSessionLink.source,
-                  cursor,
-              }, { serverId: this.getDirectSessionServerScope(sessionId) });
-              // A push can replace the accepted window or advance its cursor while
-              // this read is held. Neither response may overwrite that newer state.
-              if (!shouldContinue()
-                  || this.directSessionTailStateBySessionId.get(sessionId) !== acceptedWindow
-                  || (this.getDirectSessionTailCursor(sessionId) ?? 'tail') !== cursor) return 0;
-
-              this.recordDirectTranscriptReadAnswer(sessionId, tail);
-              if (!tail.ok) {
-                  throw new Error(tail.error);
-              }
-
-              const continuation = resolveDirectTranscriptContinuation(tail);
-              if (continuation === 'source_discontinuity') {
-                  this.deferredForwardLoadingSessions.add(sessionId);
-                  // Missing reasons retain the released conservative reset semantics.
-                  this.requireDirectSessionTranscriptRefresh(sessionId);
-                  if (this.isDirectSessionLiveTail(sessionId)) {
-                      await this.withSessionCatchUpNewer(sessionId, () => this.fetchDirectSessionMessages(
-                          sessionId, directSessionLink, { mode: 'replace' },
-                      ));
-                  }
-                  return 0;
-              }
-              if (continuation === 'page_limit') {
-                  this.directSessionLatestSnapshotPendingBySessionId.add(sessionId);
-                  this.deferredForwardLoadingSessions.add(sessionId);
-              }
-              if (this.getSessionTargetWindowState(sessionId).isWindowMode
-                  || (!this.isDirectSessionLiveTail(sessionId) && options?.allowAdjacentPage !== true)) {
-                  this.deferredForwardLoadingSessions.add(sessionId);
-                  return 0;
-              }
-
-              const normalizedMessages = normalizeDirectTranscriptMessages(tail.items);
-              if (normalizedMessages.length > 0) {
-                  this.applyMessages(sessionId, normalizedMessages, { notifyActivity: false });
-              }
-              this.setDirectSessionTailCursor(sessionId, tail.nextCursor ?? null);
-              this.recordDirectSessionSourcePage(sessionId, tail.items);
-              if (continuation === 'complete') this.deferredForwardLoadingSessions.delete(sessionId);
-              return normalizedMessages.length;
-          };
-
-          if (options?.surfaceCatchUp === true) {
-              return await this.withSessionCatchUpNewer(sessionId, probeAndApply);
+          if (!this.isDirectSessionLiveTail(sessionId) && options?.allowAdjacentPage !== true) {
+              this.deferredForwardLoadingSessions.add(sessionId);
+              return 0;
           }
-          return await probeAndApply();
+          const replacesSource = !this.hasAcceptedDirectSessionSource(sessionId, directSessionLink);
+          if (replacesSource || this.directSessionTailStateBySessionId.get(sessionId)?.requiresRefresh === true
+              || (this.directSessionLatestSnapshotPendingBySessionId.has(sessionId) && this.isDirectSessionLiveTail(sessionId))) {
+              this.deferredForwardLoadingSessions.add(sessionId);
+              if (this.isDirectSessionLiveTail(sessionId)) {
+                  await this.fetchDirectSessionMessages(
+                      sessionId, directSessionLink,
+                      replacesSource || this.directSessionTailStateBySessionId.get(sessionId)?.requiresRefresh === true
+                          ? { mode: 'replace' }
+                          : { mode: 'merge_latest' },
+                  );
+              }
+              return 0;
+          }
+          const shouldContinue = this.createSessionTranscriptSourceGuard(sessionId, directSessionLink);
+          const cursor = this.getDirectSessionTailCursor(sessionId) ?? 'tail';
+          const acceptedWindow = this.directSessionTailStateBySessionId.get(sessionId);
+          const tail = await machineDirectSessionTranscriptReadAfter({
+              machineId: directSessionLink.machineId,
+              providerId: directSessionLink.providerId,
+              remoteSessionId: directSessionLink.remoteSessionId,
+              source: directSessionLink.source,
+              cursor,
+          }, { serverId: this.getDirectSessionServerScope(sessionId) });
+          // A push can replace the accepted window or advance its cursor while
+          // this read is held. Neither response may overwrite that newer state.
+          if (!shouldContinue()
+              || this.directSessionTailStateBySessionId.get(sessionId) !== acceptedWindow
+              || (this.getDirectSessionTailCursor(sessionId) ?? 'tail') !== cursor) return 0;
+
+          if (!tail.ok) {
+              throw new Error(tail.error);
+          }
+
+          const continuation = resolveDirectTranscriptContinuation(tail);
+          if (continuation === 'source_discontinuity') {
+              this.deferredForwardLoadingSessions.add(sessionId);
+              // Missing reasons retain the released conservative reset semantics.
+              this.requireDirectSessionTranscriptRefresh(sessionId);
+              if (this.isDirectSessionLiveTail(sessionId)) {
+                  await this.fetchDirectSessionMessages(
+                      sessionId, directSessionLink, { mode: 'replace' },
+                  );
+              }
+              return 0;
+          }
+          if (continuation === 'page_limit') {
+              this.directSessionLatestSnapshotPendingBySessionId.add(sessionId);
+              this.deferredForwardLoadingSessions.add(sessionId);
+          }
+          if (!this.isDirectSessionLiveTail(sessionId) && options?.allowAdjacentPage !== true) {
+              this.deferredForwardLoadingSessions.add(sessionId);
+              return 0;
+          }
+
+          const normalizedMessages = normalizeDirectTranscriptMessages(tail.items);
+          if (normalizedMessages.length > 0) {
+              this.applyMessages(sessionId, normalizedMessages, { notifyActivity: false });
+          }
+          this.setDirectSessionTailCursor(sessionId, tail.nextCursor ?? null);
+          this.recordDirectSessionSourcePage(sessionId, tail.items);
+          if (continuation === 'complete') this.deferredForwardLoadingSessions.delete(sessionId);
+          return normalizedMessages.length;
       }
 
       private collectLoadedDirectSessionsForResume(): Array<{ sessionId: string; directSessionLink: DirectSessionLink }> {
@@ -6304,9 +4467,7 @@ class Sync {
           await runTasksWithLimit(
               loadedDirectSessions.map(({ sessionId, directSessionLink }) => async () => {
                   try {
-                      // Resume IS the deliberate catch-up the overlay describes: the app was away
-                      // and the transcript may be far behind, unlike the steady-state tail poll.
-                      await this.catchUpDirectSessionMessages(sessionId, directSessionLink, { surfaceCatchUp: true });
+                      await this.catchUpDirectSessionMessages(sessionId, directSessionLink);
                   } catch (error) {
                       syncReliabilityTelemetry.recordCritical('sync.directSession.resumeCatchUpFailed', {
                           sessionId,
@@ -6464,406 +4625,6 @@ class Sync {
           );
       }
 
-      private async loadOlderMessagesForChain(params: Readonly<{
-          sessionId: string;
-          scope: SessionMessagesScope;
-          sidechainId?: string | null;
-          beforeSeqOverride?: number;
-          limit?: number;
-      }>): Promise<{
-          loaded: number;
-          hasMore: boolean;
-          status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-      }> {
-          if (params.scope === 'main') {
-              const session = storage.getState().sessions[params.sessionId] ?? null;
-              const directSessionLink = readDirectSessionLink(session?.metadata);
-              if (directSessionLink) {
-                  if (!this.hasAcceptedDirectSessionSource(params.sessionId, directSessionLink)
-                      || this.directSessionTailStateBySessionId.get(params.sessionId)?.requiresRefresh) {
-                      if (this.isDirectSessionLiveTail(params.sessionId)) {
-                          await this.fetchDirectSessionMessages(params.sessionId, directSessionLink, { mode: 'replace' });
-                      }
-                      return { loaded: 0, hasMore: this.directSessionHasMoreOlderBySessionId.get(params.sessionId) ?? true, status: 'not_ready' };
-                  }
-                  const loadingKey = `${params.sessionId}:direct`;
-                  if (this.sessionMessagesLoadingOlderByKey.has(loadingKey)) {
-                      return {
-                          loaded: 0,
-                          hasMore: this.directSessionHasMoreOlderBySessionId.get(params.sessionId) ?? true,
-                          status: 'in_flight',
-                      };
-                  }
-
-                  const knownHasMore = this.directSessionHasMoreOlderBySessionId.get(params.sessionId);
-                  const recordedGap = this.sessionMessagesTailDiscontinuityBySessionId.get(params.sessionId);
-                  const opaqueGap = recordedGap?.kind === 'opaque' ? recordedGap : null;
-                  if (opaqueGap ? opaqueGap.walkCursor === null : knownHasMore === false) {
-                      return { loaded: 0, hasMore: false, status: 'no_more' };
-                  }
-
-                  const cursor = opaqueGap?.walkCursor ?? this.directSessionOlderCursorBySessionId.get(params.sessionId) ?? null;
-                  if (!cursor) {
-                      return { loaded: 0, hasMore: knownHasMore ?? false, status: 'not_ready' };
-                  }
-
-                  this.sessionMessagesLoadingOlderByKey.add(loadingKey);
-                  try {
-                      const shouldContinue = this.createSessionTranscriptSourceGuard(params.sessionId, directSessionLink);
-                      const acceptedWindow = this.directSessionTailStateBySessionId.get(params.sessionId);
-                      const requestedLimit =
-                          typeof params.limit === 'number' && Number.isFinite(params.limit)
-                              ? this.getSessionMessagesPageSize({ limit: params.limit })
-                              : null;
-                      const page = await machineDirectSessionTranscriptPage({
-                          machineId: directSessionLink.machineId,
-                          providerId: directSessionLink.providerId,
-                          remoteSessionId: directSessionLink.remoteSessionId,
-                          source: directSessionLink.source,
-                          direction: 'older',
-                          cursor,
-                          ...(requestedLimit !== null ? { maxItems: requestedLimit } : {}),
-                      }, { serverId: this.getDirectSessionServerScope(params.sessionId) });
-                      if (!shouldContinue() || this.directSessionTailStateBySessionId.get(params.sessionId) !== acceptedWindow) {
-                          return { loaded: 0, hasMore: knownHasMore ?? true, status: 'not_ready' };
-                      }
-
-                      this.recordDirectTranscriptReadAnswer(params.sessionId, page);
-                      if (!page.ok) {
-                          throw new Error(page.error);
-                      }
-
-                      const pageContinuation = resolveDirectTranscriptContinuation(page);
-                      if (pageContinuation === 'source_discontinuity') {
-                          this.requireDirectSessionTranscriptRefresh(params.sessionId);
-                          if (this.isDirectSessionLiveTail(params.sessionId)) {
-                              await this.fetchDirectSessionMessages(params.sessionId, directSessionLink, { mode: 'replace' });
-                          }
-                          return {
-                              loaded: 0,
-                              hasMore:
-                                  this.directSessionHasMoreOlderBySessionId.get(params.sessionId)
-                                  ?? knownHasMore
-                                  ?? true,
-                              status: 'not_ready',
-                          };
-                      }
-
-                      if (opaqueGap && page.hasMore === true && page.nextCursor === cursor
-                          && applyTailDiscontinuityOpaqueOlderPage({
-                              prev: opaqueGap,
-                              pageMessageIds: page.items.map((item) => item.id),
-                              pageMaterializedMessageIds: [],
-                              nextCursor: cursor,
-                          }) !== null) {
-                          console.error('Failed to load older direct session messages: page cursor did not advance');
-                          return { loaded: 0, hasMore: true, status: 'not_ready' };
-                      }
-                      const normalizedMessages = normalizeDirectTranscriptMessages(page.items);
-                      let changedMessageIds: readonly string[] = [];
-                      if (normalizedMessages.length > 0) {
-                          changedMessageIds = this.applyMessages(params.sessionId, normalizedMessages, { notifyActivity: false }).changed;
-                      }
-                      if (opaqueGap) {
-                          const nextGap = applyTailDiscontinuityOpaqueOlderPage({
-                              prev: opaqueGap,
-                              pageMessageIds: page.items.map((item) => item.id),
-                              pageMaterializedMessageIds: this.readDirectSessionPageMaterializedIds(params.sessionId, page.items, changedMessageIds),
-                              nextCursor: page.hasMore ? page.nextCursor ?? null : null,
-                          });
-                          this.commitSessionTailDiscontinuity(params.sessionId, nextGap);
-                          const hasMore = nextGap ? nextGap.walkCursor !== null : knownHasMore ?? false;
-                          return { loaded: normalizedMessages.length, hasMore, status: hasMore ? 'loaded' : 'no_more' };
-                      }
-
-                      this.directSessionOlderCursorBySessionId.set(params.sessionId, page.nextCursor ?? null);
-                      this.directSessionHasMoreOlderBySessionId.set(params.sessionId, page.hasMore === true);
-
-                      return {
-                          loaded: normalizedMessages.length,
-                          hasMore: page.hasMore === true,
-                          status: page.hasMore === true ? 'loaded' : 'no_more',
-                      };
-                  } catch (error) {
-                      console.error('Failed to load older direct session messages:', error);
-                      return { loaded: 0, hasMore: knownHasMore ?? true, status: 'loaded' };
-                  } finally {
-                      this.sessionMessagesLoadingOlderByKey.delete(loadingKey);
-                      this.replayDeferredMessagesFetch(params.sessionId);
-                  }
-              }
-          }
-
-          const pagingKey = this.buildSessionMessagesPaginationKey({
-              sessionId: params.sessionId,
-              scope: params.scope,
-              sidechainId: params.sidechainId,
-          });
-
-          if (this.sessionMessagesLoadingOlderByKey.has(pagingKey)) {
-              return {
-                  loaded: 0,
-                  hasMore: this.sessionMessagesHasMoreOlderByKey.get(pagingKey) ?? true,
-                  status: 'in_flight',
-              };
-          }
-
-          const knownHasMore = this.sessionMessagesHasMoreOlderByKey.get(pagingKey);
-          const normalizedBeforeSeqOverride =
-              typeof params.beforeSeqOverride === 'number' && Number.isFinite(params.beforeSeqOverride)
-                  ? Math.max(1, Math.trunc(params.beforeSeqOverride))
-                  : null;
-          const recordedBeforeSeq = this.sessionMessagesBeforeSeqByKey.get(pagingKey) ?? null;
-          // Tail-reset discontinuity walk: while a hole is open on the main chain, plain
-          // older loads page DOWN FROM THE TAIL ISLAND (hole-fill), never from the
-          // monotone-min cursor — that cursor still points below the pre-gap prefix and
-          // paging from it skipped the hole forever. Cursor-override loads (fork parent
-          // context) keep legacy behavior and never advance the walk.
-          const recordedDiscontinuity = params.scope === 'main' && normalizedBeforeSeqOverride === null
-              ? this.sessionMessagesTailDiscontinuityBySessionId.get(params.sessionId) ?? null
-              : null;
-          const tailDiscontinuity = recordedDiscontinuity?.kind === 'seq' ? recordedDiscontinuity : null;
-          if (
-              knownHasMore === false
-              && (
-                  normalizedBeforeSeqOverride === null
-                  || (typeof recordedBeforeSeq === 'number' && recordedBeforeSeq <= normalizedBeforeSeqOverride)
-              )
-          ) {
-              return { loaded: 0, hasMore: false, status: 'no_more' };
-          }
-
-          const supported = this.sessionMessagesPaginationSupportedByKey.get(pagingKey);
-          if (supported === false) {
-              return { loaded: 0, hasMore: false, status: 'no_more' };
-          }
-
-          const beforeSeq = tailDiscontinuity?.walkCursor ?? normalizedBeforeSeqOverride ?? recordedBeforeSeq;
-          if (!beforeSeq) {
-              // Pagination state is initialized during the initial `/messages` fetch. If we haven't
-              // seen it yet, don't permanently disable pagination on the UI side.
-              return { loaded: 0, hasMore: knownHasMore ?? true, status: 'not_ready' };
-          }
-
-          this.sessionMessagesLoadingOlderByKey.add(pagingKey);
-          const requestMessages = this.createSessionMessagesRequest(params.sessionId);
-          const session = storage.getState().sessions[params.sessionId] ?? null;
-          const sessionEncryptionMode = session?.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-          const shouldContinue = this.createSessionTranscriptSourceGuard(params.sessionId);
-          try {
-              const result = await fetchAndApplyOlderMessages({
-                  sessionId: params.sessionId,
-                  shouldContinue,
-                  sessionEncryptionMode,
-                  beforeSeq,
-                  limit: this.getSessionMessagesPageSize({ limit: params.limit }),
-                  scope: params.scope,
-                  sidechainId: params.sidechainId ?? null,
-                  getSessionEncryption: (id) => this.encryption.getSessionEncryption(id),
-                  isSessionKnown: (id) => this.isSessionKnownOnResolvedOwnerServer(id),
-                  request: requestMessages,
-                  sessionReceivedMessages: this.sessionReceivedMessages,
-                  applyMessages: (sid, messages) => this.applyMessages(sid, messages, { notifyActivity: false }),
-                  ...this.getMessageDecryptBatchOptions(),
-                  log,
-              });
-
-              if (!shouldContinue()) return { loaded: 0, hasMore: true, status: 'not_ready' };
-              if (result.page.messages.length === 0) {
-                  this.updateSessionMessagesPaginationFromPage(
-                      params.sessionId,
-                      { scope: params.scope, sidechainId: params.sidechainId ?? null },
-                      result.page,
-                      { allowHasMoreInference: true },
-                  );
-                  if (tailDiscontinuity !== null) {
-                      const nextDiscontinuity = applyTailDiscontinuityOlderPage({
-                          prev: tailDiscontinuity,
-                          pageMinSeq: null,
-                          nextBeforeSeq: typeof result.page.nextBeforeSeq === 'number'
-                              ? result.page.nextBeforeSeq
-                              : null,
-                      });
-                      // Terminal network exhaustion does not make the stale prefix
-                      // contiguous. Keep the canonical discontinuity record (and its
-                      // deepest prefix authority) while hasMore=false stops this walk.
-                      // A later tail reset can then restart from a new island without
-                      // forgetting the still-disconnected prefix.
-                      if (
-                          nextDiscontinuity !== null
-                          || typeof result.page.nextBeforeSeq === 'number'
-                      ) {
-                          this.commitSessionTailDiscontinuity(params.sessionId, nextDiscontinuity);
-                      }
-                      if (nextDiscontinuity !== null) {
-                          return { loaded: 0, hasMore: true, status: 'loaded' };
-                      }
-                  }
-                  if (normalizedBeforeSeqOverride !== null) {
-                      const currentBeforeSeq = this.sessionMessagesBeforeSeqByKey.get(pagingKey);
-                      this.sessionMessagesBeforeSeqByKey.set(
-                          pagingKey,
-                          typeof currentBeforeSeq === 'number'
-                              ? Math.min(currentBeforeSeq, normalizedBeforeSeqOverride)
-                              : normalizedBeforeSeqOverride,
-                      );
-                  }
-                  const hasMore = this.sessionMessagesHasMoreOlderByKey.get(pagingKey) ?? false;
-                  return {
-                      loaded: 0,
-                      hasMore,
-                      status: hasMore ? 'loaded' : 'no_more',
-                  };
-              }
-
-              this.updateSessionMessagesPaginationFromPage(
-                  params.sessionId,
-                  { scope: params.scope, sidechainId: params.sidechainId ?? null },
-                  result.page,
-                  { allowHasMoreInference: true },
-              );
-
-              if (tailDiscontinuity !== null) {
-                  let pageMinSeq: number | null = null;
-                  for (const message of result.page.messages) {
-                      if (typeof message.seq === 'number' && Number.isFinite(message.seq)) {
-                          pageMinSeq = pageMinSeq === null ? message.seq : Math.min(pageMinSeq, message.seq);
-                      }
-                  }
-                  const nextDiscontinuity = applyTailDiscontinuityOlderPage({
-                      prev: tailDiscontinuity,
-                      pageMinSeq,
-                      nextBeforeSeq: typeof result.page.nextBeforeSeq === 'number' ? result.page.nextBeforeSeq : null,
-                  });
-                  this.commitSessionTailDiscontinuity(params.sessionId, nextDiscontinuity);
-                  if (nextDiscontinuity !== null) {
-                      // The hole is still open: more older content exists by construction.
-                      return { loaded: result.applied, hasMore: true, status: 'loaded' };
-                  }
-              }
-
-              const hasMore = this.sessionMessagesHasMoreOlderByKey.get(pagingKey) ?? false;
-              if (hasMore === false) {
-                  return { loaded: result.applied, hasMore: false, status: 'no_more' };
-              }
-
-              return { loaded: result.applied, hasMore, status: 'loaded' };
-          } catch (error) {
-              console.error('Failed to load older messages:', error);
-              return { loaded: 0, hasMore: knownHasMore ?? true, status: 'loaded' };
-          } finally {
-              this.sessionMessagesLoadingOlderByKey.delete(pagingKey);
-              this.replayDeferredMessagesFetch(params.sessionId);
-          }
-      }
-
-      public async loadOlderMessages(sessionId: string, options?: LoadOlderMessagesOptions): Promise<{
-          loaded: number;
-          hasMore: boolean;
-          status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-      }> {
-          return this.loadOlderMessagesForChain({ sessionId, scope: 'main', limit: options?.limit });
-      }
-
-      public async loadOlderMessagesFromCursor(sessionId: string, beforeSeq: number, options?: LoadOlderMessagesOptions): Promise<{
-          loaded: number;
-          hasMore: boolean;
-          status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-      }> {
-          return this.loadOlderMessagesForChain({ sessionId, scope: 'main', beforeSeqOverride: beforeSeq, limit: options?.limit });
-      }
-
-      public async loadTargetWindowMessages(
-          sessionId: string,
-          target: LoadTargetWindowMessagesTarget,
-          options?: LoadTargetWindowMessagesOptions,
-      ): Promise<LoadTargetWindowMessagesResult> {
-          const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-          const targetSeq = this.readTargetWindowTargetSeq(target);
-          const windowId = normalizedSessionId && targetSeq !== null
-              ? this.buildTargetWindowId(normalizedSessionId, target, targetSeq)
-              : '';
-          const currentWindowState = normalizedSessionId
-              ? this.getSessionTargetWindowState(normalizedSessionId)
-              : createInactiveSessionMessagesWindowState();
-          if (!normalizedSessionId || targetSeq === null) {
-              return {
-                  status: 'not_ready',
-                  windowId,
-                  targetSeq: targetSeq ?? 0,
-                  targetPresent: false,
-                  rawSeqs: [],
-                  appliedSeqs: [],
-                  olderCursor: currentWindowState.olderCursor,
-                  newerCursor: currentWindowState.newerCursor,
-                  hasMoreOlder: currentWindowState.hasMoreOlder,
-                  hasMoreNewer: currentWindowState.hasMoreNewer,
-              };
-          }
-
-          const session = storage.getState().sessions[normalizedSessionId] ?? null;
-          if (readDirectSessionLink(session?.metadata)) {
-              return {
-                  status: 'not_ready',
-                  windowId,
-                  targetSeq,
-                  targetPresent: false,
-                  rawSeqs: [],
-                  appliedSeqs: [],
-                  olderCursor: currentWindowState.olderCursor,
-                  newerCursor: currentWindowState.newerCursor,
-                  hasMoreOlder: currentWindowState.hasMoreOlder,
-                  hasMoreNewer: currentWindowState.hasMoreNewer,
-              };
-          }
-
-          const sessionEncryptionMode = session?.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-          const direction = options?.direction === 'older' || options?.direction === 'newer'
-              ? options.direction
-              : 'initial';
-
-          try {
-              return await fetchAndApplyTargetWindowMessages({
-                  sessionId: normalizedSessionId,
-                  shouldContinue: this.createSessionTranscriptSourceGuard(normalizedSessionId),
-                  windowId,
-                  target,
-                  direction,
-                  limit: this.getSessionMessagesPageSize({ limit: options?.limit }),
-                  scope: 'main',
-                  sessionEncryptionMode,
-                  getSessionEncryption: (id) => this.encryption.getSessionEncryption(id),
-                  isSessionKnown: (id) => this.isSessionKnownOnResolvedOwnerServer(id),
-                  isRouteMessageIdLoaded: (routeMessageId) => this.isRouteMessageIdLoaded(normalizedSessionId, routeMessageId),
-                  request: this.createSessionMessagesRequest(normalizedSessionId),
-                  sessionReceivedMessages: this.sessionReceivedMessages,
-                  applyMessages: (sid, messages) => this.applyMessages(sid, messages, { notifyActivity: false }),
-                  getWindowState: () => this.getSessionTargetWindowState(normalizedSessionId),
-                  setWindowState: (state) => this.setSessionTargetWindowState(normalizedSessionId, state),
-                  now: () => Date.now(),
-                  ...this.getMessageDecryptBatchOptions(),
-                  log,
-              });
-          } catch (error) {
-              console.error('Failed to load target-window messages:', error);
-              const state = this.getSessionTargetWindowState(normalizedSessionId);
-              return {
-                  status: isRetryableTargetWindowLoadError(error)
-                      ? 'retryable_error'
-                      : 'not_ready',
-                  windowId,
-                  targetSeq,
-                  targetPresent: false,
-                  rawSeqs: [],
-                  appliedSeqs: [],
-                  olderCursor: state.olderCursor,
-                  newerCursor: state.newerCursor,
-                  hasMoreOlder: state.hasMoreOlder,
-                  hasMoreNewer: state.hasMoreNewer,
-              };
-          }
-      }
-
       public async fetchUserMessageHistoryPage(
           sessionId: string,
           options?: Readonly<{ beforeSeq?: number | null; limit?: number; turnProjection?: boolean }>,
@@ -6884,250 +4645,10 @@ class Sync {
           });
       }
 
-      public async ensureSidechainMessagesLoaded(sessionId: string, sidechainId: string): Promise<'loaded' | 'not_ready' | 'in_flight'> {
-          const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-          const normalizedSidechainId = typeof sidechainId === 'string' ? sidechainId.trim() : '';
-          if (!normalizedSessionId || !normalizedSidechainId) return 'not_ready';
-
-          const pagingKey = this.buildSessionMessagesPaginationKey({
-              sessionId: normalizedSessionId,
-              scope: 'sidechain',
-              sidechainId: normalizedSidechainId,
-          });
-
-          // If we already have any pagination state (or have explicitly recorded a successful "latest" fetch),
-          // treat the sidechain as initialized. This prevents re-fetch storms for empty/short sidechains where
-          // `beforeSeq` may legitimately remain unset.
-          if (
-              this.sessionMessagesFetchedLatestByKey.has(pagingKey)
-              || this.sessionMessagesBeforeSeqByKey.has(pagingKey)
-              || this.sessionMessagesHasMoreOlderByKey.has(pagingKey)
-              || this.sessionMessagesPaginationSupportedByKey.has(pagingKey)
-          ) {
-              return 'loaded';
-          }
-
-          if (this.sessionMessagesFetchLatestInFlightByKey.has(pagingKey)) {
-              return 'in_flight';
-          }
-
-          this.sessionMessagesFetchLatestInFlightByKey.add(pagingKey);
-          const requestMessages = this.createSessionMessagesRequest(normalizedSessionId);
-          const session = storage.getState().sessions[normalizedSessionId] ?? null;
-          const sessionEncryptionMode = session?.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-          const shouldContinue = this.createSessionTranscriptSourceGuard(normalizedSessionId);
-          try {
-              await fetchAndApplyMessages({
-                  sessionId: normalizedSessionId,
-                  shouldContinue,
-                  sessionEncryptionMode,
-                  scope: 'sidechain',
-                  sidechainId: normalizedSidechainId,
-                  // The same configured page size the main initial fetch uses: this is the
-                  // sidechain's initial transcript load, so it must not silently keep the
-                  // server default when an account configures a different page size.
-                  limit: this.getSessionMessagesPageSize(),
-                  getSessionEncryption: (id) => this.encryption.getSessionEncryption(id),
-                  isSessionKnown: (id) => this.isSessionKnownOnResolvedOwnerServer(id),
-                  request: requestMessages,
-                  sessionReceivedMessages: this.sessionReceivedMessages,
-                  applyMessages: (sid, messages) => this.applyMessages(sid, messages, { notifyActivity: false }),
-                  markMessagesLoaded: () => {},
-                  onMessagesPage: (page) => {
-                      this.updateSessionMessagesPaginationFromPage(
-                          normalizedSessionId,
-                          { scope: 'sidechain', sidechainId: normalizedSidechainId },
-                          page,
-                          { allowHasMoreInference: true },
-                      );
-                  },
-                  ...this.getMessageDecryptBatchOptions(),
-                  log,
-              });
-              if (!shouldContinue()) return 'not_ready';
-              this.sessionMessagesFetchedLatestByKey.add(pagingKey);
-              return 'loaded';
-          } catch (error) {
-              console.error('Failed to fetch sidechain messages:', error);
-              return 'not_ready';
-          } finally {
-              this.sessionMessagesFetchLatestInFlightByKey.delete(pagingKey);
-          }
-      }
-
-      public async loadOlderSidechainMessages(sessionId: string, sidechainId: string): Promise<{
-          loaded: number;
-          hasMore: boolean;
-          status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-      }> {
-          const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-          const normalizedSidechainId = typeof sidechainId === 'string' ? sidechainId.trim() : '';
-          if (!normalizedSessionId || !normalizedSidechainId) {
-              return { loaded: 0, hasMore: true, status: 'not_ready' };
-          }
-
-          const pagingKey = this.buildSessionMessagesPaginationKey({
-              sessionId: normalizedSessionId,
-              scope: 'sidechain',
-              sidechainId: normalizedSidechainId,
-          });
-
-          if (
-              !this.sessionMessagesFetchedLatestByKey.has(pagingKey)
-              && !this.sessionMessagesBeforeSeqByKey.has(pagingKey)
-              && !this.sessionMessagesHasMoreOlderByKey.has(pagingKey)
-              && !this.sessionMessagesPaginationSupportedByKey.has(pagingKey)
-          ) {
-              const init = await this.ensureSidechainMessagesLoaded(normalizedSessionId, normalizedSidechainId);
-              if (init === 'in_flight') {
-                  return { loaded: 0, hasMore: true, status: 'in_flight' };
-              }
-              if (init !== 'loaded') {
-                  return { loaded: 0, hasMore: true, status: 'not_ready' };
-              }
-          }
-
-          return this.loadOlderMessagesForChain({
-              sessionId: normalizedSessionId,
-              scope: 'sidechain',
-              sidechainId: normalizedSidechainId,
-          });
-      }
-
-        public async loadOlderMessagesForkAware(childSessionId: string, options?: LoadOlderMessagesOptions): Promise<{
-            loaded: number;
-            hasMore: boolean;
-            status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-        }> {
-            const fork = getForkedTranscriptSnapshotCached(storage.getState() as any, childSessionId);
-            if (!fork) return this.loadOlderMessages(childSessionId, options);
-
-            const request = resolveNextForkedTranscriptLoadOlderRequest({
-                fork,
-                getHasMoreOlder: (id) => {
-                    const key = this.buildSessionMessagesPaginationKey({ sessionId: id, scope: 'main' });
-                    return this.sessionMessagesHasMoreOlderByKey.get(key);
-                },
-                getBeforeSeqCursor: (id) => {
-                    const key = this.buildSessionMessagesPaginationKey({ sessionId: id, scope: 'main' });
-                    return this.sessionMessagesBeforeSeqByKey.get(key);
-                },
-            });
-            if (!request) {
-                return { loaded: 0, hasMore: false, status: 'no_more' };
-            }
-
-            if (request.sessionId !== childSessionId) {
-                const hydration = await this.ensureSessionVisibleForMessageRoute(request.sessionId);
-                if (hydration.kind !== 'available') {
-                    return { loaded: 0, hasMore: true, status: 'not_ready' };
-                }
-            }
-
-            const result =
-                request.kind === 'loadOlderFromCursor'
-                    ? await this.loadOlderMessagesFromCursor(request.sessionId, request.beforeSeq, options)
-                    : await this.loadOlderMessages(request.sessionId, options);
-
-            const overallHasMore = computeForkedTranscriptHasMoreOlder({
-                fork,
-                getHasMoreOlder: (id) => {
-                    const key = this.buildSessionMessagesPaginationKey({ sessionId: id, scope: 'main' });
-                    return this.sessionMessagesHasMoreOlderByKey.get(key);
-                },
-            });
-
-            if (overallHasMore === false) {
-                return { ...result, hasMore: false, status: 'no_more' };
-            }
-            // A forked transcript can page multiple segments (child first, then ancestors). If the selected
-            // segment is exhausted (`status: no_more`) but older context remains in another segment, treat the
-            // overall forked transcript as still having more. This avoids UI/FlashList consumers prematurely
-            // terminating paging based on the segment-local status.
-            const normalizedStatus = result.status === 'no_more' ? 'loaded' : result.status;
-            return { ...result, hasMore: true, status: normalizedStatus };
-        }
-
-        /**
-         * Prefetch fork ancestor context once nearer fork segments are exhausted.
-         *
-         * This does NOT materialize/copy messages into the child session. It only loads the relevant
-         * ancestor session pages into the local cache (bounded by each segment's cutoff), and avoids
-         * revealing older read-only context before the child transcript's own older pages are loaded.
-         */
-        public async prefetchForkedTranscriptContext(childSessionId: string): Promise<void> {
-            const attemptedSessionIds = new Set<string>();
-            while (true) {
-                const fork = getForkedTranscriptSnapshotCached(storage.getState() as any, childSessionId);
-                if (!fork) return;
-
-                let nextSegment: (typeof fork.segments)[number] | null = null;
-                // Segments are ordered root -> child. Load the nearest missing ancestor first,
-                // then rebuild the snapshot and eligibility after that request settles. A
-                // nearer page can exhaust its segment and make the next ancestor eligible in
-                // this same prefetch call.
-                for (let index = fork.segments.length - 1; index >= 0; index -= 1) {
-                    const seg = fork.segments[index];
-                    if (
-                        !seg ||
-                        attemptedSessionIds.has(seg.sessionId) ||
-                        seg.isReadOnlyContext !== true ||
-                        typeof seg.cutoffSeqInclusive !== 'number' ||
-                        !Number.isFinite(seg.cutoffSeqInclusive) ||
-                        seg.cutoffSeqInclusive < 0 ||
-                        (
-                            (seg.messageIdsOldestFirst?.length ?? 0) > 0
-                            && this.sessionMessagesHasMoreOlderByKey.get(
-                                this.buildSessionMessagesPaginationKey({
-                                    sessionId: seg.sessionId,
-                                    scope: 'main',
-                                }),
-                            ) === false
-                        )
-                    ) {
-                        continue;
-                    }
-
-                    let allCloserSegmentsExhausted = true;
-                    for (let closerIndex = index + 1; closerIndex < fork.segments.length; closerIndex += 1) {
-                        const closerSegment = fork.segments[closerIndex];
-                        if (!closerSegment) continue;
-                        const key = this.buildSessionMessagesPaginationKey({
-                            sessionId: closerSegment.sessionId,
-                            scope: 'main',
-                        });
-                        if (this.sessionMessagesHasMoreOlderByKey.get(key) !== false) {
-                            allCloserSegmentsExhausted = false;
-                            break;
-                        }
-                    }
-                    if (allCloserSegmentsExhausted) {
-                        nextSegment = seg;
-                        break;
-                    }
-                }
-                if (!nextSegment) return;
-
-                attemptedSessionIds.add(nextSegment.sessionId);
-                const seg = nextSegment;
-                const hydration = await this.ensureSessionVisibleForMessageRoute(seg.sessionId);
-                if (hydration.kind !== 'available') return;
-
-                const cutoff = Math.max(0, Math.trunc(seg.cutoffSeqInclusive as number));
-                const result = await this.loadOlderMessagesFromCursor(seg.sessionId, cutoff + 1).catch(() => null);
-                if (!result || result.status === 'not_ready' || result.status === 'in_flight') return;
-            }
-        }
-
       public markSessionLiveTailIntent(sessionId: string): void {
           if (!sessionId) return;
           this.ensureSessionViewportHydrated();
           const hadDeferredForwardLoading = this.deferredForwardLoadingSessions.has(sessionId);
-          this.sessionMessagesWindowStateBySessionId.set(
-              sessionId,
-              resetSessionMessagesWindowForLiveTail(this.getSessionTargetWindowState(sessionId)),
-          );
-          this.notifySessionTargetWindowStateListeners(sessionId);
           this.sessionViewport.set(sessionId, {
               isPinned: true,
               offsetY: 0,
@@ -7138,60 +4659,11 @@ class Sync {
           // Live-tail intent beats any stale persisted anchor across restarts
           // (mirrors messageCatchUpPolicy precedence): absence of a persisted
           // record IS the durable live-tail default.
-          this.persistedSessionViewportIds.delete(sessionId);
-          // This delete is intentionally unconditional. Another tab can write
-          // the same session after this instance hydrated, so the in-memory ID
-          // set is only a cache and cannot authorize skipping durable live-tail.
           deletePersistedSessionViewport(sessionId, getActiveServerAccountScope());
           if (hadDeferredForwardLoading) {
               // Intent can arrive while the preceding deferred cycle publishes completion.
               // Preserve its required follow-up even before that cycle releases ownership.
               this.getOrCreateMessagesSync(sessionId).invalidate();
-          }
-      }
-
-      public onSessionViewportChange(sessionId: string, state: SessionViewportChangeState): void {
-          if (!sessionId) return;
-          this.ensureSessionViewportHydrated();
-          if (state.shouldRestoreViewport !== true) {
-              this.markSessionLiveTailIntent(sessionId);
-              return;
-          }
-          if (state.isPinned === true) {
-              const prevViewport = this.sessionViewport.get(sessionId);
-              if (prevViewport?.source === 'observed' && prevViewport.isPinned === false) {
-                  return;
-              }
-              this.markSessionLiveTailIntent(sessionId);
-              return;
-          }
-          // N2b.5: passive observation emits carry no anchor field — merge by
-          // preserving the stored identity anchor and updating only the offset
-          // metadata. Only an explicit capture outcome (anchor object or null)
-          // or live-tail intent (above) may replace/clear the identity.
-          const prevViewport = this.sessionViewport.get(sessionId);
-          const anchor = state.anchor === undefined
-              ? prevViewport?.anchor ?? null
-              : sanitizeSessionViewportAnchor(state.anchor);
-          // Position-unknown detach emits (offsetY omitted or non-finite) flip the pin
-          // state only; the previously observed offset metadata remains authoritative.
-          // Without a prior observation the live-tail geometry (0) is the default —
-          // a detach that never measured a position must not invent one.
-          const offsetY = typeof state.offsetY === 'number' && Number.isFinite(state.offsetY)
-              ? state.offsetY
-              : prevViewport?.isPinned === false
-                  ? prevViewport.offsetY
-                  : 0;
-          const lastUpdatedAt = Date.now();
-          this.sessionViewport.set(sessionId, {
-              isPinned: false,
-              offsetY,
-              anchor,
-              lastUpdatedAt,
-              source: 'observed',
-          });
-          if (state.shouldPersistViewport !== false) {
-              this.persistSessionViewport(sessionId, { offsetY, anchor, lastUpdatedAt });
           }
       }
 
@@ -7213,7 +4685,6 @@ class Sync {
           if (this.sessionViewportHydratedStorageKey === storageKey) return;
           this.sessionViewportHydratedStorageKey = storageKey;
           const persisted = loadPersistedSessionViewports(scope);
-          this.persistedSessionViewportIds = new Set(Object.keys(persisted));
           for (const [sessionId, record] of Object.entries(persisted)) {
               if (this.sessionViewport.has(sessionId)) continue;
               this.sessionViewport.set(sessionId, {
@@ -7233,34 +4704,6 @@ class Sync {
                   source: 'observed',
               });
           }
-      }
-
-      private persistSessionViewport(
-          sessionId: string,
-          snapshot: Readonly<{ offsetY: number; anchor: SessionViewportAnchorSnapshot | null; lastUpdatedAt: number }>,
-      ): void {
-          const capturedMessageId = snapshot.anchor?.messageId?.trim() ?? '';
-          const durable = capturedMessageId
-              ? this.resolveDurableSessionMessageIdentity(sessionId, capturedMessageId)
-              : null;
-          upsertPersistedSessionViewport(sessionId, {
-              isPinned: false,
-              offsetY: snapshot.offsetY,
-              lastUpdatedAt: snapshot.lastUpdatedAt,
-              // Identity-first: the persistence layer drops identity-less
-              // anchors, keeping offsetY as degraded fallback metadata only.
-              anchor: snapshot.anchor && durable
-                  ? {
-                      kind: snapshot.anchor.kind,
-                      messageId: durable.messageId,
-                      seq: snapshot.anchor.seq ?? durable.seq,
-                      itemId: snapshot.anchor.itemId,
-                      itemOffsetPx: snapshot.anchor.itemOffsetPx,
-                      capturedAtMs: snapshot.anchor.capturedAtMs,
-                  }
-                  : null,
-          }, getActiveServerAccountScope());
-          this.persistedSessionViewportIds.add(sessionId);
       }
 
       /**
@@ -7294,121 +4737,6 @@ class Sync {
       }
 
       /**
-       * C6/D3: sync-owned reactive drain for the deferred-forward-loading backlog (mechanism B).
-       *
-       * Live-tail demand uses the normal catch-up policy. A detached reader can instead load
-       * one adjacent page near the loaded history edge. Historical target windows own their
-       * directional cursors, so their rendered bottom must never request a global-tail page.
-       */
-      public maybeDrainDeferredNewerMessages(
-          sessionId: string,
-          viewport: Readonly<{ isPinned: boolean; distanceFromBottomPx: number }>,
-      ): void {
-          if (!sessionId || !this.hasDeferredNewerMessages(sessionId)) return;
-          if (this.getSessionTargetWindowState(sessionId).isWindowMode) return;
-          if (viewport.isPinned || this.getSessionViewport(sessionId)?.isPinned !== false) {
-              this.getOrCreateMessagesSync(sessionId).invalidateCoalesced();
-              return;
-          }
-          const nearBottom = viewport.distanceFromBottomPx <= this.syncTuning.transcriptForwardPrefetchThresholdPx;
-          if (!nearBottom) return;
-          fireAndForget(this.loadNewerMessages(sessionId), { tag: 'Sync.maybeDrainDeferredNewerMessages' });
-      }
-
-      public async loadNewerMessages(sessionId: string): Promise<{
-          loaded: number;
-          hasMore: boolean;
-          status: 'loaded' | 'no_more' | 'not_ready' | 'in_flight';
-      }> {
-          const pagingKey = this.buildSessionMessagesPaginationKey({ sessionId, scope: 'main' });
-          if (this.sessionMessagesLoadingNewerByKey.has(pagingKey)) {
-              return { loaded: 0, hasMore: true, status: 'in_flight' };
-          }
-
-          const directSessionLink = readDirectSessionLink(storage.getState().sessions[sessionId]?.metadata);
-          if (directSessionLink) {
-              if (this.getSessionTargetWindowState(sessionId).isWindowMode
-                  || (this.directSessionTailStateBySessionId.get(sessionId)?.requiresRefresh === true && !this.isDirectSessionLiveTail(sessionId))) {
-                  return { loaded: 0, hasMore: true, status: 'not_ready' };
-              }
-              this.sessionMessagesLoadingNewerByKey.add(pagingKey);
-              try {
-                  const loaded = await this.catchUpDirectSessionMessages(sessionId, directSessionLink, {
-                      surfaceCatchUp: true, allowAdjacentPage: true,
-                  });
-                  const hasMore = this.deferredForwardLoadingSessions.has(sessionId);
-                  return { loaded, hasMore, status: hasMore ? 'loaded' : 'no_more' };
-              } finally {
-                  this.sessionMessagesLoadingNewerByKey.delete(pagingKey);
-              }
-          }
-
-          const supported = this.sessionMessagesPaginationSupportedByKey.get(pagingKey);
-          if (supported === false) {
-              return { loaded: 0, hasMore: false, status: 'no_more' };
-          }
-
-          const afterSeq = this.readSessionMessagesCatchUpAfterSeq(sessionId);
-          if (!afterSeq && !readTranscriptGap(this.deferredTranscriptState, sessionId)) {
-              return { loaded: 0, hasMore: true, status: 'not_ready' };
-          }
-
-          this.sessionMessagesLoadingNewerByKey.add(pagingKey);
-          // §13: bracket inline (mirrors `withSessionCatchUpNewer`) — the catch-up signal shares
-          // this method's exact begin/finally lifecycle with the paging-key in-flight guard.
-          storage.getState().beginSessionCatchUpNewer(sessionId);
-          const requestMessages = this.createSessionMessagesRequest(sessionId);
-          const session = storage.getState().sessions[sessionId] ?? null;
-          const sessionEncryptionMode = session?.encryptionMode === 'plain' ? 'plain' : 'e2ee';
-          const shouldContinue = this.createSessionTranscriptSourceGuard(sessionId);
-          try {
-              const expectedGap = readTranscriptGap(this.deferredTranscriptState, sessionId);
-              const result = await fetchAndApplyNewerMessages({
-                  sessionId,
-                  shouldContinue,
-                  sessionEncryptionMode,
-                  afterSeq,
-                  limit: this.getSessionMessagesPageSize(),
-                  getSessionEncryption: (id) => this.encryption.getSessionEncryption(id),
-                  isSessionKnown: (id) => this.isSessionKnownOnResolvedOwnerServer(id),
-                  request: requestMessages,
-                  sessionReceivedMessages: this.sessionReceivedMessages,
-                  applyMessages: (sid, messages) => this.applyMessages(sid, messages, { notifyActivity: false }),
-                  onNormalizedMessages: (messages) => ingestWorkspaceMutationMessages(sessionId, messages),
-                  onTaskLifecycleEvent: (event) => this.applySessionThinkingFromTaskLifecycle(sessionId, event),
-                  onMessagesPage: (page) => {
-                      this.updateSessionMessagesPaginationFromPage(sessionId, { scope: 'main' }, page, { allowHasMoreInference: true, direction: 'newer' });
-                      this.deferredTranscriptState = acknowledgeTranscriptGap(this.deferredTranscriptState, sessionId, {
-                          afterSeq, expectedGap, page,
-                      });
-                  },
-                  ...this.getMessageDecryptBatchOptions(),
-                  log,
-              });
-
-              if (!shouldContinue()) return { loaded: 0, hasMore: true, status: 'not_ready' };
-              if (result.page.messages.length === 0) {
-                  this.deferredForwardLoadingSessions.delete(sessionId);
-                  return { loaded: 0, hasMore: false, status: 'no_more' };
-              }
-
-              const hasMore = Boolean(result.page.nextAfterSeq);
-              if (!hasMore) {
-                  this.deferredForwardLoadingSessions.delete(sessionId);
-                  return { loaded: result.applied, hasMore: false, status: 'no_more' };
-              }
-
-              return { loaded: result.applied, hasMore, status: 'loaded' };
-          } catch (error) {
-              console.error('Failed to load newer messages:', error);
-              return { loaded: 0, hasMore: true, status: 'loaded' };
-          } finally {
-              this.sessionMessagesLoadingNewerByKey.delete(pagingKey);
-              storage.getState().endSessionCatchUpNewer(sessionId);
-          }
-      }
-
-      /**
        * Re-materialize edited rows in bounded groups without moving transcript pagination,
        * target-window selection, viewport anchors, or current task activity.
        */
@@ -7433,9 +4761,6 @@ class Sync {
                   ?? this.resolveDurableSessionMessageIdentity(sessionId, messageId).seq
                   ?? staleMinSeq,
           }));
-          // Hidden edits and changes-feed revisions are deliberate catch-up. Their repair
-          // can outlive the independent tail probe, so keep its signal until these pages settle.
-          storage.getState().beginSessionCatchUpNewer(sessionId);
           try {
               return await fetchAndApplyTranscriptRepair({
                   sessionId,
@@ -7460,8 +4785,6 @@ class Sync {
               });
           } catch (error) {
               console.error('Failed to refetch stale transcript region:', error);
-          } finally {
-              storage.getState().endSessionCatchUpNewer(sessionId);
           }
           return new Set();
       }
@@ -7574,11 +4897,6 @@ class Sync {
           this.deferredForwardLoadingSessions.delete(sessionId);
           this.explicitSessionTailProbeIds.delete(sessionId);
           this.deferredTranscriptState = clearDeferredTranscriptStateForSession(this.deferredTranscriptState, sessionId);
-          this.sessionMessagesWindowStateBySessionId.set(
-              sessionId,
-              resetSessionMessagesWindowForSessionSwitch(this.getSessionTargetWindowState(sessionId)),
-          );
-          this.notifySessionTargetWindowStateListeners(sessionId);
 
           if ((this.sessionMaterializedMaxSeqById[sessionId] ?? 0) !== 0) {
               this.sessionMaterializedMaxSeqById = { ...this.sessionMaterializedMaxSeqById, [sessionId]: 0 };
@@ -7812,7 +5130,6 @@ class Sync {
                 applyPlanned: async (planned) => {
                     return await applyPlannedChangeActions({
                         planned,
-                        credentials: this.credentials,
                         isSessionMessagesLoaded: (sessionId) => storage.getState().sessionMessages[sessionId]?.isLoaded === true,
                         shouldCatchUpSessionMessages: (sessionId) =>
                             resolveSessionLiveConsumption(sessionId).isFullContentConsumer,
@@ -7840,16 +5157,12 @@ class Sync {
                                 });
                                 refreshedByCatchUp.sessions = true;
                             },
-                            todos: () => this.todosSync.invalidateAndAwait(),
                         },
                         invalidateMessagesForSession: async (sessionId) => {
-                            await this.withSessionCatchUpNewer(sessionId, () =>
-                                this.getOrCreateMessagesSync(sessionId).invalidateAndAwait());
+                            await this.getOrCreateMessagesSync(sessionId).invalidateAndAwait();
                         },
                         repairSessionTranscriptRevision: (repair) => this.repairSessionTranscriptRevision(repair),
                         invalidateScmStatusForSession: (sessionId) => scmStatusSync.invalidate(sessionId),
-                        applyTodoSocketUpdates: (changes) => this.applyTodoSocketUpdates(changes),
-                        kvBulkGet,
                         refreshSessionFolderAssignments: async (plan) => {
                             const serverId = String(getActiveServerSnapshot().serverId ?? '').trim();
                             if (!serverId) {
@@ -8045,7 +5358,6 @@ class Sync {
               markSessionStateHydrationDeferred: (sessionId) => this.markSessionStateHydrationDeferred(sessionId),
               onReadyProjectionAdvance: (sessionId, seq) => this.notifyReadyProjectionAdvance(sessionId, seq),
               assumeUsers: (userIds) => this.assumeUsers(userIds),
-              applyTodoSocketUpdates: (changes) => this.applyTodoSocketUpdates(changes),
               invalidateMachines: () => this.machinesSync.invalidate(),
               invalidateSessions: () => this.sessionsSync.invalidate(),
             invalidateArtifacts: () => this.artifactsSync.invalidate(),
@@ -8054,7 +5366,6 @@ class Sync {
             invalidateFeed: () => this.feedSync.invalidate(),
             invalidateAutomations: () => this.automationsSync.invalidate(),
             invalidateAutomationsCoalesced: () => this.automationsSync.invalidateCoalesced(),
-            invalidateTodos: () => this.todosSync.invalidate(),
             onTaskLifecycleEvent: (sessionId, event) => this.applySessionThinkingFromTaskLifecycle(sessionId, event),
             log,
         });
@@ -8307,24 +5618,10 @@ class Sync {
         }
     }
 
-    /**
-     * Commit a tail-reset discontinuity transition (open/advance/close) for the session's
-     * MAIN chain and publish the display floor the transcript tail consumes. `null` closes.
-     */
-    public getSessionTailDiscontinuityOlderAvailability(sessionId: string): boolean | null {
-        if (this.getSessionTargetWindowState(sessionId).isWindowMode) return null;
-        const gap = this.sessionMessagesTailDiscontinuityBySessionId.get(sessionId);
-        if (!gap) return null;
-        return gap.kind === 'opaque'
-            ? gap.walkCursor !== null
-            : this.sessionMessagesHasMoreOlderByKey.get(this.buildSessionMessagesPaginationKey({ sessionId, scope: 'main' })) ?? true;
-    }
-
     private commitSessionTailDiscontinuity(
         sessionId: string,
         record: SessionMessagesTailDiscontinuity | null,
     ): void {
-        const previous = this.sessionMessagesTailDiscontinuityBySessionId.get(sessionId) ?? null;
         if (record) {
             this.sessionMessagesTailDiscontinuityBySessionId.set(sessionId, record);
             // While a hole is open there IS more older content by construction (the hole
@@ -8336,13 +5633,6 @@ class Sync {
         } else {
             this.sessionMessagesTailDiscontinuityBySessionId.delete(sessionId);
         }
-        if (previous === record) return;
-        storage.getState().setSessionTailContiguousBoundary(
-            sessionId,
-            record?.kind === 'seq'
-                ? { kind: 'seq', seq: record.walkCursor }
-                : record?.kind === 'opaque' ? { kind: 'messageIds', messageIds: record.boundaryMessageIds } : null,
-        );
     }
 
     /**
@@ -8410,17 +5700,6 @@ class Sync {
         this.getOrCreateMessagesSync(sessionId).invalidate();
     }
 
-    private markSessionAckedMessageSeq(sessionId: string, seq: number): void {
-        const prevMaterializedMaxSeq = this.sessionMaterializedMaxSeqById[sessionId] ?? 0;
-        this.markSessionMaterializedMaxSeq(sessionId, seq);
-        if (
-            seq > prevMaterializedMaxSeq + 1
-            && storage.getState().sessionMessages[sessionId]?.isLoaded === true
-        ) {
-            this.recoverSessionMessageGap(sessionId, { prevMaterializedMaxSeq, messageSeq: seq });
-        }
-    }
-
     private markSessionMaterializedMaxSeq(sessionId: string, seq: number): void {
         if (!sessionId) return;
         if (typeof seq !== 'number' || !Number.isFinite(seq) || seq < 0) return;
@@ -8461,7 +5740,6 @@ class Sync {
         if (!this.pendingSettingsScope) return;
         saveSessionMaterializedMaxSeqById(this.sessionMaterializedMaxSeqById, this.pendingSettingsScope);
     }
-
 }
 
 // Global singleton instance

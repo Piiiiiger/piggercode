@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { logger } from '@/ui/logger';
 import { AcpBackend } from '../AcpBackend';
 import { writeAcpTestAgentScript } from '../testkit/subprocessHarness';
 
-const envScope = createEnvKeyScope(['CODEX_MODEL', 'Codex_Model', 'codex_model']);
+const envScope = createEnvKeyScope(['CODEX_MODEL', 'PIGGERCODE_ACP_ENV_CAPTURE_PATH']);
 const preservedEnvKey = 'PIGGERCODE_ACP_ENV_PRESERVED_KEY';
 
 afterEach(() => {
@@ -36,12 +36,6 @@ function writeEnvCapturingAcpAgentScript(params: { dir: string }): string {
       writeFileSync(capturePath, JSON.stringify({
         CODEX_MODEL: Object.prototype.hasOwnProperty.call(process.env, 'CODEX_MODEL')
           ? process.env.CODEX_MODEL
-          : null,
-        Codex_Model: Object.prototype.hasOwnProperty.call(process.env, 'Codex_Model')
-          ? process.env.Codex_Model
-          : null,
-        codex_model: Object.prototype.hasOwnProperty.call(process.env, 'codex_model')
-          ? process.env.codex_model
           : null,
         [${JSON.stringify(preservedEnvKey)}]: Object.prototype.hasOwnProperty.call(process.env, ${JSON.stringify(preservedEnvKey)})
           ? process.env[${JSON.stringify(preservedEnvKey)}]
@@ -207,6 +201,41 @@ describe('AcpBackend spawn environment', () => {
     });
   }, 20_000);
 
+  it.each([
+    { stop: 'dispose', stopStart: async (backend: AcpBackend) => await backend.dispose() },
+    { stop: 'cancel', stopStart: async (backend: AcpBackend) => await backend.cancel('not-started-yet') },
+  ])('starts no program when $stop comes while the start is still being prepared', async ({ stopStart }) => {
+    await withTempDir('happier-acp-stopped-start-', async (dir) => {
+      const capturePath = join(dir, 'spawn-env.json');
+      const cleanup = vi.fn(async () => {});
+      let finishPreparing = () => {};
+      const prepareProcessLaunch = vi.fn(async () => {
+        await new Promise<void>((resolve) => { finishPreparing = resolve; });
+        return { cleanup };
+      });
+      const backend = new AcpBackend({
+        agentName: 'test',
+        cwd: dir,
+        command: process.execPath,
+        args: [writeEnvCapturingAcpAgentScript({ dir })],
+        env: { PIGGERCODE_ACP_ENV_CAPTURE_PATH: capturePath },
+        prepareProcessLaunch,
+      });
+
+      try {
+        const start = expect(backend.startSession()).rejects.toThrow(/stopped/);
+        await vi.waitFor(() => expect(prepareProcessLaunch).toHaveBeenCalledTimes(1));
+        await stopStart(backend);
+        finishPreparing();
+        await start;
+        expect(existsSync(capturePath)).toBe(false);
+        expect(cleanup).toHaveBeenCalledTimes(1);
+      } finally {
+        await backend.dispose();
+      }
+    });
+  }, 20_000);
+
   it('does not replay session creation after an ambiguous response timeout', async () => {
     await withTempDir('happier-acp-new-session-', async (dir) => {
       const attemptsPath = join(dir, 'new-session-attempts.txt');
@@ -220,7 +249,6 @@ describe('AcpBackend spawn environment', () => {
         transportHandler: {
           agentName: 'test',
           getInitTimeout: () => 1_000,
-          getToolPatterns: () => [],
         },
       });
 
@@ -246,7 +274,12 @@ describe('AcpBackend spawn environment', () => {
       });
 
       try {
-        await expect(backend.startSession()).rejects.toThrow(secret);
+        const failure = await backend.startSession().then(
+          () => { throw new Error('Expected initialization to be rejected'); },
+          (error: unknown) => (error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)),
+        );
+        expect(failure).toContain('[REDACTED]');
+        expect(failure).not.toContain(secret);
         const logged = debugSpy.mock.calls.flatMap((call) => call).map((value) => (
           value instanceof Error ? `${value.message}\n${value.stack ?? ''}` : JSON.stringify(value)
         )).join('\n');
@@ -257,74 +290,27 @@ describe('AcpBackend spawn environment', () => {
     });
   }, 10_000);
 
-  it('removes configured inherited environment variables before spawning', async () => {
+  it.each([
+    { given: 'its start names', own: true },
+    { given: 'this process has, when its start names none', own: false },
+  ])('gives the agent just the environment $given', async ({ own }) => {
     await withTempDir('happier-acp-spawn-env-', async (dir) => {
-      envScope.patch({
-        CODEX_MODEL: 'host-model',
-        Codex_Model: 'mixed-case-host-model',
-        codex_model: 'lowercase-host-model',
-      });
       const capturePath = join(dir, 'spawn-env.json');
-      const scriptPath = writeEnvCapturingAcpAgentScript({ dir });
-
+      envScope.patch({ CODEX_MODEL: 'host-model', PIGGERCODE_ACP_ENV_CAPTURE_PATH: capturePath });
       const backend = new AcpBackend({
         agentName: 'test',
         cwd: dir,
         command: process.execPath,
-        args: [scriptPath],
-        env: { PIGGERCODE_ACP_ENV_CAPTURE_PATH: capturePath },
-        unsetEnv: ['CODEX_MODEL'],
+        args: [writeEnvCapturingAcpAgentScript({ dir })],
+        ...(own ? { env: { PIGGERCODE_ACP_ENV_CAPTURE_PATH: capturePath, [preservedEnvKey]: 'of-the-start' } } : {}),
       });
 
       try {
         await backend.startSession();
 
-        expect(JSON.parse(readFileSync(capturePath, 'utf8'))).toEqual({
-          CODEX_MODEL: null,
-          Codex_Model: null,
-          codex_model: null,
-          [preservedEnvKey]: null,
-        });
-      } finally {
-        await backend.dispose();
-      }
-    });
-  }, 20_000);
-
-  it('preserves explicit environment overrides after removing inherited variants', async () => {
-    await withTempDir('happier-acp-spawn-env-', async (dir) => {
-      envScope.patch({
-        CODEX_MODEL: 'host-model',
-        Codex_Model: 'mixed-case-host-model',
-        codex_model: 'lowercase-host-model',
-      });
-      const capturePath = join(dir, 'spawn-env.json');
-      const scriptPath = writeEnvCapturingAcpAgentScript({ dir });
-
-      const backend = new AcpBackend({
-        agentName: 'test',
-        cwd: dir,
-        command: process.execPath,
-        args: [scriptPath],
-        env: {
-          PIGGERCODE_ACP_ENV_CAPTURE_PATH: capturePath,
-          CODEX_MODEL: 'scoped-exact-model',
-          Codex_Model: 'scoped-mixed-case-model',
-          codex_model: 'scoped-lowercase-model',
-          [preservedEnvKey]: 'preserved-scoped-value',
-        },
-        unsetEnv: ['CODEX_MODEL'],
-      });
-
-      try {
-        await backend.startSession();
-
-        expect(JSON.parse(readFileSync(capturePath, 'utf8'))).toEqual({
-          CODEX_MODEL: 'scoped-exact-model',
-          Codex_Model: 'scoped-mixed-case-model',
-          codex_model: 'scoped-lowercase-model',
-          [preservedEnvKey]: 'preserved-scoped-value',
-        });
+        expect(JSON.parse(readFileSync(capturePath, 'utf8'))).toMatchObject(own
+          ? { CODEX_MODEL: null, [preservedEnvKey]: 'of-the-start' }
+          : { CODEX_MODEL: 'host-model', [preservedEnvKey]: null });
       } finally {
         await backend.dispose();
       }

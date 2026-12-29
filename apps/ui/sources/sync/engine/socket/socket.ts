@@ -13,7 +13,6 @@ import { announceTerminalWaitStart } from './terminalWaitNotifications';
 import type { MachineActivityUpdate } from '@/sync/reducer/machineActivityAccumulator';
 import { storage } from '@/sync/domains/state/storage';
 import { projectManager } from '@/sync/runtime/orchestration/projectManager';
-import { notifyExecutionRunActivity } from '@/sync/runtime/executionRuns/executionRunActivityBus';
 import { syncPerformanceTelemetry } from '@/sync/runtime/syncPerformanceTelemetry';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { ingestWorkspaceMutationMessages } from '@/scm/refresh/workspaceMutationIngestionRuntime';
@@ -94,7 +93,6 @@ import {
 import {
     handleNewFeedPostUpdate,
     handleRelationshipUpdatedSocketUpdate,
-    handleTodoKvBatchUpdate,
 } from '@/sync/engine/social/syncFeed';
 import { applyAutomationSocketUpdate } from '@/sync/engine/automations/automationSocketApply';
 import { normalizeRelationshipUpdatedUpdateBody } from '@/sync/engine/social/relationshipUpdate';
@@ -1155,7 +1153,6 @@ export async function handleSocketUpdate(params: {
     markSessionStateHydrationDeferred?: (sessionId: string) => void;
     onReadyProjectionAdvance?: (sessionId: string, seq: number) => void;
     assumeUsers: (userIds: string[]) => Promise<void>;
-    applyTodoSocketUpdates: (changes: any[]) => Promise<void>;
     invalidateMachines: () => void;
     invalidateSessions: () => void;
     invalidateArtifacts: () => void;
@@ -1164,7 +1161,6 @@ export async function handleSocketUpdate(params: {
     invalidateFeed: () => void;
     invalidateAutomations: () => void;
     invalidateAutomationsCoalesced?: () => void;
-    invalidateTodos: () => void;
     onTaskLifecycleEvent?: (sessionId: string, event: import('@/sync/engine/sessions/taskLifecycle').TaskLifecycleEvent) => void;
     log: { log: (message: string) => void };
 }): Promise<void> {
@@ -1193,7 +1189,6 @@ export async function handleSocketUpdate(params: {
         markSessionStateHydrationDeferred,
         onReadyProjectionAdvance,
         assumeUsers,
-        applyTodoSocketUpdates,
         invalidateMachines,
         invalidateSessions,
         invalidateArtifacts,
@@ -1202,7 +1197,6 @@ export async function handleSocketUpdate(params: {
         invalidateFeed,
         invalidateAutomations,
         invalidateAutomationsCoalesced,
-        invalidateTodos,
         onTaskLifecycleEvent,
         log,
     } = params;
@@ -1237,7 +1231,6 @@ export async function handleSocketUpdate(params: {
         markSessionStateHydrationDeferred,
         onReadyProjectionAdvance,
         assumeUsers,
-        applyTodoSocketUpdates,
         invalidateMachines,
         invalidateSessions,
         invalidateArtifacts,
@@ -1246,7 +1239,6 @@ export async function handleSocketUpdate(params: {
         invalidateFeed,
         invalidateAutomations,
         invalidateAutomationsCoalesced,
-        invalidateTodos,
         onTaskLifecycleEvent,
         log,
     });
@@ -1310,7 +1302,6 @@ export async function handleUpdateContainer(params: {
     markSessionStateHydrationDeferred?: (sessionId: string) => void;
     onReadyProjectionAdvance?: (sessionId: string, seq: number) => void;
     assumeUsers: (userIds: string[]) => Promise<void>;
-    applyTodoSocketUpdates: (changes: any[]) => Promise<void>;
     invalidateMachines: () => void;
     invalidateSessions: () => void;
     invalidateArtifacts: () => void;
@@ -1319,7 +1310,6 @@ export async function handleUpdateContainer(params: {
     invalidateFeed: () => void;
     invalidateAutomations: () => void;
     invalidateAutomationsCoalesced?: () => void;
-    invalidateTodos: () => void;
     onTaskLifecycleEvent?: (sessionId: string, event: import('@/sync/engine/sessions/taskLifecycle').TaskLifecycleEvent) => void;
     log: { log: (message: string) => void };
 }): Promise<void> {
@@ -1348,7 +1338,6 @@ export async function handleUpdateContainer(params: {
         markSessionStateHydrationDeferred,
         onReadyProjectionAdvance,
         assumeUsers,
-        applyTodoSocketUpdates,
         invalidateMachines,
         invalidateSessions,
         invalidateArtifacts,
@@ -1357,7 +1346,6 @@ export async function handleUpdateContainer(params: {
         invalidateFeed,
         invalidateAutomations,
         invalidateAutomationsCoalesced,
-        invalidateTodos,
         onTaskLifecycleEvent,
         log,
     } = params;
@@ -2162,19 +2150,6 @@ export async function handleUpdateContainer(params: {
             },
             log,
         });
-    } else if (updateData.body.t === 'kv-batch-update') {
-        log.log('📝 Received kv-batch-update');
-        const kvUpdate = updateData.body;
-
-        await handleTodoKvBatchUpdate({
-            kvUpdate,
-            applyTodoSocketUpdates: async (changes) => {
-                if (!shouldContinue()) return;
-                await applyTodoSocketUpdates(changes);
-            },
-            invalidateTodosSync: invalidateTodos,
-            log,
-        });
     } else if (applyAutomationSocketUpdate({
         updateType: updateData.body.t,
         invalidateAutomations,
@@ -2452,9 +2427,6 @@ export function handleEphemeralSocketUpdate(params: {
         // Handle machine activity updates through batching accumulator
         if (!shouldContinue()) return Promise.resolve();
         addMachineActivityUpdate({ id: updateData.id, active: updateData.active, activeAt: updateData.activeAt });
-    } else if (updateData.type === 'execution-run-updated') {
-        if (!shouldContinue()) return Promise.resolve();
-        notifyExecutionRunActivity(updateData.sessionId);
     } else if (updateData.type === 'direct-session-transcript-delta') {
         if (!shouldContinue()) return Promise.resolve();
         return Promise.resolve(updateDirectSessionTranscript?.(updateData));

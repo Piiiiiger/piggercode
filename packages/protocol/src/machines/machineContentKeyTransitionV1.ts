@@ -28,11 +28,3 @@ export type MachineContentKeyTransitionResultV1<PublishedMachineRow> =
   | Readonly<{ kind: 'committed'; machine: PublishedMachineRow }>
   | Readonly<{ kind: 'conflict'; current: MachineKeyBasisV1 }>
   | z.infer<typeof MachineContentKeyTransitionRefusalV1Schema>;
-
-export function createMachineContentKeyTransitionResultV1Schema<T extends z.ZodType>(machineSchema: T) {
-  return z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('committed'), machine: machineSchema }).strict(),
-    z.object({ kind: z.literal('conflict'), current: MachineKeyBasisV1Schema }).strict(),
-    MachineContentKeyTransitionRefusalV1Schema,
-  ]);
-}

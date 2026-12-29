@@ -40,7 +40,6 @@ function clearServerEnv(): void {
     delete process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
     delete process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
     delete process.env.EXPO_PUBLIC_SERVER_URL;
-    delete process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
     delete process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS;
     delete process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;
 }
@@ -49,7 +48,6 @@ describe('getServerUrl', () => {
     const previousCanonicalEnv = process.env.EXPO_PUBLIC_PIGGERCODE_SERVER_URL;
     const previousEnv = process.env.EXPO_PUBLIC_HAPPY_SERVER_URL;
     const previousLegacyGenericEnv = process.env.EXPO_PUBLIC_SERVER_URL;
-    const previousContext = process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT;
     const previousPreconfigured = process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS;
     const previousScope = process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE;
 
@@ -63,7 +61,6 @@ describe('getServerUrl', () => {
         restoreEnvVar('EXPO_PUBLIC_PIGGERCODE_SERVER_URL', previousCanonicalEnv);
         restoreEnvVar('EXPO_PUBLIC_HAPPY_SERVER_URL', previousEnv);
         restoreEnvVar('EXPO_PUBLIC_SERVER_URL', previousLegacyGenericEnv);
-        restoreEnvVar('EXPO_PUBLIC_HAPPY_SERVER_CONTEXT', previousContext);
         restoreEnvVar('EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS', previousPreconfigured);
         restoreEnvVar('EXPO_PUBLIC_HAPPY_STORAGE_SCOPE', previousScope);
     });
@@ -203,9 +200,8 @@ describe('getServerUrl', () => {
         expect(getServerUrl()).toBe('https://device.example.test');
     });
 
-    it('resetting a custom server returns to the stack default server (no built-in remote profile in stack context)', async () => {
+    it('resetting a custom server returns to the configured server', async () => {
         process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
         process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://localhost:3013/';
 
         const { getServerUrl, isUsingCustomServer, setServerUrl } = await importFreshServerConfig();
@@ -217,23 +213,11 @@ describe('getServerUrl', () => {
         expect(getServerUrl()).toBe('https://custom.example.test');
         expect(isUsingCustomServer()).toBe(true);
 
-        // Reset should return to the stack default server.
         setServerUrl(null);
         expect(getServerUrl()).toBe('http://localhost:3013');
         expect(isUsingCustomServer()).toBe(false);
 
         const profiles = await import('./serverProfiles');
         expect(profiles.listServerProfiles().some((p) => p.serverUrl === 'http://localhost:3013')).toBe(true);
-    });
-
-    it('rewrites stack-scoped private IP server URL to a loopback hostname on web', async () => {
-        process.env.EXPO_PUBLIC_HAPPY_STORAGE_SCOPE = randomScope();
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_CONTEXT = 'stack';
-        process.env.EXPO_PUBLIC_HAPPY_SERVER_URL = 'http://172.20.10.4:53288';
-        stubWebRuntime('http://happier-dev.localhost:19364');
-
-        const { getServerUrl } = await importFreshServerConfig();
-
-        expect(getServerUrl()).toBe('http://happier-dev.localhost:53288');
     });
 });

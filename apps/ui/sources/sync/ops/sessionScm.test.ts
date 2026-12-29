@@ -610,7 +610,7 @@ describe('sessionScm', () => {
         expect(sessionRpcMock).not.toHaveBeenCalled();
     });
 
-    it('routes pull request operations through machine RPC with the session cwd', async () => {
+    it('opens a pull request and removes a stale index lock through machine RPC with the session cwd', async () => {
         getStateMock.mockReturnValue(createSessionScmState({
             session: createSessionFixture({
                 id: 'session-1',
@@ -626,80 +626,22 @@ describe('sessionScm', () => {
         }));
         machineRpcMock.mockResolvedValue({
             success: true,
-            pullRequests: [],
             pullRequest: null,
-            url: 'https://github.com/happier/dev/compare/main...feature/prs',
             kind: 'no-auth',
-            composeUrl: 'https://github.com/happier/dev/compare/main...feature/prs',
+            composeUrl: 'https://github.com/owner/repo/compare/main...feature/prs',
         });
 
-        const sessionScm = await import('./sessionScm') as Record<string, unknown>;
-        expect(typeof sessionScm.sessionScmRepositoryRemoveIndexLock).toBe('function');
-        expect(typeof sessionScm.sessionScmPullRequestList).toBe('function');
-        expect(typeof sessionScm.sessionScmPullRequestGet).toBe('function');
-        expect(typeof sessionScm.sessionScmPullRequestOpenCompose).toBe('function');
-        expect(typeof sessionScm.sessionScmPullRequestOpenOrReuse).toBe('function');
-
-        await (sessionScm.sessionScmPullRequestList as Function)('session-1', {
-            head: 'feature/prs',
-        });
-        await (sessionScm.sessionScmPullRequestGet as Function)('session-1', {
-            prReference: { number: 42 },
-        });
-        await (sessionScm.sessionScmPullRequestOpenCompose as Function)('session-1', {
-            base: 'main',
-            head: 'feature/prs',
-        });
-        await (sessionScm.sessionScmPullRequestOpenOrReuse as Function)('session-1', {
+        const { sessionScmPullRequestOpenOrReuse, sessionScmRepositoryRemoveIndexLock } = await import('./sessionScm');
+        await sessionScmPullRequestOpenOrReuse('session-1', {
             base: 'main',
             head: 'feature/prs',
             title: 'Feature PR',
             body: '',
         });
-        await (sessionScm.sessionScmRepositoryRemoveIndexLock as Function)('session-1', {});
+        await sessionScmRepositoryRemoveIndexLock('session-1', {});
 
         expect(machineRpcMock).toHaveBeenNthCalledWith(
             1,
-            'machine-1',
-            RPC_METHODS.SCM_PULL_REQUEST_LIST,
-            {
-                cwd: '~/repo',
-                head: 'feature/prs',
-            },
-            { timeoutMs: 30000 },
-        );
-        expect(machineRpcMock).toHaveBeenNthCalledWith(
-            2,
-            'machine-1',
-            RPC_METHODS.SCM_PULL_REQUEST_GET,
-            {
-                cwd: '~/repo',
-                prReference: { number: 42 },
-            },
-            { timeoutMs: 30000 },
-        );
-        expect(machineRpcMock).toHaveBeenNthCalledWith(
-            3,
-            'machine-1',
-            RPC_METHODS.SCM_PULL_REQUEST_OPEN_COMPOSE,
-            {
-                cwd: '~/repo',
-                base: 'main',
-                head: 'feature/prs',
-            },
-            { timeoutMs: 30000 },
-        );
-        expect(machineRpcMock).toHaveBeenNthCalledWith(
-            5,
-            'machine-1',
-            RPC_METHODS.SCM_REPOSITORY_REMOVE_INDEX_LOCK,
-            {
-                cwd: '~/repo',
-            },
-            { timeoutMs: 30000 },
-        );
-        expect(machineRpcMock).toHaveBeenNthCalledWith(
-            4,
             'machine-1',
             RPC_METHODS.SCM_PULL_REQUEST_OPEN_OR_REUSE,
             {
@@ -708,6 +650,15 @@ describe('sessionScm', () => {
                 head: 'feature/prs',
                 title: 'Feature PR',
                 body: '',
+            },
+            { timeoutMs: 30000 },
+        );
+        expect(machineRpcMock).toHaveBeenNthCalledWith(
+            2,
+            'machine-1',
+            RPC_METHODS.SCM_REPOSITORY_REMOVE_INDEX_LOCK,
+            {
+                cwd: '~/repo',
             },
             { timeoutMs: 30000 },
         );

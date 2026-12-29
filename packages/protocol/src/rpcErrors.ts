@@ -77,15 +77,6 @@ export function isSocketRpcTargetFailureV1(value: unknown): value is SocketRpcTa
     && candidate.error === PUBLIC_RPC_HANDLER_ERROR_GUIDANCE;
 }
 
-export function isRpcError(error: unknown): error is RpcError {
-  if (!error || typeof error !== 'object') return false;
-  if (error instanceof RpcError) return true;
-  if (!(error instanceof Error)) return false;
-
-  const carrier = error as { name?: unknown; rpcErrorCode?: unknown };
-  return carrier.name === 'RpcError' && typeof carrier.rpcErrorCode === 'string' && carrier.rpcErrorCode.trim().length > 0;
-}
-
 export function createRpcCallError(opts: { error: string; errorCode?: string | null | undefined }): Error {
   if (typeof opts.errorCode === 'string' && opts.errorCode.length > 0) {
     return new RpcError(opts.error, opts.errorCode);

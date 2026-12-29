@@ -5,7 +5,6 @@ export {
   SESSION_FOLDER_MAX_ID_LENGTH,
   SESSION_FOLDER_MAX_NAME_LENGTH,
   SESSION_FOLDER_MAX_PATH_LENGTH,
-  SESSION_FOLDER_VISUAL_DEPTH_CAP,
   SessionFolderV1Schema,
   SessionFolderWorkspaceRefV1Schema,
   SessionFoldersV1Schema,

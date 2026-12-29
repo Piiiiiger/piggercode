@@ -58,7 +58,7 @@ describe('enableServeUi (mountRoot)', () => {
         expect(res.statusCode).toBe(200);
         expect(res.headers['content-type']).toMatch(/text\/html/i);
         expect(res.body).toContain('ok');
-        expect(res.body).toContain('Welcome to Happier Server!');
+        expect(res.body).toContain('PiggerCode relay');
       });
     });
   });
@@ -75,7 +75,7 @@ describe('enableServeUi (mountRoot)', () => {
         expect(res.statusCode).toBe(200);
         expect(res.headers['content-type']).toMatch(/text\/html/i);
         expect(res.body).toContain('ok');
-        expect(res.body).toContain('Welcome to Happier Server!');
+        expect(res.body).toContain('PiggerCode relay');
       });
     });
   });
@@ -89,8 +89,9 @@ describe('enableServeUi (mountRoot)', () => {
         const res = await app.inject({ method: 'GET', url: '/' });
         expect(res.statusCode).toBe(200);
         expect(res.headers['content-type']).toMatch(/text\/html/i);
-        expect(res.body).toContain('hstack build');
-        expect(res.body).toContain('Welcome to Happier Server!');
+        expect(res.body).toContain('piggercode relay host install');
+        expect(res.body).toContain('PIGGERCODE_SERVER_UI_DIR');
+        expect(res.body).toContain('PiggerCode relay');
       });
     });
   });
@@ -109,7 +110,7 @@ describe('enableServeUi (mountRoot)', () => {
           const res = await app.inject({ method: 'GET', url: '/' });
           expect(res.statusCode).toBe(200);
           expect(res.headers['content-type']).toMatch(/text\/html/i);
-          expect(res.body).toContain('UI bundle is missing');
+          expect(res.body).toContain('its web app is missing');
           expect(res.body).not.toContain(join(dir, 'index.html'));
         });
       } finally {

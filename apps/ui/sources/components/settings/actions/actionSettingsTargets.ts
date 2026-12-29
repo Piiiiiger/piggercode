@@ -1,9 +1,7 @@
 import type { ActionSettingsTargetId } from './actionSettingsTargetDefinitions';
 
 export {
-    getActionSettingsTargetContext,
     getActionSettingsTargetDefinition,
-    isRunScopedPlacement,
     isVoiceTargetId,
     listActionSettingsTargetDefinitions,
     type ActionSettingsTargetCategory,
@@ -32,7 +30,6 @@ export {
     resolveActionSettingsTargetControlState,
     type ActionSettingsApprovalControlValue,
     type ActionSettingsBooleanControlValue,
-    type ActionSettingsTargetControlKind,
     type ActionSettingsTargetControlState,
 } from './resolveActionSettingsControlState';
 

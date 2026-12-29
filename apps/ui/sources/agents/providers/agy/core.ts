@@ -1,7 +1,6 @@
 import type { AgentCoreConfig } from '@/agents/registry/registryCore';
 import { buildCatalogProviderCliUiConfig } from '@/agents/providers/shared/buildCatalogProviderCliUiConfig';
 import { buildAgentConnectedServicesUiConfig } from '@/agents/registry/buildAgentConnectedServicesUiConfig';
-import { buildAgentLocalControlUiConfig } from '@/agents/registry/buildAgentLocalControlUiConfig';
 import { buildAgentResumeUiConfig } from '@/agents/registry/buildAgentResumeUiConfig';
 import { buildAgentSessionStorageUiConfig } from '@/agents/registry/buildAgentSessionStorageUiConfig';
 import { buildAgentToolsUiConfig } from '@/agents/registry/buildAgentToolsUiConfig';
@@ -21,7 +20,6 @@ export const AGY_CORE: AgentCoreConfig = {
     cli: buildCatalogProviderCliUiConfig('agy'),
     permissions: {
         modeGroup: 'codexLike',
-        promptProtocol: 'codexDecision',
     },
     sessionModes: {
         kind: getAgentSessionModesKind('agy'),
@@ -32,15 +30,10 @@ export const AGY_CORE: AgentCoreConfig = {
         uiVendorResumeIdLabelKey: 'sessionInfo.agySessionId',
         uiVendorResumeIdCopiedKey: 'sessionInfo.agySessionIdCopied',
     }),
-    localControl: buildAgentLocalControlUiConfig({ agentId: 'agy' }),
-    toolRendering: {
-        hideUnknownToolsByDefault: false,
-    },
     tools: buildAgentToolsUiConfig({ agentId: 'agy' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'agy' }),
     ui: {
         agentPickerIconName: 'rocket-outline',
-        cliGlyphScale: 0.92,
         profileCompatibilityGlyphScale: 0.92,
     },
 };

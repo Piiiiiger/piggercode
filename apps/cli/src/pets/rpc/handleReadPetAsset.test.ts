@@ -394,15 +394,12 @@ describe('handleReadPetPreviewAsset', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const { resolvePetCompanionFeatureGateStatus } = await import('./petCompanionFeatureGate') as {
-      resolvePetCompanionFeatureGateStatus?: (params: { serverUrl: string; env: NodeJS.ProcessEnv }) => Promise<string>;
-    };
-    expect(typeof resolvePetCompanionFeatureGateStatus).toBe('function');
+    const { createPetCompanionFeatureGateStatusResolver } = await import('./petCompanionFeatureGate');
 
-    const pending = resolvePetCompanionFeatureGateStatus!({
+    const pending = createPetCompanionFeatureGateStatusResolver({
       serverUrl: 'https://cold-start.example.test',
       env: {},
-    });
+    })();
     await vi.advanceTimersByTimeAsync(1_200);
     await expect(pending).resolves.toBe('enabled');
   });

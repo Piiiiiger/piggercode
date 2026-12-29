@@ -28,7 +28,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     resumePopover?: unknown;
     hasAgentPickerOptions: boolean;
     onAgentClick?: () => void;
-    onAgentPickerIntent?: () => void;
     actionBarIsCollapsed: boolean;
     hasAnyActions: boolean;
     tint: string;
@@ -52,8 +51,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     onPathClick?: () => void;
     onResumeClick?: () => void;
     onFileViewerPress?: () => void;
-    canStop: boolean;
-    onStop: () => void;
     hasProfile: boolean;
     hasEnvVars: boolean;
     hasAgent: boolean;
@@ -122,14 +119,13 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     }, [params.onResumeClick, params.openSelectionOverlay, params.resumePopover]);
 
     const handleActionMenuAgentClick = React.useCallback(() => {
-        params.onAgentPickerIntent?.();
         if (params.hasAgentPickerOptions) {
             params.closeSelectionOverlay('permission');
             params.openSelectionOverlay('agent', 'actionMenu');
             return;
         }
         params.onAgentClick?.();
-    }, [params.closeSelectionOverlay, params.hasAgentPickerOptions, params.onAgentClick, params.onAgentPickerIntent, params.openSelectionOverlay]);
+    }, [params.closeSelectionOverlay, params.hasAgentPickerOptions, params.onAgentClick, params.openSelectionOverlay]);
 
     const handleActionMenuSessionModeClick = React.useCallback(() => {
         if (params.sessionModeChipInteraction?.kind === 'cycle') {
@@ -176,8 +172,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
         onPathClick: (params.onPathClick || params.pathPopover) ? handleActionMenuPathClick : undefined,
         onResumeClick: (params.onResumeClick || params.resumePopover) ? handleActionMenuResumeClick : undefined,
         onFileViewerPress: params.onFileViewerPress,
-        canStop: params.canStop,
-        onStop: params.onStop,
     });
 
     const hasActionMenuPopoverSections = actionMenuActions.length > 0;

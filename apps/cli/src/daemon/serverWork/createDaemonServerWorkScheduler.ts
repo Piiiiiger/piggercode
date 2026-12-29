@@ -1,17 +1,13 @@
-import type { ManagedConnectionState } from '@piggercode/connection-supervisor';
-
 import { classifyDaemonServerWorkError } from './classifyDaemonServerWorkError';
 import type {
   DaemonServerWorkBudget,
   DaemonServerWorkCounter,
   DaemonServerWorkGate,
-  DaemonServerWorkGateResult,
   DaemonServerWorkLogger,
   DaemonServerWorkOutcome,
   DaemonServerWorkRequest,
   DaemonServerWorkScheduler,
   DaemonServerWorkSnapshot,
-  DaemonServerWorkSupervisorLike,
 } from './types';
 
 type PurposeStats = {
@@ -69,22 +65,11 @@ function normalizePositiveInteger(value: number): number {
   return Math.max(1, Math.floor(value));
 }
 
-function phaseToGateResult(state: ManagedConnectionState): DaemonServerWorkGateResult {
-  if (state.phase === 'online') return { status: 'open' };
-  if (state.phase === 'auth_failed') return { status: 'deferred', reason: 'auth_failed' };
-  if (state.phase === 'shutting_down') return { status: 'deferred', reason: 'shutting_down' };
-  return { status: 'deferred', reason: 'offline' };
-}
-
 function createTimeoutPromise(timeoutMs: number): Promise<'timeout'> {
   return new Promise((resolve) => {
     const timeout = setTimeout(() => resolve('timeout'), Math.max(0, Math.floor(timeoutMs)));
     timeout.unref?.();
   });
-}
-
-export function createDaemonServerWorkGateFromSupervisor(supervisor: DaemonServerWorkSupervisorLike): DaemonServerWorkGate {
-  return () => phaseToGateResult(supervisor.getState());
 }
 
 export function createDaemonServerWorkScheduler(params: Readonly<{

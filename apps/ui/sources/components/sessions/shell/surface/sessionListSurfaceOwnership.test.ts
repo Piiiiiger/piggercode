@@ -98,7 +98,6 @@ describe('sessionListSurfaceOwnership', () => {
         // row. The anchor stays `/` while the overlay is open, which is exactly why the raw route
         // has to be consulted for the overlay test.
         expect(at('/new', '/', false)).toBe(true);
-        expect(at('/zen/new', '/', false)).toBe(true);
         // An overlay above a session route still leaves the phone list off-surface.
         expect(at('/new', '/session/session-1', false)).toBe(false);
     });
@@ -107,8 +106,7 @@ describe('sessionListSurfaceOwnership', () => {
         expect(resolveSidebarSessionListSurfaceInteractive('/')).toBe(true);
         expect(resolveSidebarSessionListSurfaceInteractive('/session/session-1')).toBe(true);
         expect(resolveSidebarSessionListSurfaceInteractive('/new')).toBe(false);
-        expect(resolveSidebarSessionListSurfaceInteractive('/new/pick/machine')).toBe(false);
+        expect(resolveSidebarSessionListSurfaceInteractive('/new/pick/profile-edit')).toBe(false);
         expect(resolveSidebarSessionListSurfaceInteractive('/direct/browse')).toBe(false);
-        expect(resolveSidebarSessionListSurfaceInteractive('/zen/new')).toBe(false);
     });
 });

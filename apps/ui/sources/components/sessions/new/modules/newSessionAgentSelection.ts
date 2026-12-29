@@ -1,49 +1,26 @@
 import type { BackendTargetRefV1 } from '@piggercode/protocol';
 import type { AgentId } from '@/agents/catalog/catalog';
-import type { CliAuthStatusData } from '@/sync/api/capabilities/capabilitiesProtocol';
 
 type AgentAvailabilityById = Readonly<Partial<Record<AgentId, boolean | null>>>;
-type AgentAuthStatusById = Readonly<Partial<Record<AgentId, CliAuthStatusData | null>>>;
-type InstallableDepKeyCountByAgentId = Readonly<Partial<Record<AgentId, number>>>;
-type SelectableWithoutCliByAgentId = Readonly<Partial<Record<AgentId, boolean>>>;
 export type NewSessionSelectableBackendEntry = Readonly<{
     target: BackendTargetRefV1;
     targetKey: string;
     builtInAgentId: AgentId | null;
     family: 'builtInAgent';
 }>;
-type BaseSelectionParams = Readonly<{
-    detectionTimestamp: number;
-    availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
-}>;
 
 export type NewSessionProfileAvailabilityReason =
     | 'no-supported-cli'
     | 'cli-not-detected:any'
-    | `cli-not-detected:${AgentId}`
-    | 'logged-out:any'
-    | `logged-out:${AgentId}`;
+    | `cli-not-detected:${AgentId}`;
 
 function resolveAgentUnavailabilityReasonForNewSession(params: Readonly<{
     agentId: AgentId;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
-}>): Exclude<NewSessionProfileAvailabilityReason, 'no-supported-cli' | 'cli-not-detected:any' | 'logged-out:any'> | null {
+}>): `cli-not-detected:${AgentId}` | null {
     if (params.detectionTimestamp <= 0) return null;
-    if (params.authStatusById?.[params.agentId]?.state === 'logged_out') {
-        return params.selectableWithoutCliByAgentId?.[params.agentId] === true
-            ? null
-            : `logged-out:${params.agentId}`;
-    }
     if (params.availabilityById[params.agentId] === true) return null;
-    if (params.selectableWithoutCliByAgentId?.[params.agentId] === true) return null;
-    if ((params.installableDepKeyCountByAgentId[params.agentId] ?? 0) > 0) return null;
     return `cli-not-detected:${params.agentId}`;
 }
 
@@ -51,10 +28,7 @@ function resolveBackendEntryUnavailabilityReasonForNewSession(params: Readonly<{
     entry: NewSessionSelectableBackendEntry;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
-}>): Exclude<NewSessionProfileAvailabilityReason, 'no-supported-cli' | 'cli-not-detected:any' | 'logged-out:any'> | null {
+}>): `cli-not-detected:${AgentId}` | null {
     if (!params.entry.builtInAgentId) {
         return null;
     }
@@ -62,9 +36,6 @@ function resolveBackendEntryUnavailabilityReasonForNewSession(params: Readonly<{
         agentId: params.entry.builtInAgentId,
         detectionTimestamp: params.detectionTimestamp,
         availabilityById: params.availabilityById,
-        authStatusById: params.authStatusById,
-        installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
     });
 }
 
@@ -72,38 +43,14 @@ export function isAgentSelectableForNewSession(params: Readonly<{
     agentId: AgentId;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
 }>): boolean {
     return resolveAgentUnavailabilityReasonForNewSession(params) === null;
-}
-
-export function getSelectableAgentIdsForNewSession(params: Readonly<{
-    candidateAgentIds: ReadonlyArray<AgentId>;
-    detectionTimestamp: number;
-    availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
-}>): AgentId[] {
-    return params.candidateAgentIds.filter((agentId) => isAgentSelectableForNewSession({
-        agentId,
-        detectionTimestamp: params.detectionTimestamp,
-        availabilityById: params.availabilityById,
-        authStatusById: params.authStatusById,
-        installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
-    }));
 }
 
 export function isBackendEntrySelectableForNewSession(params: Readonly<{
     entry: NewSessionSelectableBackendEntry;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
 }>): boolean {
     return resolveBackendEntryUnavailabilityReasonForNewSession(params) === null;
 }
@@ -112,17 +59,11 @@ export function getSelectableBackendEntriesForNewSession(params: Readonly<{
     candidateBackendEntries: ReadonlyArray<NewSessionSelectableBackendEntry>;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
 }>): NewSessionSelectableBackendEntry[] {
     return params.candidateBackendEntries.filter((entry) => isBackendEntrySelectableForNewSession({
         entry,
         detectionTimestamp: params.detectionTimestamp,
         availabilityById: params.availabilityById,
-        authStatusById: params.authStatusById,
-        installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
     }));
 }
 
@@ -130,9 +71,6 @@ export function resolveProfileAvailabilityForNewSession(params: Readonly<{
     candidateBackendEntries: ReadonlyArray<NewSessionSelectableBackendEntry>;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
 }>): { available: boolean; reason?: NewSessionProfileAvailabilityReason } {
     if (params.candidateBackendEntries.length === 0) {
         return { available: false, reason: 'no-supported-cli' };
@@ -143,9 +81,6 @@ export function resolveProfileAvailabilityForNewSession(params: Readonly<{
             entry: requiredEntry,
             detectionTimestamp: params.detectionTimestamp,
             availabilityById: params.availabilityById,
-            authStatusById: params.authStatusById,
-            installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-            selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
         });
         if (unavailabilityReason) {
             return { available: false, reason: unavailabilityReason };
@@ -153,24 +88,12 @@ export function resolveProfileAvailabilityForNewSession(params: Readonly<{
         return { available: true };
     }
 
-    const unavailabilityReasons = params.candidateBackendEntries
-        .map((entry) => resolveBackendEntryUnavailabilityReasonForNewSession({
-            entry,
-            detectionTimestamp: params.detectionTimestamp,
-            availabilityById: params.availabilityById,
-            authStatusById: params.authStatusById,
-            installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-            selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
-        }))
-        .filter((reason): reason is Exclude<NewSessionProfileAvailabilityReason, 'no-supported-cli' | 'cli-not-detected:any' | 'logged-out:any'> => reason !== null);
-    if (unavailabilityReasons.length === params.candidateBackendEntries.length) {
-        const hasCliNotDetected = unavailabilityReasons.some((reason) => reason.startsWith('cli-not-detected:'));
-        return {
-            available: false,
-            reason: hasCliNotDetected ? 'cli-not-detected:any' : 'logged-out:any',
-        };
-    }
-    return { available: true };
+    const anySelectable = params.candidateBackendEntries.some((entry) => isBackendEntrySelectableForNewSession({
+        entry,
+        detectionTimestamp: params.detectionTimestamp,
+        availabilityById: params.availabilityById,
+    }));
+    return anySelectable ? { available: true } : { available: false, reason: 'cli-not-detected:any' };
 }
 
 export function resolveNextSelectableBackendEntryForNewSession(params: Readonly<{
@@ -178,9 +101,6 @@ export function resolveNextSelectableBackendEntryForNewSession(params: Readonly<
     currentTargetKey: string;
     detectionTimestamp: number;
     availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
 }>): NewSessionSelectableBackendEntry | null {
     const candidates = params.candidateBackendEntries;
     if (candidates.length === 0) return null;
@@ -189,9 +109,6 @@ export function resolveNextSelectableBackendEntryForNewSession(params: Readonly<
         candidateBackendEntries: candidates,
         detectionTimestamp: params.detectionTimestamp,
         availabilityById: params.availabilityById,
-        authStatusById: params.authStatusById,
-        installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
     });
     if (selectableEntries.length === 0) return null;
 
@@ -200,38 +117,4 @@ export function resolveNextSelectableBackendEntryForNewSession(params: Readonly<
         return selectableEntries[0] ?? null;
     }
     return selectableEntries[(currentIndex + 1) % selectableEntries.length] ?? null;
-}
-
-export function resolveNextSelectableAgentForNewSession(params: Readonly<{
-    candidateAgentIds: ReadonlyArray<AgentId>;
-    currentAgentId: AgentId;
-    detectionTimestamp: number;
-    availabilityById: AgentAvailabilityById;
-    authStatusById?: AgentAuthStatusById;
-    installableDepKeyCountByAgentId: InstallableDepKeyCountByAgentId;
-    selectableWithoutCliByAgentId?: SelectableWithoutCliByAgentId;
-}>): AgentId | null {
-    const candidates = params.candidateAgentIds;
-    if (candidates.length === 0) return null;
-    const baseParams: BaseSelectionParams = {
-        detectionTimestamp: params.detectionTimestamp,
-        availabilityById: params.availabilityById,
-        authStatusById: params.authStatusById,
-        installableDepKeyCountByAgentId: params.installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId: params.selectableWithoutCliByAgentId,
-    };
-    const isSelectable = (agentId: AgentId) => isAgentSelectableForNewSession({ agentId, ...baseParams });
-
-    const currentIndex = candidates.indexOf(params.currentAgentId);
-    if (currentIndex < 0) {
-        return candidates.find((agentId) => isSelectable(agentId)) ?? null;
-    }
-
-    for (let step = 1; step <= candidates.length; step += 1) {
-        const idx = (currentIndex + step) % candidates.length;
-        const agentId = candidates[idx];
-        if (agentId && isSelectable(agentId)) return agentId;
-    }
-
-    return null;
 }

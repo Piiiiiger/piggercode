@@ -50,12 +50,6 @@ export type MachineInstallationProofInput = {
 
 export type MachineInstallationProofFixture = MachineInstallationProofV1;
 
-export type MachineReplacementErrorResponse = {
-  error?: unknown;
-  code?: unknown;
-  statusCode?: unknown;
-};
-
 type MachineRegistrationResponse = {
   machine?: MachineIdentityRow;
   replacement?: unknown;

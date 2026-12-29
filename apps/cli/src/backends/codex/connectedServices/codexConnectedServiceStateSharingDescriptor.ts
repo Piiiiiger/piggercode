@@ -2,10 +2,7 @@ import type { ConnectedServiceStateSharingDescriptor } from '@/backends/types';
 
 export const codexConnectedServiceStateSharingDescriptor = {
   providerId: 'codex',
-  providerSupportStatus: 'supported',
   config: {
-    supported: true,
-    modes: ['linked', 'copied', 'isolated'],
     entries: [
       { path: 'config.toml', mode: 'force_copied' },
       { path: 'environments.toml', mode: 'linked_or_copied' },
@@ -22,22 +19,16 @@ export const codexConnectedServiceStateSharingDescriptor = {
   },
   state: {
     supported: true,
-    modes: ['isolated', 'shared'],
     entries: [
-      { path: 'sessions', mode: 'linked' },
-      { path: 'archived_sessions', mode: 'linked' },
+      'sessions',
+      'archived_sessions',
       // Codex lets one process at a time write a conversation, by a lock in here. Accounts share the conversations.
-      { path: 'thread-writer-locks', mode: 'linked' },
-      { path: 'session_index.jsonl', mode: 'linked' },
-      { path: 'history.jsonl', mode: 'linked' },
-      { path: 'memories', mode: 'linked' },
+      'thread-writer-locks',
+      'session_index.jsonl',
+      'history.jsonl',
+      'memories',
     ],
-    sharedStatePrivacyRiskAcknowledgementRequired: true,
     symlinkUnavailableDegradePolicy: 'degrade_to_isolated',
-  },
-  authIsolation: {
-    mode: 'materialized_home',
-    secretEntries: ['auth.json', 'accounts'],
   },
   transforms: [
     {

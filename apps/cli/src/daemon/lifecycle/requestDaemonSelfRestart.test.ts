@@ -41,7 +41,6 @@ describe('requestDaemonSelfRestart', () => {
       exitProcess,
       env: {
         KEEP_ME: '1',
-        PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: 'abcdef1234567890',
       },
     });
 
@@ -49,7 +48,6 @@ describe('requestDaemonSelfRestart', () => {
       startupSource: 'self-restart',
       env: expect.objectContaining({
         KEEP_ME: '1',
-        PIGGERCODE_CLI_SUBPROCESS_DAEMON_DIST_CLOSURE_FINGERPRINT: 'abcdef1234567890',
         PIGGERCODE_DAEMON_RUNTIME_ID: 'runtime-1',
         PIGGERCODE_DAEMON_TAKEOVER: '1',
       }),

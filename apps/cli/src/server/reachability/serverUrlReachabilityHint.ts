@@ -31,8 +31,9 @@ export function buildServerUrlReachabilityHintLines(serverUrl: string): readonly
   if (isLoopbackServerHost(serverUrl) && url?.protocol !== 'https:') {
     return [
       'Note: your relay URL is a localhost/loopback URL.',
-      'This will work only on this same machine.',
-      'For remote/phone access, use an HTTPS URL (Tailscale Serve or a reverse proxy) as your relay URL.',
+      'This will work only on this same machine. To open it on another computer, start a tunnel there first:',
+      `  ssh -L ${url?.port || 80}:${url?.hostname}:${url?.port || 80} <user>@<this machine>`,
+      'For phone access, use an HTTPS URL (Tailscale Serve or a reverse proxy) as your relay URL.',
     ];
   }
 

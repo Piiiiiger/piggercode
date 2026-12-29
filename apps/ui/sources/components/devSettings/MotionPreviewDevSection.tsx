@@ -1,11 +1,10 @@
 /**
  * Phase 1A.11 — Motion primitive variants preview (Lane L).
  *
- * Side-by-side variants demonstrating the unified slide transition primitives:
+ * Demonstrates the unified slide transition primitives:
  *   - Discrete switch (SelectionList-style): `SlideTransitionSwitch`, blur off, compact preset
- *   - Carousel drag + tap-Continue (StoryDeck-style): `StoryDeckSlideTransition`, blur on, soft preset
  *
- * Each variant exposes toggles for: blur on/off, preset (soft/compact), reduced motion.
+ * The variant exposes toggles for: blur on/off, preset (soft/compact), reduced motion.
  * Visual QA harness only — not consumed by production flows.
  */
 
@@ -20,9 +19,7 @@ import { Modal } from '@/modal';
 import { Icon } from '@/components/ui/icons/Icon';
 import {
     SlideTransitionSwitch,
-    StoryDeckSlideTransition,
     type SlideTransitionPreset,
-    type StoryDeckSlideTransitionHandle,
 } from '@/components/ui/motion';
 
 type VariantState = Readonly<{
@@ -141,65 +138,6 @@ function DiscreteSwitchVariant(): React.ReactElement {
     );
 }
 
-function CarouselVariant(): React.ReactElement {
-    const [activeIndex, setActiveIndex] = React.useState(0);
-    const [variant, setVariant] = React.useState<VariantState>({
-        blur: true,
-        preset: 'soft',
-        reducedMotion: false,
-    });
-    const itemCount = 5;
-    // RV-4 / F13.4 — Continue/Back must drive `StoryDeckSlideTransitionHandle`
-    // so the dev preview exercises the same imperative-commit spring as
-    // production StoryDeckSurface. Mutating `activeIndex` directly here would
-    // hide the imperative path entirely from visual QA.
-    const handleRef = React.useRef<StoryDeckSlideTransitionHandle | null>(null);
-
-    return (
-        <View style={styles.variantBlock}>
-            <Text style={styles.variantTitle}>Carousel drag + tap (StoryDeck-style)</Text>
-            <VariantControls state={variant} onChange={setVariant} />
-            <View style={styles.frame}>
-                <StoryDeckSlideTransition
-                    ref={handleRef}
-                    activeIndex={activeIndex}
-                    itemCount={itemCount}
-                    blur={variant.blur}
-                    preset={variant.preset}
-                    reducedMotion={variant.reducedMotion}
-                    renderItem={(index: number) => (
-                        <View style={styles.panel} key={`carousel-${index}`}>
-                            <Text style={styles.panelTitle}>{`Card ${index + 1}`}</Text>
-                            <Text style={styles.panelBody}>
-                                Drag horizontally past 40% of the width to commit. The Continue/Back buttons fire the same spring.
-                            </Text>
-                        </View>
-                    )}
-                    onCommitNext={() => setActiveIndex((current) => Math.min(itemCount - 1, current + 1))}
-                    onCommitPrevious={() => setActiveIndex((current) => Math.max(0, current - 1))}
-                    testID="dev-motion-preview-carousel"
-                />
-            </View>
-            <View style={styles.controlsRow}>
-                <Pressable
-                    testID="dev-motion-preview-carousel-back"
-                    onPress={() => handleRef.current?.commitPrevious()}
-                    style={styles.button}
-                >
-                    <Text style={styles.buttonText}>Back</Text>
-                </Pressable>
-                <Pressable
-                    testID="dev-motion-preview-carousel-continue"
-                    onPress={() => handleRef.current?.commitNext()}
-                    style={styles.button}
-                >
-                    <Text style={styles.buttonText}>Continue</Text>
-                </Pressable>
-            </View>
-        </View>
-    );
-}
-
 function MotionVariantsPreviewModal(props: Readonly<{ onClose: () => void }>): React.ReactElement {
     const { theme } = useUnistyles();
     return (
@@ -212,7 +150,6 @@ function MotionVariantsPreviewModal(props: Readonly<{ onClose: () => void }>): R
             </View>
             <View style={styles.body}>
                 <DiscreteSwitchVariant />
-                <CarouselVariant />
             </View>
         </View>
     );
@@ -238,7 +175,7 @@ export function MotionPreviewDevSection(): React.ReactElement {
             <Item
                 testID="dev-motion-preview-slide-variants"
                 title="Slide Transition Variants"
-                subtitle="Discrete switch + carousel drag/tap, with blur/preset/reduced-motion toggles"
+                subtitle="Discrete switch, with blur/preset/reduced-motion toggles"
                 icon={<Icon name="stack-simple" size={29} color={theme.colors.text.primary} />}
                 onPress={showMotionVariantsPreview}
             />

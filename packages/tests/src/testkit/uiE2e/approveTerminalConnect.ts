@@ -25,21 +25,7 @@ async function maybeDismissWebModal(params: Readonly<{ page: Page; timeoutMs: nu
 }
 
 export async function approveTerminalConnect(params: Readonly<{ page: Page }>): Promise<void> {
-  const approveByTestId = params.page.locator('[data-testid="terminal-connect-approve"]:visible').first();
-  if ((await approveByTestId.count()) > 0) {
-    await expect(approveByTestId).toBeVisible({ timeout: 60_000 });
-    await approveByTestId.click();
-  } else {
-    const approveByRole = params.page.getByRole('button', { name: 'Accept Connection' });
-    try {
-      await expect(approveByRole).toHaveCount(1, { timeout: 60_000 });
-      await approveByRole.click();
-    } catch {
-      const approveByText = params.page.getByText('Accept Connection', { exact: true }).first();
-      await expect(approveByText).toBeVisible({ timeout: 60_000 });
-      await approveByText.click({ force: true });
-    }
-  }
+  await params.page.locator('[data-testid="terminal-connect-approve"]:visible').first().click({ timeout: 60_000 });
 
   // Terminal connect can succeed with a web modal (OK button) that must be dismissed before
   // continuing to drive the UI.

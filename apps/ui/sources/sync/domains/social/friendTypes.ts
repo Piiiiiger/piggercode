@@ -27,11 +27,3 @@ export function getDisplayName(profile: UserProfile): string {
 export function isFriend(status: RelationshipStatus): boolean {
     return status === 'friend';
 }
-
-export function isPendingRequest(status: RelationshipStatus): boolean {
-    return status === 'pending';
-}
-
-export function isRequested(status: RelationshipStatus): boolean {
-    return status === 'requested';
-}

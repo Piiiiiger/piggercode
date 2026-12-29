@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { View } from 'react-native';
 import { router } from 'expo-router';
 import type { SystemTaskResult } from '@piggercode/protocol';
 

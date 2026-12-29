@@ -59,14 +59,12 @@ installAgentInputCommonModuleMocks({
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
             useSessionMessagesById: () => ({}),
             useSessionMessagesVersion: () => 0,
-            useSessionMessagesReducerState: () => null,
         });
     },
     storageStore: (importOriginal) =>
@@ -133,15 +131,9 @@ vi.mock('@/agents/catalog/catalog', () => ({
     resolveAgentIdFromFlavorNoDefault: () => null,
     getAgentCore: () => ({
         displayNameKey: 'agents.codex',
-        toolRendering: { hideUnknownToolsByDefault: false },
         model: { supportsSelection: false, allowedModes: [] },
         permissions: { modeGroup: 'codexLike' },
         sessionModes: { kind: 'legacy' },
-    }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
     }),
 }));
 

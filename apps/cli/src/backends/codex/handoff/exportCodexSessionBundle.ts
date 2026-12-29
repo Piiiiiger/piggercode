@@ -1,5 +1,4 @@
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { buildCodexAgentRuntimeDescriptor, resolvePersistedCodexRuntimeIdentity } from '@piggercode/agents';
 import type { DirectSessionsSource } from '@piggercode/protocol';

@@ -1,62 +1,70 @@
 import { describe, expect, it } from 'vitest';
-import { decodeBase64 } from '@/encryption/base64';
 
+import { decodeBase64, encodeBase64 } from '@/encryption/base64';
+
+import { normalizeSecretKey } from './secretKeyBackup';
 import {
-    formatSecretKeyForBackup,
-    normalizeSecretKey,
-    parseBackupSecretKey,
-} from './secretKeyBackup';
-import {
+    fullFFSecretBase64,
     patternedSecretBase64,
     sequentialSecretBase64,
-    sequentialSecretBytes,
     toBase64Url,
+    writeInBackupFormat,
 } from './secretKeyBackup.testHelpers';
 
-describe('secretKeyBackup format/parse', () => {
-    it('formats a 32-byte base64url secret key into grouped base32 text', () => {
-        const formatted = formatSecretKeyForBackup(sequentialSecretBase64);
-        expect(formatted).toMatch(/^[A-Z2-7]{5}(-[A-Z2-7]{1,5})*$/);
-        expect(formatted.split('-').length).toBeGreaterThanOrEqual(10);
+const SEQUENTIAL_BACKUP = 'AAAQE-AYEAU-DAOCA-JBIFQ-YDIOB-4IBCE-QTCQK-RMFYY-DENBW-HA5DY-PQ';
+
+describe('normalizeSecretKey', () => {
+    it('reads a key written down in the backup format of earlier versions', () => {
+        expect(writeInBackupFormat(sequentialSecretBase64)).toBe(SEQUENTIAL_BACKUP);
+        expect(normalizeSecretKey(SEQUENTIAL_BACKUP)).toBe(sequentialSecretBase64);
     });
 
-    it('round-trips a formatted key back to its original base64url secret', () => {
-        const formatted = formatSecretKeyForBackup(sequentialSecretBase64);
-        const parsed = parseBackupSecretKey(formatted);
-        expect(parsed).toBe(sequentialSecretBase64);
-        expect(decodeBase64(parsed, 'base64url')).toEqual(sequentialSecretBytes);
+    it.each([
+        ['all bits set', fullFFSecretBase64],
+        ['a mixed pattern', patternedSecretBase64],
+    ])('loses nothing of a key with %s', (_name, secret) => {
+        expect(normalizeSecretKey(writeInBackupFormat(secret))).toBe(secret);
     });
 
-    it('parses lowercase and whitespace-heavy formatted keys', () => {
-        const formatted = formatSecretKeyForBackup(sequentialSecretBase64);
-        const noisy = ` \n\t${formatted.toLowerCase().replace(/-/g, ' - ')}\t\n `;
-        expect(parseBackupSecretKey(noisy)).toBe(sequentialSecretBase64);
+    it('reads small letters and any spacing', () => {
+        const noisy = ` \n\t${SEQUENTIAL_BACKUP.toLowerCase().replace(/-/g, ' - ')}\t\n `;
+        expect(normalizeSecretKey(noisy)).toBe(sequentialSecretBase64);
     });
 
-    it('keeps formatting deterministic for the same source key', () => {
-        expect(formatSecretKeyForBackup(patternedSecretBase64)).toBe(
-            formatSecretKeyForBackup(patternedSecretBase64),
-        );
+    it('reads other separators and brackets around the key', () => {
+        expect(normalizeSecretKey(`[${SEQUENTIAL_BACKUP.replace(/-/g, '._/')}]`)).toBe(sequentialSecretBase64);
     });
 
-    it('normalizes formatted keys and base64url keys to base64url output', () => {
-        const formatted = formatSecretKeyForBackup(sequentialSecretBase64);
-        expect(normalizeSecretKey(sequentialSecretBase64)).toBe(sequentialSecretBase64);
-        expect(normalizeSecretKey(formatted)).toBe(sequentialSecretBase64);
+    it('takes 0, 1 and 8 for the letters they are mistaken for', () => {
+        const confused = SEQUENTIAL_BACKUP.replace(/O/g, '0').replace(/I/g, '1').replace(/B/g, '8');
+        expect(confused).not.toBe(SEQUENTIAL_BACKUP);
+        expect(normalizeSecretKey(confused)).toBe(sequentialSecretBase64);
     });
 
-    it("does not treat base64url keys containing '-' as formatted backup keys", () => {
-        const findBase64UrlWithDash = (): string => {
-            for (let offset = 0; offset < 256; offset += 1) {
-                const candidate = toBase64Url(new Uint8Array(32).fill(offset));
-                if (candidate.includes('-')) return candidate;
-            }
-            throw new Error("Unable to generate a base64url key containing '-'");
-        };
+    it('keeps a base64url key as it is', () => {
+        expect(normalizeSecretKey(` ${sequentialSecretBase64} `)).toBe(sequentialSecretBase64);
+        expect(normalizeSecretKey(fullFFSecretBase64)).toBe(fullFFSecretBase64);
+    });
 
-        const base64Url = findBase64UrlWithDash();
-        expect(base64Url.includes('-')).toBe(true);
-        expect(decodeBase64(base64Url, 'base64url')).toHaveLength(32);
-        expect(normalizeSecretKey(base64Url)).toBe(base64Url);
+    it("does not take a base64url key with '-' for the backup format", () => {
+        const withDash = Array.from({ length: 256 }, (_unused, value) => toBase64Url(new Uint8Array(32).fill(value)))
+            .find((candidate) => candidate.includes('-'));
+        if (withDash === undefined) throw new Error("no base64url key with '-' found");
+        expect(decodeBase64(withDash, 'base64url')).toHaveLength(32);
+        expect(normalizeSecretKey(withDash)).toBe(withDash);
+    });
+
+    it('refuses an empty key and one that is no key at all', () => {
+        expect(() => normalizeSecretKey('   ')).toThrow('No valid characters found');
+        expect(() => normalizeSecretKey('not-valid')).toThrow();
+        expect(() => normalizeSecretKey('INVALID_SECRET')).toThrow();
+    });
+
+    it.each([16, 64])('refuses a key of %i bytes', (length) => {
+        expect(() => normalizeSecretKey(encodeBase64(new Uint8Array(length), 'base64url'))).toThrow();
+    });
+
+    it('says when a backup key has the wrong length', () => {
+        expect(() => normalizeSecretKey('AAAAA-BBBBB')).toThrow(/Invalid key length/);
     });
 });

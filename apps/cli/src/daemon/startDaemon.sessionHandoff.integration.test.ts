@@ -152,7 +152,6 @@ vi.mock('@/ui/doctor', () => ({
 vi.mock('@/utils/spawnHappyCLI', () => ({
     buildHappyCliSubprocessInvocation: vi.fn(),
     buildHappyCliSubprocessLaunchSpec: vi.fn<BuildHappyCliSubprocessLaunchSpec>(),
-    pruneHappyCliRunnerSnapshots: vi.fn(),
 }));
 
 vi.mock('@/backends/catalog', async () => {
@@ -393,6 +392,7 @@ describe('startDaemon session handoff wiring (integration)', () => {
     });
 
     it('forwards file-backed direct-peer publish requests into the daemon registry without inline fallback', async () => {
+        process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = 'true';
         const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
         try {
@@ -453,8 +453,7 @@ describe('startDaemon session handoff wiring (integration)', () => {
         }
     });
 
-    it('does not start the direct peer HTTP server when direct peer local mode is disabled', async () => {
-        process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = 'false';
+    it('does not start the direct peer HTTP server unless it is asked for', async () => {
         const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
         try {
@@ -490,6 +489,7 @@ describe('startDaemon session handoff wiring (integration)', () => {
     });
 
     it('forwards timeoutMs through the daemon direct-peer requestPayloadFile bridge', async () => {
+        process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = 'true';
         const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
         try {
@@ -630,6 +630,7 @@ describe('startDaemon session handoff wiring (integration)', () => {
     });
 
     it('fails closed when a direct-peer publish request omits the file-backed payload source', async () => {
+        process.env.PIGGERCODE_MACHINE_TRANSFER_DIRECT_PEER_SERVER_ENABLED = 'true';
         const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
         try {

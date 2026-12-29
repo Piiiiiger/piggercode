@@ -83,7 +83,8 @@ vi.mock('@/daemon/statusSnapshot', () => ({
   readDaemonStatusSnapshot: () => readDaemonStatusSnapshotMock(),
 }));
 
-vi.mock('@/daemon/controlClient', () => ({
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/daemon/controlClient')>(),
   checkIfDaemonRunningAndCleanupStaleState: vi.fn(async () => false),
   listDaemonSessions: vi.fn(async () => []),
   stopDaemon: vi.fn(async () => {}),

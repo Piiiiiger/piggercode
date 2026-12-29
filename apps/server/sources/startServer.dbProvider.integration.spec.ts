@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -64,6 +65,23 @@ describe("startServer DB provider selection", () => {
 
         expect(initDbMysql).toHaveBeenCalledTimes(1);
         expect(initDbPostgres).not.toHaveBeenCalled();
+    });
+
+    it("refuses another database when the packaged relay was built for SQLite alone", async () => {
+        const packageDir = await mkdtemp(join(tmpdir(), "sqlite-only-relay-"));
+        const execPath = vi.spyOn(process, "execPath", "get").mockReturnValue(join(packageDir, "happier-server"));
+        try {
+            await mkdir(join(packageDir, "prisma", "sqlite", "migrations"), { recursive: true });
+            await expect(startServerHarness.start("light", {
+                SERVER_ROLE: "api",
+                PIGGERCODE_DB_PROVIDER: "postgres",
+            })).rejects.toThrow(/only SQLite.*postgres/);
+
+            expect(initDbPostgres).not.toHaveBeenCalled();
+        } finally {
+            execPath.mockRestore();
+            await rm(packageDir, { recursive: true, force: true });
+        }
     });
 
     it("uses SQLite when HAPPY_DB_PROVIDER=sqlite (light flavor)", async () => {

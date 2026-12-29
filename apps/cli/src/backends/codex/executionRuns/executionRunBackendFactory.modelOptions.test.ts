@@ -100,7 +100,7 @@ describe('executionRunBackendFactory (codex) — per-run model + effort across t
     const backend = executionRunBackendFactory({
       cwd: '/tmp/wt',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       modelId: 'gpt-5.5',
       sessionConfigOptionOverrides: OVERRIDES,
       start: { intent: 'delegate', retentionPolicy: 'resumable' },
@@ -125,7 +125,7 @@ describe('executionRunBackendFactory (codex) — per-run model + effort across t
     executionRunBackendFactory({
       cwd: '/tmp/wt',
       backendId: 'codex',
-      permissionMode: 'read_only',
+      permissionMode: 'workspace_write',
       modelId: 'gpt-5.5',
       sessionConfigOptionOverrides: {
         ...OVERRIDES,

@@ -317,7 +317,7 @@ describe('createLiveRemoteSshBootstrapTaskKind', () => {
     expect(sshArgs.some((args) => args.includes('bash') && args.includes('-lc'))).toBe(true);
   });
 
-  it('installs the relay runtime over ssh without hstack self-host and returns the computed relay url', async () => {
+  it('installs the relay runtime over ssh and returns the computed relay url', async () => {
     const kind = createLiveRemoteSshBootstrapTaskKind();
 
     const result = await kind.run({
@@ -356,10 +356,6 @@ describe('createLiveRemoteSshBootstrapTaskKind', () => {
       .map(([, args]) => String((args as readonly string[]).at(-1) ?? ''))
       .join('\n');
 
-    expect(sshRemoteCommands).not.toContain('hstack');
-    expect(sshRemoteCommands).not.toContain('hstack self-host');
-    expect(sshRemoteCommands).not.toContain('self-host install');
-    expect(sshRemoteCommands).not.toContain("--component 'hstack'");
     expect(sshRemoteCommands).not.toContain('/Users/leeroy/Documents/Development/happier/dev');
     // Guardrail: relay runtime install must use the shared relay host engine, not the bespoke heredoc/prisma probe flow.
     expect(sshRemoteCommands).not.toContain('PIGGERCODE_EOF');

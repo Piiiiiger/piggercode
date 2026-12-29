@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createOnShouldStartLoadWithRequest } from 'react-native-webview/lib/WebViewShared.js';
 import { renderScreen } from '@/dev/testkit/render/renderScreen';
@@ -85,7 +84,6 @@ describe('MermaidRenderer', () => {
       await screen.pressByTestIdAsync('mermaid-copy-button');
 
       expect(clipboardMocks.setStringAsync).toHaveBeenCalledWith('graph TD\\nA-->B');
-      expect(modalMocks.alert).not.toHaveBeenCalledWith('common.success', 'markdown.codeCopied', expect.anything());
       expect(screen.findByTestId('mermaid-copy-feedback')).not.toBeNull();
     } finally {
       await screen?.unmount();

@@ -1,7 +1,5 @@
 import type { StreamedTranscriptSegmentKey, StreamedTranscriptSegmentKind } from './segmentKey';
 import type { LiveDeliveryState } from './liveDeliveryState';
-import type { SessionTranscriptObservationProvenanceV1 } from '@piggercode/protocol';
-import type { SessionMessageCommitResult } from '../sessionMessageCommitResult';
 
 export type DurableCommitFailureIncident = {
   firstError: Record<string, unknown>;
@@ -16,7 +14,6 @@ export type StreamedTranscriptSegmentRuntime = {
   kind: StreamedTranscriptSegmentKind;
   sidechainId: string | null;
   segmentLocalId: string;
-  commitMode: 'compatibility' | 'exact';
   startedAtMs: number;
   accumulatedText: string;
   textVersion: number;
@@ -29,12 +26,10 @@ export type StreamedTranscriptSegmentRuntime = {
   lastCommittedState: StreamedTranscriptSegmentState | null;
   lastCommitFailedAtMs: number;
   lastCommitError: unknown | null;
-  lastCommitResult: SessionMessageCommitResult | null;
   durableCommitFailure: DurableCommitFailureIncident | null;
   durableRetryNotBeforeMs: number;
   liveDelivery: LiveDeliveryState;
   additionalMeta: Record<string, unknown>;
-  provenance?: SessionTranscriptObservationProvenanceV1;
   durableCheckpointTimer: ReturnType<typeof setTimeout> | null;
   liveSnapshotTimer: ReturnType<typeof setTimeout> | null;
   isCommittingDurable: boolean;

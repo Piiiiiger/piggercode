@@ -83,9 +83,6 @@ export function createApiSessionClientFixture(options?: {
             return null;
         },
         updateMetadata() {},
-        async fetchRecentTranscriptTextItemsForAcpImport() {
-            return [];
-        },
         getMetadataSnapshot() {
             return metadata;
         },
@@ -118,22 +115,6 @@ export function createMutableApiSessionClientFixture<TMetadata extends Record<st
         updateMetadata(updater: (current: TMetadata | null) => TMetadata | null) {
             metadata = updater(metadata);
         },
-        async fetchRecentTranscriptTextItemsForAcpImport() {
-            return [];
-        },
-        async fetchLatestUserPermissionIntentFromTranscript() {
-            return null;
-        },
-        async popPendingMessage() {
-            return false;
-        },
-        async waitForMetadataUpdate() {
-            return false;
-        },
-        async waitForPendingEligibilityUpdate() {
-            return false;
-        },
-        async refreshSessionSnapshotFromServerBestEffort() {},
         getMetadataSnapshot() {
             return metadata;
         },

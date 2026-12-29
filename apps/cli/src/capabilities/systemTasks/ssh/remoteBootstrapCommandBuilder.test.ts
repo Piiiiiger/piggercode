@@ -45,14 +45,4 @@ describe('buildRemoteBootstrapCommand', () => {
     expect(command).toContain("PIGGERCODE_DAEMON_SERVICE_PUBLIC_SERVER_URL='https://public.example.test'");
     expect(command).toContain('daemon service install --mode=user --json');
   });
-
-  it('never emits hstack self-host install shells (relay runtime is handled out-of-band)', () => {
-    const command = buildRemoteBootstrapCommand({
-      label: 'auth.status',
-      serverUrl: 'https://relay.example.test',
-    });
-
-    expect(command).not.toContain('hstack');
-    expect(command).not.toContain('self-host');
-  });
 });

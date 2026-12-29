@@ -34,7 +34,8 @@ export function commandExistsOnPath(
     return resolveWindowsCommandOnPath(name, probeEnv) !== null;
   }
 
-  const res = spawnSync('sh', ['-lc', 'command -v "$1" >/dev/null 2>&1', 'sh', name], {
+  // Not a login shell: its profile may replace the PATH asked about, and the command that follows runs with this one.
+  const res = spawnSync('sh', ['-c', 'command -v "$1" >/dev/null 2>&1', 'sh', name], {
     stdio: 'ignore',
     env: probeEnv,
     windowsHide: true,

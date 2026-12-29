@@ -19,13 +19,13 @@ describe('resolveSystemdUserSessionLaunchSpec', () => {
         })).resolves.toBeNull();
     });
 
-    it('preserves the pinned runner invocation and environment in the provisioned jobs scope', async () => {
+    it('preserves the runner invocation and environment in the provisioned jobs scope', async () => {
         vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
         const execFile = vi.fn(async () => ({
             stdout: 'LoadState=loaded\nCPUWeight=50\nIOWeight=50\nMemoryHigh=1073741824\n',
             stderr: '',
         }));
-        const entrypoint = '/runtime/.runner-snapshots/immutable/index.mjs';
+        const entrypoint = '/runtime/package-dist/index.mjs';
 
         const spec = await resolveSystemdUserSessionLaunchSpec({
             launchSpec: {

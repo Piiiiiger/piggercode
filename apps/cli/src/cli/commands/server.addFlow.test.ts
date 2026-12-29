@@ -1,16 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { reloadConfiguration } from '@/configuration';
 import { readSettings, updateSettings } from '@/persistence';
 import { FeaturesResponseSchema } from '@piggercode/protocol';
-import { buildLaunchAgentPlistXml } from '@/daemon/service/darwin';
-import { resolveDaemonServiceCliRuntimeFromEnv, resolveDaemonServicePaths, type DaemonServiceListEntry } from '@/daemon/service/cli';
-import { renderSystemdServiceUnit, renderWindowsScheduledTaskWrapperPs1 } from '@piggercode/cli-common/service';
+import { type DaemonServiceListEntry } from '@/daemon/service/cli';
 import { captureConsoleLogAndMuteStdout } from '@/testkit/logger/captureOutput';
 
 let promptAnswers: string[] = [];
@@ -85,74 +82,6 @@ function setTtyMode(stdinIsTTY: boolean, stdoutIsTTY: boolean): () => void {
 afterEach(() => {
   resolveInstalledDaemonServiceInventoryForCurrentRelayMock.mockReset();
 });
-
-function installDefaultFollowingServiceFixture(homeDir: string): void {
-  process.env.PIGGERCODE_DAEMON_SERVICE_PLATFORM = process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
-    ? process.platform
-    : 'linux';
-  process.env.PIGGERCODE_DAEMON_SERVICE_USER_HOME_DIR = homeDir;
-  process.env.PIGGERCODE_DAEMON_SERVICE_PIGGERCODE_HOME_DIR = join(homeDir, '.piggercode');
-  process.env.PIGGERCODE_DAEMON_SERVICE_TARGET_MODE = 'default-following';
-  reloadConfiguration();
-
-  const runtime = resolveDaemonServiceCliRuntimeFromEnv({ processEnv: process.env });
-  const paths = resolveDaemonServicePaths(runtime);
-  mkdirSync(dirname(paths.installedPath), { recursive: true });
-
-  if (runtime.platform === 'darwin') {
-    writeFileSync(
-      paths.installedPath,
-      buildLaunchAgentPlistXml({
-        label: paths.label,
-        programArgs: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-        env: {
-          PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-          PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-          PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-          PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-        },
-        stdoutPath: paths.stdoutPath,
-        stderrPath: paths.stderrPath,
-        workingDirectory: '/tmp',
-      }),
-      'utf8',
-    );
-    return;
-  }
-
-  if (runtime.platform === 'linux') {
-    writeFileSync(
-      paths.installedPath,
-      renderSystemdServiceUnit({
-        description: 'PiggerCode Daemon',
-        execStart: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-        env: {
-          PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-          PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-          PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-          PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-        },
-        wantedBy: 'default.target',
-      }),
-      'utf8',
-    );
-    return;
-  }
-
-  writeFileSync(
-    paths.installedPath,
-    renderWindowsScheduledTaskWrapperPs1({
-      programArgs: [runtime.nodePath, runtime.entryPath, 'daemon', 'start-sync'].filter(Boolean),
-      env: {
-        PIGGERCODE_HOME_DIR: join(homeDir, '.piggercode'),
-        PIGGERCODE_PUBLIC_RELEASE_CHANNEL: runtime.channel,
-        PIGGERCODE_DAEMON_STARTUP_SOURCE: 'background-service',
-        PIGGERCODE_DAEMON_SERVICE_TARGET_MODE: 'default-following',
-      },
-    }),
-    'utf8',
-  );
-}
 
 describe('piggercode server add guided flow', () => {
   it('guides for missing required values in interactive mode', async () => {
@@ -341,37 +270,6 @@ describe('piggercode server add guided flow', () => {
       await rm(home, { recursive: true, force: true });
       promptAnswers = [];
       promptQuestions = [];
-      spawnHappyCLIMock.mockReset();
-    }
-  });
-
-  it('defaults webapp URL to Happier Cloud webapp when --server-url points at the cloud API', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'happier-server-add-cloud-webapp-'));
-    const prevHome = process.env.PIGGERCODE_HOME_DIR;
-    const restoreTty = setTtyMode(false, false);
-
-    try {
-      process.env.PIGGERCODE_HOME_DIR = home;
-      reloadConfiguration();
-
-      await handleServerCommand([
-        'add',
-        '--yes',
-        '--name',
-        'CloudCopy',
-        '--server-url',
-        'https://api.happier.dev',
-      ]);
-
-      const settings = await readSettings();
-      expect(settings.servers?.CloudCopy?.serverUrl).toBe('https://api.happier.dev');
-      expect(settings.servers?.CloudCopy?.webappUrl).toBe('https://cloud.happier.dev');
-    } finally {
-      restoreTty();
-      if (prevHome === undefined) delete process.env.PIGGERCODE_HOME_DIR;
-      else process.env.PIGGERCODE_HOME_DIR = prevHome;
-      reloadConfiguration();
-      await rm(home, { recursive: true, force: true });
       spawnHappyCLIMock.mockReset();
     }
   });

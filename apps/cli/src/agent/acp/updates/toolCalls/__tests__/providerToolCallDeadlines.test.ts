@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TransportHandler } from '@/agent/transport';
-import { DefaultTransport } from '@/agent/transport';
-import { CodexAcpTransport } from '@/backends/codex/acp/transport';
 
 import { createAcpToolCallLifecycle } from '../createAcpToolCallLifecycle';
 
@@ -15,7 +13,6 @@ describe('ACP provider tool-call deadlines', () => {
       const transport: TransportHandler = {
         agentName: 'custom-transport',
         getInitTimeout: () => 60_000,
-        getToolPatterns: () => [],
       };
       const lifecycle = createAcpToolCallLifecycle({
         transport,

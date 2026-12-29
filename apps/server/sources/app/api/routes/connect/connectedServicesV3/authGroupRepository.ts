@@ -2,7 +2,7 @@ import { z } from "zod";
 import { clearConnectedServiceAuthGroupMemberRuntimeBlockers } from "@piggercode/protocol";
 
 import { db } from "@/storage/db";
-import { inTx, type Tx } from "@/storage/inTx";
+import { type Tx } from "@/storage/inTx";
 import { resolveEffectiveAccountEncryptionModeFromAccountRow } from "@/app/encryption/accountEncryptionMode";
 import {
     parseConnectedServiceAuthGroupPolicyJson,
@@ -228,29 +228,6 @@ export async function hasConnectedServiceProfile(params: {
     return row !== null;
 }
 
-export async function findAuthGroupMemberReference(params: {
-    accountId: string;
-    serviceId: string;
-    profileId: string;
-}): Promise<{ groupId: string } | null> {
-    return db.connectedServiceAuthGroupMember.findFirst({
-        where: {
-            accountId: params.accountId,
-            vendor: params.serviceId,
-            profileId: params.profileId,
-        },
-        select: { groupId: true },
-    });
-}
-
-export async function isCredentialReferencedByAuthGroup(params: {
-    accountId: string;
-    serviceId: string;
-    profileId: string;
-}): Promise<boolean> {
-    return (await findAuthGroupMemberReference(params)) !== null;
-}
-
 export async function deleteConnectedServiceCredentialInTx(tx: Tx, params: {
     accountId: string;
     serviceId: string;
@@ -373,17 +350,6 @@ export async function deleteConnectedServiceCredentialInTx(tx: Tx, params: {
     }, tx);
     await tx.serviceAccountToken.delete({ where: { id: existing.id } });
     return "deleted";
-}
-
-export async function deleteConnectedServiceCredential(params: {
-    accountId: string;
-    serviceId: string;
-    profileId: string;
-    allowReferencedGroupCleanup: boolean;
-    storageMode: "plain" | "sealed";
-    expectedCredentialRevision?: string;
-}): Promise<DeleteConnectedServiceCredentialResult> {
-    return inTx(async (tx) => deleteConnectedServiceCredentialInTx(tx, params));
 }
 
 export function encodePolicyForStorage(policy: ConnectedServiceAuthGroupPolicyV1): string {

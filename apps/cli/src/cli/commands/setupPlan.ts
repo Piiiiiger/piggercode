@@ -35,6 +35,7 @@ export type SetupStep =
   | Readonly<{ kind: 'selectCloudRelay' }>
   | Readonly<{ kind: 'reportRelayReachability'; reachability: SetupRelayReachability }>
   | Readonly<{ kind: 'offerTailscaleSetup' }>
+  | Readonly<{ kind: 'installBackgroundService' }>
   | Readonly<{ kind: 'authLogin' }>
   | Readonly<{ kind: 'setupAgents'; installedAgentIds: readonly string[] }>
   | Readonly<{ kind: 'warnNoAgent' }>;
@@ -132,7 +133,8 @@ export type SetupArgs =
 const RELAY_CHOICE_FLAGS = ['--cloud', '--relay', '--this-computer'] as const;
 const KNOWN_FLAGS: readonly string[] = [...RELAY_CHOICE_FLAGS, '--yes', '--non-interactive', '-h', '--help'];
 
-export function parseSetupArgs(args: readonly string[]): SetupArgs {
+/** `builtinRelay`: whether this computer names a built-in relay, without which `--cloud` would lead nowhere. */
+export function parseSetupArgs(args: readonly string[], options: Readonly<{ builtinRelay: boolean }>): SetupArgs {
   if (args.includes('-h') || args.includes('--help')) return { kind: 'help' };
 
   let relaySelection: SetupRelaySelection | null = null;
@@ -165,7 +167,7 @@ export function parseSetupArgs(args: readonly string[]): SetupArgs {
       forcedNonInteractive = true;
       continue;
     }
-    if (arg === '--cloud') {
+    if (arg === '--cloud' && options.builtinRelay) {
       const conflict = choose(arg, { kind: 'cloud' });
       if (conflict) return conflict;
       continue;
@@ -187,7 +189,7 @@ export function parseSetupArgs(args: readonly string[]): SetupArgs {
     }
     return {
       kind: 'invalid',
-      message: `Unknown option: ${arg}. Known options: ${KNOWN_FLAGS.join(', ')}.`,
+      message: `Unknown option: ${arg}. Known options: ${KNOWN_FLAGS.filter((flag) => options.builtinRelay || flag !== '--cloud').join(', ')}.`,
     };
   }
 
@@ -237,13 +239,12 @@ const RELAY_CHOICE_REQUIRED = [
   'Setup will not choose a relay for you — your account lives on the one you pick.',
   'Name it:',
   '',
-  '  piggercode setup --cloud --yes',
-  '  piggercode setup --relay https://relay.example.com --yes',
   '  piggercode setup --this-computer --yes',
+  '  piggercode setup --relay https://relay.example.com --yes',
 ].join('\n');
 
 /**
- * The wall every unattended run reaches.
+ * Where an unattended run ends unless the relay still accepts a stored sign-in.
  *
  * Pairing is approved on a phone or in a browser by a person, so `auth login`
  * is the one step no flag can stand in for. Everything before it has already
@@ -270,24 +271,23 @@ export function buildSetupPlan(params: BuildSetupPlanParams): SetupPlan {
           'Your relay selection and credentials were kept unchanged.',
           '',
           'Retry: `piggercode setup`',
-          'Choose another relay explicitly: `piggercode setup --cloud` or `piggercode setup --relay <url>`',
+          'Choose another relay explicitly: `piggercode setup --relay <url>` or `piggercode setup --this-computer`',
         ].join('\n'),
       },
     };
   }
 
-  // Interactive re-entry still passes through the idempotent auth owner so it
-  // can reconcile the background service, then fills the only remaining setup
-  // gap if no coding agent is installed. Unattended modes keep this a no-op.
+  // Running setup again makes up for what is still missing: the background service an earlier run could not
+  // install, its restart (which the idempotent auth owner does), and a coding agent.
   if (configured && !selection) {
-    if (params.autonomy === 'interactive') {
-      const steps: SetupStep[] = [{ kind: 'authLogin' }];
-      if (params.installedAgentIds.length === 0) {
-        steps.push({ kind: 'setupAgents', installedAgentIds: params.installedAgentIds });
-      }
-      return { steps, stop: null };
+    if (params.autonomy === 'createNothing') {
+      return { steps: [{ kind: 'alreadyConfigured', relayUrl: activeRelayUrl! }], stop: null };
     }
-    return { steps: [{ kind: 'alreadyConfigured', relayUrl: activeRelayUrl! }], stop: null };
+    const steps: SetupStep[] = [{ kind: 'installBackgroundService' }, { kind: 'authLogin' }];
+    if (params.autonomy === 'interactive' && params.installedAgentIds.length === 0) {
+      steps.push({ kind: 'setupAgents', installedAgentIds: params.installedAgentIds });
+    }
+    return { steps, stop: null };
   }
 
   // A valid account already settles the relay choice. A missing machine ID is
@@ -304,9 +304,8 @@ export function buildSetupPlan(params: BuildSetupPlanParams): SetupPlan {
       };
     }
 
-    const steps: SetupStep[] = params.autonomy === 'interactive'
-      ? [{ kind: 'authLogin' }]
-      : [];
+    const steps: SetupStep[] = [{ kind: 'installBackgroundService' }];
+    if (params.autonomy === 'interactive') steps.push({ kind: 'authLogin' });
     if (params.autonomy === 'interactive' && params.installedAgentIds.length === 0) {
       steps.push({ kind: 'setupAgents', installedAgentIds: params.installedAgentIds });
     } else if (params.installedAgentIds.length === 0) {
@@ -333,7 +332,7 @@ export function buildSetupPlan(params: BuildSetupPlanParams): SetupPlan {
             + 'steps that need no answer, then `piggercode auth login` to finish — signing in has to be '
             + 'approved on your phone or in a browser.'
           : 'Setup needs a terminal to ask where your relay lives. Run `piggercode setup` directly, or name '
-            + 'the relay yourself: `piggercode setup --cloud --yes`.',
+            + 'the relay yourself: `piggercode setup --relay <url> --yes`.',
       },
     };
   }
@@ -366,6 +365,10 @@ export function buildSetupPlan(params: BuildSetupPlanParams): SetupPlan {
     // explicitly asked for Cloud.
     steps.push({ kind: 'selectCloudRelay' });
   }
+
+  // Without it the computer is only reachable while someone runs the daemon by hand. It waits for the sign-in,
+  // which restarts it.
+  steps.push({ kind: 'installBackgroundService' });
 
   // The only step that cannot be run for someone. An unattended run does
   // everything up to here and then names it.

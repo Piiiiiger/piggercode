@@ -1,10 +1,9 @@
-import type { SystemTaskJsonObject, SystemTaskJsonValue } from '@piggercode/protocol';
+import type { SystemTaskJsonObject } from '@piggercode/protocol';
 
 import { SystemTaskExecutionError } from '../runSystemTask.js';
 import { redactSensitiveSystemTaskJsonValue, type InteractiveSystemTaskKind } from '../interactiveTaskKinds.js';
 import {
   parseSystemTaskSshConfig,
-  type RelayRuntimeTaskParams,
   type SystemTaskSshConnectionConfig,
 } from './relayRuntimeKinds.js';
 

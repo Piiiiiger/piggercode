@@ -276,12 +276,6 @@ export function resolveConnectedServiceGroupMemberCredentialHealthStatus(params:
     return 'connected';
 }
 
-export type ConnectedServiceGroupIdentityResolver = Readonly<{
-    serviceId: ConnectedServiceId;
-    labelsByKey: Readonly<Record<string, string | undefined>>;
-    profiles?: ReadonlyArray<ConnectedServiceGroupProfileLike>;
-}>;
-
 export type ConnectedServiceGroupMemberIdentity = Readonly<{
     label: string;
     id: string;
@@ -327,112 +321,6 @@ export function resolveConnectedServiceGroupMemberIdentity(params: Readonly<{
     };
 }
 
-function formatConnectedServiceGroupIdentityText(
-    profileId: string,
-    identity: ConnectedServiceGroupIdentityResolver | undefined,
-): string {
-    if (!identity) return profileId;
-    const resolved = resolveConnectedServiceGroupMemberIdentity({
-        serviceId: identity.serviceId,
-        profileId,
-        labelsByKey: identity.labelsByKey,
-        profiles: identity.profiles,
-    });
-    return resolved.visibleLabel;
-}
-
-export function formatConnectedServiceGroupSubtitle(
-    group: ConnectedServiceGroupViewModel,
-    identity?: ConnectedServiceGroupIdentityResolver,
-): string {
-    const enabledCount = group.members.filter((member) => member.enabled).length;
-    const totalCount = group.members.length;
-    const prioritySummary = [...group.members]
-        .sort((a, b) => a.priority - b.priority)
-        .map((member) => `${formatConnectedServiceGroupIdentityText(member.profileId, identity)}:${member.priority}`)
-        .join(', ');
-
-    const parts = [
-        group.activeProfileId
-            ? t('connectedServices.detail.groups.activeMember', {
-                member: formatConnectedServiceGroupIdentityText(group.activeProfileId, identity),
-            })
-            : null,
-        t('connectedServices.detail.groups.enabledMembers', { enabled: enabledCount, total: totalCount }),
-        group.policy.autoSwitch
-            ? t('connectedServices.detail.groups.autoFallbackEnabled')
-            : t('connectedServices.detail.groups.autoFallbackDisabled'),
-        resolveConnectedServiceGroupStrategyLabel(group.policy.strategy),
-        prioritySummary
-            ? t('connectedServices.detail.groups.priority', { priority: prioritySummary })
-            : null,
-        group.status === 'exhausted'
-            ? t('connectedServices.detail.groups.statusExhausted')
-            : group.status === 'needs_members'
-                ? t('connectedServices.detail.groups.statusNeedsMembers')
-                : t('connectedServices.detail.groups.statusReady'),
-        group.cooldownUntilMs !== null
-            ? t('connectedServices.detail.groups.cooldown', {
-                time: new Date(group.cooldownUntilMs).toLocaleString(),
-            })
-            : null,
-    ];
-    return parts.filter(Boolean).join(' • ');
-}
-
-export function formatConnectedServiceGroupMemberSubtitle(
-    member: ConnectedServiceGroupMemberViewModel,
-    activeProfileId: string | null | undefined,
-    identity?: ConnectedServiceGroupIdentityResolver,
-): string {
-    const resolvedIdentity = identity
-        ? resolveConnectedServiceGroupMemberIdentity({
-            serviceId: identity.serviceId,
-            profileId: member.profileId,
-            labelsByKey: identity.labelsByKey,
-            profiles: identity.profiles,
-        })
-        : null;
-    const parts = [
-        resolvedIdentity?.secondaryLabel ?? null,
-        member.profileId === activeProfileId ? t('connectedServices.detail.groups.memberActive') : null,
-        member.enabled ? t('connectedServices.detail.groups.memberEnabled') : t('connectedServices.detail.groups.memberDisabled'),
-        t('connectedServices.detail.groups.memberPriority', { priority: member.priority }),
-        formatConnectedServiceGroupMemberBlocker(member.blocker),
-        member.autoDisabledReason === 'model_not_entitled'
-            ? t('connectedServices.detail.groups.memberAutoDisabledModelNotEntitled')
-            : member.lastFailureKind
-            ? t('connectedServices.detail.groups.memberLastFailure', { reason: member.lastFailureKind })
-            : null,
-    ];
-    return parts.filter(Boolean).join(' • ');
-}
-
-function formatConnectedServiceGroupMemberBlocker(
-    blocker: ConnectedServiceGroupMemberBlocker | null,
-): string | null {
-    if (!blocker) return null;
-    const time = new Date(blocker.untilMs).toLocaleString();
-    switch (blocker.kind) {
-        case 'auth_invalid':
-            return t('connectedServices.detail.groups.memberAuthInvalidUntil', { time });
-        case 'plan_unavailable':
-            return t('connectedServices.detail.groups.memberPlanUnavailableUntil', { time });
-        case 'validation_blocked':
-            return t('connectedServices.detail.groups.memberValidationBlockedUntil', { time });
-        case 'quota_exhausted':
-            return t('connectedServices.detail.groups.memberQuotaExhaustedUntil', { time });
-        case 'rate_limited':
-            return t('connectedServices.detail.groups.memberRateLimitedUntil', { time });
-        case 'capacity_limited':
-            return t('connectedServices.detail.groups.memberCapacityLimitedUntil', { time });
-        case 'exhausted':
-            return t('connectedServices.detail.groups.memberExhaustedUntil', { time });
-        case 'cooldown':
-            return t('connectedServices.detail.groups.cooldown', { time });
-    }
-}
-
 export function resolveConnectedServiceGroupProfileTitle(params: Readonly<{
     serviceId: ConnectedServiceId;
     profileId: string;
@@ -445,14 +333,6 @@ export function resolveConnectedServiceGroupProfileTitle(params: Readonly<{
         profileId: params.profileId,
         profiles: params.profiles,
     }).label;
-}
-
-export function resolveConnectedServiceGroupMissingEligibleWarning(group: ConnectedServiceGroupViewModel): string | null {
-    const enabledMembers = group.members.filter((member) => member.enabled);
-    if (enabledMembers.length === 0) return t('connectedServices.detail.groups.warningNoEnabledMembers');
-    if (!group.policy.autoSwitch) return null;
-    if (enabledMembers.length === 1) return t('connectedServices.detail.groups.warningNoFallbackMember');
-    return null;
 }
 
 export function resolveConnectedServiceGroupSoftSwitchRemainingPercent(group: ConnectedServiceAuthGroupV1): number {

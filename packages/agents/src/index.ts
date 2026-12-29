@@ -1,5 +1,3 @@
-export const HAPPY_AGENTS_PACKAGE = '@piggercode/agents';
-
 export {
     AGENT_IDS,
     PERMISSION_INTENTS,
@@ -12,10 +10,6 @@ export {
     type AgentLocalControlConfig,
     type AgentLocalControlAttachStrategy,
     type AgentLocalControlTopology,
-    type AgentMediaCapabilityKey,
-    type AgentMediaCapabilities,
-    type AgentMediaCapabilitySupportLevel,
-    type AgentRuntimeInputConfig,
     type AgentResumeConfig,
     type AgentSessionAuthSwitchTransition,
     type AgentSessionCapabilitySupportLevel,
@@ -38,28 +32,10 @@ export {
 } from './types.js';
 export { AGENTS_CORE, DEFAULT_AGENT_ID, isAgentExecutionRunsSupported, isAgentTaskRunsSupported } from './manifest.js';
 export {
-  getAgentMediaCapabilities,
-  getAgentMediaCapability,
-  isAgentMediaCapabilitySupported,
-} from './mediaCapabilities.js';
-export {
-  getAgentToolsCapability,
-  isAgentToolsUnsupported,
-  usesNativeMcpTools,
-  usesShellBridgeTools,
-  type AgentToolsCapability,
-} from './tools.js';
-export {
   getAgentLocalControlCapability,
   getAgentLocalControlCapabilityForSession,
-  usesProviderAttachForLocalControl,
   type AgentLocalControlCapability,
 } from './localControl.js';
-export {
-  getAgentRuntimeInputCapability,
-  supportsAgentInFlightSteer,
-  supportsAgentTerminalPromptInjection,
-} from './runtimeInput.js';
 export {
   isConnectedServiceAccountGroupConfigurationSupported,
   isConnectedServiceRuntimeFallbackSupported,
@@ -72,9 +48,7 @@ export {
   buildConnectedServicesBindingsPayload,
   connectedServiceProfileKey,
   connectedServiceProfileLegacyKey,
-  filterConnectedServiceV2ProfilesForAgent,
   isConnectedServiceProfileOptionSelectable,
-  isConnectedServiceProfileKindSupportedForAgent,
   isConnectedServiceProfileStatusSelectable,
   resolveAgentSupportedConnectedServiceIds,
   resolveConnectedServiceAccountGroupViableProfileId,
@@ -123,25 +97,8 @@ export {
   type AgentNativeSpawnSelectionInput,
 } from './nativeLaunchSelection.js';
 export {
-  AGENT_LOCAL_CLI_CONFIG,
-  getAgentLocalCliConfig,
-  type AgentCliAuthSupport,
-  type AgentCliLaunchCommand,
-  type AgentCliSignInFlow,
-  type AgentLocalCliConfig,
-} from './localCli.js';
-export {
-  AGENT_AUTH_PROBE_CONFIG,
-  getAgentAuthProbeConfig,
-  isAgentAuthProbeSafeForBackgroundChecks,
-  type AgentAuthProbeConfig,
-  type AgentAuthProbeBackgroundChecks,
-  type AgentAuthProbeParser,
-} from './auth.js';
-export {
   BUILT_IN_ACP_CONFIG,
   getBuiltInAcpConfig,
-  hasBuiltInAcpConfig,
   type BuiltInAcpConfig,
   type BuiltInAcpTransportProfile,
   type BuiltInAcpYesNoAuto,
@@ -156,7 +113,6 @@ export {
 
 export {
   AGENT_SESSION_MODE_DESCRIPTORS,
-  AGENT_SESSION_MODES,
   getAgentSessionModeDescriptor,
   getAgentSessionModesKind,
   type AgentAcpSessionModeSetMethod,
@@ -167,12 +123,6 @@ export {
 } from './sessionModes.js';
 
 export {
-  CLAUDE_UNIFIED_TERMINAL_HOSTS,
-  CLAUDE_UNIFIED_TERMINAL_RESUME_CHOICES,
-  type ClaudeUnifiedTerminalHost,
-  type ClaudeUnifiedTerminalResumeChoice,
-  type ClaudeUnifiedTerminalWorkspaceTrust,
-  type ClaudeUnifiedTerminalWorkspaceTrustPolicy,
   normalizeCodexBackendMode,
   type CodexBackendMode,
   getAllProviderSettingsDefinitions,
@@ -181,8 +131,6 @@ export {
 } from './providerSettings/index.js';
 
 export {
-  getAgentAdvancedModeCapabilities,
-  type AgentAdvancedModeCapabilities,
   type AgentRuntimeModeSwitchKind,
 } from './advancedModes.js';
 
@@ -203,7 +151,6 @@ export {
 
 export {
     isPermissionIntent,
-    isPermissionMode,
     type PermissionModeGroupId,
     parsePermissionIntentAlias,
     parsePermissionModeAlias,
@@ -212,13 +159,11 @@ export {
     normalizePermissionModeForGroup,
     resolveProviderNativePermissionModeForAgent,
     type ProviderNativePermissionMode,
-    resolveLatestPermissionIntent,
 } from './permissions/index.js';
 export {
     assertNonEscalatingPermissionMode,
     resolveNearestPermissionModeAtOrBelow,
     resolvePermissionPrivilegeFromSessionMetadata,
-    resolvePermissionPrivilegeOrdinal,
     type PermissionEscalationDecision,
     type PermissionPrivilegeOrdinal,
     type ResolvedPermissionPrivilege,
@@ -269,14 +214,6 @@ export {
 } from './providers/codex/oauth.js';
 
 export { computeMonotonicUpdatedAt, type MonotonicUpdatedAtPolicy } from './sessionControls/monotonic.js';
-export {
-  UNSUPPORTED_AGENT_SESSION_CAPABILITIES,
-  evaluateAgentSessionCapabilitySupport,
-  getAgentSessionCapabilities,
-  getAgentSessionCapability,
-  isAgentSessionCapabilitySupported,
-  type AgentSessionCapabilityKey,
-} from './sessionControls/sessionCapabilities.js';
 export {
   buildCodexSpawnRuntimeAffinityCompatFields,
   resolvePersistedCodexRuntimeIdentity,
@@ -364,13 +301,9 @@ export {
 
 export {
   buildHappierReplayPromptFromDialog,
-  fitHappierReplaySeedWithinTotalBudget,
-  measureHappierReplayDialogLineChars,
-  planHappierReplayTranscriptCharBudget,
   PIGGERCODE_REPLAY_SEED_DISPATCH_RESERVED_CHARS,
   type HappierReplayContinuity,
   type HappierReplayDialogItem,
-  type HappierReplayFrameParams,
   type HappierReplayInlinedTranscriptRangeV1,
   type HappierReplayRetrievalPointerV1,
   type HappierReplayStrategy,

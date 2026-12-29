@@ -1,5 +1,4 @@
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,9 +8,11 @@ import { RPC_METHODS } from '@piggercode/protocol/rpc';
 import { writeFakeCodexAppServerThreadListScript } from '@/backends/codex/appServer/testkit/fakeCodexAppServer';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/rpc/handlers/registerSessionHandlers';
 import type { RpcHandlerRegistrar } from '@/api/rpc/types';
+import { spawnUncollectedProgram } from '@/testkit/process/spawn';
 
 const readCredentialsMock = vi.fn();
 const fetchSessionByIdMock = vi.fn();
+const fetchTrackedSessionMock = vi.fn();
 const commitSessionStoredMessageMock = vi.fn();
 const updateSessionMetadataWithRetryMock = vi.fn();
 
@@ -22,6 +23,7 @@ vi.mock('@/configuration', () => ({
     serverUrl: 'https://server.test',
     logsDir: '/tmp',
     isDaemonProcess: false,
+    daemonReattachCatchUpConcurrency: 1,
   },
 }));
 
@@ -34,6 +36,7 @@ vi.mock('@/session/transport/http/sessionsHttp', async () => {
   return {
     ...actual,
     fetchSessionById: (...args: unknown[]) => fetchSessionByIdMock(...args),
+    fetchSessionByIdCompat: (...args: unknown[]) => fetchTrackedSessionMock(...args),
     commitSessionStoredMessage: (...args: unknown[]) => commitSessionStoredMessageMock(...args),
   };
 });
@@ -44,7 +47,45 @@ vi.mock('@/session/metadata/updateSessionMetadataWithRetry', () => ({
 
 import { registerMachineDirectSessionsRpcHandlers } from './rpcHandlers.directSessions';
 import { createActionOperationRunner } from '@/daemon/actionOperations/actionOperationRunner';
+import { findConversationHolder, type FindConversationHolder } from '@/daemon/sessions/findConversationHolder';
+import type { TrackedSession } from '@/daemon/types';
+import { createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
 import { createActionOperationStore } from '@/daemon/actionOperations/actionOperationStore';
+
+const SESSION_OF_THE_DAEMON = 'sess_of_the_daemon';
+
+/**
+ * The daemon's own answer to "which session shows this conversation", for one running session of its own (this test's
+ * process, unless `pid` says another): what it was started with, and what the relay says it shows now.
+ */
+function daemonWithSession(session: Readonly<{
+  agentId: 'claude' | 'codex';
+  startedWith: string;
+  showsNow?: string | 'unreadable' | 'gone';
+  sessionId?: string;
+  pid?: number;
+}> | null) {
+  const sessionId = session?.sessionId ?? SESSION_OF_THE_DAEMON;
+  fetchTrackedSessionMock.mockImplementation(async () => {
+    if (!session || session.showsNow === 'unreadable') throw new Error('connect ECONNREFUSED');
+    if (session.showsNow === 'gone') return null;
+    const shown = session.showsNow ?? session.startedWith;
+    return createSessionRecordFixture({
+      id: sessionId, encryptionMode: 'plain', dataEncryptionKey: null,
+      metadata: JSON.stringify({ flavor: session.agentId, [`${session.agentId}SessionId`]: shown }),
+    });
+  });
+  const trackedSessions: TrackedSession[] = session ? [{
+    startedBy: 'daemon',
+    pid: session.pid ?? process.pid,
+    happySessionId: sessionId,
+    vendorResumeId: session.startedWith,
+    spawnOptions: { directory: '/tmp', backendTarget: { kind: 'builtInAgent', agentId: session.agentId } },
+  }] : [];
+  return async (asked: Parameters<FindConversationHolder>[0]) => await findConversationHolder({
+    ...asked, trackedSessions, credentials: { token: 't', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } },
+  });
+}
 
 function registerWithActionOperations(params: Parameters<typeof registerMachineDirectSessionsRpcHandlers>[0]) {
   const runner = createActionOperationRunner({ store: createActionOperationStore() });
@@ -137,7 +178,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
       },
     };
 
-    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession });
+    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession, findConversationHolder: daemonWithSession(null) });
 
     const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER);
     expect(handler).toBeDefined();
@@ -165,7 +206,13 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
     );
   });
 
-  it('requires forceStop before taking over when a trusted local runner still owns the provider session', async () => {
+  it.each([
+    { state: 'shows it', running: { showsNow: 'remote_force_stop' }, forceStop: false, answer: { errorCode: 'invalid_request', error: 'force_stop_required' } },
+    { state: 'shows it', running: { showsNow: 'remote_force_stop' }, forceStop: true, answer: { ok: true }, stops: true, starts: true },
+    { state: 'has moved on from it', running: { showsNow: 'another_one' }, forceStop: true, answer: { ok: true }, starts: true },
+    { state: 'started with it and cannot be asked', running: { showsNow: 'unreadable' }, forceStop: true, answer: { errorCode: 'provider_unavailable', error: 'conversation_holder_unknown' } },
+    { state: 'is the one to take it over', running: { showsNow: 'remote_force_stop', sessionId: 'sess_happy_direct_force' }, forceStop: true, answer: { ok: true } },
+  ])('takes a conversation over while a running session $state (stopping allowed: $forceStop)', async ({ running, forceStop, answer, stops, starts }) => {
     vi.stubEnv('PIGGERCODE_CLAUDE_CONFIG_DIR', '/tmp/claude-direct');
     readCredentialsMock.mockResolvedValueOnce({
       token: 'token-direct',
@@ -190,51 +237,28 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
         },
       }),
     });
-
-    const markerDir = join('/tmp/happier-test-home', 'tmp', 'daemon-sessions');
-    const markerPath = join(markerDir, `pid-${process.pid}.json`);
-    await mkdir(markerDir, { recursive: true });
-    await writeFile(markerPath, JSON.stringify({
-      pid: process.pid,
-      happySessionId: 'sess_other_runner',
-      happyHomeDir: '/tmp/happier-test-home',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      flavor: 'claude',
-      metadata: { flavor: 'claude', claudeSessionId: 'remote_force_stop' },
-    }), 'utf8');
-
     const spawnSession = vi.fn(async (_options: SpawnSessionOptions): Promise<SpawnSessionResult> => ({
       type: 'success',
       sessionId: 'sess_happy_direct_force',
     }));
-    const stopSession = vi.fn(async () => true);
+    const stopSession = vi.fn(async (_sessionId: string) => true);
     const registered = new Map<string, (params: any) => Promise<any>>();
-    const rpcHandlerManager = {
-      registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
-        registered.set(method, handler);
-      },
-    } as any;
+    registerWithActionOperations({
+      rpcHandlerManager: { registerHandler: (method: string, handler: (params: any) => Promise<any>) => { registered.set(method, handler); } } as any,
+      spawnSession,
+      stopSession,
+      findConversationHolder: daemonWithSession({ agentId: 'claude', startedWith: 'remote_force_stop', ...running }),
+    });
 
-    try {
-      registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession });
+    const res = await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER)!({
+      machineId: 'm1',
+      sessionId: 'sess_happy_direct_force',
+      forceStop,
+    });
 
-      const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER);
-      expect(handler).toBeDefined();
-
-      const res = await handler!({
-        machineId: 'm1',
-        sessionId: 'sess_happy_direct_force',
-      });
-
-      expect(res.ok).toBe(false);
-      expect(res.errorCode).toBe('invalid_request');
-      expect(String(res.error)).toContain('force');
-      expect(stopSession).not.toHaveBeenCalled();
-      expect(spawnSession).not.toHaveBeenCalled();
-    } finally {
-      await rm(markerPath, { force: true });
-    }
+    expect(res).toMatchObject(answer);
+    expect(stopSession.mock.calls).toEqual(stops ? [[SESSION_OF_THE_DAEMON]] : []);
+    expect(spawnSession).toHaveBeenCalledTimes(starts ? 1 : 0);
   });
 
   it('converts a direct session to persisted mode by importing transcript, then respawning before flipping persisted metadata', async () => {
@@ -320,7 +344,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
       },
     } as any;
 
-    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession });
+    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession, findConversationHolder: daemonWithSession(null) });
 
     const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST);
     expect(handler).toBeDefined();
@@ -424,7 +448,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
       },
     } as any;
 
-    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession });
+    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession, findConversationHolder: daemonWithSession(null) });
 
     const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER_PERSIST);
     expect(handler).toBeDefined();
@@ -623,7 +647,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
       },
     } as any;
 
-    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession });
+    registerWithActionOperations({ rpcHandlerManager, spawnSession, stopSession, findConversationHolder: daemonWithSession(null) });
 
     const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_TAKEOVER);
     expect(handler).toBeDefined();
@@ -1199,52 +1223,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
     }
   });
 
-  it('sets canForceStop=true when a trusted happy runner pid matches the provider session id', async () => {
-    vi.stubEnv('PIGGERCODE_CLAUDE_CONFIG_DIR', '/tmp');
-    const markerDir = join('/tmp/happier-test-home', 'tmp', 'daemon-sessions');
-    const markerPath = join(markerDir, `pid-${process.pid}.json`);
-    await mkdir(markerDir, { recursive: true });
-    await writeFile(markerPath, JSON.stringify({
-      pid: process.pid,
-      happySessionId: 'sess_other',
-      happyHomeDir: '/tmp/happier-test-home',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      flavor: 'claude',
-      metadata: { flavor: 'claude', claudeSessionId: 'remote_force_stop' },
-    }), 'utf8');
-
-    try {
-      const registered = new Map<string, (params: any) => Promise<any>>();
-      const rpcHandlerManager = {
-        registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
-          registered.set(method, handler);
-        },
-      } as any;
-
-      registerMachineDirectSessionsRpcHandlers({ rpcHandlerManager });
-
-      const handler = registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_STATUS_GET);
-      expect(handler).toBeDefined();
-
-      const res = await handler!({
-        machineId: 'm1',
-        sessionId: 'sess_happy_direct',
-        providerId: 'claude',
-        remoteSessionId: 'remote_force_stop',
-        source: { kind: 'claudeConfig', configDir: '/tmp', projectId: null },
-      });
-
-      expect(res.ok).toBe(true);
-      expect(res.runnerActive).toBe(false);
-      expect(res.canForceStop).toBe(true);
-      expect(res.trustedPid).toBe(process.pid);
-    } finally {
-      await rm(markerPath, { force: true });
-    }
-  });
-
-  async function setUpCodexDeleteFixture(prefix: string) {
+  async function setUpCodexDeleteFixture(prefix: string, session: Parameters<typeof daemonWithSession>[0] = null) {
     const root = await mkdtemp(join(tmpdir(), prefix));
     const codexHome = join(root, '.codex');
     const requestsPath = join(root, 'app-server-requests.jsonl');
@@ -1264,7 +1243,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
         registered.set(method, handler);
       },
     } as any;
-    registerMachineDirectSessionsRpcHandlers({ rpcHandlerManager });
+    registerMachineDirectSessionsRpcHandlers({ rpcHandlerManager, findConversationHolder: daemonWithSession(session) });
 
     const readRequests = async (): Promise<Array<{ method?: string; params?: unknown }>> => {
       const raw = await readFile(requestsPath, 'utf8').catch(() => '');
@@ -1352,12 +1331,13 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
     }
   });
 
-  it('marks a trash of a provider that keeps no movable copy as unsupported, and a live runner as a plain refusal', async () => {
+  it('marks a trash of a provider that keeps no movable copy as unsupported', async () => {
     readCredentialsMock.mockResolvedValue(fakeAccountCredentials());
     vi.stubEnv('PIGGERCODE_CLAUDE_CONFIG_DIR', '/tmp');
     const registered = new Map<string, (params: any) => Promise<any>>();
     registerMachineDirectSessionsRpcHandlers({
       rpcHandlerManager: { registerHandler: (m: string, h: (p: any) => Promise<any>) => { registered.set(m, h); } } as any,
+      findConversationHolder: daemonWithSession(null),
     });
     const request = {
       machineId: 'm1',
@@ -1382,6 +1362,7 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
     const registered = new Map<string, (params: any) => Promise<any>>();
     registerMachineDirectSessionsRpcHandlers({
       rpcHandlerManager: { registerHandler: (m: string, h: (p: any) => Promise<any>) => { registered.set(m, h); } } as any,
+      findConversationHolder: daemonWithSession(null),
       connectedAccountToken: fakeAccountCredentials('acct-1').token,
     });
     readCredentialsMock.mockResolvedValue(fakeAccountCredentials('acct-2'));
@@ -1399,64 +1380,83 @@ describe('registerMachineDirectSessionsRpcHandlers', () => {
     expect((await readRequests()).some((r) => r.method === 'thread/archive')).toBe(false);
   });
 
-  it('refuses to trash a provider session that a live PiggerCode runner still owns', async () => {
+  it.each([
+    { state: 'shows it', startedWith: 'the_one_before', showsNow: 'remote_codex_delete', refusal: /running in PiggerCode/ },
+    { state: 'started with it and cannot be asked', startedWith: 'remote_codex_delete', showsNow: 'unreadable', refusal: /running in PiggerCode/ },
+    { state: 'may have moved to it and cannot be asked', startedWith: 'the_one_before', showsNow: 'unreadable', refusal: /cannot tell/ },
+    { state: 'may have moved to it before it was deleted for good', startedWith: 'the_one_before', showsNow: 'gone', refusal: /cannot tell/ },
+  ] as const)('neither trashes, restores nor deletes a conversation while a running session $state', async ({ refusal, ...running }) => {
     readCredentialsMock.mockResolvedValue(fakeAccountCredentials());
-    const { registered, readRequests } = await setUpCodexDeleteFixture('happier-directSessions-rpc-codex-trash-owned-');
-    const markerDir = join('/tmp/happier-test-home', 'tmp', 'daemon-sessions');
-    const markerPath = join(markerDir, `pid-${process.pid}.json`);
-    await mkdir(markerDir, { recursive: true });
-    await writeFile(markerPath, JSON.stringify({
-      pid: process.pid,
-      happySessionId: 'sess_running_codex',
-      happyHomeDir: '/tmp/happier-test-home',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      flavor: 'codex',
-      metadata: { flavor: 'codex', codexSessionId: 'remote_codex_delete' },
-    }), 'utf8');
+    const { registered, readRequests } = await setUpCodexDeleteFixture('happier-directSessions-rpc-codex-shown-', { agentId: 'codex', ...running });
 
-    try {
-      const res = await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_TRASH)!({
+    for (const method of [
+      RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_TRASH,
+      RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_RESTORE,
+      RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_DELETE,
+    ]) {
+      const res = await registered.get(method)!({
         machineId: 'm1',
         sessionId: 'sess-1',
         providerId: 'codex',
         remoteSessionId: 'remote_codex_delete',
         source: { kind: 'codexHome', home: 'user' },
       });
-      expect(res).toEqual(expect.objectContaining({ ok: false, errorCode: 'provider_unavailable' }));
+      expect(res, method).toMatchObject({ ok: false, errorCode: 'internal_error', error: expect.stringMatching(refusal) });
       expect(res.unsupported).toBeUndefined();
-      expect((await readRequests()).some((r) => r.method === 'thread/archive')).toBe(false);
-    } finally {
-      await rm(markerPath, { force: true });
     }
+    expect((await readRequests()).filter(({ method }) => /^thread\/(archive|unarchive|delete)$/.test(method ?? ''))).toEqual([]);
   });
 
-  it('refuses to delete a provider session that a live PiggerCode runner still owns', async () => {
-    const { registered, readRequests } = await setUpCodexDeleteFixture('happier-directSessions-rpc-codex-delete-owned-');
+  it('deletes the conversation a running session has moved on from', async () => {
+    const { registered, readRequests } = await setUpCodexDeleteFixture('happier-directSessions-rpc-codex-moved-on-', {
+      agentId: 'codex', startedWith: 'remote_codex_delete', showsNow: 'the_one_after',
+    });
+
+    expect(await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_DELETE)!({
+      machineId: 'm1',
+      providerId: 'codex',
+      remoteSessionId: 'remote_codex_delete',
+      source: { kind: 'codexHome', home: 'user' },
+    })).toEqual({ ok: true, deleted: true });
+    expect((await readRequests()).some(({ method }) => method === 'thread/delete')).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('takes a runner that has ended for gone, although its parent has not collected it and its marker is kept', async () => {
+    vi.stubEnv('PIGGERCODE_CLAUDE_CONFIG_DIR', '/tmp');
+    const { parent, pid } = await spawnUncollectedProgram();
+    const { registered, readRequests } = await setUpCodexDeleteFixture('happier-directSessions-rpc-uncollected-', {
+      agentId: 'codex', startedWith: 'remote_codex_delete', pid,
+    });
     const markerDir = join('/tmp/happier-test-home', 'tmp', 'daemon-sessions');
-    const markerPath = join(markerDir, `pid-${process.pid}.json`);
+    const markerPath = join(markerDir, `pid-${pid}.json`);
     await mkdir(markerDir, { recursive: true });
     await writeFile(markerPath, JSON.stringify({
-      pid: process.pid,
-      happySessionId: 'sess_running_codex',
+      pid,
+      happySessionId: 'sess_uncollected',
       happyHomeDir: '/tmp/happier-test-home',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      flavor: 'codex',
-      metadata: { flavor: 'codex', codexSessionId: 'remote_codex_delete' },
+      flavor: 'claude',
+      metadata: { flavor: 'claude', claudeSessionId: 'remote_uncollected' },
     }), 'utf8');
 
     try {
-      const res = await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_DELETE)!({
+      expect(await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_STATUS_GET)!({
+        machineId: 'm1',
+        sessionId: 'sess_uncollected',
+        providerId: 'claude',
+        remoteSessionId: 'remote_uncollected',
+        source: { kind: 'claudeConfig', configDir: '/tmp', projectId: null },
+      })).toMatchObject({ ok: true, runnerActive: false });
+      expect(await registered.get(RPC_METHODS.DAEMON_DIRECT_SESSION_CANDIDATE_DELETE)!({
         machineId: 'm1',
         providerId: 'codex',
         remoteSessionId: 'remote_codex_delete',
         source: { kind: 'codexHome', home: 'user' },
-      });
-
-      expect(res).toEqual(expect.objectContaining({ ok: false, errorCode: 'provider_unavailable' }));
-      expect((await readRequests()).some((request) => request.method === 'thread/delete')).toBe(false);
+      })).toEqual({ ok: true, deleted: true });
+      expect((await readRequests()).some((request) => request.method === 'thread/delete')).toBe(true);
     } finally {
+      parent.kill('SIGKILL');
       await rm(markerPath, { force: true });
     }
   });

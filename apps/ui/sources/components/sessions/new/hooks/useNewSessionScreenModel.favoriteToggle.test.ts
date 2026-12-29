@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 // FR4-7: home-relative favorite paths must be removable when toggled with
-// their resolved absolute equivalent. The shared helper is colocated next to
-// the new-session screen model so both the in-popover toggle and the
-// standalone /new/pick/path route share the same comparison contract.
+// their resolved absolute equivalent.
 import { toggleHomeAwareDirectoryFavorite } from './favoriteDirectoriesToggle';
 
 describe('toggleHomeAwareDirectoryFavorite (FR4-7)', () => {

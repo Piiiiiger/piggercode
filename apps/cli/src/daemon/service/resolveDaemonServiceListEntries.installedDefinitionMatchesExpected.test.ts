@@ -17,6 +17,11 @@ describe('resolveDaemonServiceListEntries', () => {
     'PIGGERCODE_PUBLIC_RELEASE_CHANNEL',
     'PIGGERCODE_DAEMON_SERVICE_BUNDLE_ID',
     'PIGGERCODE_DAEMON_SERVICE_MANAGED_BY',
+    'PIGGERCODE_DAEMON_SERVICE_NODE_PATH',
+    'PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH',
+    'PIGGERCODE_JS_RUNTIME_PATH',
+    'PIGGERCODE_MANAGED_NODE_BIN',
+    'PIGGERCODE_NODE_PATH',
     'PATH',
   ]);
 
@@ -109,6 +114,64 @@ describe('resolveDaemonServiceListEntries', () => {
     });
   });
 
+  it.each([
+    { asks: 'the version an update replaced', entryVersion: '1.0.0', explicitNodePath: undefined },
+    { asks: 'a CLI told to use another program', entryVersion: '1.1.0', explicitNodePath: '/opt/other/piggercode' },
+  ])('finds nothing to repair in a service that runs the current version as a script, when $asks looks', async ({ entryVersion, explicitNodePath }) => {
+    await withTempDir('happier-daemon-service-list-script-form-', async (userHomeDir) => {
+      const happierHomeDir = join(userHomeDir, '.piggercode');
+      const script = (version: string) => join(happierHomeDir, 'cli', 'versions', version, 'package-dist', 'index.mjs');
+      const ownNode = join(happierHomeDir, 'tools', 'js-runtime', 'current', 'bin', 'happier-js-runtime');
+      for (const file of [
+        script('1.0.0'), script('1.1.0'), ownNode,
+        join(happierHomeDir, 'tools', 'js-runtime', 'current', 'runtime', 'bin', 'node'),
+        join(happierHomeDir, 'bin', 'piggercode'),
+      ]) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, '#!/bin/sh\n', { encoding: 'utf8', mode: 0o755 });
+      }
+      writeFileSync(join(happierHomeDir, 'cli', 'current.version'), '1.1.0\n', 'utf8');
+
+      envScope.patch({
+        PIGGERCODE_HOME_DIR: happierHomeDir,
+        PIGGERCODE_ACTIVE_SERVER_ID: 'cloud',
+        PIGGERCODE_PUBLIC_RELEASE_CHANNEL: 'stable',
+        PIGGERCODE_DAEMON_SERVICE_BUNDLE_ID: undefined,
+        PIGGERCODE_DAEMON_SERVICE_MANAGED_BY: undefined,
+        PIGGERCODE_DAEMON_SERVICE_NODE_PATH: explicitNodePath,
+        PIGGERCODE_DAEMON_SERVICE_ENTRY_PATH: undefined,
+        PIGGERCODE_JS_RUNTIME_PATH: undefined,
+        PIGGERCODE_MANAGED_NODE_BIN: undefined,
+        PIGGERCODE_NODE_PATH: undefined,
+      });
+      vi.resetModules();
+      const [{ planDaemonServiceInstall }, { resolveDaemonServiceListEntries }, { buildBackgroundServiceRepairPlan }] = await Promise.all([
+        import('./plan'),
+        import('./cli'),
+        import('@/diagnostics/backgroundServiceRepair/buildBackgroundServiceRepairPlan'),
+      ]);
+      const urls = { serverUrl: 'https://example.test', webappUrl: 'https://app.example.test', publicServerUrl: 'https://example.test' };
+      const runtime = {
+        platform: 'linux' as const, channel: 'stable' as const, targetMode: 'default-following' as const,
+        instanceId: 'cloud', activeServerId: 'cloud', uid: 1000, userHomeDir, happierHomeDir, ...urls,
+        nodePath: explicitNodePath ?? ownNode, entryPath: explicitNodePath ? '' : script(entryVersion),
+      };
+      const installed = planDaemonServiceInstall({
+        platform: 'linux', mode: 'user', channel: 'stable', targetMode: 'default-following', instanceId: 'cloud', uid: 1000,
+        userHomeDir, happierHomeDir, ...urls, nodePath: ownNode, entryPath: script('1.1.0'),
+      }).files[0]!;
+      mkdirSync(dirname(installed.path), { recursive: true });
+      writeFileSync(installed.path, installed.content, 'utf8');
+
+      const entries = await resolveDaemonServiceListEntries(runtime, { mode: 'user' });
+
+      expect(entries.map((entry) => entry.installedDefinitionMatchesExpected)).toEqual([true]);
+      expect(buildBackgroundServiceRepairPlan({
+        services: entries, currentReleaseChannel: 'stable', currentServerId: 'cloud', currentServerUrl: urls.serverUrl, preferredMode: 'user',
+      }).actions).toEqual([]);
+    });
+  });
+
   it('reports when the installed default-following systemd unit does not match the expected contents', async () => {
     await withTempDir('happier-daemon-service-list-definition-match-', async (userHomeDir) => {
       const happierHomeDir = join(userHomeDir, '.piggercode');
@@ -121,10 +184,9 @@ describe('resolveDaemonServiceListEntries', () => {
       });
       vi.resetModules();
 
-      const [{ planDaemonServiceInstall }, { resolveDaemonServiceListEntries }, { discoverInstalledDaemonServiceEntries }] = await Promise.all([
+      const [{ planDaemonServiceInstall }, { resolveDaemonServiceListEntries }] = await Promise.all([
         import('./plan'),
         import('./cli'),
-        import('./discoverInstalledDaemonServiceEntries'),
       ]);
 
       const runtime = {

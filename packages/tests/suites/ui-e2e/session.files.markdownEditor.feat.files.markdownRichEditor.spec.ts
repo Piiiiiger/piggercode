@@ -19,6 +19,7 @@ import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFrom
 import { toTestIdSafeValue } from '../../src/testkit/uiE2e/testIdSafeValue';
 import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -46,9 +47,10 @@ function firstVisibleDetailsByTestId(page: Page, testId: string): Locator {
   return visibleDetailsByTestId(page, testId).first();
 }
 
+/** Instead of a click and a key such as Control+End: the editor takes over the place of a click a moment later, perhaps after the key. */
 async function positionRichEditorSelection(editor: Locator, word: string, mode: 'text' | 'after'): Promise<void> {
   await editor.focus();
-  await editor.evaluate((element, target) => {
+  await editor.evaluate(async (element, target) => {
     const document = element.ownerDocument;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -61,6 +63,8 @@ async function positionRichEditorSelection(editor: Locator, word: string, mode: 
       else range.collapse(true);
       const selection = document.defaultView?.getSelection();
       if (!selection) throw new Error('Rich editor has no browser selection');
+      // The editor takes the new selection over with the browser's event. A key pressed before it acts on the former one.
+      const taken = new Promise<void>((resolve) => document.addEventListener('selectionchange', () => resolve(), { once: true }));
       selection.removeAllRanges();
       selection.addRange(range);
       if (target.mode === 'text' && selection.toString() !== target.word) {
@@ -69,6 +73,7 @@ async function positionRichEditorSelection(editor: Locator, word: string, mode: 
       if (target.mode === 'after' && (selection.anchorNode !== node || selection.anchorOffset !== end)) {
         throw new Error(`Rich editor did not position after ${target.word}`);
       }
+      await taken;
       return;
     }
     throw new Error(`Rich editor is missing ${target.word}`);
@@ -114,7 +119,7 @@ async function openFileInDetailsPane(params: Readonly<{
       return false;
     }
   })();
-  const appReady = onCurrentSession && await page.getByTestId('session-composer-input').count().catch(() => 0) > 0;
+  const appReady = onCurrentSession && await sessionTerminal(page).count().catch(() => 0) > 0;
   if (!appReady) {
     await gotoDomContentLoadedWithPathFallback(
       page,
@@ -123,7 +128,7 @@ async function openFileInDetailsPane(params: Readonly<{
       180_000,
     );
   }
-  await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+  await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
   await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
 
   const rightPane = rightPaneLocator(page);
@@ -282,8 +287,7 @@ test.describe('ui e2e: markdown rich editor (feat.files.markdownRichEditor)', ()
       await expect(firstVisibleDetailsByTestId(page, 'file-details-rich-editor')).toBeVisible({ timeout: 60_000 });
 
       await expect(richEditor.locator('.ProseMirror')).toContainText('Appended by e2e.');
-      await richEditor.locator('.ProseMirror').click();
-      await page.keyboard.press('Control+End');
+      await positionRichEditorSelection(richEditor.locator('.ProseMirror'), 'Appended by e2e.', 'after');
       await page.keyboard.press('Enter');
       await page.keyboard.type('Rich draft survives lazy remount.');
       await firstVisibleDetailsByTestId(page, 'markdown-edit-mode-menu').click({ force: true });
@@ -398,11 +402,10 @@ test.describe('ui e2e: markdown rich editor (feat.files.markdownRichEditor)', ()
       // up an unrelated ProseMirror surface elsewhere on the page.
       const proseMirror = richEditor.locator('.ProseMirror');
       await expect(proseMirror).toHaveCount(1, { timeout: 60_000 });
-      await proseMirror.click();
 
-      // Move to the very end of the document, then start a fresh paragraph so
-      // the formatting we apply doesn't disturb the seeded eligible markdown.
-      await page.keyboard.press('Control+End');
+      // Start a fresh paragraph behind the seeded eligible markdown, so that the
+      // formatting we apply doesn't disturb it.
+      await positionRichEditorSelection(proseMirror, FORMATTING_MARKDOWN.trim(), 'after');
       await page.keyboard.press('Enter');
 
       // 1) Bold: select only the new word before using the toolbar chip.

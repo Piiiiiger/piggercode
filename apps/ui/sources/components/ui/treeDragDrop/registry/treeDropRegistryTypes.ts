@@ -1,4 +1,4 @@
-import type { TreeContainerDropZone, TreeRow, WindowBounds } from '../treeDragDropTypes';
+import type { TreeContainerDropZone, TreeRow } from '../treeDragDropTypes';
 import type { TreeContentBounds, TreeContentPointer } from '../geometry/treeContentGeometryTypes';
 
 /**
@@ -107,12 +107,3 @@ export type TreeDropContentGeometry = Readonly<{
     rows: ReadonlyArray<TreeContentRow>;
     dropZones: ReadonlyArray<TreeContentDropZone>;
 }>;
-
-/**
- * Result of measuring a single ref in window coordinates.
- *
- * Boundary type only. Consumers immediately convert this to `TreeContentBounds`
- * via the coordinate-space helpers using the live `TreeViewportMetrics`; raw
- * window bounds are never stored in the registry.
- */
-export type TreeDropMeasuredWindowBounds = WindowBounds;

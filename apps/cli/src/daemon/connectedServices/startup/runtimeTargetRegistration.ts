@@ -165,5 +165,3 @@ export function registerConnectedServiceTrackedSessionTargetsForDaemon(input: Re
     ...(input.onRegisteredTarget ? { onRegisteredTarget: input.onRegisteredTarget } : {}),
   });
 }
-
-export type ConnectedServiceRuntimeTargetRegistrationInput = ConnectedServiceRuntimeTargetRegistration;

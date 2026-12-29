@@ -58,23 +58,20 @@ describe('tmux session resource policy', () => {
   it('runs the window in the provisioned jobs scope, with its environment kept', async () => {
     vi.mocked(getPriority).mockReturnValue(19);
     await provisionJobsProbe();
+    // From source the launch itself brings an environment variable along.
+    vi.stubEnv('PIGGERCODE_VARIANT', 'dev');
     const config = await buildTmuxSpawnConfig({
       agent: 'codex',
       extraEnv: { PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP: '1' },
-      launchOptions: { runtimeDecision: {
-        runtime: 'node',
-        argvPrefix: ['--no-warnings', '/test/admitted-runner.mjs'],
-        env: { PIGGERCODE_TEST_RUNNER_ENV: 'retained' },
-      } },
     });
 
     expect(config.commandTokens[0]).toBe('systemd-run');
     expect(config.commandTokens).toEqual(expect.arrayContaining([
-      '--slice=happier-jobs.slice', '--nice=19', '/test/admitted-runner.mjs', 'codex',
+      '--slice=happier-jobs.slice', '--nice=19', expect.stringMatching(/src[\\/]index\.ts$/), 'codex',
     ]));
     expect(config.tmuxEnv.DBUS_SESSION_BUS_ADDRESS).toBe('unix:path=/test/session-bus');
     expect(config.tmuxEnv.XDG_RUNTIME_DIR).toBe('/test/runtime');
-    expect(config.tmuxEnv.PIGGERCODE_TEST_RUNNER_ENV).toBe('retained');
+    expect(config.tmuxEnv.TSX_TSCONFIG_PATH).toMatch(/tsconfig\.json$/);
     expect(config.tmuxEnv.PIGGERCODE_DAEMON_SPAWN_SELF_MIGRATE_CGROUP).toBe('');
   });
 

@@ -31,17 +31,6 @@ export function createSessionRollbackRangesV1Schema(zod: typeof z) {
 export const SessionRollbackRangesV1Schema = createSessionRollbackRangesV1Schema(z);
 export type SessionRollbackRangesV1 = z.infer<typeof SessionRollbackRangesV1Schema>;
 
-export function buildSessionRollbackRangesV1(params: Readonly<{
-  updatedAt: number;
-  ranges: ReadonlyArray<SessionRollbackRangeV1>;
-}>): SessionRollbackRangesV1 {
-  return {
-    v: 1,
-    updatedAt: params.updatedAt,
-    ranges: [...params.ranges],
-  };
-}
-
 export function readSessionRollbackRangesV1FromMetadata(metadata: unknown): SessionRollbackRangesV1 | null {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
   const raw = (metadata as Record<string, unknown>).sessionRollbackRangesV1;

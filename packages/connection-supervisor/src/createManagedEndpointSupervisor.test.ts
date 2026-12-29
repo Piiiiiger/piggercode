@@ -62,24 +62,6 @@ describe('createManagedEndpointSupervisor', () => {
     vi.useRealTimers();
   });
 
-  it('waitUntilOnline rejects immediately when already auth_failed', async () => {
-    vi.useFakeTimers();
-    const probeReadiness = vi.fn<() => Promise<ReadinessProbeResult>>().mockResolvedValue({ status: 'auth_failed', statusCode: 401 });
-    const supervisor = createManagedEndpointSupervisor({
-      ...DEFAULT_MANAGED_CONNECTION_POLICY,
-      probeReadiness,
-      initialFastRetryDelayMs: 1,
-      backoffMinMs: 10,
-      backoffMaxMs: 10,
-      jitterRatio: 0,
-    });
-
-    await supervisor.start();
-    await expect(supervisor.waitUntilOnline()).rejects.toThrow('Endpoint auth failed');
-
-    vi.useRealTimers();
-  });
-
   it('updates lastDisconnectedAt on each offline transition', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

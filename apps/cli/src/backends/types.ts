@@ -14,8 +14,6 @@ import type {
   ConnectedServiceBindingsV1,
   ConnectedServiceId,
   ConnectedServiceMaterializationIdentityV1,
-  ConnectedServicesProviderConfigSharingModeV1,
-  ConnectedServicesProviderStateSharingModeV1,
   SessionProviderCliAttachPrepareRequestV1,
   SessionProviderCliAttachPrepareResultV1,
 } from '@piggercode/protocol';
@@ -130,59 +128,28 @@ export type ProviderAttachOps = Readonly<{
   }>) => Promise<number | false>;
 }>;
 
-export type ConnectedServiceStateSharingDescriptorEntry = Readonly<{
-  path: string;
-  mode: 'linked' | 'copied' | 'linked_or_copied' | 'env_redirect' | 'force_copied';
-  envVar?: string;
-  secret?: boolean;
-  allowHardLinkFallback?: boolean;
-}>;
-
-export type ConnectedServiceStateSharingDescriptorTransform =
-  | Readonly<{
-      entry: string;
-      kind: 'rewrite_toml';
-      spec: Readonly<{
-        setStringValues: Readonly<Record<string, string>>;
-      }>;
-    }>
-  | Readonly<{
-      entry: string;
-      kind: 'fan_out_blob';
-      spec: Readonly<Record<string, unknown>>;
-    }>;
-
-export type ConnectedServiceStateSharingDynamicEntryPattern = Readonly<{
-  scope: 'config' | 'state';
-  pattern: string;
-  mode?: ConnectedServiceStateSharingDescriptorEntry['mode'];
-  envVar?: string;
-  allowHardLinkFallback?: boolean;
-}>;
-
 export type ConnectedServiceStateSharingDescriptor = Readonly<{
   providerId: CatalogAgentId;
-  providerSupportStatus: 'supported' | 'unsupported';
   config: Readonly<{
-    supported: boolean;
-    modes: ReadonlyArray<ConnectedServicesProviderConfigSharingModeV1>;
-    entries: ReadonlyArray<ConnectedServiceStateSharingDescriptorEntry>;
-    unavailableReason?: 'not_implemented' | 'dynamic_diagnostics_required';
+    entries: ReadonlyArray<Readonly<{
+      path: string;
+      /** 'force_copied': a copy also when the user has chosen links, because the copy is changed. */
+      mode: 'linked_or_copied' | 'force_copied';
+    }>>;
   }>;
   state: Readonly<{
     supported: boolean;
-    modes: ReadonlyArray<ConnectedServicesProviderStateSharingModeV1>;
-    entries: ReadonlyArray<ConnectedServiceStateSharingDescriptorEntry>;
-    sharedStatePrivacyRiskAcknowledgementRequired?: boolean;
+    /** Always linked: every account's home then holds the same conversations. */
+    entries: readonly string[];
     symlinkUnavailableDegradePolicy: 'block_continuity' | 'degrade_to_isolated';
-    unavailableReason?: 'not_implemented' | 'dynamic_diagnostics_required';
   }>;
-  authIsolation: Readonly<{
-    mode: 'env_only' | 'materialized_home' | 'process_env';
-    secretEntries: ReadonlyArray<string>;
-  }>;
-  transforms?: ReadonlyArray<ConnectedServiceStateSharingDescriptorTransform>;
-  dynamicEntryPatterns?: Readonly<Record<string, ConnectedServiceStateSharingDynamicEntryPattern>>;
+  transforms?: ReadonlyArray<Readonly<{
+    entry: string;
+    kind: 'rewrite_toml';
+    spec: Readonly<{
+      setStringValues: Readonly<Record<string, string>>;
+    }>;
+  }>>;
 }>;
 
 export type ConnectedServiceSwitchContinuityMode =
@@ -420,11 +387,7 @@ export type AgentCatalogEntry = Readonly<{
    * Used by the daemon to decide whether it may pass `--resume <vendorSessionId>`.
    */
   vendorResumeSupport: VendorResumeSupportLevel;
-  /**
-   * Optional predicate used when vendor resume support is experimental.
-   *
-   * This intentionally stays catalog-driven and lazy-imported.
-   */
+  /** Set where the answer depends on how a background run connects to the agent. */
   getVendorResumeSupport?: () => Promise<VendorResumeSupportFn>;
   /**
    * Optional ACP backend factory for this agent.

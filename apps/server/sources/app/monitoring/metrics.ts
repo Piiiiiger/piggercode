@@ -1,6 +1,7 @@
 import fastify from 'fastify';
 import { db } from '@/storage/db';
 import { register } from '@/app/monitoring/metrics2';
+import { parseBooleanEnv } from '@/config/env';
 import { log } from '@/utils/logging/log';
 import { sendDatabaseReadinessResponse, sendLivenessResponse } from './readiness';
 
@@ -40,8 +41,7 @@ export async function createMetricsServer() {
 }
 
 export async function startMetricsServer(): Promise<boolean> {
-    const enabled = process.env.METRICS_ENABLED !== 'false';
-    if (!enabled) {
+    if (!parseBooleanEnv(process.env.METRICS_ENABLED, false)) {
         log({ module: 'metrics' }, 'Metrics server disabled');
         return false;
     }

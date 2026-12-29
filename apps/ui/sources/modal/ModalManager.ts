@@ -5,7 +5,6 @@ import { AlertButton, ModalConfig, CustomModalConfig, IModal, type CustomModalSh
 type ModalProviderFunctions = Readonly<{
     showModal: (config: Omit<ModalConfig, 'id'>) => string;
     hideModal: (id: string) => void;
-    hideAllModals: () => void;
     updateCustomModalProps: (id: string, props: Record<string, unknown>) => void;
 }>;
 
@@ -17,31 +16,12 @@ type ModalProviderRegistration = Readonly<{
 class ModalManagerClass implements IModal {
     private showModalFn: ((config: Omit<ModalConfig, 'id'>) => string) | null = null;
     private hideModalFn: ((id: string) => void) | null = null;
-    private hideAllModalsFn: (() => void) | null = null;
     private updateCustomModalPropsFn: ((id: string, props: Record<string, unknown>) => void) | null = null;
     private providerRegistrations: ModalProviderRegistration[] = [];
     private nextProviderRegistrationId = 0;
     private confirmResolvers: Map<string, (value: boolean) => void> = new Map();
     private promptResolvers: Map<string, (value: string | null) => void> = new Map();
     private alertResolvers: Map<string, () => void> = new Map();
-
-    setFunctions(
-        showModal: (config: Omit<ModalConfig, 'id'>) => string,
-        hideModal: (id: string) => void,
-        hideAllModals: () => void,
-        updateCustomModalProps: (id: string, props: Record<string, unknown>) => void = () => {},
-    ) {
-        this.providerRegistrations = [{
-            id: this.createProviderRegistrationId(),
-            functions: {
-                showModal,
-                hideModal,
-                hideAllModals,
-                updateCustomModalProps,
-            },
-        }];
-        this.applyCurrentProviderRegistration();
-    }
 
     registerProvider(functions: ModalProviderFunctions): () => void {
         const id = this.createProviderRegistrationId();
@@ -75,7 +55,6 @@ class ModalManagerClass implements IModal {
 
         this.showModalFn = currentRegistration?.functions.showModal ?? null;
         this.hideModalFn = currentRegistration?.functions.hideModal ?? null;
-        this.hideAllModalsFn = currentRegistration?.functions.hideAllModals ?? null;
         this.updateCustomModalPropsFn = currentRegistration?.functions.updateCustomModalProps ?? null;
     }
 
@@ -226,15 +205,6 @@ class ModalManagerClass implements IModal {
         }
 
         this.hideModalFn(id);
-    }
-
-    hideAll(): void {
-        if (!this.hideAllModalsFn) {
-            console.error('ModalManager not initialized. Make sure ModalProvider is mounted.');
-            return;
-        }
-
-        this.hideAllModalsFn();
     }
 
     resolveConfirm(id: string, value: boolean): void {

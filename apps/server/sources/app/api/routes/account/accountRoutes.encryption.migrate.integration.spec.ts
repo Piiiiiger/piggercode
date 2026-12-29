@@ -12,10 +12,16 @@ import {
     createProviderAccountUsageRecordKey,
     createUsageSnapshot,
 } from "../connect/providerAccountUsageTestkit";
+import { registerConnectedServiceCredentialRoutesV2 } from "../connect/connectedServicesV2/registerConnectedServiceCredentialRoutesV2";
 import { mutateConnectedServiceCredential } from "../connect/credentials/mutation";
 import { registerAutomationCrudRoutes } from "../automations/registerAutomationCrudRoutes";
 import tweetnacl from "tweetnacl";
-import { MACHINE_PLAIN_DATA_KEY_MARKER, encodePlainMachineStoredContent } from "@piggercode/protocol";
+import {
+    MACHINE_PLAIN_DATA_KEY_MARKER,
+    buildConnectedServiceCredentialMetadata,
+    buildConnectedServiceCredentialRecord,
+    encodePlainMachineStoredContent,
+} from "@piggercode/protocol";
 import * as privacyKit from "privacy-kit";
 
 import { createLightSqliteHarness, type LightSqliteHarness } from "@/testkit/lightSqliteHarness";
@@ -480,6 +486,211 @@ describe("registerAccountEncryptionMigrateRoutes (integration)", () => {
         expect(new TextDecoder().decode((await db.serviceAccountToken.findFirst({ where: { accountId: account.id }, select: { token: true } }))?.token))
             .toBe("sealed-before");
         expect(emitUpdate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the organization of a login through both directions of the switch", async () => {
+        harness.resetEnv({
+            PIGGERCODE_FEATURE_ENCRYPTION__STORAGE_POLICY: "optional",
+            PIGGERCODE_FEATURE_ENCRYPTION__ALLOW_ACCOUNT_OPTOUT: "1",
+        });
+        const signingKey = tweetnacl.sign.keyPair();
+        const account = await db.account.create({
+            data: { publicKey: privacyKit.encodeHex(new Uint8Array(signingKey.publicKey)), encryptionMode: "e2ee", settings: "ciphertext", settingsVersion: 0 },
+            select: { id: true },
+        });
+        const login = { serviceId: "claude-subscription", profileId: "work" } as const;
+        const record = buildConnectedServiceCredentialRecord({
+            now: 1,
+            ...login,
+            kind: "oauth",
+            expiresAt: null,
+            oauth: {
+                accessToken: "access",
+                refreshToken: "refresh",
+                idToken: null,
+                scope: null,
+                tokenType: null,
+                providerAccountId: "acct",
+                providerEmail: "x@example.com",
+                raw: { claudeAiOauth: { organizationUuid: "org" } },
+            },
+        });
+        const app = createTestApp();
+        registerConnectedServiceCredentialRoutesV2(app as any, { credentialMaxLen: 10_000 });
+        registerAccountEncryptionMigrateRoutes(app as any);
+        await app.ready();
+        const post = async (url: string, payload: unknown) => await app.inject({
+            method: "POST",
+            url,
+            headers: { "content-type": "application/json", "x-test-user-id": account.id },
+            payload: payload as object,
+        });
+        const storedMetadata = async () => (await db.serviceAccountToken.findFirst({
+            where: { accountId: account.id },
+            select: { metadata: true },
+        }))?.metadata as { credentialRevision: string };
+        const identity = { kind: "oauth", providerEmail: "x@example.com", providerAccountId: "acct", providerOrganizationId: "org" };
+        const sealed = { format: "account_scoped_v1", ciphertext: "sealed-login" };
+
+        expect((await post(`/v2/connect/${login.serviceId}/profiles/${login.profileId}/credential`, {
+            sealed,
+            metadata: buildConnectedServiceCredentialMetadata(record),
+        })).statusCode).toBe(200);
+        const sealedLogin = await storedMetadata();
+        expect(sealedLogin).toMatchObject({ v: 2, ...identity });
+
+        expect((await post("/v1/account/encryption/migrate", {
+            toMode: "plain",
+            expectedSettingsVersion: 0,
+            settingsContent: { t: "plain", v: { schemaVersion: 2 } },
+            connectedServices: {
+                action: "migrate",
+                credentials: [{ ...login, expectedCredentialRevision: sealedLogin.credentialRevision, kind: "plain", record }],
+            },
+            automations: { action: "assert_empty" },
+        })).statusCode).toBe(200);
+        const readableLogin = await storedMetadata();
+        expect(readableLogin).toMatchObject({ v: 3, ...identity });
+
+        const challenge = Uint8Array.from(crypto.getRandomValues(new Uint8Array(32)));
+        const switchToEncrypted = {
+            toMode: "e2ee",
+            settingsContent: { t: "encrypted", c: "settings-ciphertext" },
+            automations: { action: "assert_empty" },
+            keyProof: {
+                publicKey: privacyKit.encodeBase64(new Uint8Array(signingKey.publicKey)),
+                challenge: privacyKit.encodeBase64(challenge),
+                signature: privacyKit.encodeBase64(Uint8Array.from(tweetnacl.sign.detached(challenge, signingKey.secretKey))),
+            },
+        };
+        const sealedMetadata = { kind: "oauth", providerEmail: "x@example.com", providerAccountId: "acct", expiresAt: null };
+        expect((await post("/v1/account/encryption/migrate", {
+            ...switchToEncrypted,
+            expectedSettingsVersion: 1,
+            connectedServices: {
+                action: "migrate",
+                credentials: [{
+                    ...login,
+                    expectedCredentialRevision: readableLogin.credentialRevision,
+                    kind: "sealed",
+                    sealed,
+                    metadata: sealedMetadata,
+                }],
+            },
+        })).statusCode).toBe(200);
+        expect(await storedMetadata()).toMatchObject({ v: 2, ...identity });
+
+        // An app up to 0.4.4 does not say which login it sealed, so nothing ties the organization of the row to it.
+        await db.account.update({ where: { id: account.id }, data: { encryptionMode: "plain" } });
+        await db.serviceAccountToken.updateMany({ where: { accountId: account.id }, data: { metadata: readableLogin } });
+        expect((await post("/v1/account/encryption/migrate", {
+            ...switchToEncrypted,
+            expectedSettingsVersion: 2,
+            connectedServices: { action: "migrate", credentials: [{ ...login, kind: "sealed", sealed, metadata: sealedMetadata }] },
+        })).statusCode).toBe(200);
+        expect(await storedMetadata()).toMatchObject({ v: 2, ...identity, providerOrganizationId: null });
+
+        await app.close();
+    });
+
+    it.each(["plain", "e2ee"] as const)("refuses the switch to %s when a login changed after the app had read it", async (toMode) => {
+        harness.resetEnv({
+            PIGGERCODE_FEATURE_ENCRYPTION__STORAGE_POLICY: "optional",
+            PIGGERCODE_FEATURE_ENCRYPTION__ALLOW_ACCOUNT_OPTOUT: "1",
+        });
+        const signingKey = tweetnacl.sign.keyPair();
+        const login = { serviceId: "claude-subscription", profileId: "work" } as const;
+        const expiresAt = 1_000;
+        const account = await db.account.create({
+            data: {
+                publicKey: privacyKit.encodeHex(new Uint8Array(signingKey.publicKey)),
+                encryptionMode: toMode === "plain" ? "e2ee" : "plain",
+                settings: "settings-before",
+                settingsVersion: 0,
+            },
+            select: { id: true },
+        });
+        const store = async (content: string, providerOrganizationId: string | null): Promise<string> => {
+            const written = await mutateConnectedServiceCredential({
+                accountId: account.id,
+                ...login,
+                token: new TextEncoder().encode(content),
+                metadata: {
+                    ...(toMode === "plain" ? { v: 2, format: "account_scoped_v1" } : { v: 3, storage: "plain_json_v1" }),
+                    kind: "oauth",
+                    providerAccountId: "acct",
+                    providerOrganizationId,
+                },
+                expiresAt: new Date(expiresAt),
+                storageMode: toMode === "plain" ? "sealed" : "plain",
+                incomingIdentity: { providerAccountId: "acct" },
+                allowProviderIdentityChange: false,
+            });
+            if (written.status !== "written") throw new Error(`The login was not stored: ${written.status}`);
+            return written.credentialRevision;
+        };
+        const expectedCredentialRevision = await store("login-the-app-has-read", null);
+        // The daemon learns the login's organization in between; nothing else about it changes.
+        await store("login-with-its-organization", "org-1");
+
+        const app = createTestApp();
+        registerAccountEncryptionMigrateRoutes(app as any);
+        await app.ready();
+        const challenge = Uint8Array.from(crypto.getRandomValues(new Uint8Array(32)));
+        const response = await app.inject({
+            method: "POST",
+            url: "/v1/account/encryption/migrate",
+            headers: { "content-type": "application/json", "x-test-user-id": account.id },
+            payload: {
+                toMode,
+                expectedSettingsVersion: 0,
+                settingsContent: toMode === "plain" ? { t: "plain", v: { schemaVersion: 2 } } : { t: "encrypted", c: "settings-ciphertext" },
+                connectedServices: {
+                    action: "migrate",
+                    credentials: [toMode === "plain"
+                        ? {
+                            ...login,
+                            expectedCredentialRevision,
+                            kind: "plain",
+                            record: buildConnectedServiceCredentialRecord({
+                                now: 1,
+                                ...login,
+                                kind: "oauth",
+                                expiresAt,
+                                oauth: {
+                                    accessToken: "before", refreshToken: "used-up", idToken: null, scope: null, tokenType: null,
+                                    providerAccountId: "acct", providerEmail: null,
+                                },
+                            }),
+                        }
+                        : {
+                            ...login,
+                            expectedCredentialRevision,
+                            kind: "sealed",
+                            sealed: { format: "account_scoped_v1", ciphertext: "login-the-app-has-read" },
+                            metadata: { kind: "oauth", providerAccountId: "acct", expiresAt },
+                        }],
+                },
+                automations: { action: "assert_empty" },
+                ...(toMode === "e2ee" ? {
+                    keyProof: {
+                        publicKey: privacyKit.encodeBase64(new Uint8Array(signingKey.publicKey)),
+                        challenge: privacyKit.encodeBase64(challenge),
+                        signature: privacyKit.encodeBase64(Uint8Array.from(tweetnacl.sign.detached(challenge, signingKey.secretKey))),
+                    },
+                } : {}),
+            },
+        });
+
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toEqual({ error: "connected_services_not_empty" });
+        await expect(db.account.findUnique({ where: { id: account.id }, select: { encryptionMode: true, settings: true, settingsVersion: true } }))
+            .resolves.toEqual({ encryptionMode: toMode === "plain" ? "e2ee" : "plain", settings: "settings-before", settingsVersion: 0 });
+        const stored = await db.serviceAccountToken.findFirst({ where: { accountId: account.id }, select: { token: true, metadata: true } });
+        expect(new TextDecoder().decode(stored?.token)).toBe("login-with-its-organization");
+        expect(stored?.metadata).toMatchObject({ providerOrganizationId: "org-1" });
+
+        await app.close();
     });
 
     it("rejects provider identity changes during credential migration and rolls back account/settings writes", async () => {

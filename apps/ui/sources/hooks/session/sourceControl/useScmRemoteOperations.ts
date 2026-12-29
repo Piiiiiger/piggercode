@@ -23,8 +23,7 @@ import {
 import { inferRemoteTargetFromSnapshot } from '@/scm/operations/remoteTarget';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { SCM_OPERATION_ERROR_CODES } from '@piggercode/protocol';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 import { useMountedRef } from '@/hooks/ui/useMountedRef';
@@ -73,7 +72,6 @@ export function useScmRemoteOperations(input: {
     scmPushRejectPolicy: ScmPushRejectPolicy;
     refreshScmData: () => Promise<void>;
     loadCommitHistory: (opts?: { reset?: boolean }) => Promise<void>;
-    surface?: 'files' | 'update';
 }) {
     const {
         sessionId,
@@ -85,7 +83,6 @@ export function useScmRemoteOperations(input: {
         scmPushRejectPolicy,
         refreshScmData,
         loadCommitHistory,
-        surface = 'update',
     } = input;
     const [scmRemoteOperationBusy, setScmRemoteOperationBusy] = React.useState(false);
     const [scmRemoteOperationStatus, setScmRemoteOperationStatus] = React.useState<string | null>(null);
@@ -135,13 +132,6 @@ export function useScmRemoteOperations(input: {
             commitStrategy: scmCommitStrategy,
         });
         if (!preflight.allowed) {
-            trackBlockedScmOperation({
-                operation: kind,
-                reason: 'preflight',
-                message: preflight.message,
-                surface,
-                tracking,
-            });
             Modal.alert(t('common.error'), preflight.message);
             return;
         }
@@ -199,10 +189,6 @@ export function useScmRemoteOperations(input: {
                             operation: kind,
                             status: 'failed',
                             detail: message,
-                            rawError: response.error,
-                            errorCode: response.errorCode,
-                            surface,
-                            tracking,
                         });
                         const shownDaemonUnavailable = tryShowDaemonUnavailableAlertForScmOperationFailure({
                             errorCode: response.errorCode,
@@ -228,8 +214,6 @@ export function useScmRemoteOperations(input: {
                             response.stdout ?? '',
                             t('files.detachedHead')
                         ),
-                        surface,
-                        tracking,
                     });
                     setScmRemoteOperationStatusSafe(t('sourceControl.remote.refreshing'));
                     if (kind === 'pull' || kind === 'push') {
@@ -251,13 +235,6 @@ export function useScmRemoteOperations(input: {
             },
         });
         if (!lockResult.started) {
-            trackBlockedScmOperation({
-                operation: kind,
-                reason: 'lock',
-                message: lockResult.message,
-                surface,
-                tracking,
-            });
             Modal.alert(t('common.error'), lockResult.message);
             return;
         }
@@ -291,7 +268,6 @@ export function useScmRemoteOperations(input: {
         refreshScmData,
         sessionId,
         sessionPath,
-        surface,
         mountedRef,
         setScmRemoteOperationBusySafe,
         setScmRemoteOperationStatusSafe,

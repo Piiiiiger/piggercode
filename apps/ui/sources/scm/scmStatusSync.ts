@@ -18,7 +18,6 @@ import {
     moveProjectStateKey,
     type ScmStatusSyncStateMaps,
 } from './statusSync/projectState';
-import { reportScmStatusSyncError } from './statusSync/errorReporting';
 import { ATTRIBUTION_INVALIDATION_WINDOW_MS, shouldAttributeChangedPaths } from './sync/attribution';
 import { isSessionPathWithinRepoRoot } from './sync/paths';
 import { collectChangedPaths } from './sync/snapshotDiff';
@@ -408,7 +407,6 @@ export class ScmStatusSync {
 
             const previousSnapshot = this.projectLastSnapshot.get(activeProjectKey) ?? null;
             const changedPaths = collectChangedPaths(previousSnapshot, snapshot);
-            const activePaths = new Set(snapshot.entries.map((entry) => entry.path));
             const actorSessionId =
                 this.projectLastInvalidatedBySession.get(activeProjectKey) ??
                 this.projectLastInvalidatedBySession.get(projectKey) ??
@@ -484,7 +482,6 @@ export class ScmStatusSync {
             if (failure.errorCode === SCM_OPERATION_ERROR_CODES.FEATURE_UNSUPPORTED) {
                 this.projectAutoRefreshSuspended.add(scheduledProjectKey);
             }
-            reportScmStatusSyncError({ projectKey, error });
         }
     }
 

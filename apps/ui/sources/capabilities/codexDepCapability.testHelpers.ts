@@ -24,9 +24,6 @@ type CapabilitySuiteConfig<TDepData extends DepDataShape> = {
     getDepData: (
         results: Partial<Record<CapabilityId, CapabilityDetectResult>> | null | undefined,
     ) => TDepData | null;
-    getLatestVersion: (data: TDepData | null | undefined) => string | null;
-    getRegistryError: (data: TDepData | null | undefined) => string | null;
-    isUpdateAvailable: (data: TDepData | null | undefined) => boolean;
     shouldPrefetchRegistry: (params: {
         result?: CapabilityDetectResult | null;
         data?: TDepData | null;
@@ -80,53 +77,6 @@ export function runCodexDepCapabilityContract<TDepData extends DepDataShape>(
             const results = buildResults(config.depId, nonOk);
             expect(config.getDetectResult(results)?.ok).toBe(false);
             expect(config.getDepData(results)).toBeNull();
-        });
-
-        it('derives latest version, update availability, and registry errors', () => {
-            const current = config.getDepData(
-                buildResults(config.depId, {
-                    ok: true,
-                    checkedAt: 123,
-                    data: buildDepData<TDepData>(),
-                }),
-            );
-            expect(config.getLatestVersion(current)).toBe('1.0.1');
-            expect(config.isUpdateAvailable(current)).toBe(true);
-            expect(config.getRegistryError(current)).toBeNull();
-
-            const installedNewer = config.getDepData(
-                buildResults(config.depId, {
-                    ok: true,
-                    checkedAt: 123,
-                    data: buildDepData<TDepData>({ installedVersion: '1.0.2' } as Partial<TDepData>),
-                }),
-            );
-            expect(config.isUpdateAvailable(installedNewer)).toBe(false);
-
-            const nonSemver = config.getDepData(
-                buildResults(config.depId, {
-                    ok: true,
-                    checkedAt: 123,
-                    data: buildDepData<TDepData>({ installedVersion: 'main' } as Partial<TDepData>),
-                }),
-            );
-            expect(config.isUpdateAvailable(nonSemver)).toBe(false);
-
-            const vendorPrerelease = buildDepData<TDepData>({ installedVersion: '1.0.0-beta.1' } as Partial<TDepData>);
-            expect(config.isUpdateAvailable(vendorPrerelease)).toBe(false);
-
-            const registryErrorData = config.getDepData(
-                buildResults(config.depId, {
-                    ok: true,
-                    checkedAt: 123,
-                    data: buildDepData<TDepData>({
-                        latestVersionCheck: { ok: false, errorMessage: 'boom' },
-                    } as Partial<TDepData>),
-                }),
-            );
-            expect(config.getLatestVersion(registryErrorData)).toBeNull();
-            expect(config.isUpdateAvailable(registryErrorData)).toBe(false);
-            expect(config.getRegistryError(registryErrorData)).toBe('boom');
         });
 
         it('prefetches registry only when required by freshness and payload state', () => {

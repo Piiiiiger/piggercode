@@ -6,8 +6,7 @@
 
 import { FileHandle } from 'node:fs/promises'
 import { readFile, writeFile, mkdir, open, unlink, rename, stat, chmod, readdir } from 'node:fs/promises'
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
-import { constants } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { configuration } from '@/configuration'
 import { resolveDaemonStateCandidatePaths } from '@/daemon/ownership/daemonOwnershipPaths';
@@ -28,22 +27,13 @@ import { reclaimJsonOwnerFileLockSnapshot } from '@/utils/fs/jsonOwnerFileLock';
 import { isPidAliveBySignal } from '@/daemon/processRunState';
 import type { PublicReleaseRingLabel } from '@piggercode/release-runtime/releaseRings';
 import { createServerUrlComparableKey } from '@piggercode/protocol';
-import { BUILTIN_RELAY } from '@/server/builtinRelay';
+import { BUILTIN_RELAY, withNamedBuiltinRelay } from '@/server/builtinRelay';
 import type { MachineReplacementReason } from '@piggercode/protocol';
 
 async function bestEffortChmod(path: string, mode: number): Promise<void> {
   if (process.platform === 'win32') return;
   try {
     await chmod(path, mode);
-  } catch {
-    // best-effort
-  }
-}
-
-function bestEffortChmodSync(path: string, mode: number): void {
-  if (process.platform === 'win32') return;
-  try {
-    chmodSync(path, mode);
   } catch {
     // best-effort
   }
@@ -462,6 +452,9 @@ async function readSettingsFromDisk(): Promise<Settings> {
 
   // Merge with defaults to ensure all required fields exist
   const merged: Settings = { ...defaultSettings, ...migrated };
+  if (merged.servers?.cloud) {
+    merged.servers = { ...merged.servers, cloud: withNamedBuiltinRelay(merged.servers.cloud) };
+  }
 
   // Derive backwards-compat fields for the *effective* active server (schema v5+).
   // The configuration layer resolves env overrides (PIGGERCODE_SERVER_URL/PIGGERCODE_WEBAPP_URL) into

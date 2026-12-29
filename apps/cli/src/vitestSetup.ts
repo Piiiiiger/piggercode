@@ -1,12 +1,13 @@
 import { mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import { inject } from 'vitest';
 
 // Many CLI tests touch persistence under `PIGGERCODE_HOME_DIR`. Our `.env.integration-test`
 // sets a shared value, which can cause cross-process races when Vitest runs with multiple
 // workers. Provide a per-process default home directory instead; individual tests may
 // still override `process.env.PIGGERCODE_HOME_DIR` and call `vi.resetModules()` as needed.
-const defaultHomeDir = join(tmpdir(), `happier-dev-test-${process.pid}`);
+const defaultHomeDir = join(inject('testHomesDir'), String(process.pid));
 process.env.PIGGERCODE_HOME_DIR = defaultHomeDir;
 mkdirSync(defaultHomeDir, { recursive: true });
 

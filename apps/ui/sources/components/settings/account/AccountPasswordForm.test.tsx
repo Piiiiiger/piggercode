@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { flushHookEffects, renderScreen, standardCleanup } from '@/dev/testkit';
@@ -46,11 +45,11 @@ describe('AccountPasswordForm', () => {
         const screen = await renderScreen(<AccountPasswordForm />);
         await vi.waitFor(() => expect(screen.findByTestId('account-password-status')).not.toBeNull());
 
-        await fill(screen, { username: 'Pigger', password: 'correct horse battery', confirm: 'correct horse battery' });
+        await fill(screen, { username: 'Alex', password: 'correct horse battery', confirm: 'correct horse battery' });
         await screen.pressByTestIdAsync('account-password-save');
 
         await vi.waitFor(() => expect(screen.findByTestId('account-password-saved')).not.toBeNull(), { timeout: 20_000 });
-        expect(relay.readStored()?.username).toBe('pigger');
+        expect(relay.readStored()?.username).toBe('alex');
         expect(screen.findByTestId('account-password-new')?.props.value).toBe('');
     }, 30_000);
 
@@ -59,9 +58,9 @@ describe('AccountPasswordForm', () => {
         const { AccountPasswordForm } = await import('./AccountPasswordForm');
         const screen = await renderScreen(<AccountPasswordForm />);
 
-        await fill(screen, { username: 'pigger', password: 'short', confirm: 'short' });
+        await fill(screen, { username: 'alex', password: 'short', confirm: 'short' });
         await screen.pressByTestIdAsync('account-password-save');
-        await fill(screen, { username: 'pigger', password: 'correct horse battery', confirm: 'different horse battery' });
+        await fill(screen, { username: 'alex', password: 'correct horse battery', confirm: 'different horse battery' });
         await screen.pressByTestIdAsync('account-password-save');
         await flushHookEffects();
 

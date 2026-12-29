@@ -18,8 +18,6 @@ const SELECTION: ConnectedServiceBindingsV1 = {
   },
 };
 
-const OVERRIDES = { v: 1 as const, updatedAt: 1, overrides: { reasoning_effort: { updatedAt: 1, value: 'high' } } };
-
 function createResumableBackend() {
   let handler: AgentMessageHandler | null = null;
   const backend: AgentBackend = {
@@ -46,7 +44,6 @@ function createContributionHarness() {
     reports,
     handle: {
       report: vi.fn(async (snapshot: SessionRuntimeActivityContribution) => { reports.push(snapshot); }),
-      markUnknown: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
     } satisfies SessionRuntimeActivityContributionHandle,
   };

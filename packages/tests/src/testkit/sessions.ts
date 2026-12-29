@@ -7,6 +7,7 @@ import {
 } from '@piggercode/protocol';
 
 import { fetchJson } from './http';
+import { sleep } from './timing';
 
 export async function createSession(
   baseUrl: string,
@@ -343,6 +344,7 @@ export async function fetchMessagesSince(params: {
 
 type SessionV2 = {
   id: string;
+  encryptionMode?: 'e2ee' | 'plain';
   seq: number;
   metadata: string;
   metadataVersion: number;
@@ -371,6 +373,7 @@ export type SessionV2ListRow = SessionV2 & {
 function parseSessionV2Common(value: unknown, context: string): SessionV2 {
   if (!isRecord(value)) throw new Error(`Invalid v2 session row shape (${context})`);
   const id = value.id;
+  const encryptionMode = value.encryptionMode;
   const seq = value.seq;
   const metadata = value.metadata;
   const metadataVersion = value.metadataVersion;
@@ -438,6 +441,7 @@ function parseSessionV2Common(value: unknown, context: string): SessionV2 {
 
   return {
     id,
+    ...(encryptionMode === 'e2ee' || encryptionMode === 'plain' ? { encryptionMode } : {}),
     seq,
     metadata,
     metadataVersion,
@@ -550,4 +554,19 @@ export async function patchSessionAgentState(params: {
     return { ok: false, error: 'version-mismatch', current: { version: res.data.agentState.version, value: res.data.agentState.value } };
   }
   return { ok: false, error: `status=${res.status}` };
+}
+
+export async function waitForSessionActive(params: {
+  baseUrl: string;
+  token: string;
+  sessionId: string;
+  timeoutMs: number;
+}): Promise<void> {
+  const deadline = Date.now() + params.timeoutMs;
+  while (Date.now() < deadline) {
+    const snap = await fetchSessionV2(params.baseUrl, params.token, params.sessionId).catch(() => null);
+    if (snap?.active === true) return;
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for session active (${params.sessionId})`);
 }

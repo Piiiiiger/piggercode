@@ -3,7 +3,6 @@ export {
     useComposerKeyboardLayout as useComposerKeyboardLayoutContext,
 } from './ComposerKeyboardContext';
 export type { ComposerKeyboardLayout } from './ComposerKeyboardContext';
-export { ComposerKeyboardFloatingInset } from './ComposerKeyboardFloatingInset';
 export { ComposerKeyboardScaffold } from './ComposerKeyboardScaffold';
 export type {
     ComposerKeyboardScaffoldMode,
@@ -12,17 +11,13 @@ export type {
 export { ComposerKeyboardScrollInset } from './ComposerKeyboardScrollInset';
 export {
     clampKeyboardAvoidanceValue,
-    normalizeKeyboardEventHeight,
-    normalizeReanimatedKeyboardHeight,
     resolveAvailablePanelHeight,
     resolveComposerBottomOffset,
-    resolveComposerTranslateY,
     resolveListBottomInset,
 } from './composerKeyboardGeometry';
 export type {
     AvailablePanelHeightInput,
     ComposerBottomOffsetInput,
-    ComposerTranslateInput,
     KeyboardAvoidanceClampInput,
     ListBottomInsetInput,
 } from './composerKeyboardGeometry';

@@ -8,7 +8,6 @@ import {
   buildMentionRefForKindV1,
   buildMentionRefV1,
   parseMentionRefV1,
-  readMentionRefOpaqueForKindV1,
   sanitizeMentionRefsV1,
   type MentionRefV1,
 } from './mentionRefV1.js';
@@ -75,15 +74,6 @@ describe('built-in kind reference schemes', () => {
     expect(buildMentionRefForKindV1(MENTION_KIND_V1.file, 'src/a.ts')).toBe('file:src/a.ts');
   });
 
-  it('reads back only through the kind that wrote it (INV-4)', () => {
-    const ref = buildMentionRefForKindV1(MENTION_KIND_V1.skill, 'vendor:codex:review');
-    expect(readMentionRefOpaqueForKindV1(MENTION_KIND_V1.skill, ref)).toBe('vendor:codex:review');
-    // A reference tagged with one kind but schemed for another must never resolve as the
-    // kind asked for — that is what stops a known kind from swallowing a foreign reference.
-    expect(readMentionRefOpaqueForKindV1(MENTION_KIND_V1.vendorPlugin, ref)).toBeNull();
-    expect(readMentionRefOpaqueForKindV1(MENTION_KIND_V1.skill, 'ticket:ACME-1')).toBeNull();
-    expect(readMentionRefOpaqueForKindV1(MENTION_KIND_V1.skill, 'skill:%zz')).toBeNull();
-  });
 });
 
 describe('sanitizeMentionRefsV1', () => {

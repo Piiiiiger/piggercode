@@ -14,8 +14,6 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import type { ScmCommitStrategy } from '@/scm/settings/commitStrategy';
 import type { ScmPushRejectPolicy, ScmRemoteConfirmPolicy } from '@/scm/settings/preferences';
 import { validateCommitMessage } from '@/scm/operations/commitMessage';
-import { trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
 import { showScmCommitMessageEditorModal } from '@/components/sessions/files/commit/showScmCommitMessageEditorModal';
 import { generateScmCommitMessage } from '@/scm/operations/commitMessageGenerator';
 import { useMountedRef } from '@/hooks/ui/useMountedRef';
@@ -131,18 +129,10 @@ export function useFilesScmOperations(input: {
         scmPushRejectPolicy,
         refreshScmData,
         loadCommitHistory,
-        surface: 'files',
     });
 
     const createCommitFromMessage = React.useCallback(async (commitMessage: string) => {
         if (!commitPreflight.allowed) {
-            trackBlockedScmOperation({
-                operation: 'commit',
-                reason: 'preflight',
-                message: commitPreflight.message,
-                surface: 'files',
-                tracking,
-            });
             Modal.alert(t('common.error'), commitPreflight.message);
             return { ok: false } as const;
         }
@@ -170,7 +160,6 @@ export function useFilesScmOperations(input: {
             },
             setScmOperationBusy: setScmOperationBusySafe,
             setScmOperationStatus: setScmOperationStatusSafe,
-            tracking,
             shouldContinue: () => mountedRef.current,
         });
         return result;
@@ -187,18 +176,10 @@ export function useFilesScmOperations(input: {
         mountedRef,
         setScmOperationBusySafe,
         setScmOperationStatusSafe,
-        tracking,
     ]);
 
     const createCommit = React.useCallback(async () => {
         if (!commitPreflight.allowed) {
-            trackBlockedScmOperation({
-                operation: 'commit',
-                reason: 'preflight',
-                message: commitPreflight.message,
-                surface: 'files',
-                tracking,
-            });
             Modal.alert(t('common.error'), commitPreflight.message);
             return;
         }
@@ -225,7 +206,6 @@ export function useFilesScmOperations(input: {
         scmCommitMessageGeneratorInstructions,
         sessionId,
         sessionPath,
-        tracking,
         generateCommitMessageSuggestion,
     ]);
 

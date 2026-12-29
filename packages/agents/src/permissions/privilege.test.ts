@@ -3,25 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
     assertNonEscalatingPermissionMode,
     resolveNearestPermissionModeAtOrBelow,
-    resolvePermissionPrivilegeOrdinal,
 } from './privilege.js';
 
 describe('permission privilege policy', () => {
-    it.each([
-        ['plan', 0],
-        ['read-only', 0],
-        ['read_only', 0],
-        ['no_tools', 0],
-        ['default', 1],
-        ['acceptEdits', 2],
-        ['safe-yolo', 2],
-        ['workspace_write', 2],
-        ['bypassPermissions', 3],
-        ['yolo', 3],
-    ] as const)('maps %s to privilege ordinal %s', (mode, ordinal) => {
-        expect(resolvePermissionPrivilegeOrdinal(mode)).toBe(ordinal);
-    });
-
     it('allows explicit same-or-lower requested permission modes', () => {
         expect(assertNonEscalatingPermissionMode({
             requestedMode: 'read_only',

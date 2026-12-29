@@ -3,7 +3,6 @@ import * as React from 'react';
 import { Platform } from 'react-native';
 
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
-import { useChangelog } from '@/hooks/inbox/useChangelog';
 import { useUpdates } from '@/hooks/inbox/useUpdates';
 import {
     useFriendRequestCount,
@@ -41,8 +40,7 @@ async function fetchServerBadgeCount(): Promise<number | null> {
 function canUseServerBadgeSnapshot(options: ActivityBadgeSessionOptions): boolean {
     return options.showUnread
         && options.showPendingPermissionRequests
-        && options.showPendingUserActionRequests
-        && !options.showQueuedUserInput;
+        && options.showPendingUserActionRequests;
 }
 
 export function ActivityBadgeRuntime(): React.ReactElement | null {
@@ -51,12 +49,10 @@ export function ActivityBadgeRuntime(): React.ReactElement | null {
     const activityBadgeShowUnread = useLocalSetting('activityBadgeShowUnread');
     const activityBadgeShowPendingPermissionRequests = useLocalSetting('activityBadgeShowPendingPermissionRequests');
     const activityBadgeShowPendingUserActionRequests = useLocalSetting('activityBadgeShowPendingUserActionRequests');
-    const activityBadgeShowQueuedUserInput = useLocalSetting('activityBadgeShowQueuedUserInput');
     const activityBadgeShowFriendRequestsInboxCount = useLocalSetting('activityBadgeShowFriendRequestsInboxCount');
     const activityBadgeShowDesktopNonNumericDot = useLocalSetting('activityBadgeShowDesktopNonNumericDot');
     const activeServer = useActiveServerSnapshot();
     const { updateAvailable } = useUpdates();
-    const { hasUnread: changelogHasUnread } = useChangelog();
     const isTauriDesktopHost = isTauriDesktop();
     const shouldApplyBadgeRuntime = isTauriDesktopHost || Platform.OS !== 'web';
     const [serverBadgeSnapshot, setServerBadgeSnapshot] = React.useState<ServerBadgeSnapshot | null>(null);
@@ -67,11 +63,9 @@ export function ActivityBadgeRuntime(): React.ReactElement | null {
             activityBadgeShowPendingPermissionRequests !== false,
         showPendingUserActionRequests:
             activityBadgeShowPendingUserActionRequests !== false,
-        showQueuedUserInput: activityBadgeShowQueuedUserInput !== false,
     }), [
         activityBadgeShowPendingPermissionRequests,
         activityBadgeShowPendingUserActionRequests,
-        activityBadgeShowQueuedUserInput,
         activityBadgeShowUnread,
     ]);
 
@@ -84,13 +78,18 @@ export function ActivityBadgeRuntime(): React.ReactElement | null {
                 ? 0
                 : friendRequestCount,
         hasNonNumericInboxAttention:
-            activityBadgeShowDesktopNonNumericDot !== false &&
-            (updateAvailable || changelogHasUnread),
+            activityBadgeShowDesktopNonNumericDot !== false && updateAvailable,
         sessionOptions,
     });
 
+    // The relay's count only stands in until this device has something of its own to count.
+    const needsServerSnapshot = shouldApplyBadgeRuntime
+        && serverSnapshotAllowed
+        && !localBadgeSnapshot.isDataReady
+        && !localBadgeSnapshot.hasLocalBadgeSource;
+
     React.useEffect(() => {
-        if (!shouldApplyBadgeRuntime || !serverSnapshotAllowed || !activeServer.serverId || !activeServer.serverUrl) {
+        if (!needsServerSnapshot || !activeServer.serverId || !activeServer.serverUrl) {
             setServerBadgeSnapshot(null);
             return;
         }
@@ -113,8 +112,7 @@ export function ActivityBadgeRuntime(): React.ReactElement | null {
         activeServer.generation,
         activeServer.serverId,
         activeServer.serverUrl,
-        serverSnapshotAllowed,
-        shouldApplyBadgeRuntime,
+        needsServerSnapshot,
     ]);
 
     const localBadgeState = React.useMemo(() => ({

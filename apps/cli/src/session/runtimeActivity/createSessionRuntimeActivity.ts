@@ -150,7 +150,6 @@ export function createSessionRuntimeActivity(
         const handleEpoch = state.epoch;
         return Object.freeze({
             report: (snapshot) => applyContribution(slot, handleEpoch, snapshot),
-            markUnknown: () => applyContribution(slot, handleEpoch, UNKNOWN_CONTRIBUTION),
             dispose: async () => {
                 ensureActive();
                 if (state.disposed || state.epoch !== handleEpoch) return;

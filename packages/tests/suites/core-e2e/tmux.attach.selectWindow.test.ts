@@ -7,15 +7,11 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
+import { hasCommand, skipWithout } from '@/testkit/machineNeeds';
+
 import { createRunDirs } from '../../src/testkit/runDir';
 import { repoRootDir } from '../../src/testkit/paths';
 import { resolveYarnCommandInvocation } from '../../src/testkit/process/commands';
-
-function tmuxAvailable(): boolean {
-  if (process.platform === 'win32') return false;
-  const res = spawnSync('tmux', ['-V'], { stdio: 'ignore' });
-  return res.status === 0;
-}
 
 function runTmux(args: string[], env: NodeJS.ProcessEnv): { stdout: string; stderr: string } {
   const res = spawnSync('tmux', args, { env, encoding: 'utf8' });
@@ -26,10 +22,9 @@ function runTmux(args: string[], env: NodeJS.ProcessEnv): { stdout: string; stde
 }
 
 const run = createRunDirs({ runLabel: 'core' });
-const tmuxAttachPrerequisitesMet = tmuxAvailable() && typeof (process as any).getuid === 'function';
 
 describe('core e2e: tmux attach selects the correct window (isolated tmux server)', () => {
-  it.skipIf(!tmuxAttachPrerequisitesMet)('runs select-window against the tmux target from terminal attachment info', async () => {
+  it.skipIf(process.platform === 'win32' || skipWithout({ tmux: hasCommand('tmux') }))('runs select-window against the tmux target from terminal attachment info', async () => {
     const testDir = run.testDir('tmux-attach-select-window');
     const happyHomeDir = resolve(join(testDir, 'happier-home'));
     await mkdir(happyHomeDir, { recursive: true });

@@ -84,8 +84,8 @@ test('planServiceAction restarts systemd services after install instead of relyi
 
   const argsText = plan.commands.map((command) => `${command.cmd} ${command.args.join(' ')}`).join('\n');
   assert.match(argsText, /systemctl --user daemon-reload/);
-  assert.match(argsText, /systemctl --user enable dev\.piggercode\.test\.service/);
-  assert.match(argsText, /systemctl --user restart dev\.piggercode\.test\.service/);
+  assert.match(argsText, /systemctl --user enable dev\.happier\.test\.service/);
+  assert.match(argsText, /systemctl --user restart dev\.happier\.test\.service/);
   assert.doesNotMatch(argsText, /enable --now/);
 });
 
@@ -200,7 +200,7 @@ test('buildServiceDefinition writes expected service definition paths', () => {
       env: { PORT: '3005' },
     },
   });
-  assert.match(win.path, /dev\.piggercode\.test\.ps1$/);
+  assert.match(win.path, /dev\.happier\.test\.ps1$/);
 });
 
 test('buildServiceDefinition injects PATH from the service target executable rather than the installer runtime', () => {
@@ -381,7 +381,7 @@ exit 0
   try {
     await assert.rejects(
       () => applyServicePlan({ writes: [], commands: [{ cmd: 'systemctl', args: ['--user', 'daemon-reload'] }] }),
-      /Systemd user service is unavailable/i,
+      /no systemd session.*enable-linger/i,
     );
   } finally {
     process.env.PATH = originalPath;
@@ -437,7 +437,7 @@ test('applyServicePlan falls back to launchctl load when bootstrap gui/uid fails
   }
 
   const trace = await readFile(tracePath, 'utf8').catch(() => '');
-  assert.match(trace, /^bootout\s+gui\/501\/dev\.piggercode\.test/m);
+  assert.match(trace, /^bootout\s+gui\/501\/dev\.happier\.test/m);
   assert.match(trace, /^bootstrap\s+gui\/501\s+/m);
   assert.match(trace, /^unload\s+-w\s+/m);
   assert.match(trace, /^load\s+-w\s+/m);

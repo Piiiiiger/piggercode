@@ -43,6 +43,7 @@ describe('NewSessionDraftComposerActions', () => {
         const onDelete = vi.fn(async () => undefined);
         const screen = await renderScreen(
             <NewSessionDraftComposerActions
+                hasDraft
                 deleteDisabled={false}
                 onStartAnother={onStartAnother}
                 onDelete={onDelete}
@@ -56,10 +57,26 @@ describe('NewSessionDraftComposerActions', () => {
         expect(screen.findByTestId('new-session-draft-actions-menu')).toBeNull();
     });
 
+    it('offers nothing before there is a draft', async () => {
+        const { NewSessionDraftComposerActions } = await import('./NewSessionDraftComposerActions');
+        const screen = await renderScreen(
+            <NewSessionDraftComposerActions
+                hasDraft={false}
+                deleteDisabled={false}
+                onStartAnother={vi.fn()}
+                onDelete={vi.fn(async () => undefined)}
+            />,
+        );
+
+        expect(screen.findByTestId('new-session-draft-start-another')).toBeNull();
+        expect(screen.findByTestId('new-session-draft-delete')).toBeNull();
+    });
+
     it('disables both actions while the draft is being launched', async () => {
         const { NewSessionDraftComposerActions } = await import('./NewSessionDraftComposerActions');
         const screen = await renderScreen(
             <NewSessionDraftComposerActions
+                hasDraft
                 deleteDisabled
                 startAnotherDisabled
                 onStartAnother={vi.fn()}
@@ -76,6 +93,7 @@ describe('NewSessionDraftComposerActions', () => {
         const { NewSessionDraftComposerActions } = await import('./NewSessionDraftComposerActions');
         const screen = await renderScreen(
             <NewSessionDraftComposerActions
+                hasDraft
                 deleteDisabled={false}
                 onStartAnother={vi.fn()}
                 onDelete={vi.fn(async () => undefined)}

@@ -146,10 +146,6 @@ vi.mock('@/sync/domains/server/serverConfig', () => ({
     validateServerUrl: (value: string) => ({ valid: value.trim().length > 0 }),
 }));
 
-vi.mock('@/components/navigation/shell/HomeHeader', () => ({
-    HomeHeaderNotAuth: () => null,
-}));
-
 vi.mock('@/components/onboarding/unauthShell', async () => {
     const React = await import('react');
     return {

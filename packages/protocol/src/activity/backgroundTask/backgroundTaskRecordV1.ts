@@ -5,10 +5,9 @@ import { AgentActivityStatusV1Schema } from '../../sessionAgentActivity/agentAct
 /**
  * Longest label this record may persist.
  *
- * The bound is the redaction contract's, not a display preference: `redactBackgroundCommand`
- * truncates to exactly this many characters, so a label that exceeds it did not come through
- * redaction. Failing the parse is therefore the last gate before an unredacted command reaches
- * persistence and every client.
+ * The bound is the redaction contract's, not a display preference: the producer shortens to exactly
+ * this many characters after redacting, so a longer label did not come through redaction. Failing the
+ * parse is therefore the last gate before an unredacted command reaches persistence and every client.
  */
 export const BACKGROUND_TASK_LABEL_MAX = 120;
 
@@ -29,9 +28,7 @@ export const BACKGROUND_TASK_SUMMARY_MAX = 2_000;
  * once at ingestion and persists the answer, and every renderer reads the answer instead of
  * re-deriving it from a string it does not own.
  *
- * Distinct from `AgentActivityKindV1`, which says what kind of ROW a piece of agent activity is.
- * This says which kind of headless work one background task is, and only ever describes tasks that
- * already failed the "is this an agent?" question.
+ * Only ever describes tasks that already failed the "is this an agent?" question.
  *
  * - `command` — a shell that outlives its turn (`local_bash`, `shell`).
  * - `monitoring` — a watch loop (`monitor`, `monitor_mcp`). Recognised now so that a provider that
@@ -100,7 +97,7 @@ export const SessionBackgroundTaskRecordV1Schema = z
      */
     status: AgentActivityStatusV1Schema,
     /**
-     * The command, as `redactBackgroundCommand` left it. Optional because it comes from
+     * The command, redacted and shortened by its producer. Optional because it comes from
      * `task_started.description`: a task first observed at its terminal event has no description,
      * and inventing one would be worse than a row that names only its status.
      *

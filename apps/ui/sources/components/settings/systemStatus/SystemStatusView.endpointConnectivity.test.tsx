@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { standardCleanup } from '@/dev/testkit';
@@ -112,7 +110,6 @@ vi.mock('@/sync/domains/state/storage', async () => {
     return createStorageModuleStub({
     useProfile: () => ({ id: 'prof_1', username: 'u1', connectedServices: [] }),
     useIsDataReady: () => true,
-    useRealtimeStatus: () => 'connected',
     useSocketStatus: () => ({ status: 'connected', lastError: null, lastErrorAt: null }),
     useEndpointConnectivity: () => ({
             status: 'offline',

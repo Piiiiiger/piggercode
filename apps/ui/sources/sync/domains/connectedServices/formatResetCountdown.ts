@@ -1,8 +1,7 @@
 /**
  * Day/hour/minute-granular reset countdown formatting.
  *
- * Single owner for the countdown algorithm previously duplicated in
- * `connectedServiceQuotaGauge.ts` and `ConnectedServiceQuotaMeterRow.tsx`.
+ * Single owner of the countdown algorithm.
  * Pure + formatter-injected so the domain layer stays free of `@/text`; the
  * gauge's `ConnectedServiceQuotaGaugeLabelFormatter` structurally satisfies
  * `ResetCountdownFormatter`, and UI callers build the formatter from `t(...)`.

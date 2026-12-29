@@ -28,7 +28,6 @@ import { useEffectiveServerSelection } from '@/hooks/server/useEffectiveServerSe
 import { Icon, type IconName } from '@/components/ui/icons/Icon';
 import {
     useServerFeaturesMainSelectionSnapshot,
-    useServerFeaturesRuntimeSnapshot,
 } from '@/sync/domains/features/featureDecisionRuntime';
 
 export default React.memo(function FeaturesSettingsScreen() {
@@ -40,7 +39,6 @@ export default React.memo(function FeaturesSettingsScreen() {
     const [embeddedTerminalDockLocation, setEmbeddedTerminalDockLocation] = useLocalSettingMutable('embeddedTerminalDockLocation');
     const [showEnvironmentBadge, setShowEnvironmentBadge] = useSettingMutable('showEnvironmentBadge');
     const [useMachinePickerSearch, setUseMachinePickerSearch] = useSettingMutable('useMachinePickerSearch');
-    const [usePathPickerSearch, setUsePathPickerSearch] = useSettingMutable('usePathPickerSearch');
     const [devModeEnabled] = useLocalSettingMutable('devModeEnabled');
 
     const toggleDefinitions = React.useMemo(() => listUiFeatureToggleDefinitions(), []);
@@ -86,20 +84,12 @@ export default React.memo(function FeaturesSettingsScreen() {
     const shouldProbeServerForToggleVisibility = React.useMemo(() => {
         for (const def of toggleDefinitions) {
             if (getFeatureBuildPolicyDecision(def.featureId) === 'deny') continue;
-            if (def.serverVisibilityScope === 'main_selection' && featureRequiresServerSnapshot(def.featureId)) return true;
-        }
-        return false;
-    }, [toggleDefinitions]);
-    const shouldProbeRuntimeServerForToggleVisibility = React.useMemo(() => {
-        for (const def of toggleDefinitions) {
-            if (getFeatureBuildPolicyDecision(def.featureId) === 'deny') continue;
-            if (def.serverVisibilityScope === 'runtime' && featureRequiresServerSnapshot(def.featureId)) return true;
+            if (featureRequiresServerSnapshot(def.featureId)) return true;
         }
         return false;
     }, [toggleDefinitions]);
 
     const serverSnapshot = useServerFeaturesMainSelectionSnapshot(selection.serverIds, { enabled: shouldProbeServerForToggleVisibility });
-    const runtimeServerSnapshot = useServerFeaturesRuntimeSnapshot({ enabled: shouldProbeRuntimeServerForToggleVisibility });
 
     const serverProbeFeatureIdsByFeatureId = React.useMemo(() => {
         const memo = new Map<FeatureId, FeatureId[]>();
@@ -142,35 +132,11 @@ export default React.memo(function FeaturesSettingsScreen() {
         return typeof featureId === 'string' && (FEATURE_IDS as readonly string[]).includes(featureId);
     }, []);
 
-    const isRuntimeFeatureHardDisabledByServer = React.useCallback(
-        (featureId: FeatureId): boolean => {
-            if (!isKnownFeatureId(featureId)) return false;
-            if (!featureRequiresServerSnapshot(featureId)) return false;
-            if (runtimeServerSnapshot.status === 'loading') return false;
-            if (runtimeServerSnapshot.status === 'error') return false;
-            if (runtimeServerSnapshot.status === 'unsupported') return true;
-
-            const serverFeatureIdsToProbe = serverProbeFeatureIdsByFeatureId.get(featureId) ?? [];
-            if (serverFeatureIdsToProbe.length === 0) return false;
-
-            for (const serverFeatureId of serverFeatureIdsToProbe) {
-                const enabled = readServerEnabledBit(runtimeServerSnapshot.features, serverFeatureId) === true;
-                if (!enabled) return true;
-            }
-
-            return false;
-        },
-        [isKnownFeatureId, runtimeServerSnapshot, serverProbeFeatureIdsByFeatureId],
-    );
-
     const isFeatureHardDisabledByServer = React.useCallback(
         (definition: UiFeatureToggleDefinition): boolean => {
             const featureId = definition.featureId;
             if (!isKnownFeatureId(featureId)) return false;
             if (!featureRequiresServerSnapshot(featureId)) return false;
-            if (definition.serverVisibilityScope === 'runtime') {
-                return isRuntimeFeatureHardDisabledByServer(featureId);
-            }
             if (serverSnapshot.status !== 'ready') return false;
             if (serverSnapshot.serverIds.length === 0) return false;
 
@@ -199,7 +165,7 @@ export default React.memo(function FeaturesSettingsScreen() {
 
             return false;
         },
-        [isKnownFeatureId, isRuntimeFeatureHardDisabledByServer, serverProbeFeatureIdsByFeatureId, serverSnapshot],
+        [isKnownFeatureId, serverProbeFeatureIdsByFeatureId, serverSnapshot],
     );
 
     const visibleToggleDefinitions = React.useMemo(() => {
@@ -310,13 +276,6 @@ export default React.memo(function FeaturesSettingsScreen() {
                     subtitle={t('settingsFeatures.machinePickerSearchSubtitle')}
                     icon={<Icon name="magnifying-glass" size={29} color={theme.colors.accent.blue} />}
                     rightElement={<Switch value={useMachinePickerSearch} onValueChange={setUseMachinePickerSearch} />}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('settingsFeatures.pathPickerSearch')}
-                    subtitle={t('settingsFeatures.pathPickerSearchSubtitle')}
-                    icon={<Icon name="folder" size={29} color={theme.colors.accent.blue} />}
-                    rightElement={<Switch value={usePathPickerSearch} onValueChange={setUsePathPickerSearch} />}
                     showChevron={false}
                 />
                 <Item

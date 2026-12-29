@@ -43,7 +43,6 @@ export {
   SETUP_CLI_CHOICE_PROMPT_KIND,
   SETUP_PAIRING_PROMPT_KIND,
   SETUP_SERVICE_CONSENT_PROMPT_KIND,
-  SETUP_THIS_COMPUTER_SYSTEM_TASK_KIND,
   type SetupAccountConsentPromptPayload,
   type SetupCliChoice,
   type SetupCliChoicePromptPayload,

@@ -3,7 +3,6 @@ import { View } from 'react-native';
 
 import { Text } from '@/components/ui/text/Text';
 import { PressableSurface } from '@/components/ui/interaction/PressableSurface';
-import { MarkdownCodeBlockWrapKeyProvider, useMarkdownCodeBlockWrapKey } from '../MarkdownCodeBlockWrapState';
 import { EnrichedMarkdownTextAdapter } from '../enriched/EnrichedMarkdownTextAdapter';
 import { useEnrichedMarkdownStyle } from '../enriched/useEnrichedMarkdownStyle';
 import type { MarkdownContainerBlock } from '../streaming/readMarkdownContainerBlock';
@@ -25,27 +24,24 @@ type MarkdownContainerViewProps = Readonly<{
 }>;
 
 export const MarkdownContainerView = React.memo((props: MarkdownContainerViewProps) => {
-    const parentKey = useMarkdownCodeBlockWrapKey();
     const { markdownStyle } = useEnrichedMarkdownStyle({ profile: props.profile, textStyle: props.textStyle });
     const { block } = props;
     const renderChild = (child: MarkdownContainerBlock) => <MarkdownContainerView {...props} key={child.sourceStart} block={child} />;
 
     if (block.type === 'code') {
         return (
-            <MarkdownCodeBlockWrapKeyProvider value={parentKey ? JSON.stringify([parentKey, block.sourceStart - props.sourceStart]) : null}>
-                <SpecialMarkdownBlockView
-                    blocks={[block.block]}
-                    first
-                    last
-                    selectable={props.selectable}
-                    profile={props.profile}
-                    onLinkPress={props.onLinkPress}
-                    textStyle={props.textStyle}
-                    streamingReveal={props.streamingReveal}
-                    streamingRevealPreset={props.streamingRevealPreset}
-                    agentTexMath={props.agentTexMath}
-                />
-            </MarkdownCodeBlockWrapKeyProvider>
+            <SpecialMarkdownBlockView
+                blocks={[block.block]}
+                first
+                last
+                selectable={props.selectable}
+                profile={props.profile}
+                onLinkPress={props.onLinkPress}
+                textStyle={props.textStyle}
+                streamingReveal={props.streamingReveal}
+                streamingRevealPreset={props.streamingRevealPreset}
+                agentTexMath={props.agentTexMath}
+            />
         );
     }
     if (block.type === 'prose') {

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { ScrollView, View, Text } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';

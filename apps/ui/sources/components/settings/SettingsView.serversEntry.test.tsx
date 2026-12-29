@@ -18,8 +18,6 @@ const shared = vi.hoisted(() => ({
     deferOnWebSpy: vi.fn((action: () => void) => action()),
     linkingCanOpenURLSpy: vi.fn(async () => false),
     linkingOpenURLSpy: vi.fn(async () => {}),
-    requestReviewSpy: vi.fn(),
-    canRequestReviewSpy: vi.fn(async () => true),
 }));
 
 const settingsViewWebDimensions = { width: 1600, height: 900, scale: 2, fontScale: 1 };
@@ -34,7 +32,6 @@ function createPropPassthroughNode(name: string) {
 
 function createSettingsViewStorageOverrides() {
     return {
-        useEntitlement: () => false,
         // Boundary mock: this suite only reads a boolean local setting toggle.
         useLocalSettingMutable: (() => [false, vi.fn()]) as any,
         useSetting: (key: string) => {
@@ -149,14 +146,8 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'nope' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 
 vi.mock('@/hooks/ui/useMultiClick', () => ({
@@ -173,10 +164,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (fn: any) => [false, fn],
-}));
-
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
 }));
 
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => {
@@ -223,11 +210,6 @@ vi.mock('@/sync/domains/server/serverProfiles', () => ({
     },
 }));
 
-vi.mock('@/utils/system/requestReview', () => ({
-    requestReview: shared.requestReviewSpy,
-    canRequestReview: shared.canRequestReviewSpy,
-}));
-
 afterEach(() => {
     vi.useRealTimers();
     standardCleanup();
@@ -238,9 +220,6 @@ afterEach(() => {
     shared.deferOnWebSpy.mockClear();
     shared.linkingCanOpenURLSpy.mockClear();
     shared.linkingOpenURLSpy.mockClear();
-    shared.requestReviewSpy.mockClear();
-    shared.canRequestReviewSpy.mockReset();
-    shared.canRequestReviewSpy.mockResolvedValue(true);
 });
 
 describe('SettingsView', () => {
@@ -295,34 +274,5 @@ describe('SettingsView', () => {
         expect(shared.deferOnWebSpy).toHaveBeenCalledTimes(1);
         expect(shared.navigateWithBlurOnWebSpy).toHaveBeenCalledTimes(1);
         expect(shared.routerPushSpy).toHaveBeenCalledWith('/settings/features');
-    });
-
-    it('shows Rate us right below What’s New and triggers store review only when pressed', async () => {
-        shared.canRequestReviewSpy.mockResolvedValue(true);
-        const screen = await renderSettingsViewUnderTest();
-
-        const aboutGroup = screen.findGroup('settings.about');
-        expect(aboutGroup).toBeTruthy();
-        const items = aboutGroup!.findAllByType('Item' as any);
-        const whatsNewIndex = items.findIndex((item: any) => item?.props?.title === 'settings.whatsNew');
-        const rateUsIndex = items.findIndex((item: any) => item?.props?.title === 'settings.rateUs');
-
-        expect(screen.findRowByTitle('settings.rateUs')).toBeTruthy();
-        expect(whatsNewIndex).toBeGreaterThanOrEqual(0);
-        expect(rateUsIndex).toBe(whatsNewIndex + 1);
-        expect(shared.requestReviewSpy).not.toHaveBeenCalled();
-
-        await act(async () => {
-            await screen.pressRowByTitle('settings.rateUs');
-        });
-
-        expect(shared.requestReviewSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('hides Rate us when store-review action is unavailable', async () => {
-        shared.canRequestReviewSpy.mockResolvedValue(false);
-        const screen = await renderSettingsViewUnderTest();
-
-        expect(screen.findRowByTitle('settings.rateUs')).toBeNull();
     });
 });

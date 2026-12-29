@@ -1,11 +1,8 @@
 import chalk from 'chalk';
 import {
   getReleaseRingCatalogEntry,
-  normalizePublicReleaseRingId,
   normalizeReleaseRingId,
-  type PublicReleaseRingId,
   type PublicReleaseRingLabel,
-  type ReleaseRingId,
 } from '@piggercode/release-runtime/releaseRings';
 import { ACCENT_HEX } from '@piggercode/cli-common/output';
 
@@ -19,14 +16,6 @@ function colorizePublicLabel(label: PublicReleaseRingLabel): string {
   if (label === 'stable') return chalk.green('stable');
   if (label === 'preview') return chalk.yellow('preview');
   return chalk.hex(ACCENT_HEX)('dev');
-}
-
-export function ringToPublicLabel(ring: ReleaseRingId): PublicReleaseRingLabel {
-  return getReleaseRingCatalogEntry(ring).publicLabel;
-}
-
-export function publicLabelToRing(label: string): PublicReleaseRingId | '' {
-  return normalizePublicReleaseRingId(label);
 }
 
 /**

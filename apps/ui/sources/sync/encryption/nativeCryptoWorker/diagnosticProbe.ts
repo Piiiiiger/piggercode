@@ -108,10 +108,6 @@ function valuesMatch(actual: unknown, expected: unknown): boolean {
     return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
-function countNulls(items: readonly unknown[]): number {
-    return items.filter((item) => item === null).length;
-}
-
 function countMatchingIndexes(
     actual: readonly unknown[],
     expected: readonly unknown[],

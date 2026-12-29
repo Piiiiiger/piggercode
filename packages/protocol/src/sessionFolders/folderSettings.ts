@@ -3,7 +3,6 @@ import { z } from 'zod';
 export const SESSION_FOLDER_MAX_COUNT = 500;
 export const SESSION_FOLDER_MAX_DEPTH = 8;
 export const SESSION_FOLDER_MAX_NAME_LENGTH = 80;
-export const SESSION_FOLDER_VISUAL_DEPTH_CAP = 3;
 export const SESSION_FOLDER_MAX_ID_LENGTH = 2_000;
 export const SESSION_FOLDER_MAX_PATH_LENGTH = 10_000;
 

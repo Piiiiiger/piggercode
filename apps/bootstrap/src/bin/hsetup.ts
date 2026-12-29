@@ -8,7 +8,6 @@ import {
   SystemTaskSpecSchema,
   SYSTEM_TASK_PROTOCOL_VERSION,
   type SystemTaskJsonValue,
-  type SystemTaskEvent,
   type SystemTaskResult,
 } from '@piggercode/protocol';
 

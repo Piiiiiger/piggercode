@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildPromptPlanDiagnosticsV1,
   buildPromptPlanV1,
   renderPromptPlanV1,
 } from './promptPlanV1.js';
@@ -24,7 +23,7 @@ describe('promptPlanV1', () => {
     ]);
   });
 
-  it('renders blocks in plan order and exposes diagnostics', () => {
+  it('renders blocks in plan order', () => {
     const plan = buildPromptPlanV1({
       modality: 'voice',
       blocks: [
@@ -34,10 +33,5 @@ describe('promptPlanV1', () => {
     });
 
     expect(renderPromptPlanV1(plan)).toBe('BASE\n\nREADY');
-    expect(buildPromptPlanDiagnosticsV1(plan)).toEqual({
-      modality: 'voice',
-      blockIds: ['voice.base', 'voice.bootstrap'],
-      scopes: ['session', 'bootstrap'],
-    });
   });
 });

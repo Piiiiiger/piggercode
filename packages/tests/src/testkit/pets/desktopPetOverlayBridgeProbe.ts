@@ -46,7 +46,6 @@ export function createDesktopPetOverlayWindowState(
             subtitle: params.subtitle ?? null,
             activityAtMs: null,
             expiresAtMs: null,
-            actions: { open: true, dismiss: true, quickReply: true },
           }]
         : [],
     },

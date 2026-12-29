@@ -38,12 +38,6 @@ vi.mock('@/log', () => ({
     log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/track', () => ({
-    trackLogout: vi.fn(),
-    initializeTracking: vi.fn(),
-    tracking: null,
-}));
-
 function buildTokenWithSub(sub: string): string {
     const payload = Buffer.from(JSON.stringify({ sub })).toString('base64');
     return `hdr.${payload}.sig`;

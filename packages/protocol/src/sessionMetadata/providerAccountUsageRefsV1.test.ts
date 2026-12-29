@@ -27,7 +27,6 @@ function key(accountSubjectId: string): ProviderAccountUsageRecordKeyV1 {
 describe('provider account usage refs session metadata', () => {
   it('writes sanitized canonical record ids into session metadata', () => {
     const buildRecordId = requireFunction('buildProviderAccountUsageRecordId');
-    const readRefs = requireFunction('readProviderAccountUsageRecordIdsFromMetadata');
     const writeRef = requireFunction('writeProviderAccountUsageRecordIdToMetadata');
     const firstRecordId = buildRecordId(key('acct_1'));
     const secondRecordId = buildRecordId(key('acct_2'));
@@ -42,7 +41,6 @@ describe('provider account usage refs session metadata', () => {
     });
 
     expect(protocol.SessionMetadataSchema.safeParse(nextMetadata).success).toBe(true);
-    expect(readRefs(nextMetadata)).toEqual([firstRecordId, secondRecordId]);
     expect((nextMetadata as Record<string, unknown>).providerAccountUsageRefsV1).toEqual({
       v: 1,
       recordIds: [firstRecordId, secondRecordId],
@@ -52,7 +50,6 @@ describe('provider account usage refs session metadata', () => {
 
   it('deduplicates existing refs, ignores malformed record ids, and keeps the newest bounded window', () => {
     const buildRecordId = requireFunction('buildProviderAccountUsageRecordId');
-    const readRefs = requireFunction('readProviderAccountUsageRecordIdsFromMetadata');
     const writeRef = requireFunction('writeProviderAccountUsageRecordIdToMetadata');
     const recordIds = Array.from({ length: 36 }, (_, index) => buildRecordId(key(`acct_${index}`)));
     const metadata = recordIds.reduce<Record<string, unknown>>((acc, recordId, index) => (
@@ -68,6 +65,7 @@ describe('provider account usage refs session metadata', () => {
       },
     });
 
-    expect(readRefs(metadata)).toEqual(recordIds.slice(-32));
+    expect(protocol.ProviderAccountUsageRefsV1Schema.parse(metadata.providerAccountUsageRefsV1).recordIds)
+      .toEqual(recordIds.slice(-32));
   });
 });

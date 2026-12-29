@@ -13,7 +13,6 @@ import {
 
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import type { Credentials } from '@/persistence';
-import { configuration } from '@/configuration';
 import { logger } from '@/ui/logger';
 import { decryptAccountSettingsCiphertext } from '@/settings/accountSettingsClient';
 import { assertBackendEnabledByAccountSettings } from '@/settings/backendEnabled';
@@ -22,7 +21,6 @@ import { deriveSettingsSecretsReadKeysForCredentials } from '@/settings/secrets/
 
 import {
   type AccountSettingsCache,
-  type AccountSettingsCacheV1,
   type AccountSettingsContentEnvelope,
   readAccountSettingsCache,
   resolveAccountSettingsCachePath,

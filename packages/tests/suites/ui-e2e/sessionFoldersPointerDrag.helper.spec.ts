@@ -11,9 +11,7 @@ test('session drag keeps its drop target in the scroll viewport after revealing 
       </div>
       <div style="height:900px"></div>
       <div data-testid="session-list-item-source" style="height:40px">
-        <div data-testid="session-item-right-area">
-          <button data-testid="session-item-reorder-handle">Drag source</button>
-        </div>
+        <button data-testid="session-item-reorder-handle">Drag source</button>
       </div>
       <div style="height:100px"></div>
     </div>
@@ -46,9 +44,7 @@ test('session drag activates toward the viewport interior above an overlaid foot
       </div>
       <div style="height:613px"></div>
       <div data-testid="session-list-item-source" style="height:40px">
-        <div data-testid="session-item-right-area">
-          <button data-testid="session-item-reorder-handle" style="height:40px">Drag source</button>
-        </div>
+        <button data-testid="session-item-reorder-handle" style="height:40px">Drag source</button>
       </div>
       <div style="height:100px"></div>
     </div>

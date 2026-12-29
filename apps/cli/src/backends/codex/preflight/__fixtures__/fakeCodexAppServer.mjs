@@ -25,6 +25,20 @@ function handleInitialize(msg) {
   });
 }
 
+function captureEnvironment() {
+  if (!process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE) return;
+  writeFileSync(process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE, JSON.stringify({
+    CODEX_HOME: process.env.CODEX_HOME ?? null,
+    CODEX_SQLITE_HOME: process.env.CODEX_SQLITE_HOME ?? null,
+    PIGGERCODE_FAKE_PROFILE_MARKER: process.env.PIGGERCODE_FAKE_PROFILE_MARKER ?? null,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? null,
+    CODEX_ACCESS_TOKEN: process.env.CODEX_ACCESS_TOKEN ?? null,
+    CODEX_AUTH_FILE_PRESENT: typeof process.env.CODEX_HOME === 'string'
+      ? existsSync(join(process.env.CODEX_HOME, 'auth.json'))
+      : false,
+  }));
+}
+
 function handleModelList(msg) {
   if (process.env.PIGGERCODE_TEST_CONTROL_PROCESS_CAPTURE_FILE) {
     writeFileSync(process.env.PIGGERCODE_TEST_CONTROL_PROCESS_CAPTURE_FILE, JSON.stringify({
@@ -32,17 +46,7 @@ function handleModelList(msg) {
       rpcTimeoutMs: Number(process.env.PIGGERCODE_CODEX_APP_SERVER_RPC_TIMEOUT_MS),
     }));
   }
-  if (process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE) {
-    writeFileSync(process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE, JSON.stringify({
-      CODEX_HOME: process.env.CODEX_HOME ?? null,
-      CODEX_SQLITE_HOME: process.env.CODEX_SQLITE_HOME ?? null,
-      PIGGERCODE_FAKE_PROFILE_MARKER: process.env.PIGGERCODE_FAKE_PROFILE_MARKER ?? null,
-      OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? null,
-      CODEX_AUTH_FILE_PRESENT: typeof process.env.CODEX_HOME === 'string'
-        ? existsSync(join(process.env.CODEX_HOME, 'auth.json'))
-        : false,
-    }));
-  }
+  captureEnvironment();
   setTimeout(() => {
     write({
       id: msg.id,
@@ -59,6 +63,7 @@ function handleModelList(msg) {
               { reasoningEffort: 'high', description: 'High' },
             ],
             defaultReasoningEffort: 'medium',
+            serviceTiers: [{ id: 'priority' }],
           },
         ],
         nextCursor: null,
@@ -95,6 +100,7 @@ rl.on('line', (line) => {
   if (method === 'initialized') return;
 
   if (method === 'skills/list' && msg.id !== undefined) {
+    captureEnvironment();
     const respond = () => write({ id: msg.id, result: { data: [{ cwd: msg.params.cwds[0], skills: [{
       name: 'review', path: `${msg.params.cwds[0]}/SKILL.md`, description: 'Review code', enabled: true,
     }], errors: [] }] } });

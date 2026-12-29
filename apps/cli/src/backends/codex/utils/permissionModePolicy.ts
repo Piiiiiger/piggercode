@@ -42,10 +42,9 @@ export type CodexAppServerApprovalPolicy =
 
 export type CodexAppServerApprovalsReviewer = 'user' | 'auto_review';
 
-export type CodexAppServerSandbox = 'read-only' | 'workspace-write' | 'danger-full-access';
+export type CodexAppServerSandbox = 'workspace-write' | 'danger-full-access';
 
 export type CodexAppServerSandboxPolicy =
-  | { type: 'readOnly'; access: { type: 'fullAccess' }; networkAccess: boolean }
   | {
       type: 'workspaceWrite';
       writableRoots: string[];
@@ -95,12 +94,18 @@ export function resolveCodexCliPermissionArgs(permissionMode: PermissionMode): s
   return ['--ask-for-approval', cliApprovalPolicy, '--sandbox', sandbox];
 }
 
+/** Codex's own read-only settings do not hold the commands and external tools the user always allows. */
+export function refuseCodexOwnReadOnlySettings(): never {
+  throw new Error('The permissions of a read-only run belong to requestReadOnlyThread');
+}
+
 export function resolveCodexAppServerPolicyForPermissionMode(
   permissionMode: PermissionMode,
   params: Readonly<{ directory: string; autoReviewAvailable?: boolean; managedScalarFallback?: boolean }>,
 ): CodexAppServerPolicy {
   const canonicalMode = normalizePermissionModeToIntent(permissionMode);
   const policy = resolveCodexMcpPolicyForPermissionMode(permissionMode);
+  if (policy.sandbox === 'read-only') return refuseCodexOwnReadOnlySettings();
   const useWorkspaceApprovalRequests =
     policy.sandbox === 'workspace-write'
     && (canonicalMode === 'safe-yolo' || policy.approvalPolicy !== 'never');
@@ -125,12 +130,7 @@ export function resolveCodexAppServerPolicyForPermissionMode(
     ...(useWorkspaceApprovalRequests
       ? { approvalsReviewer: canonicalMode === 'safe-yolo' && autoReviewAvailable && !params.managedScalarFallback ? 'auto_review' : 'user' }
       : {}),
-    sandbox:
-      policy.sandbox === 'workspace-write'
-        ? 'workspace-write'
-        : policy.sandbox === 'danger-full-access'
-          ? 'danger-full-access'
-          : 'read-only',
+    sandbox: policy.sandbox,
     sandboxPolicy:
       policy.sandbox === 'workspace-write'
         ? {
@@ -141,8 +141,6 @@ export function resolveCodexAppServerPolicyForPermissionMode(
             excludeTmpdirEnvVar: false,
             excludeSlashTmp: false,
           }
-        : policy.sandbox === 'danger-full-access'
-          ? { type: 'dangerFullAccess' }
-          : { type: 'readOnly', access: { type: 'fullAccess' }, networkAccess: true },
+        : { type: 'dangerFullAccess' },
   };
 }

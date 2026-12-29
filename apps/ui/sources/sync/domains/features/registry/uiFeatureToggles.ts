@@ -5,7 +5,6 @@ import {
     getUiFeatureDefinition,
     UI_FEATURE_REGISTRY,
     type UiFeatureDefinition,
-    type UiFeatureToggleServerVisibilityScope,
 } from './uiFeatureRegistry';
 
 type FeatureToggleSettings = Readonly<{
@@ -17,7 +16,6 @@ export type UiFeatureToggleDefinition = Readonly<{
     featureId: FeatureId;
     isExperimental: boolean;
     defaultEnabled: boolean;
-    serverVisibilityScope: UiFeatureToggleServerVisibilityScope;
     titleKey: TranslationKey;
     subtitleKey: TranslationKey;
     icon: Readonly<{
@@ -36,7 +34,6 @@ export function listUiFeatureToggleDefinitions(): ReadonlyArray<UiFeatureToggleD
             featureId,
             isExperimental: toggle.isExperimental,
             defaultEnabled: toggle.defaultEnabled,
-            serverVisibilityScope: toggle.serverVisibilityScope ?? 'main_selection',
             titleKey: toggle.titleKey,
             subtitleKey: toggle.subtitleKey,
             icon: toggle.icon,
@@ -71,8 +68,4 @@ export function buildUiFeatureToggleDefaults(params: { experimentalOnly: boolean
         defaults[featureId] = toggle.defaultEnabled === true;
     }
     return defaults;
-}
-
-export function resolveUiFeatureToggleServerVisibilityScope(featureId: FeatureId): UiFeatureToggleServerVisibilityScope {
-    return getUiFeatureDefinition(featureId).settingsToggle?.serverVisibilityScope ?? 'main_selection';
 }

@@ -89,10 +89,6 @@ vi.mock('@/components/sessions/keyboardAvoidance', async () => {
     };
 });
 
-vi.mock('@/components/machines/InstallableDepInstaller', () => ({
-    InstallableDepInstaller: () => null,
-}));
-
 vi.mock('@/components/sessions/new/components/MachineSelector', () => ({
     MachineSelector: () => null,
 }));
@@ -118,7 +114,7 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 }));
 
 vi.mock('@/sync/sync', () => ({
-    sync: { sendMessage: vi.fn() },
+    sync: { },
 }));
 
 describe('NewSessionWizard submit deferral', () => {
@@ -177,7 +173,6 @@ describe('NewSessionWizard submit deferral', () => {
                         handleDuplicateProfile: () => {},
                         handleDeleteProfile: () => {},
                         openProfileEnvVarsPreview: () => {},
-                        suppressNextSecretAutoPromptKeyRef: { current: null },
                         openSecretRequirementModal: () => {},
                         profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
                         getSecretOverrideReady: () => false,
@@ -185,7 +180,6 @@ describe('NewSessionWizard submit deferral', () => {
                     } as any}
                     agent={{
                         cliAvailability: { available: true },
-                        tmuxRequested: false,
                         enabledAgentIds: ['codex'],
                         isAgentSelectable: () => true,
                         isCliBannerDismissed: () => true,
@@ -214,7 +208,6 @@ describe('NewSessionWizard submit deferral', () => {
                         setFavoriteMachines: () => {},
                         selectedPath: '',
                         recentPaths: [],
-                        usePathPickerSearch: false,
                         favoriteDirectories: [],
                         setFavoriteDirectories: () => {},
                     } as any}

@@ -33,13 +33,13 @@ describe('keyboardShortcutsSettingsModel', () => {
         });
 
         expect(model.commandRows.map((row) => row.commandId)).toEqual(expect.arrayContaining([
-            'composer.sendPending',
+            'composer.sendImmediate',
             'commandPalette.open',
             'shortcutsHelp.open',
             'session.new',
             'settings.open',
         ]));
-        expect(model.commandRows.find((row) => row.commandId === 'composer.sendPending')?.defaultLabel).toBe('Cmd+Shift+Enter');
+        expect(model.commandRows.find((row) => row.commandId === 'composer.sendImmediate')?.defaultLabel).toBe('Cmd+Enter');
         expect(model.commandRows.find((row) => row.commandId === 'commandPalette.open')?.defaultLabel).toBe('Cmd+K');
         expect(model.commandRows.find((row) => row.commandId === 'settings.open')?.defaultLabel).toBeNull();
     });
@@ -72,38 +72,6 @@ describe('keyboardShortcutsSettingsModel', () => {
         expect(model.commandRows.find((row) => row.commandId === 'session.new')?.defaultLabel).toBe('Option+N');
         expect(model.commandRows.find((row) => row.commandId === 'session.mru.next')?.defaultLabel).toBe('Option+PageDown');
         expect(model.commandRows.find((row) => row.commandId === 'mode.cycle')?.defaultLabel).toBe('Option+Shift+M');
-        expect(model.commandRows.find((row) => row.commandId === 'composer.abortConfirm')?.defaultLabel).toBe('Cmd+.');
-    });
-
-    it('exposes only commands with translated settings titles', () => {
-        const model = buildKeyboardShortcutSettingsModel({
-            settings: baseSettings,
-            platform: 'macos',
-            surface: 'native',
-        });
-
-        expect(model.commandRows.map((row) => row.commandId)).not.toEqual(expect.arrayContaining([
-            'permission.cycle',
-            'transcript.message.next',
-            'transcript.message.previous',
-        ]));
-        expect(model.commandRows.every((row) => typeof row.titleKey === 'string' && row.titleKey.length > 0)).toBe(true);
-    });
-
-    it('ignores hidden commands when detecting conflicts for visible settings rows', () => {
-        const model = buildKeyboardShortcutSettingsModel({
-            settings: baseSettings,
-            platform: 'macos',
-            surface: 'web',
-        });
-
-        expect(model.commandRows.map((row) => row.commandId)).toContain('sessions.selection.clear');
-        expect(model.commandRows.map((row) => row.commandId)).not.toContain('transcript.selection.cancel');
-        expect(model.conflicts).not.toContainEqual({
-            id: 'duplicate:sessions.selection.clear:transcript.selection.cancel',
-            kind: 'duplicate',
-            commandIds: ['sessions.selection.clear', 'transcript.selection.cancel'],
-        });
     });
 
     it('detects duplicate override bindings without exposing raw binding values', () => {

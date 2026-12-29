@@ -19,16 +19,6 @@ vi.mock('@/log', () => ({
     log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('@/track', () => ({
-    initializeTracking: vi.fn(),
-    tracking: null,
-    trackPaywallPresented: vi.fn(),
-    trackPaywallPurchased: vi.fn(),
-    trackPaywallCancelled: vi.fn(),
-    trackPaywallRestored: vi.fn(),
-    trackPaywallError: vi.fn(),
-}));
-
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import { TokenStorage } from '@/auth/storage/tokenStorage';
 import { flushHookEffects } from '@/dev/testkit';
@@ -97,7 +87,7 @@ describe('sync.create initial awaits', () => {
             syncTuning: SyncTuning;
         };
         syncWithTuning.syncTuning = {
-            ...sync.getSyncTuning(),
+            ...syncWithTuning.syncTuning,
             nativeCryptoWorkerMode: 'auto',
             nativeCryptoWorkerMaxBatchSize: 32,
             nativeCryptoWorkerMinBatchSize: 2,

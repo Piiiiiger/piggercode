@@ -83,6 +83,8 @@ export function useNewSessionDraftAutoPersist(params: Readonly<{
     draftText?: NewSessionDraftTextSource;
     /** Stable semantic identity for the current draft, independent of text length. */
     draftChangeKey?: string;
+    /** The saved draft that this drawing of the page was filled from; another object for another content. */
+    savedDraft?: unknown;
     /** Untouched new-session routes must not create a materialized draft merely by mounting. */
     persistOnMount?: boolean;
     /**
@@ -216,6 +218,7 @@ export function useNewSessionDraftAutoPersist(params: Readonly<{
 
     const hasAppliedInitialSchedulingPolicyRef = React.useRef(false);
     const previousDraftChangeKeyRef = React.useRef(params.draftChangeKey);
+    const previousSavedDraftRef = React.useRef(params.savedDraft);
     React.useEffect(() => {
         if (!focused) {
             // The blur-flush effect above already flushed any pending debounce; leave an
@@ -230,7 +233,9 @@ export function useNewSessionDraftAutoPersist(params: Readonly<{
             }
         } else if (previousDraftChangeKeyRef.current !== params.draftChangeKey) {
             previousDraftChangeKeyRef.current = params.draftChangeKey;
-            if (persistenceEnabledRef.current) {
+            // In the drawing that brings another saved draft, the page still holds its older values and is just
+            // taking the draft's over. Written back at the same moment, the two would replace each other for ever.
+            if (persistenceEnabledRef.current && previousSavedDraftRef.current === params.savedDraft) {
                 stageDraftNowRef.current?.();
             }
         }
@@ -247,6 +252,11 @@ export function useNewSessionDraftAutoPersist(params: Readonly<{
         params.persistOnMount,
         params.persistenceEnabled,
     ]);
+    // After the scheduling effect, which compares with the drawing before this one. Not one of that effect's
+    // dependencies: a draft that comes back from this page's own saving must not start the wait again.
+    React.useEffect(() => {
+        previousSavedDraftRef.current = params.savedDraft;
+    }, [params.savedDraft]);
 
     // Typing re-arms the debounce without rendering this hook's owner: the composer text
     // lives in a store, so a keystroke is a store notification rather than a state update.

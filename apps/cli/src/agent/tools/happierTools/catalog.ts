@@ -57,5 +57,3 @@ export const PIGGERCODE_BUILT_IN_TOOLS: readonly HappierBuiltInToolDefinition[] 
   ...MANUAL_TOOLS,
   ...buildActionBackedTools(),
 ] as const);
-
-export const PIGGERCODE_BUILT_IN_TOOL_NAMES = Object.freeze(PIGGERCODE_BUILT_IN_TOOLS.map((tool) => tool.name));

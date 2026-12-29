@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { en } from './translations/en';
 import { zhHans } from './translations/zh-Hans';
-import { hasTranslation, setPreferredLanguageFromSettings, t, tLoose } from './i18n';
+import { setPreferredLanguageFromSettings, t, tLoose } from './i18n';
 
 describe('text/i18n', () => {
     afterEach(() => {
@@ -12,13 +12,11 @@ describe('text/i18n', () => {
 
     it('translates the default language and nested function entries', () => {
         expect(t('tabs.inbox')).toBe(en.tabs.inbox);
-        expect(t('promptLibrary.profileStacksSubtitle', { count: 2 })).toBe(en.promptLibrary.profileStacksSubtitle({ count: 2 }));
+        expect(t('passwordLogin.passwordHint', { count: 2 })).toBe(en.passwordLogin.passwordHint({ count: 2 }));
         expect(tLoose('tabs.inbox')).toBe(en.tabs.inbox);
     });
 
     it('reports missing keys without throwing', () => {
-        expect(hasTranslation('tabs.inbox')).toBe(true);
-        expect(hasTranslation('not.a.real.key')).toBe(false);
         expect(tLoose('not.a.real.key')).toBe('not.a.real.key');
     });
 
@@ -29,9 +27,7 @@ describe('text/i18n', () => {
 
         setPreferredLanguageFromSettings('zh-Hans');
         expect(t('tabs.inbox')).toBe(zhHans.tabs.inbox);
-        expect(t('promptLibrary.profileStacksSubtitle', { count: 2 })).toBe(
-            zhHans.promptLibrary.profileStacksSubtitle({ count: 2 }),
-        );
+        expect(t('passwordLogin.passwordHint', { count: 2 })).toBe(zhHans.passwordLogin.passwordHint({ count: 2 }));
 
         setPreferredLanguageFromSettings(null);
         expect(t('tabs.inbox')).toBe(en.tabs.inbox);
@@ -51,7 +47,6 @@ describe('text/i18n', () => {
             expect(t('appCrash.subtitle')).toBe(
                 'Pigger hit an unexpected error. You can restart the app UI or copy details for support.',
             );
-            expect(t('settingsVoice.mode.happier')).toBe('Happier Voice');
             expect(t('sessionInfo.resumeCommand', { sessionId: 'abc' })).toBe('piggercode resume abc');
             setPreferredLanguageFromSettings('zh-Hans');
             expect(t('appCrash.subtitle')).toBe(zhHans.appCrash.subtitle.replace('Happier', 'Pigger'));

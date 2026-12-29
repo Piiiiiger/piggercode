@@ -84,18 +84,19 @@ function isTruthyEnv(value: string | undefined): boolean {
     return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
 }
 
+export function resolveToolTraceDir(): string {
+    const dirFromEnv = process.env.PIGGERCODE_TOOL_TRACE_DIR;
+    return typeof dirFromEnv === 'string' && dirFromEnv.length > 0
+        ? dirFromEnv
+        : join(configuration.happyHomeDir, 'tool-traces');
+}
+
 function resolveToolTraceFilePath(): string {
     const fileFromEnv =
-        process.env.PIGGERCODE_STACK_TOOL_TRACE_FILE;
+        process.env.PIGGERCODE_TOOL_TRACE_FILE;
     if (typeof fileFromEnv === 'string' && fileFromEnv.length > 0) return fileFromEnv;
 
-    const dirFromEnv =
-        process.env.PIGGERCODE_STACK_TOOL_TRACE_DIR;
-    const dir =
-        typeof dirFromEnv === 'string' && dirFromEnv.length > 0
-            ? dirFromEnv
-            : join(configuration.happyHomeDir, 'tool-traces');
-
+    const dir = resolveToolTraceDir();
     if (cachedDefaultTraceFilePath && cachedDefaultTraceDir === dir) return cachedDefaultTraceFilePath;
 
     const stamp = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-');
@@ -105,7 +106,7 @@ function resolveToolTraceFilePath(): string {
 }
 
 function isToolTraceEnabled(): boolean {
-    return isTruthyEnv(process.env.PIGGERCODE_STACK_TOOL_TRACE);
+    return isTruthyEnv(process.env.PIGGERCODE_TOOL_TRACE);
 }
 
 let cachedWriter: ToolTraceWriter | null = null;

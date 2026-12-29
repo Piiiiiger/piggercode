@@ -2,7 +2,6 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db, initDbMysql, initDbPostgres, isPrismaErrorCode } from "@/storage/db";
 import { reconcileSessionPendingQueueState } from "@/app/session/pending/reconcileSessionPendingQueueState";
-import { inTx } from "@/storage/inTx";
 
 function resolveContractProviderFromEnv(): "postgres" | "mysql" {
     const raw = (process.env.PIGGERCODE_DB_PROVIDER ?? process.env.HAPPY_DB_PROVIDER ?? "postgres")

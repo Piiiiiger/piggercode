@@ -335,67 +335,6 @@ describe('DurableBackoffRecoveryScheduler', () => {
     }
   });
 
-  it('retains a crashed controller claim until a confirmed-owner-loss action rearms it', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'happier-durable-recovery-crash-'));
-    const filePath = join(dir, 'recovery.json');
-    const firstRecoveryStarted = createDeferred<void>();
-    const neverSettles = new Promise<{ status: 'wait'; lastError: string }>(() => {});
-    let replacementRecoverCalls = 0;
-    const createScheduler = (recover: () => Promise<{ status: 'wait'; lastError: string }>) => (
-      new DurableBackoffRecoveryScheduler<TestIntent>({
-        nowMs: () => 1_000,
-        baseBackoffMs: 100,
-        maxBackoffMs: 1_000,
-        jitterMs: () => 0,
-        store: createRecoveryIntentFileStore<TestIntent>(filePath),
-        normalizeIntent: (value) => value as TestIntent,
-        getStatus: (intent) => intent.status,
-        getNextRetryAtMs: (intent) => intent.nextRetryAtMs,
-        getAttemptCount: (intent) => intent.attemptCount,
-        getMaxAttempts: (intent) => intent.maxAttempts,
-        markChecking: (intent, attemptCount) => ({ ...intent, status: 'checking', attemptCount }),
-        markWaiting: (intent, input) => ({
-          ...intent,
-          status: 'waiting',
-          nextRetryAtMs: input.nextRetryAtMs,
-          lastError: input.lastError,
-        }),
-        markCancelled: (intent) => ({ ...intent, status: 'cancelled', nextRetryAtMs: null }),
-        markExhausted: (intent, input) => ({ ...intent, status: 'exhausted', nextRetryAtMs: null, lastError: input.lastError }),
-        recover,
-      })
-    );
-
-    try {
-      const crashed = createScheduler(async () => {
-        firstRecoveryStarted.resolve();
-        return await neverSettles;
-      });
-      await crashed.upsertByKey({ sessionId: 'session-1', recoveryKey: 'recovery-1', intent: createIntent() });
-      void crashed.wakeByKey({ recoveryKey: 'recovery-1', reason: 'manual', sessionId: 'session-1' });
-      await firstRecoveryStarted.promise;
-      crashed.dispose();
-
-      const replacement = createScheduler(async () => {
-        replacementRecoverCalls += 1;
-        return { status: 'wait', lastError: 'still blocked' };
-      });
-      expect(replacement.hydratePassive()).toHaveLength(1);
-      await expect(replacement.wakeByKey({ recoveryKey: 'recovery-1', reason: 'manual', sessionId: 'session-1' }))
-        .resolves.toEqual({ status: 'checking' });
-      expect(replacementRecoverCalls).toBe(0);
-
-      await replacement.rearmAfterConfirmedEffectOwnerLossByKey({
-        recoveryKey: 'recovery-1',
-        authorization: 'fresh_user_action_after_owner_loss',
-      });
-      await replacement.wakeByKey({ recoveryKey: 'recovery-1', reason: 'manual', sessionId: 'session-1' });
-      expect(replacementRecoverCalls).toBe(1);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
   it('fences a stale effect after another controller records an external terminal settlement', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'happier-durable-recovery-terminal-'));
     const filePath = join(dir, 'recovery.json');

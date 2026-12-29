@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { toTestIdSafeValue } from '@/utils/ui/toTestIdSafeValue';
@@ -33,7 +32,6 @@ describe('ScmChangeDiscardButton', () => {
         scmWriteEnabled={true}
         commitStrategy={'git_staging' as any}
         file={{ fullPath: 'src/api.ts', status: 'modified' } as any}
-        surface="files"
         onAfterDiscard={afterSpy}
     />);
 
@@ -43,7 +41,6 @@ describe('ScmChangeDiscardButton', () => {
       expect.objectContaining({
         sessionId: 's1',
         sessionPath: '/tmp/repo',
-        surface: 'files',
       })
     );
     expect(afterSpy).toHaveBeenCalled();

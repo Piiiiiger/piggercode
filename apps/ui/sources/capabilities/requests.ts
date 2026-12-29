@@ -1,18 +1,8 @@
-import type { CapabilitiesDetectRequest, CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
+import type { CapabilitiesDetectRequest } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { AGENT_IDS } from '@/agents/catalog/catalog';
-import { isAgentAuthProbeSafeForBackgroundChecks } from '@piggercode/agents';
 import { CHECKLIST_IDS } from '@piggercode/protocol/checklists';
 import { buildAgentCliCapabilityId } from './agentCliCapabilityId';
 import { getInstallablesRegistryEntries } from './installablesRegistry';
-
-function buildCliLoginStatusOverrides(): Partial<Record<CapabilityId, { params: { includeLoginStatus: true } }>> {
-    const overrides: Partial<Record<CapabilityId, { params: { includeLoginStatus: true } }>> = {};
-    for (const agentId of AGENT_IDS) {
-        if (!isAgentAuthProbeSafeForBackgroundChecks(agentId)) continue;
-        overrides[buildAgentCliCapabilityId(agentId)] = { params: { includeLoginStatus: true } };
-    }
-    return overrides;
-}
 
 export const CAPABILITIES_REQUEST_NEW_SESSION: CapabilitiesDetectRequest = {
     checklistId: CHECKLIST_IDS.NEW_SESSION,
@@ -23,7 +13,6 @@ export const CAPABILITIES_NEW_SESSION_STALE_MS = 2 * 60 * 1000;
 
 export const CAPABILITIES_REQUEST_MACHINE_DETAILS: CapabilitiesDetectRequest = {
     checklistId: CHECKLIST_IDS.MACHINE_DETAILS,
-    overrides: buildCliLoginStatusOverrides(),
 };
 
 /**

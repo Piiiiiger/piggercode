@@ -130,10 +130,6 @@ vi.mock('@/components/navigation/connection/useConnectionTargetActions', () => (
     useConnectionTargetActions: () => [],
 }));
 
-vi.mock('@/components/navigation/connection/ConnectionTargetList', () => ({
-    ConnectionTargetList: () => null,
-}));
-
 vi.mock('@/components/settings/server/modals/ServerSwitchAuthPrompt', () => ({
     promptSignedOutServerSwitchConfirmation: vi.fn(async () => true),
 }));

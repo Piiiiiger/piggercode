@@ -1,6 +1,3 @@
-import type { AgentBackend } from './AgentBackend';
-import type { SessionId } from './AgentMessage';
-
 export type AgentPromptPayload = Readonly<{
   text: string;
   displayText?: string;
@@ -38,34 +35,4 @@ export function normalizeAgentPromptPayload(payload: AgentPromptPayload): AgentP
       happierStructuredInputV1: normalizedEnvelope,
     },
   };
-}
-
-export async function sendAgentPromptPayload(
-  backend: AgentBackend,
-  sessionId: SessionId,
-  payload: AgentPromptPayload,
-): Promise<void> {
-  const normalizedPayload = normalizeAgentPromptPayload(payload);
-  if (typeof backend.sendPromptPayload === 'function') {
-    await backend.sendPromptPayload(sessionId, normalizedPayload);
-    return;
-  }
-
-  await backend.sendPrompt(sessionId, normalizedPayload.text);
-}
-
-export async function sendAgentSteerPromptPayload(
-  backend: AgentBackend,
-  sessionId: SessionId,
-  payload: AgentPromptPayload,
-): Promise<void> {
-  const normalizedPayload = normalizeAgentPromptPayload(payload);
-  if (typeof backend.sendSteerPromptPayload === 'function') {
-    await backend.sendSteerPromptPayload(sessionId, normalizedPayload);
-    return;
-  }
-  if (typeof backend.sendSteerPrompt !== 'function') {
-    throw new Error('Backend does not support steering');
-  }
-  await backend.sendSteerPrompt(sessionId, normalizedPayload.text);
 }

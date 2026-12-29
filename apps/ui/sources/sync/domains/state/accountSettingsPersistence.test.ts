@@ -72,20 +72,20 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        mod.saveAccountSettings(scopeA, { ...settingsDefaults, analyticsOptOut: true }, 9);
-        mod.saveAccountSettings(sameAccountDifferentServer, { ...settingsDefaults, analyticsOptOut: false }, 4);
-        mod.saveAccountSettings(sameServerDifferentAccount, { ...settingsDefaults, crashReportsOptOut: true }, 2);
+        mod.saveAccountSettings(scopeA, { ...settingsDefaults, useMachinePickerSearch: true }, 9);
+        mod.saveAccountSettings(sameAccountDifferentServer, { ...settingsDefaults, useMachinePickerSearch: false }, 4);
+        mod.saveAccountSettings(sameServerDifferentAccount, { ...settingsDefaults, hideInactiveSessions: true }, 2);
 
         expect(mod.loadAccountSettings(scopeA)).toMatchObject({
-            settings: expect.objectContaining({ analyticsOptOut: true }),
+            settings: expect.objectContaining({ useMachinePickerSearch: true }),
             version: 9,
         });
         expect(mod.loadAccountSettings(sameAccountDifferentServer)).toMatchObject({
-            settings: expect.objectContaining({ analyticsOptOut: false }),
+            settings: expect.objectContaining({ useMachinePickerSearch: false }),
             version: 4,
         });
         expect(mod.loadAccountSettings(sameServerDifferentAccount)).toMatchObject({
-            settings: expect.objectContaining({ crashReportsOptOut: true }),
+            settings: expect.objectContaining({ hideInactiveSessions: true }),
             version: 2,
         });
     });
@@ -95,11 +95,11 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        mod.savePendingAccountSettings(scopeA, { analyticsOptOut: true });
-        mod.savePendingAccountSettings(sameAccountDifferentServer, { viewInline: true });
+        mod.savePendingAccountSettings(scopeA, { useMachinePickerSearch: true });
+        mod.savePendingAccountSettings(sameAccountDifferentServer, { wrapLinesInDiffs: true });
 
-        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ analyticsOptOut: true });
-        expect(mod.loadPendingAccountSettings(sameAccountDifferentServer)).toEqual({ viewInline: true });
+        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ useMachinePickerSearch: true });
+        expect(mod.loadPendingAccountSettings(sameAccountDifferentServer)).toEqual({ wrapLinesInDiffs: true });
         expect(mod.loadPendingAccountSettings(sameServerDifferentAccount)).toEqual({});
     });
 
@@ -111,8 +111,8 @@ describe('accountSettingsPersistence', () => {
         mod.savePendingAccountSettings(scopeA, {});
         expect(mod.loadPendingAccountSettings(scopeA)).toEqual({});
 
-        mod.savePendingAccountSettings(scopeA, { executionRunsGuidanceEnabled: false });
-        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ executionRunsGuidanceEnabled: false });
+        mod.savePendingAccountSettings(scopeA, { showLineNumbers: false });
+        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ showLineNumbers: false });
     });
 
     it('migrates legacy pending settings into the first activated account scope before deleting the legacy key', async () => {
@@ -120,11 +120,11 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        store.set('pending-settings', JSON.stringify({ analyticsOptOut: true, viewInline: true }));
+        store.set('pending-settings', JSON.stringify({ useMachinePickerSearch: true, wrapLinesInDiffs: true }));
 
         mod.prepareAccountSettingsScopeForActivation(scopeA);
 
-        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ analyticsOptOut: true, viewInline: true });
+        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ useMachinePickerSearch: true, wrapLinesInDiffs: true });
         expect(store.has('pending-settings')).toBe(false);
     });
 
@@ -156,12 +156,12 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        mod.savePendingAccountSettings(scopeA, { crashReportsOptOut: true });
-        store.set('pending-settings', JSON.stringify({ analyticsOptOut: true }));
+        mod.savePendingAccountSettings(scopeA, { hideInactiveSessions: true });
+        store.set('pending-settings', JSON.stringify({ useMachinePickerSearch: true }));
 
         mod.prepareAccountSettingsScopeForActivation(scopeA);
 
-        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ crashReportsOptOut: true });
+        expect(mod.loadPendingAccountSettings(scopeA)).toEqual({ hideInactiveSessions: true });
         expect(store.has('pending-settings')).toBe(false);
     });
 
@@ -175,14 +175,14 @@ describe('accountSettingsPersistence', () => {
 
         mod.saveAccountSettings(legacyScope, {
             ...settingsDefaults,
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             lastUsedAgent: 'codex',
         }, 17);
-        mod.savePendingAccountSettings(legacyScope, { crashReportsOptOut: true });
+        mod.savePendingAccountSettings(legacyScope, { hideInactiveSessions: true });
 
         mod.prepareAccountSettingsScopeForActivation(identityScope, [legacyScope]);
 
-        expect(mod.loadPendingAccountSettings(identityScope)).toEqual({ crashReportsOptOut: true });
+        expect(mod.loadPendingAccountSettings(identityScope)).toEqual({ hideInactiveSessions: true });
         expect(mod.loadPendingAccountSettings(legacyScope)).toEqual({});
         expect(mod.loadAccountSettings(identityScope)).toMatchObject({
             version: null,
@@ -191,11 +191,11 @@ describe('accountSettingsPersistence', () => {
             }),
         });
         expect(mod.loadAccountSettings(identityScope).settings).not.toMatchObject({
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
         });
 
         mod.prepareAccountSettingsScopeForActivation(identityScope, [legacyScope]);
-        expect(mod.loadPendingAccountSettings(identityScope)).toEqual({ crashReportsOptOut: true });
+        expect(mod.loadPendingAccountSettings(identityScope)).toEqual({ hideInactiveSessions: true });
     });
 
     it('drops host-derived pending migrated organization collections during identity scope activation', async () => {
@@ -305,7 +305,7 @@ describe('accountSettingsPersistence', () => {
         }, 22);
         mod.saveAccountSettings(legacyScope, {
             ...settingsDefaults,
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             pinnedSessionKeysV1: ['legacy-session', 'identity-session'],
             workspaceLabelsV1: {
                 shared: 'Legacy label',
@@ -329,7 +329,7 @@ describe('accountSettingsPersistence', () => {
 
         expect(mod.loadPendingAccountSettings(identityScope)).toEqual({});
         expect(mod.loadPendingAccountSettings(identityScope)).not.toMatchObject({
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
         });
         const identitySettings = mod.loadAccountSettings(identityScope).settings as Record<string, unknown>;
         expect(identitySettings).not.toHaveProperty('pinnedSessionKeysV1');
@@ -688,7 +688,7 @@ describe('accountSettingsPersistence', () => {
         });
         mod.saveAccountSettings(lateLegacyScope, {
             ...settingsDefaults,
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             pinnedSessionKeysV1: ['late-cached-session'],
         }, 8);
         mod.savePendingAccountSettings(lateLegacyScope, {
@@ -701,7 +701,7 @@ describe('accountSettingsPersistence', () => {
 
         expect(mod.loadPendingAccountSettings(identityScope)).toEqual({});
         expect(mod.loadPendingAccountSettings(identityScope)).not.toMatchObject({
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
         });
         expect(mod.loadPendingAccountSettings(lateLegacyScope)).toEqual({});
     });
@@ -791,12 +791,12 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        mod.savePendingAccountSettings(scopeA, { analyticsOptOut: true });
-        mod.savePendingAccountSettings(sameAccountDifferentServer, { viewInline: true });
+        mod.savePendingAccountSettings(scopeA, { useMachinePickerSearch: true });
+        mod.savePendingAccountSettings(sameAccountDifferentServer, { wrapLinesInDiffs: true });
         mod.savePendingAccountSettings(scopeA, {});
 
         expect(mod.loadPendingAccountSettings(scopeA)).toEqual({});
-        expect(mod.loadPendingAccountSettings(sameAccountDifferentServer)).toEqual({ viewInline: true });
+        expect(mod.loadPendingAccountSettings(sameAccountDifferentServer)).toEqual({ wrapLinesInDiffs: true });
     });
 
     it('falls back safely when scoped persisted data is malformed', async () => {
@@ -804,7 +804,7 @@ describe('accountSettingsPersistence', () => {
         expect(mod, 'account settings persistence module should exist').not.toBeNull();
         if (!mod) return;
 
-        mod.saveAccountSettings(scopeA, { ...settingsDefaults, analyticsOptOut: true }, 9);
+        mod.saveAccountSettings(scopeA, { ...settingsDefaults, useMachinePickerSearch: true }, 9);
         for (const key of store.keys()) {
             if (key.includes('account-settings')) {
                 store.set(key, '{ not json');

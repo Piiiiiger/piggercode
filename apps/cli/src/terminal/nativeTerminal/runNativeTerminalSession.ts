@@ -21,7 +21,7 @@ import { readTerminalLastInputAt } from './terminalInputActivity';
 export type NativeTerminalSessionClient = NativeTerminalActivitySession & Pick<
   ApiSessionClient,
   'sessionId' | 'keepAlive' | 'updateMetadata' | 'sendSessionDeath' | 'close' | 'rpcHandlerManager'
-> & Partial<Pick<ApiSessionClient, 'getMetadataSnapshot'>>;
+> & Partial<Pick<ApiSessionClient, 'getMetadataSnapshot' | 'whenAccountSettingsSynced'>>;
 
 /**
  * Follows what the CLI does with its conversation while it runs (which conversation it writes,

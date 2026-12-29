@@ -446,11 +446,6 @@ describe('sendSessionMessage', () => {
         }));
         vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
             enqueuePendingQueueV2MessageViaHttp: vi.fn(async () => undefined),
-            materializeNextPendingQueueV2MessageViaHttp: vi.fn(async () => ({
-                didMaterialize: false,
-                localId: null,
-                didWrite: false,
-            })),
             readBlockedPendingQueueV2DeliveryByLocalIdFromServer,
         }));
         vi.doMock('@/session/transport/http/sessionsHttp', () => ({
@@ -527,11 +522,6 @@ describe('sendSessionMessage', () => {
         }));
         vi.doMock('@/api/session/pendingQueueV2Transport', () => ({
             enqueuePendingQueueV2MessageViaHttp: vi.fn(async () => undefined),
-            materializeNextPendingQueueV2MessageViaHttp: vi.fn(async () => ({
-                didMaterialize: false,
-                localId: null,
-                didWrite: false,
-            })),
             readBlockedPendingQueueV2DeliveryByLocalIdFromServer,
         }));
         vi.doMock('@/session/transport/http/sessionsHttp', () => ({

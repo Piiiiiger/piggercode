@@ -113,21 +113,6 @@ async function readStdinText(): Promise<string> {
 }
 
 function resolveConnectedClaudeAccountLabel(env: NodeJS.ProcessEnv): string | null {
-  const raw = env.PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_V1?.trim();
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (item && typeof item === 'object' && typeof (item as { profileId?: unknown }).profileId === 'string') {
-            return (item as { profileId: string }).profileId;
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed env marker.
-    }
-  }
   const rawCfg = (env.PIGGERCODE_STATUSLINE_RAW_CLAUDE_CONFIG_DIR ?? env.CLAUDE_CONFIG_DIR)?.trim();
   const cfg = rawCfg ? expandHomeDirPath(rawCfg, env) : '';
   const defaultClaudeDir = join(resolveHomeDirFromEnvironment(env), '.claude');

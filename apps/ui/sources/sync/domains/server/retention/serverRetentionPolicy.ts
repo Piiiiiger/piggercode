@@ -51,9 +51,3 @@ export function readServerRetentionPolicy(features: FeaturesResponse): ServerRet
     const retention = features.capabilities.server.retention;
     return retention ? normalizeLegacyServerRetentionPolicy(retention) : null;
 }
-
-export function hasFiniteRetentionPolicy(policy: ServerRetentionPolicy | null | undefined): boolean {
-    if (!policy) return false;
-    const view = normalizeServerRetentionPolicy(policy);
-    return view.enabled && view.domains.some((domain) => domain.policy.mode !== 'keep_forever');
-}

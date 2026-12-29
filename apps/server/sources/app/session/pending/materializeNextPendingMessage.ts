@@ -38,8 +38,6 @@ export type PendingMaterializationDeliveryState = Readonly<{
     unresolved: boolean;
 }>;
 
-export type PendingMaterializationDeliveryStateMode = PendingMaterializationDeliveryState["mode"];
-
 const pendingMessageEligibleForMaterializationWhere = {
     status: "queued" as const,
     deliveryState: null,

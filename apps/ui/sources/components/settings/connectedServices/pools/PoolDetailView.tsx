@@ -233,7 +233,6 @@ export const PoolDetailView = React.memo(function PoolDetailView() {
     const rawGroupId = asStringParam((params as Record<string, unknown>).groupId).trim();
     const parsedGroupId = ConnectedServiceAuthGroupIdSchema.safeParse(rawGroupId);
     const groupId = parsedGroupId.success ? parsedGroupId.data : '';
-    const credentials = auth.credentials ?? null;
     const serviceLabel = serviceId ? resolveConnectedServiceDisplayName(serviceId, t) : t('connectedServices.fallbackName');
     const svc = serviceId ? (profile.connectedServicesV2.find((candidate) => candidate.serviceId === serviceId) ?? null) : null;
     const profiles = (svc?.profiles ?? []) as ReadonlyArray<ConnectedServiceGroupProfileLike>;

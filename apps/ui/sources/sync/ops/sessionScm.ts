@@ -24,12 +24,6 @@ import type {
     ScmLogListResponse,
     ScmPullRequestCheckoutRequest,
     ScmPullRequestCheckoutResponse,
-    ScmPullRequestGetRequest,
-    ScmPullRequestGetResponse,
-    ScmPullRequestListRequest,
-    ScmPullRequestListResponse,
-    ScmPullRequestOpenComposeRequest,
-    ScmPullRequestOpenComposeResponse,
     ScmPullRequestOpenOrReuseRequest,
     ScmPullRequestOpenOrReuseResponse,
     ScmPullRequestPrepareWorktreeRequest,
@@ -52,8 +46,6 @@ import type {
     ScmRemoteRequest,
     ScmRemoteResponse,
     ScmRemoteSetUrlRequest,
-    ScmStashApplyRequest,
-    ScmStashApplyResponse,
     ScmStashDropRequest,
     ScmStashDropResponse,
     ScmStashListRequest,
@@ -456,17 +448,6 @@ export async function sessionScmStashPop(
     );
 }
 
-export async function sessionScmStashApply(
-    sessionId: string,
-    request: ScmStashApplyRequest
-): Promise<ScmStashApplyResponse> {
-    return await callScmPreferMachine<ScmStashApplyResponse, ScmStashApplyRequest>(
-        sessionId,
-        RPC_METHODS.SCM_STASH_APPLY,
-        request
-    );
-}
-
 export async function sessionScmStashShow(
     sessionId: string,
     request: ScmStashShowRequest
@@ -475,39 +456,6 @@ export async function sessionScmStashShow(
         sessionId,
         RPC_METHODS.SCM_STASH_SHOW,
         request
-    );
-}
-
-export async function sessionScmPullRequestList(
-    sessionId: string,
-    request: ScmPullRequestListRequest,
-): Promise<ScmPullRequestListResponse> {
-    return await callScmPreferMachine<ScmPullRequestListResponse, ScmPullRequestListRequest>(
-        sessionId,
-        RPC_METHODS.SCM_PULL_REQUEST_LIST,
-        request,
-    );
-}
-
-export async function sessionScmPullRequestGet(
-    sessionId: string,
-    request: ScmPullRequestGetRequest,
-): Promise<ScmPullRequestGetResponse> {
-    return await callScmPreferMachine<ScmPullRequestGetResponse, ScmPullRequestGetRequest>(
-        sessionId,
-        RPC_METHODS.SCM_PULL_REQUEST_GET,
-        request,
-    );
-}
-
-export async function sessionScmPullRequestOpenCompose(
-    sessionId: string,
-    request: ScmPullRequestOpenComposeRequest,
-): Promise<ScmPullRequestOpenComposeResponse> {
-    return await callScmPreferMachine<ScmPullRequestOpenComposeResponse, ScmPullRequestOpenComposeRequest>(
-        sessionId,
-        RPC_METHODS.SCM_PULL_REQUEST_OPEN_COMPOSE,
-        request,
     );
 }
 

@@ -255,18 +255,6 @@ function getModelLabel(mode: ModelMode): string {
     }
 }
 
-function getModelDescription(_mode: ModelMode): string {
-    return '';
-}
-
-export function getModelOptionsForModes(modes: readonly ModelMode[]): readonly ModelOption[] {
-    return modes.map((mode) => ({
-        value: mode,
-        label: getModelLabel(mode),
-        description: getModelDescription(mode),
-    }));
-}
-
 function getStaticModelOptionsForAgentType(agentType: AgentType): readonly ModelOption[] {
     const seen = new Set<string>(['default']);
     const out: ModelOption[] = [
@@ -363,15 +351,6 @@ function resolveModelOptionsForSession(
 
 export function getSelectableModelIdsForSession(agentType: AgentType, metadata: Metadata | null | undefined, context?: SessionModelOptionsContext): readonly string[] {
     return resolveModelOptionsForSession(agentType, metadata, context).map((option) => option.value);
-}
-
-export function isModelSelectableForSession(agentType: AgentType, metadata: Metadata | null | undefined, modelId: string, context?: SessionModelOptionsContext): boolean {
-    const normalized = readNonBlankSessionControlIdentifier(modelId) ?? '';
-    if (!normalized) return false;
-
-    const options = resolveModelOptionsForSession(agentType, metadata, context);
-    if (findModelOptionForEffectiveModelId(options, normalized)) return true;
-    return supportsFreeformModelSelectionForSession(agentType, metadata, context);
 }
 
 export function getModelOptionsForSession(agentType: AgentType, metadata: Metadata | null | undefined, context?: SessionModelOptionsContext): readonly ModelOption[] {

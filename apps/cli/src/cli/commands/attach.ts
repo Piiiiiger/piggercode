@@ -38,8 +38,7 @@ import {
   explainAttachIneligibility,
   type AgentAttachStrategyForExplainer,
 } from '@/session/attach/explainAttachIneligibility';
-import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
-import { accountSettingsParse, SessionProviderCliAttachPrepareResultV1Schema } from '@piggercode/protocol';
+import { SessionProviderCliAttachPrepareResultV1Schema } from '@piggercode/protocol';
 import { hostname } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildAttachSelectionModel, formatAttachIneligibilityFooter } from './attachInteractiveSelection';
@@ -334,11 +333,6 @@ export async function handleAttachCommand(
     // attachment file exists and/or the host name matches. The selector
     // will mark anything ambiguous as disabled-with-reason so the user
     // sees the underlying cause instead of a generic error.
-    const accountSettings = await bootstrapAccountSettingsContext({
-      credentials: credentialsForInteractive,
-      mode: 'fast',
-    }).then((ctx) => ctx.settings).catch(() => accountSettingsParse({}));
-
     const selectionModel = await buildAttachSelectionModel({
       credentials: credentialsForInteractive,
       currentMachineId,
@@ -346,7 +340,6 @@ export async function handleAttachCommand(
       fetchSessionsPageFn,
       readTerminalAttachmentInfoFn,
       isTmuxAvailableFn: deps.isTmuxAvailableFn ?? isTmuxAvailable,
-      accountSettings,
     });
     const footerHint = formatAttachIneligibilityFooter(selectionModel.hint)
       ?? 'Use `piggercode resume` for stopped sessions.';

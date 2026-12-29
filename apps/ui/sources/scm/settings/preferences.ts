@@ -10,4 +10,3 @@ export const SCM_PUSH_REJECT_POLICIES = ['prompt_fetch', 'auto_fetch', 'manual']
 export type ScmPushRejectPolicy = (typeof SCM_PUSH_REJECT_POLICIES)[number];
 
 export const SCM_DIFF_MODE_OPTIONS = ['included', 'pending', 'both'] as const satisfies readonly ScmDiffArea[];
-export type ScmDefaultDiffMode = (typeof SCM_DIFF_MODE_OPTIONS)[number];

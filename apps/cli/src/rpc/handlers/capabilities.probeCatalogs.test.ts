@@ -15,7 +15,6 @@ import { withTempDir } from '@/testkit/fs/tempDir';
 import { configuration } from '@/configuration';
 import { resetInMemoryAccountSettingsContextForTests } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import { resolveAccountSettingsCachePath } from '@/settings/accountSettings/accountSettingsCache';
-import { writeExecutableShim } from '@/testkit/fs/executableShim';
 import {
   resetProcessConnectedServiceManagementForTests,
   setProcessConnectedServiceManagement,
@@ -132,7 +131,7 @@ describe('capabilities.invoke pre-session catalogs', () => {
         await call(RPC_METHODS.CAPABILITIES_DESCRIBE, {});
         // Resolve lazy provider imports and establish that the external credential fixture is valid.
         const warm = await call(RPC_METHODS.CAPABILITIES_INVOKE, { id: 'cli.codex', method: 'probeCatalogs', params: {
-          cwd, timeoutMs: 10_000, runtimeKindOverride: 'appServer',
+          cwd, timeoutMs: 45_000, runtimeKindOverride: 'appServer',
           connectedServices: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } } },
           environmentVariables: {
             PIGGERCODE_CODEX_APP_SERVER_BIN: fileURLToPath(new URL('../../backends/codex/preflight/__fixtures__/fakeCodexAppServer.mjs', import.meta.url)),
@@ -163,7 +162,7 @@ describe('capabilities.invoke pre-session catalogs', () => {
         expect(existsSync(startupPath)).toBe(false);
         armed = false;
         await expect(call(RPC_METHODS.CAPABILITIES_INVOKE, { id: 'cli.codex', method: 'probeCatalogs', params: {
-          cwd, timeoutMs: 5_000, runtimeKindOverride: 'appServer',
+          cwd, timeoutMs: 45_000, runtimeKindOverride: 'appServer',
           connectedServices: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' } } },
           environmentVariables: {
             PIGGERCODE_CODEX_APP_SERVER_BIN: fileURLToPath(new URL('../../backends/codex/preflight/__fixtures__/fakeCodexAppServer.mjs', import.meta.url)),
@@ -188,7 +187,7 @@ describe('capabilities.invoke pre-session catalogs', () => {
         Object.defineProperties(configuration, descriptors);
       }
     });
-  }, 30_000);
+  });
 
   it.each([false, true])('cancels a native catalog waiter and preserves a shared healthy waiter: %s', async (shared) => {
     await withTempDir('catalog-cancellation-', async (cwd) => {

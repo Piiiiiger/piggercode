@@ -8,7 +8,6 @@ import { createLightSqliteHarness, type LightSqliteHarness } from "@/testkit/lig
 import {
     applySessionReadCursorOperation,
     createSessionMessage,
-    reassertSessionLatestTurnStatus,
     updateSessionAgentState,
 } from "@/app/session/sessionWriteService";
 import {
@@ -168,29 +167,6 @@ describe("Session.needsAttention on SQLite", () => {
         const row = await readAttentionFacts(seeded.sessionId);
         expect(row.unreadSince).toBeNull();
         expect(row.needsAttention).toBe(true);
-    });
-
-    it("sets needsAttention when the latest turn transitions to failed and clears it when it recovers", async () => {
-        const seeded = await seed();
-        const failed = await reassertSessionLatestTurnStatus({
-            actorUserId: seeded.ownerId,
-            sessionId: seeded.sessionId,
-            latestTurnStatus: "failed",
-            latestTurnStatusObservedAt: 1_000,
-        });
-        expect(failed.ok).toBe(true);
-        expect((await readAttentionFacts(seeded.sessionId)).needsAttention).toBe(true);
-
-        const recovered = await reassertSessionLatestTurnStatus({
-            actorUserId: seeded.ownerId,
-            sessionId: seeded.sessionId,
-            latestTurnStatus: "completed",
-            latestTurnStatusObservedAt: 2_000,
-        });
-        expect(recovered.ok).toBe(true);
-        const row = await readAttentionFacts(seeded.sessionId);
-        expect(row.latestTurnStatus).toBe("completed");
-        expect(row.needsAttention).toBe(false);
     });
 
     it("answers the attention predicate with an indexable needsAttention seek that matches the derived predicate", async () => {

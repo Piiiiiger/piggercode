@@ -157,7 +157,7 @@ export function enableServeUi(app: AnyFastifyInstance, ui: UiConfig) {
         const indexPath = resolve(root, 'index.html');
         let html: string;
         try {
-            html = (await readFile(indexPath, 'utf-8')) + '\n<!-- Welcome to Happier Server! -->\n';
+            html = (await readFile(indexPath, 'utf-8')) + '\n<!-- PiggerCode relay -->\n';
         } catch (err) {
             warn({ err, indexPath }, 'UI index.html not found (check UI build dir configuration)');
             const isProduction = process.env.NODE_ENV === "production";
@@ -167,28 +167,27 @@ export function enableServeUi(app: AnyFastifyInstance, ui: UiConfig) {
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;');
             const missingBundleDetails = revealPathInFallback
-                ? `<p>The backend is running, but the web UI bundle is missing:</p>\n  <pre>${escapedIndexPath}</pre>\n`
-                : `<p>The backend is running, but the UI bundle is missing for this environment.</p>\n`;
+                ? `<p>The relay is running, but its web app is missing:</p>\n  <pre>${escapedIndexPath}</pre>\n`
+                : `<p>The relay is running, but its web app is missing.</p>\n`;
             html =
                 `<!doctype html>\n` +
                 `<html>\n` +
                 `<head>\n` +
                 `  <meta charset="utf-8" />\n` +
                 `  <meta name="viewport" content="width=device-width, initial-scale=1" />\n` +
-                `  <title>Happier UI not built</title>\n` +
+                `  <title>PiggerCode: web app missing</title>\n` +
                 `  <style>body{font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;line-height:1.45;padding:24px;max-width:840px;margin:0 auto}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}pre{background:#f6f8fa;padding:12px;border-radius:8px;overflow:auto}</style>\n` +
                 `</head>\n` +
                 `<body>\n` +
-                `  <h1>Happier UI is not built</h1>\n` +
+                `  <h1>The web app is missing</h1>\n` +
                 `  ${missingBundleDetails}` +
-                `  <p>Fix:</p>\n` +
-                `  <pre>hstack build</pre>\n` +
-                `  <p>If the stack is already running via a service, you may need:</p>\n` +
-                `  <pre>hstack service restart</pre>\n` +
-                `  <p style="color:#6a737d">If you are developing the UI, use <code>hstack dev</code> instead.</p>\n` +
+                `  <p>An installed relay brings its web app along. Install it again on this computer:</p>\n` +
+                `  <pre>piggercode relay host install</pre>\n` +
+                `  <p>A relay started from the source code needs the web app to be built, and <code>PIGGERCODE_SERVER_UI_DIR</code> set to the folder with the result:</p>\n` +
+                `  <pre>cd apps/ui\nAPP_ENV=production PIGGERCODE_EMBEDDED_POLICY_ENV=production EXPO_UNSTABLE_WEB_MODAL=1 \\\n  yarn -s expo export --platform web --output-dir dist</pre>\n` +
                 `</body>\n` +
                 `</html>\n` +
-                `<!-- Welcome to Happier Server! -->\n`;
+                `<!-- PiggerCode relay -->\n`;
         }
         reply.header('content-type', 'text/html; charset=utf-8');
         reply.header('cache-control', 'no-cache');

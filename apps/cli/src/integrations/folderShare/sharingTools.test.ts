@@ -10,8 +10,8 @@ describe('the sandbox a shared folder is served from', () => {
       '/lib64': { type: 'dir' },
     };
     const args = buildSandboxedSftpServerArgs({
-      folderPath: '/home/pigger/code',
-      homeDir: '/home/pigger',
+      folderPath: '/home/alex/code',
+      homeDir: '/home/alex',
       sftpServer: '/usr/lib/ssh/sftp-server',
       describeRootEntry: (path) => layout[path] ?? { type: 'none' },
     });
@@ -24,9 +24,9 @@ describe('the sandbox a shared folder is served from', () => {
     expect(args.join(' ')).not.toContain('/sbin');
     // The only writable place is the shared folder; the home itself is not mounted.
     expect(args.filter((arg) => arg === '--bind')).toHaveLength(1);
-    expect(args.join(' ')).toContain('--bind /home/pigger/code /home/pigger/code');
-    expect(args).not.toContain('/home/pigger/.ssh');
-    expect(args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/pigger']);
+    expect(args.join(' ')).toContain('--bind /home/alex/code /home/alex/code');
+    expect(args).not.toContain('/home/alex/.ssh');
+    expect(args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/alex']);
   });
 
   it('shares from Linux and macOS, each through its own sandbox, and says what is missing', () => {
@@ -67,29 +67,29 @@ describe('the sandbox a shared folder is served from', () => {
   it('runs sftp-server on a Mac inside the shared folder’s own sandbox profile, with no identity files', () => {
     const server = buildSandboxedSftpServer({
       tools: { ssh: 'ssh', sftpServer: '/usr/libexec/sftp-server', sandbox: { kind: 'seatbelt', command: '/usr/bin/sandbox-exec' } },
-      folderPath: '/Users/pigger/code/app',
-      homeDir: '/Users/pigger',
+      folderPath: '/Users/alex/code/app',
+      homeDir: '/Users/alex',
       realpath: (path) => path,
     });
 
     expect(server.command).toBe('/usr/bin/sandbox-exec');
     expect(server.args[0]).toBe('-p');
-    expect(server.args[1]).toContain('(allow file-read* file-write* (subpath "/Users/pigger/code/app"))');
-    expect(server.args.slice(2)).toEqual(['/usr/libexec/sftp-server', '-d', '/Users/pigger']);
+    expect(server.args[1]).toContain('(allow file-read* file-write* (subpath "/Users/alex/code/app"))');
+    expect(server.args.slice(2)).toEqual(['/usr/libexec/sftp-server', '-d', '/Users/alex']);
     expect(server.extraInputs).toEqual([]);
   });
 
   it('runs sftp-server on Linux in bubblewrap, with its user and group on the extra pipes', () => {
     const server = buildSandboxedSftpServer({
       tools: { ssh: 'ssh', sftpServer: '/usr/lib/ssh/sftp-server', sandbox: { kind: 'bubblewrap', command: 'bwrap' } },
-      folderPath: '/home/pigger/code',
-      homeDir: '/home/pigger',
-      identity: () => ({ passwd: 'pigger:x:1000:1000::/home/pigger:/bin/bash\n', group: 'pigger:x:1000:\n' }),
+      folderPath: '/home/alex/code',
+      homeDir: '/home/alex',
+      identity: () => ({ passwd: 'alex:x:1000:1000::/home/alex:/bin/bash\n', group: 'alex:x:1000:\n' }),
     });
 
     expect(server.command).toBe('bwrap');
     expect(server.args).toContain('--unshare-all');
-    expect(server.args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/pigger']);
-    expect(server.extraInputs).toEqual(['pigger:x:1000:1000::/home/pigger:/bin/bash\n', 'pigger:x:1000:\n']);
+    expect(server.args.slice(-3)).toEqual(['/usr/lib/ssh/sftp-server', '-d', '/home/alex']);
+    expect(server.extraInputs).toEqual(['alex:x:1000:1000::/home/alex:/bin/bash\n', 'alex:x:1000:\n']);
   });
 });

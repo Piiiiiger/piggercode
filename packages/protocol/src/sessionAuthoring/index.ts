@@ -8,8 +8,6 @@ import {
   SessionAuthoringCheckoutCreationDraftV1Schema,
   SessionAuthoringCodexBackendModeSchema,
   SessionAuthoringTerminalV1Schema,
-  SyncedSessionAuthoringTerminalV1Schema,
-  SyncedSessionAuthoringConnectedServicesV1Schema,
 } from './fieldCatalog.js';
 
 export type {
@@ -53,7 +51,6 @@ export const SESSION_AUTHORING_FIELD_IDS = Object.freeze(
 
 export type SessionAuthoringFieldId = keyof typeof SESSION_AUTHORING_FIELD_CATALOG;
 
-export const SESSION_AUTHORING_FIELD_DESCRIPTORS = SESSION_AUTHORING_FIELD_ARTIFACTS.definitions;
 export const SessionAuthoringValueV1Schema = SESSION_AUTHORING_FIELD_ARTIFACTS.valueSchema;
 export const SYNCED_SESSION_AUTHORING_FIELD_IDS_V1 = Object.freeze(
   SESSION_AUTHORING_FIELD_ARTIFACTS.syncedFieldIds,

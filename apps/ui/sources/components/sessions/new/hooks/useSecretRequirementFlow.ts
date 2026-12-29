@@ -32,7 +32,6 @@ export function useSecretRequirementFlow(params: Readonly<{
     secretRequirementResultId: string | undefined;
     prevProfileIdBeforeSecretPromptRef: React.MutableRefObject<string | null>;
     lastSecretPromptKeyRef: React.MutableRefObject<string | null>;
-    suppressNextSecretAutoPromptKeyRef: React.MutableRefObject<string | null>;
     isSecretRequirementModalOpenRef: React.MutableRefObject<boolean>;
 }>): Readonly<{
     openSecretRequirementModal: (profile: AIBackendProfile, options: { revertOnCancel: boolean }) => void;
@@ -93,7 +92,6 @@ export function useSecretRequirementFlow(params: Readonly<{
                 params.isSecretRequirementModalOpenRef.current = false;
                 // Always allow future prompts for this profile.
                 params.lastSecretPromptKeyRef.current = null;
-                params.suppressNextSecretAutoPromptKeyRef.current = null;
                 if (options.revertOnCancel) {
                     const prev = params.prevProfileIdBeforeSecretPromptRef.current;
                     params.setSelectedProfileId(prev);
@@ -247,11 +245,6 @@ export function useSecretRequirementFlow(params: Readonly<{
 
         const missing = satisfaction.items.find((i) => i.required && !i.isSatisfied) ?? null;
         const promptKey = `${params.selectedMachineId ?? 'no-machine'}:${params.selectedProfileId}:${missing?.envVarName ?? 'unknown'}`;
-        if (params.suppressNextSecretAutoPromptKeyRef.current === promptKey) {
-            // One-shot suppression (used when the user explicitly opened the modal via the badge).
-            params.suppressNextSecretAutoPromptKeyRef.current = null;
-            return;
-        }
         if (params.lastSecretPromptKeyRef.current === promptKey) {
             return;
         }
@@ -272,7 +265,6 @@ export function useSecretRequirementFlow(params: Readonly<{
         params.selectedProfile,
         params.sessionOnlySecretValueByProfileIdByEnvVarName,
         params.shouldShowSecretSection,
-        params.suppressNextSecretAutoPromptKeyRef,
         params.useProfiles,
     ]);
 
@@ -308,7 +300,6 @@ export function useSecretRequirementFlow(params: Readonly<{
         if (result?.action === 'cancel') {
             // Allow future prompts for this profile.
             params.lastSecretPromptKeyRef.current = null;
-            params.suppressNextSecretAutoPromptKeyRef.current = null;
             if (entry?.revertOnCancel) {
                 const prev = params.prevProfileIdBeforeSecretPromptRef.current;
                 params.setSelectedProfileId(prev);

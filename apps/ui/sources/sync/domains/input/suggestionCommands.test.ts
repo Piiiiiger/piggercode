@@ -44,75 +44,20 @@ describe('suggestionCommands', () => {
 
     });
 
-    it('includes UI action-registry slash commands even when the session has no metadata', async () => {
-        storage.setState({
-            sessions: { s1: { metadata: undefined } },
-            settings: { experiments: true, featureToggles: { 'execution.runs': true } },
-        } as any);
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1');
-        expect(commands.some((c) => c.command === 'review')).toBe(true);
-        expect(commands.some((c) => c.command === 'h.review')).toBe(true);
-        expect(commands.find((c) => c.command === 'review')?.description).toBe(t('slashCommands.review'));
-        expect(commands.find((c) => c.command === 'pet')?.description).toBe(t('commandPalette.pets.chooseSubtitle'));
-        expect(commands.find((c) => c.command === 'h.pet')?.description).toBe(t('commandPalette.pets.chooseSubtitle'));
-        expect(commands.find((c) => c.command === 'goal')?.description).toBe(t('session.workState.commandDescription'));
-        expect(commands.some((c) => c.command === 'clear')).toBe(true);
-    });
+    it('suggests only commands an agent answers', async () => {
+        storage.setState({ sessions: { s1: { metadata: undefined } }, settings: {} } as any);
+        const { searchCommands } = await import('./suggestionCommands');
 
-    it('omits execution-run slash commands when the execution runs feature is disabled', async () => {
-        storage.setState({
-            sessions: { s1: { metadata: undefined } },
-            settings: { experiments: false, featureToggles: { 'execution.runs': false } },
-        } as any);
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1');
-        expect(commands.some((c) => c.command === 'review')).toBe(false);
-        expect(commands.some((c) => c.command === 'h.review')).toBe(false);
-        expect(commands.some((c) => c.command === 'h.plan')).toBe(false);
-        expect(commands.some((c) => c.command === 'h.delegate')).toBe(false);
-        expect(commands.some((c) => c.command === 'clear')).toBe(true);
-    });
-
-    it('omits disabled UI action-registry slash commands', async () => {
-        storage.setState({
-            sessions: { s1: { metadata: undefined } },
-            settings: {
-                experiments: true,
-                featureToggles: { 'execution.runs': true },
-                actionsSettingsV1: { v: 1, actions: { 'review.start': { disabledSurfaces: ['ui_slash_command'] } } },
-            },
-        } as any);
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1');
-        expect(commands.some((c) => c.command === 'review')).toBe(false);
-        expect(commands.some((c) => c.command === 'h.review')).toBe(false);
-        expect(commands.some((c) => c.command === 'clear')).toBe(true);
-    });
-
-    it('dedupes action-registry slash commands against session-provided commands', async () => {
-        storage.setState({
-            sessions: {
-                s1: {
-                    metadata: {
-                        slashCommands: ['h.review'],
-                    },
-                },
-            },
-            settings: { experiments: true, featureToggles: { 'execution.runs': true } },
-        } as any);
-
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1').filter((c) => c.command === 'h.review');
-        expect(commands.length).toBe(1);
+        for (const sessionId of [null, 's1']) {
+            expect((await searchCommands(sessionId, '', { limit: 100 })).map((entry) => entry.command))
+                .toEqual(['compact', 'clear', 'goal']);
+        }
     });
 
     it('includes configured prompt template invocations', async () => {
         storage.setState({
             sessions: { s1: { metadata: undefined } },
             settings: {
-                experiments: true,
-                featureToggles: { 'execution.runs': true },
                 promptInvocationsV1: {
                     v: 1,
                     entries: [
@@ -130,8 +75,8 @@ describe('suggestionCommands', () => {
             },
         } as any);
 
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1');
+        const { searchCommands } = await import('./suggestionCommands');
+        const commands = await searchCommands('s1', '', { limit: 100 });
         expect(commands.find((c) => c.command === 'foo')).toMatchObject({
             command: 'foo',
             promptInvocation: {
@@ -144,12 +89,10 @@ describe('suggestionCommands', () => {
         });
     });
 
-    it('dedupes prompt template tokens against existing action/default commands', async () => {
+    it('never lets a prompt template take the place of a default command', async () => {
         storage.setState({
             sessions: { s1: { metadata: undefined } },
             settings: {
-                experiments: true,
-                featureToggles: { 'execution.runs': true },
                 promptInvocationsV1: {
                     v: 1,
                     entries: [
@@ -162,23 +105,15 @@ describe('suggestionCommands', () => {
                             allowArgs: false,
                             availableIn: 'global',
                         },
-                        {
-                            id: 't2',
-                            token: '/h.review',
-                            title: 'Review template',
-                            target: { kind: 'doc', artifactId: 'a2' },
-                            behavior: 'insert',
-                            allowArgs: true,
-                            availableIn: 'global',
-                        },
                     ],
                 },
             },
         } as any);
 
-        const { getAllCommands } = await import('./suggestionCommands');
-        const commands = getAllCommands('s1');
-        expect(commands.filter((c) => c.command === 'clear').length).toBe(1);
-        expect(commands.filter((c) => c.command === 'h.review').length).toBe(1);
+        const { searchCommands } = await import('./suggestionCommands');
+        const commands = await searchCommands('s1', '', { limit: 100 });
+        expect(commands.filter((c) => c.command === 'clear')).toEqual([
+            { command: 'clear', description: t('slashCommands.clear') },
+        ]);
     });
 });

@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { renderSettingsView, standardCleanup } from '@/dev/testkit';
@@ -26,17 +25,14 @@ describe('Session settings (Permissions entry)', () => {
 
         expect(screen.findRowByTitle('settingsSession.composer.title')).toBeTruthy();
         expect(screen.findRowByTitle('settingsSession.providerLimits.title')).toBeTruthy();
-        expect(screen.findRowByTitle('settingsSession.resume.title')).toBeTruthy();
         expect(screen.findRowByTitle('settingsSession.runtime.title')).toBeTruthy();
 
         screen.pressRowByTitle('settingsSession.composer.title');
         screen.pressRowByTitle('settingsSession.providerLimits.title');
-        screen.pressRowByTitle('settingsSession.resume.title');
         screen.pressRowByTitle('settingsSession.runtime.title');
 
         expect(sessionSettingsEntryState.routerPushSpy).toHaveBeenCalledWith('/settings/session/composer');
         expect(sessionSettingsEntryState.routerPushSpy).toHaveBeenCalledWith('/settings/session/provider-limits');
-        expect(sessionSettingsEntryState.routerPushSpy).toHaveBeenCalledWith('/settings/session/resume');
         expect(sessionSettingsEntryState.routerPushSpy).toHaveBeenCalledWith('/settings/session/runtime');
     });
 
@@ -62,17 +58,15 @@ describe('Session settings (Permissions entry)', () => {
 
         const groupTitles = screen.findAllByType('ItemGroup' as any).map((group) => group.props.title);
 
-        expect(groupTitles).toEqual([
+        // The settings of the audits follow these groups.
+        expect(groupTitles.slice(0, 6)).toEqual([
             'settingsSession.detailedBehavior.title',
             'settingsSession.rootGroups.launchDefaults.title',
             'settingsSession.rootGroups.listOrganization.title',
             'settingsSession.rootGroups.rowDetails.title',
             'settingsSession.rootGroups.activitySignals.title',
             'settingsSession.rootGroups.mobileLayout.title',
-            'settingsSession.rootGroups.agentPersonalization.title',
         ]);
-        expect(groupTitles).not.toContain('settingsSession.sessionCreation.title');
-        expect(groupTitles).not.toContain('settingsSession.sessionList.title');
     });
 
     it('places session list controls into focused root groups', async () => {
@@ -115,8 +109,6 @@ describe('Session settings (Permissions entry)', () => {
             ['settingsSession.sessionList.workingPlacementModeTitle', 'settingsSession.rootGroups.activitySignals.title'],
             ['settingsSession.sessionList.workingIndicatorTitle', 'settingsSession.rootGroups.activitySignals.title'],
             ['settingsSession.mobileWorkspaceExperience.title', 'settingsSession.rootGroups.mobileLayout.title'],
-            ['settingsSession.promptPersonalization.askAgentToRenameSessionsTitle', 'settingsSession.rootGroups.agentPersonalization.title'],
-            ['settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsTitle', 'settingsSession.rootGroups.agentPersonalization.title'],
         ]);
 
         for (const [rowTitle, expectedGroupTitle] of expectedPlacements) {
@@ -124,19 +116,13 @@ describe('Session settings (Permissions entry)', () => {
         }
     });
 
-    it('does not render detailed composer, provider-limit, resume, or runtime controls on the root session settings screen', async () => {
-        sessionSettingsEntryState.options.featureEnabled = (featureId) =>
-            featureId === 'sessions.usageLimitRecovery' || featureId === 'connectedServices.quotas';
+    it('does not render detailed composer, provider-limit, or runtime controls on the root session settings screen', async () => {
         const mod = await import('@/app/(app)/settings/session');
         const SessionSettingsScreen = mod.default;
         const screen = await renderSettingsView(React.createElement(SessionSettingsScreen));
 
         expect(screen.findRowByTitle('settingsFeatures.enterToSend')).toBeNull();
-        expect(screen.findRowByTitle('settingsSession.messageSending.queueInAgentTitle')).toBeNull();
-        expect(screen.findRowByTitle('settingsSession.usageLimitRecovery.modeTitle')).toBeNull();
-        expect(screen.findRowByTitle('settingsSession.providerUsageGauge.visibilityTitle')).toBeNull();
-        expect(screen.findRowByTitle('settingsSession.replayResume.enabledTitle')).toBeNull();
-        expect(screen.findRowByTitle('profiles.tmux.spawnSessionsTitle')).toBeNull();
+        expect(screen.findRowByTitle('settingsSession.usageLimitRecovery.resumePromptTitle')).toBeNull();
         expect(screen.findRowByTitle('settingsSession.terminalConnect.legacySecretExportTitle')).toBeNull();
     });
 
@@ -148,7 +134,6 @@ describe('Session settings (Permissions entry)', () => {
         const titles = screen.findAllByType('Item' as any).map((item) => item.props.title);
 
         expect(titles).not.toContain('settings.permissions');
-        expect(titles).not.toContain('settingsSession.defaultPermissions.applyPermissionChangesTitle');
     });
 
     it('renders wizard mode as a toggle in the new-session modal group', async () => {
@@ -156,9 +141,6 @@ describe('Session settings (Permissions entry)', () => {
         const SessionSettingsScreen = mod.default;
         const screen = await renderSettingsView(React.createElement(SessionSettingsScreen));
 
-        expect(screen.findAllByType('DropdownMenu' as any).some((dropdown) =>
-            dropdown.props.itemTrigger?.title === 'settingsSession.sessionCreation.modalModeTitle'
-        )).toBe(false);
         expect(screen.findRowByTitle('settingsSession.sessionCreation.wizardModeTitle')).toBeTruthy();
         expect(screen.findRowByTitle('settingsSession.sessionCreation.wizardDispositionTitle')).toBeNull();
 
@@ -223,39 +205,19 @@ describe('Session settings (Permissions entry)', () => {
         expect(sessionSettingsEntryState.settingsState.rememberLastEngineSelectionsV1).toBe(false);
     });
 
-    it('renders one global usage-limit recovery setting with no provider overrides on the provider limits page', async () => {
-        sessionSettingsEntryState.settingsState.usageLimitRecoverySettingsV1 = { v: 1, mode: 'ask' };
-        sessionSettingsEntryState.options.featureEnabled = (featureId) => featureId === 'sessions.usageLimitRecovery';
+    it('offers what a session goes on with after a usage limit whatever the relay offers, and keeps the rest of the stored setting', async () => {
+        sessionSettingsEntryState.settingsState.usageLimitRecoverySettingsV1 = { v: 1, mode: 'auto_wait', promptMode: 'standard', resumePromptMode: 'standard' };
+        sessionSettingsEntryState.options.featureEnabled = () => false;
         const mod = await import('@/app/(app)/settings/session/provider-limits');
         const ProviderLimitsSettingsScreen = mod.default;
         const screen = await renderSettingsView(React.createElement(ProviderLimitsSettingsScreen));
 
-        const dropdowns = screen.findAllByType('DropdownMenu' as any);
-        type DropdownItem = { id: string };
-        const dropdown = dropdowns.find((node) =>
-            node.props.itemTrigger?.itemProps?.testID === 'settings-session-usageLimitRecovery-trigger'
-        );
+        const dropdowns = screen.findAllByType('DropdownMenu' as any)
+            .filter((node) => String(node.props.itemTrigger?.itemProps?.testID).includes('usageLimitRecovery'));
+        expect(dropdowns.map((node) => node.props.items.map((item: { id: string }) => item.id))).toEqual([['standard', 'custom', 'off']]);
+        expect(dropdowns[0]?.props.selectedId).toBe('standard');
 
-        expect(dropdown).toBeTruthy();
-        expect(dropdown?.props.selectedId).toBe('ask');
-        expect(dropdown?.props.items?.map((item: DropdownItem) => item.id)).toEqual(['ask', 'auto_wait']);
-
-        dropdown?.props.onSelect('auto_wait');
-
-        expect(sessionSettingsEntryState.settingsState.usageLimitRecoverySettingsV1).toEqual({
-            v: 1,
-            mode: 'auto_wait',
-            promptMode: 'standard',
-            resumePromptMode: 'standard',
-        });
-        const resumePromptDropdown = dropdowns.find((node) =>
-            node.props.itemTrigger?.itemProps?.testID === 'settings-session-usageLimitRecovery-resumePrompt-trigger'
-        );
-        expect(resumePromptDropdown).toBeTruthy();
-        expect(resumePromptDropdown?.props.selectedId).toBe('standard');
-        expect(resumePromptDropdown?.props.items?.map((item: DropdownItem) => item.id)).toEqual(['standard', 'custom', 'off']);
-
-        resumePromptDropdown?.props.onSelect('off');
+        dropdowns[0]?.props.onSelect('off');
 
         expect(sessionSettingsEntryState.settingsState.usageLimitRecoverySettingsV1).toEqual({
             v: 1,
@@ -263,69 +225,6 @@ describe('Session settings (Permissions entry)', () => {
             promptMode: 'standard',
             resumePromptMode: 'off',
         });
-        expect(screen.findRowByTitle('settingsSession.usageLimitRecovery.providerOverridesTitle')).toBeNull();
-    });
-
-    it('hides usage-limit recovery settings when the server feature is disabled on the provider limits page', async () => {
-        sessionSettingsEntryState.settingsState.usageLimitRecoverySettingsV1 = { v: 1, mode: 'ask' };
-        sessionSettingsEntryState.options.featureEnabled = (featureId) => featureId !== 'sessions.usageLimitRecovery';
-        const mod = await import('@/app/(app)/settings/session/provider-limits');
-        const ProviderLimitsSettingsScreen = mod.default;
-        const screen = await renderSettingsView(React.createElement(ProviderLimitsSettingsScreen));
-
-        const dropdowns = screen.findAllByType('DropdownMenu' as any);
-        expect(dropdowns.some((node) =>
-            node.props.itemTrigger?.itemProps?.testID === 'settings-session-usageLimitRecovery-trigger',
-        )).toBe(false);
-    });
-
-    it('renders provider usage gauge settings and commits multiple preferred windows on the provider limits page', async () => {
-        sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeMode = 'auto';
-        sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeWindowMode = 'session';
-        sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeWindowModes = null;
-        sessionSettingsEntryState.options.featureEnabled = (featureId) => featureId === 'connectedServices.quotas';
-        const mod = await import('@/app/(app)/settings/session/provider-limits');
-        const ProviderLimitsSettingsScreen = mod.default;
-        const screen = await renderSettingsView(React.createElement(ProviderLimitsSettingsScreen));
-
-        const toggleRow = screen.findRowByTitle('settingsSession.providerUsageGauge.visibilityTitle');
-        const findWindowDropdown = () => screen.findAllByType('DropdownMenu').find((node) =>
-            node.props.items?.some((item: { testID?: string }) =>
-                item.testID === 'settings-session-providerUsageGauge-window:weekly',
-            ),
-        );
-        const dropdown = findWindowDropdown();
-
-        expect(toggleRow).toBeTruthy();
-        expect(dropdown).toBeTruthy();
-        expect(screen.findRow('settings-session-providerUsageGauge-window-trigger')?.props.subtitle).toBe(
-            'settingsSession.providerUsageGauge.windowSessionTitle',
-        );
-        expect(dropdown?.props.items?.map((item: { id: string }) => item.id)).toEqual([
-            'most_constrained',
-            'daily',
-            'weekly',
-            'session',
-            'primary',
-            'secondary',
-        ]);
-
-        screen.pressRowByTitle('settingsSession.providerUsageGauge.visibilityTitle');
-        await screen.pressByTestIdAsync('settings-session-providerUsageGauge-window-trigger');
-        await act(async () => {
-            findWindowDropdown()?.props.onSelect('daily');
-            findWindowDropdown()?.props.onSelect('weekly');
-            findWindowDropdown()?.props.onSelect('session');
-        });
-
-        expect(sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeWindowModes).toBeNull();
-        await act(async () => {
-            findWindowDropdown()?.props.onOpenChange(false);
-        });
-
-        expect(sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeMode).toBe('hidden');
-        expect(sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeWindowModes).toEqual(['daily', 'weekly']);
-        expect(sessionSettingsEntryState.settingsState.sessionProviderUsageGaugeWindowMode).toBe('session');
     });
 
     it('renders animated working status text as a session list setting', async () => {

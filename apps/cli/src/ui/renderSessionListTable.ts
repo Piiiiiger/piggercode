@@ -22,8 +22,6 @@ function toResumeCell(row: CliSessionRowModel): string {
       return 'no(unsupported)';
     case 'vendor_resume_id_missing':
       return 'no(missing-id)';
-    case 'experimental_disabled':
-      return 'no(disabled)';
     case 'backend_disabled_by_account_settings':
       return 'no(off)';
     default:

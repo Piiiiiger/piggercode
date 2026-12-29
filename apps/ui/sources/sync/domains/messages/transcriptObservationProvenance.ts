@@ -1,5 +1,4 @@
 import {
-    isRecoveredHistoryTranscriptObservationProvenance,
     type SessionMessageDeliveryResolutionV1,
     type SessionTranscriptObservationProvenanceV1,
 } from '@piggercode/protocol';
@@ -27,10 +26,4 @@ export function applyTranscriptObservationMetadata(
     if (source?.deliveryResolution !== undefined) {
         target.deliveryResolution = source.deliveryResolution;
     }
-}
-
-export function isRecoveredHistoryTranscriptObservation(
-    message: Readonly<Pick<TranscriptObservationMetadata, 'transcriptObservationProvenance'>> | null | undefined,
-): boolean {
-    return isRecoveredHistoryTranscriptObservationProvenance(message?.transcriptObservationProvenance);
 }

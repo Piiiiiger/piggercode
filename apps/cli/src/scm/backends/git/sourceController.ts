@@ -8,7 +8,6 @@ import type {
     ScmSourceControllerWorkspaceCheckoutRealizationResult,
     ScmSourceControllerWorkspaceCheckoutMaterializationInput,
     ScmSourceControllerWorkspaceTransferInput,
-    ScmSourceControllerWorkspaceLocationInspection,
 } from '../../types';
 import {
     resolveScmSourceControllerCheckoutMaterializationPreviousTargetPath,
@@ -35,7 +34,6 @@ import {
 } from '../../sourceController/workspaceCheckoutRealization';
 import type { ScmSourceControllerWorkspaceCheckoutCreationResult } from '../../sourceController/workspaceCheckoutCreation';
 
-import { inspectGitCheckoutIdentity } from './checkoutIdentity';
 import {
     createGitWorkspaceCheckoutAtDefaultPath,
     materializeGitWorkspaceCheckoutAtPath,
@@ -65,25 +63,6 @@ export function classifyGitPortableWorkspacePath(
     }
 
     return 'unknown';
-}
-
-export async function inspectGitWorkspaceLocation(input: Readonly<{
-    context: ScmBackendContext;
-}>): Promise<ScmSourceControllerWorkspaceLocationInspection | null> {
-    if (!input.context.detection.isRepo || !input.context.detection.rootPath) {
-        return null;
-    }
-
-    const identity = await inspectGitCheckoutIdentity({ cwd: input.context.cwd });
-
-    return {
-        rootPath: input.context.detection.rootPath,
-        scmProvider: 'git',
-        checkoutDiscovery: [{
-            kind: 'git_worktree',
-            path: identity?.registeredWorktreePath ?? identity?.worktreePath,
-        }],
-    };
 }
 
 export async function reconcileGitWorkspacePostMaterialization(input: ScmSourceControllerPostMaterializationInput): Promise<void> {

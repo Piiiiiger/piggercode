@@ -1,5 +1,6 @@
 import type { PublicReleaseRingId, PublicReleaseRingLabel } from '@piggercode/release-runtime/releaseRings';
 
+import type { RelayConnection } from '@/daemon/relayConnection';
 import type { DaemonServiceMode, DaemonServiceTargetMode } from '@/daemon/service/plan';
 
 /**
@@ -131,6 +132,8 @@ export type RunningDaemonEntry = Readonly<{
    * builder always populates it (or sets to null when not resolvable).
    */
   relayUrl?: string | null;
+  /** What the service itself says about its connection; null or absent when it did not say. */
+  relayConnection?: RelayConnection | null;
 }>;
 
 export type LocalRelayEntry = Readonly<{
@@ -243,6 +246,13 @@ export type BackgroundServiceCrashLooping = RepairFindingBase & Readonly<{
   conflictingDaemon: Readonly<{ pid: number; serverId: string }> | null;
 }>;
 
+/** The service runs, but is not connected to its relay: the app shows this computer offline. */
+export type BackgroundServiceNotConnected = RepairFindingBase & Readonly<{
+  kind: 'background_service_not_connected';
+  daemon: RunningDaemonEntry;
+  problem: string | null;
+}>;
+
 /**
  * A running daemon on a different release channel than the current CLI, on
  * a profile that no current-channel service targets. Informational only —
@@ -340,7 +350,6 @@ export type CliSelfUpdateAvailable = RepairFindingBase & Readonly<{
  */
 export type StackArchetype =
   | 'cli-only'                    // only the CLI (no daemon, no relay)
-  | 'cli-daemon-hosted'           // CLI + daemon + hosted cloud (api.happier.dev) — no local relay
   | 'cli-daemon-local-relay'      // CLI + daemon + local relay (installed by us)
   | 'cli-daemon-self-hosted'      // CLI + daemon + relay running elsewhere (Docker, self-hosted server)
   | 'unknown';
@@ -354,7 +363,6 @@ export type StackEntry = Readonly<{
   localRelay: LocalRelayEntry | null;
   automaticStartup: AutomaticStartupEntry | null;
   activeServerUrl: string | null;
-  isHostedCloudActive: boolean;
 }>;
 
 export type ChannelSwitchRecommended = RepairFindingBase & Readonly<{
@@ -369,11 +377,6 @@ export type ChannelSwitchRecommended = RepairFindingBase & Readonly<{
 export type NoActiveStackYet = RepairFindingBase & Readonly<{
   kind: 'no_active_stack_yet';
   releaseChannel: PublicReleaseRingLabel;       // the installed CLI's channel — offer to start a stack here
-}>;
-
-export type DevOnHostedCloudInformational = RepairFindingBase & Readonly<{
-  kind: 'dev_on_hosted_cloud_informational';
-  activeServerUrl: string;
 }>;
 
 export type MultiStackDetectedInformational = RepairFindingBase & Readonly<{
@@ -443,7 +446,6 @@ export type RepairFinding =
   | AutomaticStartupLegacyChannelScoped
   | AutomaticStartupLegacyPinnedCurrentServer
   // Informational (soft advice)
-  | DevOnHostedCloudInformational
   | MultiStackDetectedInformational
   | AutomaticStartupDuplicateDefaultFollowing
   | AutomaticStartupDuplicatePinnedSameServer
@@ -451,6 +453,7 @@ export type RepairFinding =
   | AutomaticStartupForeignHome
   | BackgroundServiceNotRunning
   | BackgroundServiceCrashLooping
+  | BackgroundServiceNotConnected
   | OrphanDaemonOnOtherChannel
   | RunningDaemonCliMismatch
   | RunningDaemonDuplicateProfile
@@ -491,11 +494,11 @@ export const REPAIR_FINDING_ORDER: readonly RepairFindingKind[] = [
   // it overrides "not running" (the service IS trying — it's just failing).
   'background_service_crash_looping',
   'background_service_not_running',
+  'background_service_not_connected',
   'running_daemon_duplicate_profile',
   'running_daemon_cli_mismatch',
   'orphan_daemon_on_other_channel',
   // Informational (shown last — no prompts, just advice).
-  'dev_on_hosted_cloud_informational',
   'multi_stack_detected_informational',
   'local_relay_lane_missing',
   'local_relay_version_stale',

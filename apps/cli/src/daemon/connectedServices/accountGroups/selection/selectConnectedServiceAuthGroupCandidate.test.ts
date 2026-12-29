@@ -5,7 +5,6 @@ import { ConnectedServiceAuthGroupPolicyV1Schema } from '@piggercode/protocol';
 import {
   DEFAULT_CONNECTED_SERVICE_AUTH_GROUP_POLICY_V1,
   hasConnectedServiceAuthGroupCandidateEvidenceForSwitchReason,
-  isConnectedServiceAuthGroupSoftSwitchCandidateMeaningfullyBetter,
   reconcileMemberRuntimeStateWithFreshQuotaEvidence,
   reconcileMemberRuntimeStateWithPositiveEvidence,
   resolveConnectedServiceAuthGroupSoftSwitchSourceEvidence,
@@ -101,19 +100,6 @@ describe('selectConnectedServiceAuthGroupCandidate', () => {
 
     expect(selectConnectedServiceAuthGroupCandidate({ ...params, providerLimitId: 'gpt-5.6-sol' }).selected?.profileId).toBe('backup');
     expect(selectConnectedServiceAuthGroupCandidate({ ...params, providerLimitId: 'gpt-5.6-terra' }).selected?.profileId).toBe('primary');
-  });
-  it('does not treat the active profile as a meaningfully better soft-switch target', () => {
-    expect(isConnectedServiceAuthGroupSoftSwitchCandidateMeaningfullyBetter({
-      activeProfileId: 'active',
-      candidate: {
-        ...member('active', 1, 1),
-        leastLimitedScore: 95,
-      },
-      policy: {
-        ...basePolicy,
-        softSwitchRemainingPercent: 20,
-      },
-    })).toBe(false);
   });
 
   it('selects the next eligible member by priority', () => {

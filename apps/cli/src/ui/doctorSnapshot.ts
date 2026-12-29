@@ -2,6 +2,7 @@ import { configuration } from '@/configuration';
 import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
 import { readDaemonStatusSnapshot } from '@/daemon/statusSnapshot';
 import { readCredentials, readSettings } from '@/persistence';
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
 import { readDoctorInstallations } from '@/doctor/inv/installs';
 import { readDoctorRelays } from '@/doctor/inv/relays';
 import { readDoctorServices } from '@/doctor/inv/services';
@@ -57,7 +58,7 @@ export async function buildDoctorSnapshot(): Promise<DoctorSnapshot> {
       updatedAt: Number(entry.updatedAt ?? 0) || 0,
       lastUsedAt: Number(entry.lastUsedAt ?? 0) || 0,
     }))
-    .filter((entry) => entry.id && entry.name && entry.serverUrl && entry.webappUrl)
+    .filter((entry) => entry.id && entry.name && entry.serverUrl && entry.webappUrl && !isUnsetRelayUrl(entry.serverUrl))
     .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
 
   const candidate: DoctorSnapshot = {

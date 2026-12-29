@@ -93,10 +93,6 @@ export function resolveDesktopWindowTitlebarMouseAction(
     return resolveMouseDetail(event) === 2 ? 'toggleMaximize' : 'drag';
 }
 
-export function shouldStartDesktopWindowDraggingFromMouseEvent(event: DesktopWindowPointerLikeEvent): boolean {
-    return resolveDesktopWindowTitlebarMouseAction(event) === 'drag';
-}
-
 export function handleDesktopWindowTitlebarMouseAction(
     event: DesktopWindowPointerLikeEvent,
     tag: string,

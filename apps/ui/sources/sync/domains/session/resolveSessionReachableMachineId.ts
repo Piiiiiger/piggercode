@@ -1,13 +1,6 @@
 import type { Machine } from '@/sync/domains/state/storageTypes';
-import { findMachineInCollection, type MachineCollection } from '@/sync/domains/machines/identity/machineCollection';
-import { resolveCanonicalMachineId } from '@/sync/domains/machines/identity/resolveCanonicalMachineId';
+import { type MachineCollection } from '@/sync/domains/machines/identity/machineCollection';
 import { resolveSessionRpcTarget } from '@/sync/domains/machines/identity/resolveSessionMachineTargets';
-
-function normalizeNonEmptyString(value: unknown): string | null {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : null;
-}
 
 export function resolveSessionMachineRpcTarget(input: Readonly<{
     sessionId: string;
@@ -27,25 +20,4 @@ export function resolveSessionMachineRpcTarget(input: Readonly<{
         machines: input.machines,
     });
     return target ? { machineId: target.machineId, basePath: target.basePath } : null;
-}
-
-export function resolveSessionReachableMachineId(input: Readonly<{
-    machineId: string | null | undefined;
-    fallbackMachineId?: string | null | undefined;
-    hostHint?: string | null | undefined;
-    machines: MachineCollection<Machine>;
-}>): string | null {
-    const machineId = normalizeNonEmptyString(input.machineId);
-    const fallbackMachineId = normalizeNonEmptyString(input.fallbackMachineId);
-
-    if (machineId?.startsWith('host:')) return null;
-    if (fallbackMachineId?.startsWith('host:')) return null;
-
-    const requestedMachineId = machineId ?? fallbackMachineId;
-    if (!requestedMachineId) return null;
-
-    const canonical = resolveCanonicalMachineId(requestedMachineId, input.machines);
-    if (canonical?.reason === 'replacement') return canonical.machineId;
-    if (canonical === null && findMachineInCollection(input.machines, requestedMachineId)) return null;
-    return requestedMachineId;
 }

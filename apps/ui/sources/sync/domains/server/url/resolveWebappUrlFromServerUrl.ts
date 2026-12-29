@@ -7,11 +7,7 @@ export function resolveWebappUrlFromServerUrl(serverUrl: string): string {
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
             return normalized;
         }
-        const origin = parsed.origin.replace(/\/+$/, '');
-        if (origin === 'https://api.happier.dev') {
-            return 'https://cloud.happier.dev';
-        }
-        return origin;
+        return parsed.origin;
     } catch {
         return normalized;
     }

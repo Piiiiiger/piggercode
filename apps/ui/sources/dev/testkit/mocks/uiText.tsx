@@ -14,9 +14,6 @@ export function createUiTextModuleMock(options: UiTextModuleMockOptions = {}) {
     const TextTag = options.TextTag ?? 'Text';
     const TextInputTag = options.TextInputTag ?? 'TextInput';
     return {
-        TextSelectabilityScope: ({ children }: Readonly<{ selectable: boolean; children: React.ReactNode }>) => (
-            <>{children}</>
-        ),
         Text: createHostComponent(TextTag),
         TextInput: createHostComponent(TextInputTag),
     };

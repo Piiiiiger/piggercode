@@ -4,10 +4,18 @@
  * print the same forms so the two never describe one identity differently.
  */
 
+import { isUnsetRelayUrl } from '@/server/builtinRelay';
+
 const SHORT_ACCOUNT_ID_LENGTH = 8;
+
+/** The relay's address, or that this computer has none yet. */
+export function formatRelayUrl(serverUrl: string): string {
+  return isUnsetRelayUrl(serverUrl) ? 'none yet' : serverUrl;
+}
 
 /** The relay's host (and non-default port). Credentials and paths in the URL are never shown. */
 export function formatRelayHost(serverUrl: string): string {
+  if (isUnsetRelayUrl(serverUrl)) return formatRelayUrl(serverUrl);
   try {
     return new URL(serverUrl).host || serverUrl;
   } catch {

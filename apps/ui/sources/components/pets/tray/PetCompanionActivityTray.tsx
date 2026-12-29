@@ -5,7 +5,6 @@ import {
     ScrollView,
     View,
     type StyleProp,
-    type TextStyle,
     type ViewStyle,
 } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
@@ -20,8 +19,7 @@ import { StatusTransition } from '@/components/ui/motion/StatusTransition';
 import { resolveVerticalScrollEdgeMaskStyle } from '@/components/ui/scroll/resolveScrollEdgeMaskStyle';
 import { useScrollEdgeFades } from '@/components/ui/scroll/useScrollEdgeFades';
 import { StatusPill } from '@/components/ui/status/StatusPill';
-import { Text, TextInput } from '@/components/ui/text/Text';
-import { normalizeKeyboardKeyPressEvent } from '@/keyboard/events';
+import { Text } from '@/components/ui/text/Text';
 import { t } from '@/text';
 import { toTestIdSafeValue } from '@/utils/ui/toTestIdSafeValue';
 
@@ -48,57 +46,18 @@ type WebStopPropagationProps = Readonly<{
     onPointerDown: (event?: StopPropagationEvent) => void;
 }>;
 
-type QuickReplyKeyPressEvent = StopPropagationEvent & Readonly<{
-    preventDefault?: () => void;
-    nativeEvent?: Readonly<{
-        key?: string;
-        code?: string;
-        shiftKey?: boolean;
-        altKey?: boolean;
-        ctrlKey?: boolean;
-        metaKey?: boolean;
-        repeat?: boolean;
-        isComposing?: boolean;
-    }>;
-}>;
-
-const REPLY_INPUT_LINE_HEIGHT_PX = 17;
-const REPLY_INPUT_MAX_LINES = 4;
-const REPLY_INPUT_VERTICAL_CHROME_PX = 13;
-const REPLY_INPUT_MIN_VISUAL_HEIGHT_PX = 30;
-const webReplyInputControlStyle = {
-    outlineStyle: 'none',
-    resize: 'none',
-} as unknown as TextStyle;
-
-function resolveReplyInputLineCount(draft: string): number {
-    return Math.min(REPLY_INPUT_MAX_LINES, draft.split(/\r\n|\r|\n/).length);
-}
-
-function resolveReplyInputHeight(draft: string): number {
-    const lineCount = resolveReplyInputLineCount(draft);
-    if (lineCount === 1) return REPLY_INPUT_MIN_VISUAL_HEIGHT_PX;
-    return REPLY_INPUT_VERTICAL_CHROME_PX + (lineCount * REPLY_INPUT_LINE_HEIGHT_PX);
-}
-
-function resolveReplyInputNumberOfLines(draft: string): number {
-    return resolveReplyInputLineCount(draft);
-}
-
 export type PetCompanionActivityTrayProps = Readonly<{
     items: readonly PetCompanionTrayItem[];
     open: boolean;
-    onOpenItem: (item: PetCompanionTrayItem) => void | Promise<void>;
+    onOpenItem: (item: PetCompanionTrayItem) => void;
     onDismissItem: (item: PetCompanionTrayItem) => void;
-    onQuickReply: (item: PetCompanionTrayItem, message: string) => void | Promise<void>;
-    onInteractionLayoutChange?: () => void;
     externalActiveSessionId?: string | null;
     style?: StyleProp<ViewStyle>;
 }>;
 
 /**
  * The three resolvers below map a SESSION's attention state, not an agent-activity status, and are
- * deliberately not folded into `agentActivityToneStyle` / `AgentActivityStatusSlot`.
+ * deliberately not shared with the display of an agent's activity.
  *
  * The tray is keyed by `sessionId` and its statuses come from
  * `buildPetCompanionActivityModel` — pending permission/user-action requests, a projected turn
@@ -169,18 +128,13 @@ function resolveStatusColor(
 function PetCompanionActivityTrayItemCard(props: Readonly<{
     item: PetCompanionTrayItem;
     active: boolean;
-    replyOpen: boolean;
     /** False while the tray is folded away: the running spinner holds still where nobody can see it. */
     animationEnabled: boolean;
     onActiveChange: (item: PetCompanionTrayItem, active: boolean) => void;
-    onReplyOpenChange: (item: PetCompanionTrayItem, open: boolean) => void;
-    onInteractionLayoutChange?: () => void;
-    onOpen: (item: PetCompanionTrayItem) => void | Promise<void>;
+    onOpen: (item: PetCompanionTrayItem) => void;
     onDismiss: (item: PetCompanionTrayItem) => void;
-    onQuickReply: (item: PetCompanionTrayItem, message: string) => void | Promise<void>;
 }>): React.ReactElement {
     const { theme } = useUnistyles();
-    const [draft, setDraft] = React.useState('');
     const safeSessionId = toTestIdSafeValue(props.item.sessionId);
     const statusLabel = resolveStatusLabel(props.item.status);
     const statusColor = resolveStatusColor(props.item.status, theme);
@@ -194,14 +148,8 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
         controlBackground: theme.colors.surface.base,
         controlBackgroundPressed: theme.colors.surface.pressed,
     };
-    const primaryButtonTheme = theme.colors.button.primary;
     const writingDirection = I18nManager.isRTL ? 'rtl' : 'ltr';
-    const { onInteractionLayoutChange } = props;
-    const replyOpen = props.replyOpen;
-    const active = props.active || replyOpen;
-    const replyInputHeight = resolveReplyInputHeight(draft);
-    const replyInputNumberOfLines = resolveReplyInputNumberOfLines(draft);
-    const replyInputOverflowY = replyInputNumberOfLines >= REPLY_INPUT_MAX_LINES ? 'auto' : 'hidden';
+    const { active } = props;
     const trayItemDragProps = React.useMemo(() => ({
         'data-pet-tray-session-id': props.item.sessionId,
         dataSet: { petNoDrag: 'true', petTraySessionId: props.item.sessionId },
@@ -210,12 +158,6 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
         background: bubbleTheme.background,
         backgroundColor: bubbleTheme.background,
     }), [bubbleTheme.background]);
-    const handleSend = React.useCallback(async () => {
-        const message = draft.trim();
-        if (!message) return;
-        await props.onQuickReply(props.item, message);
-        setDraft('');
-    }, [draft, props]);
     const stopEventPropagation = React.useCallback((event?: StopPropagationEvent) => {
         event?.stopPropagation?.();
     }, []);
@@ -225,23 +167,6 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
         onMouseDown: stopEventPropagation,
         onPointerDown: stopEventPropagation,
     }), [stopEventPropagation]);
-    const handleReplyKeyPress = React.useCallback((event: QuickReplyKeyPressEvent) => {
-        event.stopPropagation?.();
-        const keyEvent = normalizeKeyboardKeyPressEvent({
-            key: event.nativeEvent?.key ?? '',
-            code: event.nativeEvent?.code,
-            shiftKey: event.nativeEvent?.shiftKey,
-            altKey: event.nativeEvent?.altKey,
-            ctrlKey: event.nativeEvent?.ctrlKey,
-            metaKey: event.nativeEvent?.metaKey,
-            repeat: event.nativeEvent?.repeat,
-            isComposing: event.nativeEvent?.isComposing,
-        });
-        if (!keyEvent || keyEvent.key !== 'Enter' || keyEvent.shiftKey || keyEvent.isComposing) return;
-        event.preventDefault?.();
-        void handleSend();
-    }, [handleSend]);
-    React.useEffect(() => onInteractionLayoutChange?.(), [onInteractionLayoutChange, replyInputHeight]);
 
     return (
         <Pressable
@@ -249,19 +174,15 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
             {...trayItemDragProps}
             testID={`desktop-pet-overlay-tray-item-${safeSessionId}`}
             data-pet-collapsed={active ? 'false' : 'true'}
-            data-pet-reply-expanded={replyOpen ? 'true' : 'false'}
             accessibilityRole="button"
             accessibilityLabel={t('common.labeled', { label: statusLabel, value: props.item.title })}
             onHoverIn={() => props.onActiveChange(props.item, true)}
             onHoverOut={() => props.onActiveChange(props.item, false)}
             onFocus={() => props.onActiveChange(props.item, true)}
             onBlur={() => props.onActiveChange(props.item, false)}
-            onPress={() => {
-                void props.onOpen(props.item);
-            }}
+            onPress={() => props.onOpen(props.item)}
             style={({ pressed }) => [
                 styles.item,
-                replyOpen ? styles.itemReplyOpen : null,
                 {
                     background: pressed ? bubbleTheme.backgroundPressed : bubbleTheme.background,
                     backgroundColor: pressed ? bubbleTheme.backgroundPressed : bubbleTheme.background,
@@ -321,11 +242,6 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
                 onStartShouldSetResponder={claimResponder}
                 onPress={(event) => {
                     event?.stopPropagation?.();
-                    if (replyOpen) {
-                        setDraft('');
-                        props.onReplyOpenChange(props.item, false);
-                        return;
-                    }
                     props.onDismiss(props.item);
                 }}
                 style={({ pressed }) => [
@@ -360,7 +276,7 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
                         {props.item.subtitle ? (
                             <Text
                                 testID={`desktop-pet-overlay-tray-subtitle-${safeSessionId}`}
-                                numberOfLines={replyOpen ? 2 : 1}
+                                numberOfLines={1}
                                 style={[
                                     styles.subtitle,
                                     styles.detailText,
@@ -373,141 +289,13 @@ function PetCompanionActivityTrayItemCard(props: Readonly<{
                     </View>
                 ) : null}
             </View>
-            <Pressable
-                {...noDragProps}
-                {...webStopPropagationProps}
-                testID={`desktop-pet-overlay-tray-reply-action-${safeSessionId}`}
-                pointerEvents={active && !replyOpen ? 'auto' : 'none'}
-                accessibilityRole="button"
-                accessibilityLabel={t('settingsPets.overlayReplyAction')}
-                onHoverIn={() => props.onActiveChange(props.item, true)}
-                onHoverOut={() => props.onActiveChange(props.item, false)}
-                onPressIn={stopEventPropagation}
-                onStartShouldSetResponder={claimResponder}
-                onPress={(event) => {
-                    event?.stopPropagation?.();
-                    props.onReplyOpenChange(props.item, true);
-                }}
-                style={({ pressed }) => [
-                    styles.replyAction,
-                    active && !replyOpen ? styles.visibleAction : styles.hiddenAction,
-                    { backgroundColor: pressed ? bubbleTheme.controlBackgroundPressed : bubbleTheme.controlBackground },
-                ]}
-            >
-                <Text
-                    disableUiFontScaling={true}
-                    style={[styles.replyActionText, { color: bubbleTheme.text }]}
-                >
-                    {t('settingsPets.overlayReplyAction')}
-                </Text>
-            </Pressable>
-            <View
-                {...noDragProps}
-                testID={`desktop-pet-overlay-tray-reply-row-${safeSessionId}`}
-                accessibilityElementsHidden={!replyOpen}
-                importantForAccessibility={replyOpen ? 'auto' : 'no-hide-descendants'}
-                style={[
-                    styles.replyRow,
-                    replyOpen ? styles.replyRowExpanded : styles.replyRowCollapsed,
-                    I18nManager.isRTL ? styles.rowReverse : null,
-                    replyOpen ? { maxHeight: replyInputHeight } : null,
-                ]}
-            >
-                {replyOpen ? (
-                    <Pressable
-                        {...noDragProps}
-                        {...webStopPropagationProps}
-                        testID={`desktop-pet-overlay-tray-reply-input-shell-${safeSessionId}`}
-                        onPress={stopEventPropagation}
-                        onPressIn={stopEventPropagation}
-                        onStartShouldSetResponder={() => true}
-                        style={[
-                            styles.replyInputShell,
-                            {
-                                height: replyInputHeight,
-                                minHeight: replyInputHeight,
-                                maxHeight: replyInputHeight,
-                            },
-                        ]}
-                    >
-                        <TextInput
-                            {...noDragProps}
-                            {...webStopPropagationProps}
-                            testID={`desktop-pet-overlay-tray-reply-input-${safeSessionId}`}
-                            accessibilityLabel={t('settingsPets.overlayQuickReplyPlaceholder')}
-                            placeholder={t('settingsPets.overlayQuickReplyPlaceholder')}
-                            multiline={true}
-                            numberOfLines={replyInputNumberOfLines}
-                            blurOnSubmit={false}
-                            value={draft}
-                            onChangeText={setDraft}
-                            onKeyPress={handleReplyKeyPress}
-                            onPress={stopEventPropagation}
-                            onPressIn={stopEventPropagation}
-                            onSubmitEditing={(event) => {
-                                stopEventPropagation(event);
-                                void handleSend();
-                            }}
-                            returnKeyType="send"
-                            style={[
-                                styles.replyInput,
-                                I18nManager.isRTL ? styles.replyInputRtl : null,
-                                webReplyInputControlStyle,
-                                {
-                                    backgroundColor: bubbleTheme.controlBackground,
-                                    color: bubbleTheme.text,
-                                    borderColor: bubbleTheme.controlBackgroundPressed,
-                                    height: replyInputHeight,
-                                    minHeight: replyInputHeight,
-                                    maxHeight: replyInputHeight,
-                                    overflowY: replyInputOverflowY,
-                                    writingDirection,
-                                } as unknown as TextStyle,
-                            ]}
-                            placeholderTextColor={bubbleTheme.textSecondary}
-                        />
-                        <Pressable
-                            {...noDragProps}
-                            {...webStopPropagationProps}
-                            testID={`desktop-pet-overlay-tray-reply-send-${safeSessionId}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('settingsPets.overlayQuickReplyAction')}
-                            disabled={!draft.trim()}
-                            onPressIn={stopEventPropagation}
-                            onStartShouldSetResponder={claimResponder}
-                            onPress={(event) => {
-                                event?.stopPropagation?.();
-                                void handleSend();
-                            }}
-                            style={({ pressed }) => [
-                                styles.sendButton,
-                                I18nManager.isRTL ? styles.sendButtonRtl : null,
-                                {
-                                    backgroundColor: draft.trim()
-                                        ? primaryButtonTheme.background
-                                        : primaryButtonTheme.disabled,
-                                    opacity: pressed ? 0.72 : 1,
-                                },
-                            ]}
-                        >
-                            <Icon
-                                name="arrow-up"
-                                size={14}
-                                color={primaryButtonTheme.tint}
-                            />
-                        </Pressable>
-                    </Pressable>
-                ) : null}
-            </View>
         </Pressable>
     );
 }
 
 export function PetCompanionActivityTray(props: PetCompanionActivityTrayProps): React.ReactElement | null {
     const [activeSessionId, setActiveSessionId] = React.useState<string | null>(null);
-    const [replySessionId, setReplySessionId] = React.useState<string | null>(null);
     const deactivateTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    const { onInteractionLayoutChange } = props;
     const clearDeactivateTimer = React.useCallback(() => {
         if (deactivateTimerRef.current === null) return;
         clearTimeout(deactivateTimerRef.current);
@@ -525,14 +313,6 @@ export function PetCompanionActivityTray(props: PetCompanionActivityTrayProps): 
             deactivateTimerRef.current = null;
         }, 120);
     }, [clearDeactivateTimer]);
-    const handleReplyOpenChange = React.useCallback((item: PetCompanionTrayItem, open: boolean) => {
-        clearDeactivateTimer();
-        onInteractionLayoutChange?.();
-        setReplySessionId(open ? item.sessionId : null);
-        if (open) {
-            setActiveSessionId(item.sessionId);
-        }
-    }, [clearDeactivateTimer, onInteractionLayoutChange]);
     const scrollFades = useScrollEdgeFades({
         enabledEdges: { top: true, bottom: true },
         overflowThreshold: 2,
@@ -580,14 +360,10 @@ export function PetCompanionActivityTray(props: PetCompanionActivityTrayProps): 
                         key={item.sessionId}
                         item={item}
                         active={activeSessionId === item.sessionId || props.externalActiveSessionId === item.sessionId}
-                        replyOpen={replySessionId === item.sessionId}
                         animationEnabled={props.open}
                         onActiveChange={handleActiveChange}
-                        onReplyOpenChange={handleReplyOpenChange}
-                        onInteractionLayoutChange={props.onInteractionLayoutChange}
                         onOpen={props.onOpenItem}
                         onDismiss={props.onDismissItem}
-                        onQuickReply={props.onQuickReply}
                     />
                 ))}
             </ScrollView>

@@ -14,6 +14,7 @@ import { ConnectedServiceCredentialRecordV1Schema } from '@piggercode/protocol';
 
 import type { Credentials } from '@/persistence';
 import type { ApiClient } from '@/api/api';
+import { createTempDirSync, removeTempDirSync } from '@/testkit/fs/tempDir';
 import { logger } from '@/ui/logger';
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 import { writeClaudeCodeCredentialsFile } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
@@ -76,7 +77,15 @@ function revisionedExternalCredentialUpdate<
 }
 
 describe('ConnectedServiceRefreshCoordinator', () => {
+  let personHome: string;
+
   beforeEach(() => {
+    // Whatever takes the agents' own folders from the environment finds empty ones, not the developer's.
+    personHome = createTempDirSync('piggercode-refresh-home-');
+    vi.stubEnv('HOME', personHome);
+    vi.stubEnv('USERPROFILE', personHome);
+    vi.stubEnv('CODEX_HOME', undefined);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
     spawnSpy.mockImplementation((_command: string, args: readonly string[]) => {
       const child = new EventEmitter() as EventEmitter & {
         stdin: Writable;
@@ -100,8 +109,10 @@ describe('ConnectedServiceRefreshCoordinator', () => {
     });
   });
 
-afterEach(() => {
+  afterEach(() => {
     spawnSpy.mockReset();
+    vi.unstubAllEnvs();
+    removeTempDirSync(personHome);
   });
 
   it('keeps provider-specific materialization diagnostic codes out of the generic refresh coordinator', async () => {

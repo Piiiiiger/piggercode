@@ -97,11 +97,6 @@ function parseCallerPermission(rawMode: unknown): Readonly<{
   };
 }
 
-export function resolvePermissionPrivilegeOrdinal(rawMode: unknown): PermissionPrivilegeOrdinal | null {
-  const normalizedMode = parsePermissionModeForPrivilege(rawMode);
-  return normalizedMode ? ordinalForSessionPermissionMode(normalizedMode) : null;
-}
-
 export function assertNonEscalatingPermissionMode(params: Readonly<{
   requestedMode: unknown;
   callerMode: unknown;

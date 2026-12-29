@@ -1,8 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 
 async function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>): Promise<void> {
   const prev: Record<string, string | undefined> = {};
@@ -27,7 +29,7 @@ describe('createCodexAcpBackend', () => {
   });
 
   it(
-    'auto-selects openai-api-key auth when OPENAI_API_KEY is set',
+    'signs in with the OPENAI_API_KEY the start brings',
     async () => {
     const dir = await mkdtemp(join(tmpdir(), 'happier-codex-acp-auth-'));
     const agentScript = join(dir, 'fake-acp-agent.mjs');
@@ -94,10 +96,10 @@ describe('createCodexAcpBackend', () => {
         PIGGERCODE_HOME_DIR: dir,
         CODEX_HOME: dir,
         PIGGERCODE_CODEX_ACP_BIN: wrapper,
-        OPENAI_API_KEY: 'sk-test',
+        OPENAI_API_KEY: undefined,
       }, async () => {
         const mod = await import('./backend');
-        const created = mod.createCodexAcpBackend({ cwd: dir, env: {} });
+        const created = mod.createCodexAcpBackend({ cwd: dir, env: { ...process.env, OPENAI_API_KEY: 'sk-test' } });
         await expect(created.backend.startSession()).resolves.toEqual({ sessionId: 'test-session' });
         await created.backend.dispose();
       });
@@ -107,6 +109,50 @@ describe('createCodexAcpBackend', () => {
     },
     20_000,
   );
+
+  it('starts codex-acp without the login the computer itself is set up with, and with an account only on that account', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'codex-acp-account-'));
+    const envFile = join(dir, 'env.json');
+    const agentScript = join(dir, 'fake-acp-agent.mjs');
+    const wrapper = join(dir, 'codex-acp');
+    try {
+      writeFileSync(agentScript, `
+        import { writeFileSync } from 'node:fs';
+        import { createInterface } from 'node:readline';
+        const { OPENAI_API_KEY = null, CODEX_ACCESS_TOKEN = null, CODEX_HOME = null } = process.env;
+        const started = { OPENAI_API_KEY, CODEX_ACCESS_TOKEN, CODEX_HOME, askedToSignIn: false };
+        for await (const line of createInterface({ input: process.stdin })) {
+          const { id, method } = JSON.parse(line);
+          started.askedToSignIn ||= method === 'authenticate';
+          writeFileSync(${JSON.stringify(envFile)}, JSON.stringify(started));
+          const result = method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'test-session' };
+          if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+        }
+      `, 'utf8');
+      writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${agentScript}"\n`, { mode: 0o755 });
+      const computersLogin = { OPENAI_API_KEY: 'sk-computer', CODEX_ACCESS_TOKEN: 'computer-token' };
+      const account = {
+        CODEX_HOME: join(dir, 'account-home'),
+        [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId: 'openai', profileId: 'work' }]),
+      };
+      await withEnv({ PIGGERCODE_HOME_DIR: dir, CODEX_HOME: dir, PIGGERCODE_CODEX_ACP_BIN: wrapper, ...computersLogin }, async () => {
+        const { createCodexAcpBackend } = await import('./backend');
+        const startWith = async (env?: NodeJS.ProcessEnv) => {
+          const { backend } = createCodexAcpBackend({ cwd: dir, env });
+          await backend.startSession();
+          await backend.dispose();
+          return JSON.parse(readFileSync(envFile, 'utf8'));
+        };
+
+        const itsOwnLoginOnly = { OPENAI_API_KEY: null, CODEX_ACCESS_TOKEN: null, askedToSignIn: false };
+        expect(await startWith()).toMatchObject(itsOwnLoginOnly);
+        // A background run gets the environment of its session, with the account on top.
+        expect(await startWith({ ...process.env, ...account })).toMatchObject({ ...itsOwnLoginOnly, CODEX_HOME: account.CODEX_HOME });
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it(
     'uses scoped OPENAI_API_KEY and scoped codex-acp env instead of host process env',
@@ -129,7 +175,7 @@ describe('createCodexAcpBackend', () => {
 
         await withEnv({
           PIGGERCODE_VARIANT: 'stable',
-          PIGGERCODE_HOME_DIR: undefined,
+          PIGGERCODE_HOME_DIR: dir,
           CODEX_HOME: undefined,
           PIGGERCODE_CODEX_ACP_BIN: undefined,
           OPENAI_API_KEY: undefined,
@@ -203,7 +249,7 @@ describe('createCodexAcpBackend', () => {
         PATH: pathDir,
       }, async () => {
 	        const mod = await import('./backend');
-	        const created = mod.createCodexAcpBackend({ cwd: homeDir, env: {} });
+	        const created = mod.createCodexAcpBackend({ cwd: homeDir });
 	        expect(created.spawn.command).toBe('codex-acp');
 	        expect(created.spawn.args).toEqual([]);
 	      });
@@ -227,7 +273,7 @@ describe('createCodexAcpBackend', () => {
         PIGGERCODE_CODEX_ACP_CONFIG_OVERRIDES: undefined,
       }, async () => {
         const mod = await import('./backend');
-	        const created = mod.createCodexAcpBackend({ cwd: homeDir, env: {}, permissionMode: 'yolo' });
+	        const created = mod.createCodexAcpBackend({ cwd: homeDir, permissionMode: 'yolo' });
 	        expect(created.spawn.command).toBe('codex-acp');
 	        expect(created.spawn.args).toEqual([
 	          '-c',
@@ -263,7 +309,7 @@ describe('createCodexAcpBackend', () => {
         }));
 
         const mod = await import('./backend');
-        mod.createCodexAcpBackend({ cwd: homeDir, env: {} });
+        mod.createCodexAcpBackend({ cwd: homeDir });
 
         expect(captured).toHaveLength(1);
         expect(captured[0].command).toBe('codex-acp');
@@ -301,7 +347,7 @@ describe('createCodexAcpBackend', () => {
           }));
 
           const mod = await import('./backend');
-          mod.createCodexAcpBackend({ cwd: homeDir, env: {} });
+          mod.createCodexAcpBackend({ cwd: homeDir });
 
           expect(captured).toHaveLength(1);
           expect(captured[0].command).toBe(fakeBin);
@@ -334,7 +380,7 @@ describe('createCodexAcpBackend', () => {
         }));
 
         const mod = await import('./backend');
-        mod.createCodexAcpBackend({ cwd: process.cwd(), env: {} });
+        mod.createCodexAcpBackend({ cwd: process.cwd() });
 
         expect(captured).toHaveLength(1);
         expect(captured[0].command).toBe('npx');

@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createScmBackendRegistry } from '../../registry';
 import { createWorkspaceCheckoutWithSourceController } from '../../sourceController';
-import { materializeWorkspaceCheckoutWithSourceController } from '../../sourceController';
 import { realizeWorkspaceCheckoutWithSourceController } from '../../sourceController';
 import {
     assertPortableGitWorkspaceEntries,
@@ -94,39 +93,6 @@ describe('git source controller', () => {
         } finally {
             await rm(sourceRoot, { recursive: true, force: true });
             await rm(targetRoot, { recursive: true, force: true });
-        }
-    });
-
-    it('materializes a linked worktree through the shared checkout seam', async () => {
-        const sourceRoot = await makeTempDir('git-source-controller-materialize-source-');
-        const targetRoot = join(sourceRoot, '.worktrees', 'feature-auth');
-
-        try {
-            await runGit(sourceRoot, ['init']);
-            await configureGitRepo(sourceRoot);
-            await runGit(sourceRoot, ['branch', '-M', 'main']);
-            await mkdir(join(sourceRoot, 'packages/app'), { recursive: true });
-            await writeTrackedFile(sourceRoot, 'README.md', 'main\n');
-            await writeTrackedFile(sourceRoot, 'packages/app/index.ts', 'export const app = true;\n');
-            await runGit(sourceRoot, ['commit', '-m', 'initial']);
-            await mkdir(join(sourceRoot, '.worktrees'), { recursive: true });
-
-            await expect(materializeWorkspaceCheckoutWithSourceController({
-                sourcePath: join(sourceRoot, 'packages/app'),
-                targetPath: targetRoot,
-                checkoutCreation: {
-                    kind: 'git_worktree',
-                    displayName: 'feature/auth',
-                    baseRef: 'main',
-                },
-                registry: createScmBackendRegistry([createGitBackend()]),
-            })).resolves.toBe(true);
-
-            await expect(runGit(targetRoot, ['rev-parse', '--show-toplevel'])).resolves.toBe(await realpath(targetRoot));
-            await expect(runGit(targetRoot, ['rev-parse', '--abbrev-ref', 'HEAD'])).resolves.toBe('feature/auth');
-            await expect(runGit(targetRoot, ['rev-parse', '--git-common-dir'])).resolves.toBe(await realpath(join(sourceRoot, '.git')));
-        } finally {
-            await rm(sourceRoot, { recursive: true, force: true });
         }
     });
 

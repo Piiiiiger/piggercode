@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { getActionSpec, isActionSpecSurfacedOn, type ActionId } from '@piggercode/protocol';
+import { getActionSpec, isActionSpecSurfacedOn } from '@piggercode/protocol';
 
 import { NO_CALLING_SESSION_ID } from '@/agent/runtime/session/currentSessionIdEnv';
 import type { Credentials } from '@/persistence';

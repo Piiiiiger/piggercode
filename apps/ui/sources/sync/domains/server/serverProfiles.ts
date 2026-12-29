@@ -2,19 +2,11 @@ import { MMKV } from 'react-native-mmkv';
 import { normalizeServerIdentityIdCapability } from '@piggercode/protocol';
 import { isTauriDesktop } from '@/utils/platform/tauri';
 import { readStorageScopeFromEnv, scopedStorageId } from '@/utils/system/storageScope';
-import { isStackContext } from './serverContext';
 import { canonicalizeServerUrl, createServerUrlComparableKey } from './url/serverUrlCanonical';
 import { sanitizeServerUrlForShareableLink } from './url/shareableServerUrl';
-import { readConfiguredServerUrlEnv, readConfiguredServerUrlEnvRaw } from './readConfiguredServerUrlEnv';
+import { readConfiguredServerUrlEnv } from './readConfiguredServerUrlEnv';
 
-export type ServerProfileSource = 'manual' | 'url' | 'stack-env' | 'notification' | 'preconfigured';
-
-/**
- * The canonical Happier Cloud relay URL. Treated as a constant so callers can
- * compare an active server URL against it (via createServerUrlComparableKey)
- * without scattering the string literal across the codebase.
- */
-export const PIGGERCODE_CLOUD_SERVER_URL = 'https://api.happier.dev' as const;
+export type ServerProfileSource = 'manual' | 'url' | 'notification' | 'preconfigured';
 
 export type ServerProfile = Readonly<{
     id: string;
@@ -47,7 +39,6 @@ type PreconfiguredServer = Readonly<{
     name: string;
     source: ServerProfileSource;
     url: string;
-    idSeed?: string;
 }>;
 
 const SESSION_STORAGE_ACTIVE_ID_KEY = 'activeServerId';
@@ -198,7 +189,6 @@ function parsePreconfiguredServersFromEnv(): PreconfiguredServer[] {
         urlRaw: unknown,
         nameRaw: unknown,
         source: ServerProfileSource,
-        opts: Readonly<{ idSeed?: string }> = {},
     ): void => {
         const url = normalizeUrl(String(urlRaw ?? ''));
         if (!url) return;
@@ -206,7 +196,7 @@ function parsePreconfiguredServersFromEnv(): PreconfiguredServer[] {
         if (seenUrlKeys.has(key)) return;
         seenUrlKeys.add(key);
         const name = String(nameRaw ?? '').trim();
-        entries.push({ name, source, url, ...(opts.idSeed ? { idSeed: opts.idSeed } : {}) });
+        entries.push({ name, source, url });
     };
 
     const rawPreconfigured = String(process.env.EXPO_PUBLIC_HAPPY_PRECONFIGURED_SERVERS ?? '').trim();
@@ -229,13 +219,7 @@ function parsePreconfiguredServersFromEnv(): PreconfiguredServer[] {
         }
     }
 
-    const rawSingleUrl = normalizeUrl(readConfiguredServerUrlEnvRaw());
-    const singleUrl = normalizeUrl(readConfiguredServerUrlEnv());
-    if (singleUrl) {
-        const inStack = isStackContext();
-        const idSeed = rawSingleUrl && rawSingleUrl !== singleUrl ? deriveServerIdFromUrl(rawSingleUrl) : undefined;
-        append(singleUrl, '', inStack ? 'stack-env' : 'url', inStack ? { idSeed } : {});
-    }
+    append(readConfiguredServerUrlEnv(), '', 'url');
 
     // On web with no explicitly configured server, fall back to same-origin so that
     // self-hosted deployments (e.g. https://happier.example.com) get a server profile
@@ -297,25 +281,7 @@ function applyRuntimeSeedPolicy(servers: Record<string, ServerProfile>): Record<
         const existing = findProfileByEquivalentUrl(next, configured.url);
         if (existing) continue;
 
-        const idSeed = String(configured.idSeed ?? '').trim();
-        if (idSeed && idSeed in next) {
-            const current = next[idSeed]!;
-            if (
-                current.source === 'stack-env'
-                && configured.source === 'stack-env'
-                && comparableUrlKey(current.serverUrl) !== comparableUrlKey(configured.url)
-            ) {
-                const now = nowMs();
-                next[idSeed] = {
-                    ...current,
-                    serverUrl: configured.url,
-                    updatedAt: now,
-                };
-                continue;
-            }
-        }
-
-        const id = createUniqueServerId(next, idSeed || deriveServerIdFromUrl(configured.url), configured.url);
+        const id = createUniqueServerId(next, deriveServerIdFromUrl(configured.url), configured.url);
         const now = nowMs();
         next[id] = {
             id,
@@ -359,7 +325,6 @@ function parseProfile(id: string, value: unknown): ServerProfile | null {
     const source: ServerProfileSource | undefined =
         rawSource === 'manual'
             || rawSource === 'url'
-            || rawSource === 'stack-env'
             || rawSource === 'notification'
             || rawSource === 'preconfigured'
             ? rawSource
@@ -404,11 +369,10 @@ function pickPreferredEquivalentProfile(
     }
 
     const sourceRank: Record<ServerProfileSource, number> = {
-        'stack-env': 0,
-        preconfigured: 1,
-        url: 2,
-        notification: 3,
-        manual: 4,
+        preconfigured: 0,
+        url: 1,
+        notification: 2,
+        manual: 3,
     };
 
     return [...profiles].sort((a, b) => {
@@ -676,12 +640,6 @@ export function getWebSameOriginServerUrl(): string | null {
     try {
         const parsed = new URL(origin);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-        // Official hosted web origins are static SPAs; the API lives on api.happier.dev.
-        // Keep the legacy app.happier.dev alias valid while preferring cloud.happier.dev
-        // in new links and defaults.
-        if (['cloud.happier.dev', 'app.happier.dev'].includes(parsed.hostname.toLowerCase())) {
-            return PIGGERCODE_CLOUD_SERVER_URL;
-        }
         return origin;
     } catch {
         return null;
@@ -958,13 +916,6 @@ export function getTabActiveServerId(): string | null {
 export function getDeviceDefaultServerId(): string {
     const state = readPersistedState();
     return resolvePrimaryActiveServerId(state.servers, state.activeServerId);
-}
-
-export function getDeviceDefaultServerScopeId(): string {
-    const state = readPersistedState();
-    const profileId = resolvePrimaryActiveServerId(state.servers, state.activeServerId);
-    const profile = profileId ? state.servers[profileId] : null;
-    return profile ? resolveServerProfileScopeId(profile) : profileId;
 }
 
 export function getActiveServerId(): string {

@@ -6,9 +6,8 @@ import { createSpringConfigResolver, type SpringPhysics } from './motionSprings'
  *
  * Two presets share one Reanimated pipeline:
  *
- *   - `'soft'`: full-screen carousel (StoryDeck/onboarding/release notes). Larger
- *     translation distance, larger blur peak, looser spring. Premium signature for
- *     once-per-onboarding surfaces.
+ *   - `'soft'`: full-screen surfaces. Larger translation distance, larger blur peak,
+ *     looser spring.
  *
  *   - `'compact'`: popover-friendly (SelectionList step transitions). Smaller
  *     translation distance, smaller blur peak (only used if `blur` is enabled by the

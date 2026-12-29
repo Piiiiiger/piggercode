@@ -1,4 +1,3 @@
-import React from 'react';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
@@ -15,7 +14,6 @@ const buildPolicyState = vi.hoisted(() => ({
     decision: 'neutral' as 'allow' | 'deny' | 'neutral',
 }));
 
-const setSessionsListStorageTabSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('@expo/vector-icons', () => ({
     Ionicons: 'Ionicons',
@@ -47,11 +45,7 @@ installNavigationShellCommonModuleMocks({
         return createPartialStorageModuleMock(importOriginal, {
             useFriendRequests: () => [],
             useSocketStatus: () => ({ status: 'connected' }),
-            useRealtimeStatus: () => ({ status: 'idle' }),
             useLocalSettingMutable: (name: string) => {
-                if (name === 'sessionsListStorageTab') {
-                    return ['persisted', setSessionsListStorageTabSpy] as const;
-                }
                 throw new Error(`Unexpected local setting: ${name}`);
             },
             useSetting: (key: string) => {
@@ -68,9 +62,6 @@ installNavigationShellCommonModuleMocks({
 vi.mock('@/hooks/session/useVisibleSessionListViewData', () => ({
     useVisibleSessionListViewData: () => sessionListState.data,
     useHasHiddenInactiveSessions: () => false,
-    countVisibleSessionListSessions: (data: Array<{ type?: string }> | null) => (
-        data?.reduce((count, item) => count + (item.type === 'session' ? 1 : 0), 0) ?? 0
-    ),
 }));
 
 vi.mock('@/utils/platform/responsive', () => ({
@@ -146,10 +137,6 @@ vi.mock('@/sync/domains/server/serverConfig', () => ({
     isUsingCustomServer: () => false,
 }));
 
-vi.mock('@/track', () => ({
-    trackFriendsSearch: () => {},
-}));
-
 vi.mock('@/components/navigation/ConnectionStatusControl', () => ({
     ConnectionStatusControl: 'ConnectionStatusControl',
 }));
@@ -158,7 +145,6 @@ describe('MainView (tablet primary pane)', () => {
     beforeEach(() => {
         sessionListState.data = [];
         buildPolicyState.decision = 'neutral';
-        setSessionsListStorageTabSpy.mockReset();
     });
 
     it('shows getting started guidance instead of a blank view', async () => {

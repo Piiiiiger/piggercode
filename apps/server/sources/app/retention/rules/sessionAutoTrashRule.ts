@@ -1,4 +1,3 @@
-import { activityCache } from '@/app/presence/sessionCache';
 import { trashOwnedSession } from '@/app/session/trash/trashOwnedSession';
 import { db } from '@/storage/db';
 
@@ -35,7 +34,6 @@ export async function trashUnusedSessions(params: { now: Date }): Promise<{ tras
             select: { id: true, accountId: true },
         });
         for (const candidate of candidates) {
-            if (activityCache.isSessionObservedActive(candidate.id)) continue;
             const result = await trashOwnedSession({
                 sessionId: candidate.id,
                 ownerAccountId: candidate.accountId,

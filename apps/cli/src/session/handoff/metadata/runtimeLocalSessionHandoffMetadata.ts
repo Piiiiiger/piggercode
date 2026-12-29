@@ -88,6 +88,31 @@ export function createSessionHandoffMetadataSplit(input: Readonly<{
     };
 }
 
+/**
+ * What a session reported at its start, moved to the conversation its record names. A session can go to another
+ * conversation while it runs, and only the record follows it there.
+ */
+function followShownConversation(
+    runtimeLocalMetadata: SessionHandoffRuntimeLocalMetadata,
+    remoteMetadata: MetadataRecord,
+): SessionHandoffRuntimeLocalMetadata {
+    let followed = runtimeLocalMetadata;
+    for (const key of ['claudeSessionId', 'codexSessionId'] as const) {
+        const reported = runtimeLocalMetadata[key];
+        const recorded = remoteMetadata[key];
+        const shown = typeof recorded === 'string' ? recorded.trim() : '';
+        if (!shown || shown === reported) continue;
+        followed = {
+            ...followed,
+            [key]: shown,
+            ...(followed.directSessionV1 && followed.directSessionV1.remoteSessionId === reported
+                ? { directSessionV1: { ...followed.directSessionV1, remoteSessionId: shown } }
+                : {}),
+        };
+    }
+    return followed;
+}
+
 export function resolveSessionHandoffExportMetadata(input: Readonly<{
     remoteMetadata: MetadataRecord | null;
     localMetadata: SessionHandoffLocalMetadataSource | null;
@@ -126,12 +151,21 @@ export function resolveSessionHandoffExportMetadata(input: Readonly<{
     const exportMetadata = cloneMetadataRecord(baseMetadata);
     const runtimeLocalMetadata = localSplit?.runtimeLocalMetadata;
 
-    if (!runtimeLocalMetadata) {
+    if (!localSplit || !runtimeLocalMetadata) {
         return exportMetadata;
     }
 
+    // Another machine's record names a conversation of that machine.
+    const recordMachineId = normalizeMetadataMachineId(input.remoteMetadata);
+    const isRecordOfThisMachine = recordMachineId !== ''
+        && recordMachineId === normalizeMetadataMachineId(localSplit.exportMetadata);
+
     return {
         ...exportMetadata,
-        ...cloneRuntimeLocalMetadata(runtimeLocalMetadata),
+        ...cloneRuntimeLocalMetadata(
+            input.remoteMetadata && isRecordOfThisMachine
+                ? followShownConversation(runtimeLocalMetadata, input.remoteMetadata)
+                : runtimeLocalMetadata,
+        ),
     };
 }

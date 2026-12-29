@@ -6,17 +6,14 @@ import { userInfo } from 'node:os';
 import { commandExistsOnPath, spawnBackgroundSync } from '../process/index.js';
 import { buildLaunchdPlistXml } from './launchd.js';
 import { mergeServiceEnvWithPath } from './path.js';
-import { renderSystemdServiceUnit } from './systemd.js';
+import { renderSystemdEnvironmentFile, renderSystemdServiceUnit } from './systemd.js';
 import {
-  buildReadWindowsScheduledTaskStatusPowerShellCommand,
   buildRegisterWindowsUserScheduledTaskPowerShellCommand,
   buildRemoveWindowsScheduledTaskIfPresentPowerShellCommand,
   buildApplyWindowsScheduledTaskServicePolicyPowerShellCommand,
   buildStopWindowsScheduledTaskIfRunningPowerShellCommand,
   buildWindowsScheduledTaskPowerShellAction,
-  parseWindowsScheduledTaskStatusPowerShellJson,
   renderWindowsScheduledTaskWrapperPs1,
-  splitQualifiedWindowsScheduledTaskName,
 } from './windows.js';
 
 export type ServiceMode = 'user' | 'system';
@@ -35,6 +32,8 @@ export type ServiceSpec = Readonly<{
   programArgs: readonly string[];
   workingDirectory?: string;
   env?: Record<string, string>;
+  /** `env` can hold secrets: no other user of this computer may read it. */
+  privateEnv?: boolean;
   runAsUser?: string;
   stdoutPath?: string;
   stderrPath?: string;
@@ -46,7 +45,14 @@ export type ServiceDefinition = Readonly<{
   path: string;
   contents: string;
   mode: number;
+  /**
+   * Where a systemd unit keeps a private `env`: `systemctl show` tells every user a system unit's `Environment=`,
+   * even when only root can read the unit.
+   */
+  envFile?: ServiceEnvFile;
 }>;
+
+type ServiceEnvFile = Readonly<{ path: string; contents: string }>;
 
 export type PlannedWrite = Readonly<{ path: string; contents: string; mode?: number }>;
 export type PlannedCommand = Readonly<{
@@ -57,7 +63,6 @@ export type PlannedCommand = Readonly<{
   completePlanOnExpectedFailure?: boolean;
 }>;
 export type ServicePlan = Readonly<{ writes: PlannedWrite[]; commands: PlannedCommand[] }>;
-export type ServiceRegistrationState = 'registered' | 'absent';
 
 function windowsPowerShellCommandArgs(command: string): readonly string[] {
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command];
@@ -84,6 +89,7 @@ function normalizeSpec(spec: ServiceSpec): Required<ServiceSpec> {
     programArgs,
     workingDirectory: String(spec?.workingDirectory ?? '').trim(),
     env: spec?.env ?? {},
+    privateEnv: spec?.privateEnv === true,
     runAsUser: String(spec?.runAsUser ?? '').trim(),
     stdoutPath: String(spec?.stdoutPath ?? '').trim(),
     stderrPath: String(spec?.stderrPath ?? '').trim(),
@@ -149,18 +155,21 @@ export function buildServiceDefinition(params: Readonly<{ backend: ServiceBacken
   if (backend === 'systemd-user' || backend === 'systemd-system') {
     const mode: ServiceMode = backend === 'systemd-system' ? 'system' : 'user';
     const path = resolveServiceDefinitionPath({ platform: 'linux', mode, homeDir: params.homeDir, label: s.label });
+    const envFile = s.privateEnv
+      ? { path: path.replace(/\.service$/, '.env'), contents: renderSystemdEnvironmentFile(mergedEnv) }
+      : undefined;
     const contents = renderSystemdServiceUnit({
       description: s.description,
       execStart: s.programArgs,
       workingDirectory: s.workingDirectory,
-      env: mergedEnv,
+      ...(envFile ? { environmentFile: envFile.path } : { env: mergedEnv }),
       restart: s.restartPolicy,
       runAsUser: s.runAsUser,
       stdoutPath: s.stdoutPath,
       stderrPath: s.stderrPath,
       wantedBy: mode === 'system' ? 'multi-user.target' : 'default.target',
     });
-    return { kind: 'systemd-service', path, contents, mode: 0o644 };
+    return { kind: 'systemd-service', path, contents, mode: 0o644, ...(envFile ? { envFile } : {}) };
   }
 
   if (backend === 'launchd-user' || backend === 'launchd-system') {
@@ -175,7 +184,7 @@ export function buildServiceDefinition(params: Readonly<{ backend: ServiceBacken
       workingDirectory: s.workingDirectory,
       keepAliveOnFailure: true,
     });
-    return { kind: 'launchd-plist', path, contents, mode: 0o644 };
+    return { kind: 'launchd-plist', path, contents, mode: s.privateEnv ? 0o600 : 0o644 };
   }
 
   if (backend === 'schtasks-user' || backend === 'schtasks-system') {
@@ -255,6 +264,8 @@ export function planServiceAction(params: Readonly<{
   label: string;
   definitionPath?: string;
   definitionContents?: string;
+  definitionMode?: number;
+  envFile?: ServiceEnvFile;
   taskName?: string;
   persistent?: boolean;
   uid?: number | null;
@@ -278,7 +289,8 @@ export function planServiceAction(params: Readonly<{
 
   if (action === 'install') {
     if (!definitionPath) throw new Error('definitionPath is required for install');
-    writes.push({ path: definitionPath, contents, mode: 0o644 });
+    if (params.envFile) writes.push({ ...params.envFile, mode: 0o600 });
+    writes.push({ path: definitionPath, contents, mode: params.definitionMode ?? 0o644 });
   }
 
   if (backend === 'systemd-user' || backend === 'systemd-system') {
@@ -557,52 +569,11 @@ export function isBenignServiceAbsenceFailure(params: Readonly<{
   return false;
 }
 
-export function inspectServiceRegistration(params: Readonly<{
-  backend: ServiceBackend;
-  label: string;
-  taskName?: string;
-  uid?: number | null;
-}>): ServiceRegistrationState {
-  const backend = params.backend;
-  const label = String(params.label ?? '').trim();
-  if (!label) throw new Error('[service] label is required for registration inspection');
-  const uid = resolveUid(params.uid);
-  let cmd: string;
-  let args: string[];
-  if (backend === 'systemd-user' || backend === 'systemd-system') {
-    cmd = 'systemctl';
-    args = [...(backend === 'systemd-user' ? ['--user'] : []), 'show', `${label}.service`, '--property=LoadState', '--value'];
-  } else if (backend === 'launchd-user' || backend === 'launchd-system') {
-    const domain = backend === 'launchd-user' ? (uid != null ? `gui/${uid}` : '') : 'system';
-    if (!domain) throw new Error('[service] cannot inspect launchd user registration without a uid');
-    cmd = 'launchctl';
-    args = ['print', `${domain}/${label}`];
-  } else {
-    const qualifiedTaskName = String(params.taskName ?? '').trim() || `PiggerCode\\${label}`;
-    const { taskName, taskPath } = splitQualifiedWindowsScheduledTaskName(qualifiedTaskName);
-    cmd = 'powershell.exe';
-    args = [...windowsPowerShellCommandArgs(buildReadWindowsScheduledTaskStatusPowerShellCommand({ taskName, taskPath }))];
-  }
-  if (!commandExistsOnPath(cmd, { path: process.env.PATH })) throw new Error(`[service] command not found: ${cmd}`);
-  const res = spawnBackgroundSync(cmd, args, { encoding: 'utf8', env: buildServiceCommandEnv({ cmd, args, env: process.env, uid }) });
-  if (res.error) throw new Error(`[service] failed to inspect ${label}: ${res.error.message}`);
-  const status = typeof res.status === 'number' ? res.status : null;
-  const stdout = String(res.stdout ?? '').trim();
-  if (status === 0) {
-    if (cmd === 'systemctl' && /^not-found$/i.test(stdout)) return 'absent';
-    if (cmd === 'powershell.exe') {
-      const snapshot = parseWindowsScheduledTaskStatusPowerShellJson(stdout);
-      if (!snapshot) throw new Error(`[service] failed to parse Windows scheduled task status for ${label}`);
-      return snapshot.exists ? 'registered' : 'absent';
-    }
-    return 'registered';
-  }
-  if (isBenignServiceAbsenceFailure({ cmd, args, status, stdout: res.stdout, stderr: res.stderr })) return 'absent';
-  const detail = String(res.stderr ?? res.stdout ?? '').trim();
-  throw new Error(`[service] failed to inspect ${label}: ${cmd} ${args.join(' ')}${detail ? `\n${detail}` : ''}`);
-}
+/** `systemctl --user` without a session, for example after `su`: lingering gives the user one. */
+export const NO_SYSTEMD_USER_SESSION_MESSAGE =
+  'This user has no systemd session here. Log in as this user directly (not with su or sudo), or have an administrator run: sudo loginctl enable-linger <user>';
 
-function explainKnownServiceCommandFailure(params: Readonly<{
+export function explainKnownServiceCommandFailure(params: Readonly<{
   cmd: string;
   args: readonly string[];
   stderr: unknown;
@@ -610,7 +581,7 @@ function explainKnownServiceCommandFailure(params: Readonly<{
   if (params.cmd === 'systemctl' && Array.isArray(params.args) && params.args.includes('--user')) {
     const stderr = String(params.stderr ?? '');
     if (/failed to connect to bus/i.test(stderr)) {
-      return 'Systemd user service is unavailable. Ensure the host has a user systemd session (e.g. enable lingering) or use system mode.';
+      return NO_SYSTEMD_USER_SESSION_MESSAGE;
     }
   }
   return null;
@@ -646,11 +617,12 @@ async function writeAtomicTextFile(path: string, contents: string, mode: number)
   const dir = dirname(path);
   await mkdir(dir, { recursive: true });
   const tmp = join(dir, `.tmp.${Date.now()}.${Math.random().toString(16).slice(2)}`);
-  await writeFile(tmp, contents, 'utf-8');
-  await rename(tmp, path);
+  // Created with its final mode, so that a private file is never readable by others on the way.
+  await writeFile(tmp, contents, { encoding: 'utf-8', mode });
   try {
-    await chmod(path, mode);
+    await chmod(tmp, mode);
   } catch {
-    // ignore
+    // Only the umask can have made it narrower.
   }
+  await rename(tmp, path);
 }

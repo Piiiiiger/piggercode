@@ -651,6 +651,7 @@ export function PathSelectionList(props: PathSelectionListProps): React.ReactEle
         [],
     );
 
+    const hasSavedPaths = visibleFavorites.length > 0 || visibleRecents.length > 0;
     const rootStep: SelectionListStep = React.useMemo(() => {
         const sections: ReadonlyArray<SelectionListSectionDescriptor> = [
             {
@@ -680,6 +681,7 @@ export function PathSelectionList(props: PathSelectionListProps): React.ReactEle
                         targetPlatform: machinePlatform,
                         initialSuggestionMode,
                         inputActivated: hasUserEditedInput,
+                        hasSavedPaths,
                     }),
                 // Auto-virtualize when the directory has many children.
                 virtualization: 'auto',
@@ -729,6 +731,7 @@ export function PathSelectionList(props: PathSelectionListProps): React.ReactEle
         };
     }, [
         canBrowseMachine,
+        hasSavedPaths,
         hasUserEditedInput,
         inThisFolderResolver,
         initialSuggestionMode,

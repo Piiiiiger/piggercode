@@ -1,8 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const {
-  getSentryExpoConfig
-} = require("@sentry/react-native/metro");
+const { getDefaultConfig } = require("expo/metro-config");
 
 const generatedWorkletModulePrefixes = [
   "react-native-worklets/__generatedWorklets/",
@@ -91,7 +89,7 @@ function resolveWorkletsRuntimeWatchFolders() {
   return [workletsPackageRoot];
 }
 
-const config = getSentryExpoConfig(__dirname, {
+const config = getDefaultConfig(__dirname, {
   // Enable CSS support for web
   isCSSEnabled: true,
 });
@@ -158,17 +156,16 @@ config.serializer = {
 };
 
 // Metro defaults to Watchman (and, when unavailable, falls back to the native `find` crawler). In large monorepos,
-// both Watchman and the native `find` crawler can be unreliable in non-interactive "stack/runtime build" contexts:
+// both Watchman and the native `find` crawler can be unreliable in non-interactive builds:
 // - Watchman can hang for ~1 minute per `watch-project` (or fail on sandboxed runners)
 // - the native `find` path can exceed Node's max string length and crash
 //
-// In CI/e2e and stack builds, prefer Metro's Node filesystem crawler (slower but deterministic).
-const isStackRun = Boolean((process.env.PIGGERCODE_STACK_STACK ?? '').toString().trim());
+// In CI and e2e builds, prefer Metro's Node filesystem crawler (slower but deterministic).
 const isWatchmanDisabledForLocalRun = /^(1|true|yes|on)$/i.test(
   (process.env.PIGGERCODE_UI_METRO_DISABLE_WATCHMAN ?? '').toString().trim(),
 );
 
-if (process.env.CI || isStackRun || isWatchmanDisabledForLocalRun) {
+if (process.env.CI || isWatchmanDisabledForLocalRun) {
   config.resolver.useWatchman = false;
   // `metro-file-map`'s watcher selection is driven by `watcher.useWatchman`, not
   // `resolver.useWatchman`. Set both to avoid "Failed to start watch mode"
@@ -206,19 +203,16 @@ const projectArtifactsBlockList = /[\\/]\.project[\\/]/;
 const nextBuildArtifactsBlockList = /[\\/]\.next[\\/]/;
 // Generated directory swaps briefly expose these paths before they are removed. Metro must not crawl them.
 const transientGeneratedDirectoriesBlockList = /[\\/](?:\.tmp\.[^\\/]+|dist\.__finalize_backup__\.[^\\/]+)(?:[\\/]|$)/;
-// CLI runtime snapshots are generated deployment artifacts, not application inputs. In stack runs,
-// Expo watches the CLI workspace and otherwise crawls every retained snapshot on each platform.
-const cliRunnerSnapshotsBlockList = /[\\/]apps[\\/]cli[\\/]\.runner-snapshots(?:[\\/]|$)/;
 // Avoid scanning duplicate workspace-local `node_modules/**` trees (typically symlink-heavy) when Metro falls back
 // to the native `find` crawler (no Watchman). We still keep the monorepo root `node_modules` and `apps/ui/node_modules`.
 const workspaceNodeModulesBlockList =
   /[\\/]apps[\\/](?!ui[\\/])[^\\/]+[\\/]node_modules[\\/]|[\\/]packages[\\/][^\\/]+[\\/]node_modules[\\/]/;
 const existingBlockList = config.resolver.blockList;
 config.resolver.blockList = Array.isArray(existingBlockList)
-  ? [...existingBlockList, testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, cliRunnerSnapshotsBlockList, workspaceNodeModulesBlockList]
+  ? [...existingBlockList, testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, workspaceNodeModulesBlockList]
   : existingBlockList
-    ? [existingBlockList, testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, cliRunnerSnapshotsBlockList, workspaceNodeModulesBlockList]
-    : [testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, cliRunnerSnapshotsBlockList, workspaceNodeModulesBlockList];
+    ? [existingBlockList, testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, workspaceNodeModulesBlockList]
+    : [testRouteBlockList, projectArtifactsBlockList, nextBuildArtifactsBlockList, transientGeneratedDirectoriesBlockList, workspaceNodeModulesBlockList];
 
 const existingWatchFolders = Array.isArray(config.watchFolders) ? config.watchFolders : [];
 config.watchFolders = existingWatchFolders.filter(
@@ -399,6 +393,8 @@ for (const workletsRuntimeWatchFolder of workletsRuntimeWatchFolders) {
 // Expo packages can be hoisted into the monorepo root `node_modules/**` and ship TypeScript entrypoints.
 // Metro needs these files in its watch set to compute SHA-1 hashes during export/build, but we still want
 // to avoid watching the entire monorepo `node_modules/**` tree.
+// The root package.json declares `expo-modules-core` itself: without that yarn puts one copy beside the app and
+// another inside `expo`, and the Expo packages at the root find none.
 const watchedHoistedNodeModuleRoots = [
   path.resolve(rootNodeModules, "expo-modules-core"),
   path.resolve(rootNodeModules, "expo-system-ui"),
@@ -415,18 +411,6 @@ for (const folder of watchedHoistedNodeModuleRoots) {
 const testsWorkspaceRoot = path.resolve(__dirname, "../../packages/tests");
 config.watchFolders = config.watchFolders.filter((folder) => folder !== testsWorkspaceRoot);
 
-// Kokoro (kokoro-js) ships a `.web.js` prebundle that Metro cannot transform (it contains non-literal dynamic imports).
-// For Expo web, force Metro to resolve the package to its ESM entry and shim Node builtins that the ESM file imports
-// but never uses in browser mode.
-const kokoroEntryPoint = path.resolve(__dirname, "../../node_modules/kokoro-js/dist/kokoro.js");
-const nodePathShim = path.resolve(__dirname, "sources/platform/nodeShims/nodePathShim.ts");
-const nodeFsPromisesShim = path.resolve(__dirname, "sources/platform/nodeShims/nodeFsPromisesShim.ts");
-const nodeFsShim = path.resolve(__dirname, "sources/platform/nodeShims/nodeFsShim.ts");
-const nodeOsShim = path.resolve(__dirname, "sources/platform/nodeShims/nodeOsShim.ts");
-const nodeUrlShim = path.resolve(__dirname, "sources/platform/nodeShims/nodeUrlShim.ts");
-const onnxruntimeWebStub = path.resolve(__dirname, "sources/platform/stubs/onnxruntimeWebStub.ts");
-const kokoroJsStub = path.resolve(__dirname, "sources/platform/stubs/kokoroJsStub.ts");
-const transformersStub = path.resolve(__dirname, "sources/platform/stubs/huggingfaceTransformersStub.ts");
 const fontFaceObserverWebShim = path.resolve(__dirname, "sources/platform/shims/fontFaceObserverWebShim.ts");
 const reactNativeWebShim = path.resolve(__dirname, "sources/platform/shims/reactNativeWebShim.ts");
 const expoSystemUiWebStub = path.resolve(__dirname, "sources/platform/stubs/expoSystemUiWebStub.ts");
@@ -526,14 +510,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return { type: "sourceFile", filePath: reactNativeWebShim };
   }
 
-  if (
-    platform === "web" &&
-    (resolvedModuleName === "@huggingface/transformers" ||
-      resolvedModuleName.startsWith("@huggingface/transformers/"))
-  ) {
-    return { type: "sourceFile", filePath: transformersStub };
-  }
-
   // expo-font uses fontfaceobserver on web with a hard-coded timeout; in practice this can
   // surface as unhandled errors. Use a web-safe shim that avoids throwing on timeouts.
   if (platform === "web" && resolvedModuleName === "fontfaceobserver") {
@@ -543,41 +519,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   // `expo-system-ui` is native-focused; the web bundle does not need to depend on it.
   if (platform === "web" && resolvedModuleName === "expo-system-ui") {
     return { type: "sourceFile", filePath: expoSystemUiWebStub };
-  }
-
-  if (resolvedModuleName === "kokoro-js" || resolvedModuleName.startsWith("kokoro-js/")) {
-    if (platform === "web") {
-      return { type: "sourceFile", filePath: kokoroJsStub };
-    }
-    return { type: "sourceFile", filePath: kokoroEntryPoint };
-  }
-
-  // onnxruntime-web's bundle contains non-literal dynamic imports that Metro cannot parse.
-  // Use a stub on web so the UI can export/bundle; kokoro local TTS is not supported on web.
-  if (
-    platform === "web" &&
-    (moduleName === "onnxruntime-web" || moduleName.startsWith("onnxruntime-web/"))
-  ) {
-    return { type: "sourceFile", filePath: onnxruntimeWebStub };
-  }
-
-  if (moduleName === "path") {
-    return { type: "sourceFile", filePath: nodePathShim };
-  }
-  if (moduleName === "node:fs/promises" || moduleName === "fs/promises") {
-    return { type: "sourceFile", filePath: nodeFsPromisesShim };
-  }
-  if (moduleName === "node:fs" || moduleName === "fs") {
-    return { type: "sourceFile", filePath: nodeFsShim };
-  }
-  if (moduleName === "node:path") {
-    return { type: "sourceFile", filePath: nodePathShim };
-  }
-  if (moduleName === "node:os" || moduleName === "os") {
-    return { type: "sourceFile", filePath: nodeOsShim };
-  }
-  if (moduleName === "node:url") {
-    return { type: "sourceFile", filePath: nodeUrlShim };
   }
 
   const canTryNodeResolveFallback =

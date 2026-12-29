@@ -91,17 +91,6 @@ export function resolveWorkspaceReplicationRelationshipEndpoints(
   ].sort(compareEndpoints) as [WorkspaceReplicationRelationshipEndpoint, WorkspaceReplicationRelationshipEndpoint];
 }
 
-export function serializeWorkspaceReplicationRelationshipScope(
-  scope: WorkspaceReplicationRelationshipScope,
-): string {
-  const normalized = normalizeWorkspaceReplicationRelationshipScope(scope);
-  return JSON.stringify({
-    endpoints: resolveWorkspaceReplicationRelationshipEndpoints(normalized),
-    ...(normalized.mode ? { mode: normalized.mode } : {}),
-    ...(normalized.ignorePatterns ? { ignorePatterns: normalized.ignorePatterns } : {}),
-  });
-}
-
 export function serializeWorkspaceReplicationDirectionScope(
   scope: WorkspaceReplicationDirectionScope,
 ): string {

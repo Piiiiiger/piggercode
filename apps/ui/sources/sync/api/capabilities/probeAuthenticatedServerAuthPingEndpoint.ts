@@ -30,7 +30,7 @@ function joinBaseAndPath(baseUrl: string, path: string): string {
 }
 
 /**
- * `GET /v1/auth/ping` is declared as a JSON-only route (`registerAuthPingRoute`: 200 → `{ ok: true }`).
+ * `GET /v1/auth/ping` is declared as a JSON-only route (200 → `{ ok: true }`).
  * An HTML document is therefore positive evidence that something other than this server answered —
  * a captive portal, a transparent proxy, or a sign-in interstitial. We deliberately do not *require*
  * `application/json`, because reverse proxies and non-Happier intermediaries can strip or rewrite the

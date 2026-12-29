@@ -1,7 +1,6 @@
 import {
   DaemonPetImportAccountPackageRequestV1Schema,
   DaemonPetImportLocalPackageRequestV1Schema,
-  DaemonPetImportRequestV1Schema,
   PET_PACKAGE_FORMAT_CODEX_ATLAS_V1,
   type AccountPetCreateRequestV1,
   type AccountPetCreateResponseV1,
@@ -45,61 +44,6 @@ function localImportError(input: Readonly<{
     errorCode: input.errorCode === 'validation_failed' || input.errorCode === 'quota_exceeded' ? input.errorCode : 'internal_error',
     error: input.error,
     ...(input.validation ? { validation: input.validation } : {}),
-  };
-}
-
-export async function handleImportPetPackage(
-  raw: unknown,
-  deps: ImportPetPackageDeps = {},
-): Promise<DaemonPetImportResponseV1> {
-  if (deps.companionFeatureGateStatus === 'probe_failed') {
-    return { ok: false, errorCode: 'internal_error', error: 'Failed to verify pets.companion feature availability.' };
-  }
-  if (deps.companionFeatureGateStatus === 'disabled' || deps.companionFeatureEnabled === false) {
-    return { ok: false, errorCode: 'feature_disabled', error: 'pets.companion is disabled.' };
-  }
-  if (deps.rateLimiter?.tryConsume('importPackage') === false) {
-    return { ok: false, errorCode: 'rate_limited', error: 'Pet import is rate limited.' };
-  }
-
-  const parsed = DaemonPetImportRequestV1Schema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false, errorCode: 'invalid_request', error: 'invalid_request' };
-  }
-
-  const packagePath = resolvePackagePath({
-    sourceKey: parsed.data.sourceKey,
-    discoveryCache: deps.discoveryCache,
-  });
-  if (!packagePath) {
-    return { ok: false, errorCode: 'invalid_request', error: 'Pet package source was not found.' };
-  }
-
-  const imported = await importPetPackage({
-    target: parsed.data.target,
-    packagePath,
-    petsSyncEnabled: parsed.data.petsSyncEnabled,
-    createAccountPet: deps.createAccountPet,
-  });
-  if (!imported.ok || imported.target === 'account') {
-    return imported;
-  }
-  if (imported.source.kind !== 'happierManagedLocal') {
-    return { ok: false, errorCode: 'internal_error', error: 'Unexpected pet import source.' };
-  }
-  return {
-    ok: true,
-    target: 'local',
-    importedPet: toImportedLocalPetPackageDto({
-      sourceKey: imported.source.sourceKey,
-      petId: imported.manifest.id,
-      displayName: imported.manifest.displayName,
-      description: imported.manifest.description,
-      digest: imported.digest,
-      sizeBytes: imported.sizeBytes,
-      mediaType: imported.mediaType,
-      manifest: imported.manifest,
-    }),
   };
 }
 

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Platform, Pressable, View, type AccessibilityActionEvent } from 'react-native';
+import { Platform, Pressable, type AccessibilityActionEvent } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 

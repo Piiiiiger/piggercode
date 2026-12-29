@@ -82,7 +82,7 @@ function WorktreeStatusPill(props: Readonly<{
  *
  * The FR4-5 rule is essential when `git status --porcelain -z` fails while `git log` succeeds
  * for the same worktree: without it, we'd render a misleading clean/stale pill despite the
- * dirty state being unknown. The age accessory (`RelativeTimeText`) stays independent and may
+ * dirty state being unknown. The age accessory (`WorktreeRelativeTimeText`) stays independent and may
  * still render — age is meaningful even when the status pill is suppressed.
  */
 export function resolveWorktreeStatusVariant(args: Readonly<{

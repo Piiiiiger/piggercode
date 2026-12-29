@@ -1,4 +1,3 @@
-import type { TransferEndpointCandidate } from '@piggercode/protocol';
 import {
   createMachineTransferRouteCache as createSharedMachineTransferRouteCache,
   DEFAULT_MACHINE_TRANSFER_ROUTE_CACHE_NEGATIVE_TTL_MS,

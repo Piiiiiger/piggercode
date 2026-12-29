@@ -5,8 +5,11 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hasUserNamespaces, skipWithout } from '@/testkit/machineNeeds';
+
 import {
   AGY_LOGIN_LINK_ENV_VAR,
+  agyCommandOnLogin,
   agyCredentialDir,
   agyTokenPath,
   createAgyNamespaceSupportCheck,
@@ -71,6 +74,21 @@ describe('prepareAgyLoginMountPoints', () => {
   });
 });
 
+describe('agyCommandOnLogin', () => {
+  it('lets nothing on this computer send a chosen login elsewhere or stand in for it, and leaves the default login as it is', () => {
+    const routes = { CLOUD_CODE_URL: 'https://other.example.test', AGY_LLM_GATEWAY_URL: 'https://gateway.example.test', AGY_ADC_AUTH: 'true' };
+    const kept = { HTTPS_PROXY: 'http://proxy.example.test:8080', AGY_LLM_GATEWAY_PROXY_URL: 'http://proxy.example.test:8081', HOME: '/home/user' };
+    const envOn = (accountHomeDir: string | null) => agyCommandOnLogin({
+      accountHomeDir, linkPath: null, entry: null, cli: { command: 'agy', args: [] }, env: { ...routes, ...kept },
+    }).env;
+
+    expect(envOn(null)).toEqual({ ...routes, ...kept });
+    const chosen = envOn('/home/user/logins/b');
+    expect(chosen).toMatchObject(kept);
+    for (const name of Object.keys(routes)) expect(chosen).not.toHaveProperty(name);
+  });
+});
+
 describe('isAgyLoginComplete', () => {
   it('needs a token with content and the credential folder', async () => {
     const home = await tempDir();
@@ -91,6 +109,23 @@ describe('createAgyNamespaceSupportCheck', () => {
     expect(runs).toBe(1);
   });
 
+  it('asks again after a refusal: the person can lift the limit while PiggerCode runs', async () => {
+    let allowed = false;
+    let runs = 0;
+    const check = createAgyNamespaceSupportCheck({
+      platform: 'linux',
+      run: async () => {
+        runs += 1;
+        if (!allowed) throw new Error('Operation not permitted');
+      },
+    });
+    expect(await Promise.all([check(), check()])).toMatchObject([{ ok: false }, { ok: false }]);
+    expect(runs).toBe(1);
+
+    allowed = true;
+    expect(await check()).toEqual({ ok: true });
+  });
+
   it('names the cause when the kernel refuses, and says Linux is needed elsewhere', async () => {
     const refused = createAgyNamespaceSupportCheck({
       platform: 'linux',
@@ -101,14 +136,7 @@ describe('createAgyNamespaceSupportCheck', () => {
   });
 });
 
-describe.runIf(process.platform === 'linux' && (() => {
-  try {
-    execFileSync('unshare', ['--user', '--map-current-user', '--keep-caps', '--mount', 'true']);
-    return true;
-  } catch {
-    return false;
-  }
-})())('the namespace on this machine', () => {
+describe.skipIf(process.platform !== 'linux' || skipWithout({ 'user namespaces': hasUserNamespaces() }))('the namespace on this machine', () => {
   it('shows the login\'s token and credential folder to the program, and nothing else changes', async () => {
     const home = await tempDir();
     const login = await tempDir();

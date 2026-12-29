@@ -63,16 +63,6 @@ export type ConnectedServiceAuthGenerationReconciliationDisposition =
 
 export type ConnectedServiceGenerationExecutionAuthority = ConnectedServiceExecutionAuthorityV1;
 
-export type ConnectedServiceAuthGenerationApplicationOutcome = Readonly<{
-  sessionId: string;
-  committedGeneration: ConnectedServiceAuthGroupCommittedGenerationFact;
-  normalizedAtApplyTarget: ConnectedServiceAuthGroupGenerationTarget;
-  providerAdoptedTarget: ConnectedServiceProviderAdoptedGenerationTarget | null;
-  observedAfterApplyTarget: ConnectedServiceAuthGroupGenerationTarget;
-  reconciliationDisposition: ConnectedServiceAuthGenerationReconciliationDisposition;
-  errorCode: string | null;
-}>;
-
 function normalizeNonEmpty(value: string, field: string): string {
   const normalized = value.trim();
   if (!normalized) throw new Error(`connected_service_auth_generation_${field}_invalid`);
@@ -109,17 +99,6 @@ export function buildConnectedServiceAuthGroupTargetEpochIdentity(
   return `${target.serviceId}\0${target.groupId}\0${target.profileId}\0${target.generation}\0${target.credentialRevision ?? 'unknown'}`;
 }
 
-function isSameTarget(
-  left: ConnectedServiceAuthGroupGenerationTarget,
-  right: ConnectedServiceAuthGroupGenerationTarget,
-): boolean {
-  return left.serviceId === right.serviceId
-    && left.groupId === right.groupId
-    && left.profileId === right.profileId
-    && left.generation === right.generation
-    && left.credentialRevision === right.credentialRevision;
-}
-
 export function buildConnectedServiceAuthGroupCommittedGenerationFact(
   input: ConnectedServiceAuthGroupCommittedGenerationFactInput,
 ): ConnectedServiceAuthGroupCommittedGenerationFact {
@@ -147,50 +126,5 @@ export function buildConnectedServiceAuthGroupCommittedGenerationFact(
       ? Object.freeze({ profileId: normalizeNonEmpty(input.requestedTarget.profileId, 'requested_profile_id') })
       : null,
     decisionCommittedTarget,
-  });
-}
-
-export function finalizeConnectedServiceAuthGenerationApplication(input: Readonly<{
-  sessionId: string;
-  committedGeneration: ConnectedServiceAuthGroupCommittedGenerationFact;
-  normalizedAtApplyTarget: ConnectedServiceAuthGroupGenerationTarget;
-  providerAdoptedTarget: ConnectedServiceProviderAdoptedGenerationTarget | null;
-  observedAfterApplyTarget: ConnectedServiceAuthGroupGenerationTarget;
-}>): ConnectedServiceAuthGenerationApplicationOutcome {
-  const committedGeneration = buildConnectedServiceAuthGroupCommittedGenerationFact(input.committedGeneration);
-  const normalizedAtApplyTarget = normalizeTarget(input.normalizedAtApplyTarget);
-  const observedAfterApplyTarget = normalizeTarget(input.observedAfterApplyTarget);
-  const providerAdoptedTarget = input.providerAdoptedTarget
-    ? Object.freeze({ ...normalizeTarget(input.providerAdoptedTarget), proof: Object.freeze({ ...input.providerAdoptedTarget.proof }) })
-    : null;
-  const scopeMatches = normalizedAtApplyTarget.serviceId === committedGeneration.decisionCommittedTarget.serviceId
-    && normalizedAtApplyTarget.groupId === committedGeneration.decisionCommittedTarget.groupId;
-  const desiredCredentialRevision = normalizedAtApplyTarget.credentialRevision;
-  const provenCredentialRevision = providerAdoptedTarget?.proof.credentialRevision ?? null;
-  const credentialRevisionError = desiredCredentialRevision === null || provenCredentialRevision === null
-    ? 'credential_revision_unproven'
-    : provenCredentialRevision !== desiredCredentialRevision
-      || providerAdoptedTarget?.credentialRevision !== desiredCredentialRevision
-      ? 'credential_revision_mismatch'
-      : null;
-  const disposition: ConnectedServiceAuthGenerationReconciliationDisposition = !scopeMatches || !providerAdoptedTarget || credentialRevisionError
-    ? 'failed'
-    : isSameTarget(providerAdoptedTarget, observedAfterApplyTarget)
-      ? 'converged'
-      : 'superseded_after_apply';
-  return Object.freeze({
-    sessionId: normalizeNonEmpty(input.sessionId, 'session_id'),
-    committedGeneration,
-    normalizedAtApplyTarget,
-    providerAdoptedTarget,
-    observedAfterApplyTarget,
-    reconciliationDisposition: disposition,
-    errorCode: !scopeMatches
-      ? 'normalized_target_scope_mismatch'
-      : !providerAdoptedTarget
-        ? 'provider_adoption_unproven'
-        : credentialRevisionError
-          ? credentialRevisionError
-        : null,
   });
 }

@@ -15,14 +15,6 @@ export function resolveNextMobileWorkspaceExperience(
     return normalizeMobileWorkspaceExperience(currentValue) === 'cockpit' ? 'classic' : 'cockpit';
 }
 
-export function resolveMobileWorkspaceExperienceTitleKey(
-    value: string | null | undefined,
-): 'settingsSession.mobileWorkspaceExperience.options.classicTitle' | 'settingsSession.mobileWorkspaceExperience.options.cockpitTitle' {
-    return normalizeMobileWorkspaceExperience(value) === 'cockpit'
-        ? 'settingsSession.mobileWorkspaceExperience.options.cockpitTitle'
-        : 'settingsSession.mobileWorkspaceExperience.options.classicTitle';
-}
-
 export function resolveMobileWorkspaceExperienceToggleActionId(
     value: string | null | undefined,
 ): MobileWorkspaceExperienceToggleActionId {

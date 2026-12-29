@@ -24,9 +24,6 @@ import type {
   SessionMessageRole,
   ProviderSessionInfoV1,
   SessionRuntimeActivityState,
-  SessionTranscriptObservationV1,
-  SessionTranscriptObservationAckV1,
-  SessionTranscriptObservationCapabilityAckV1,
   SessionWorkspaceLocationV1,
   TerminalAccountAssignmentV1,
   TerminalAccountSwitchStateV1,
@@ -49,14 +46,11 @@ export {
 } from '@piggercode/protocol/updates'
 
 import {
-  SessionBroadcastContainerSchema,
   UpdateBodySchema as ProtocolUpdateBodySchema,
-  UpdateContainerSchema as ProtocolUpdateContainerSchema,
 } from '@piggercode/protocol/updates'
 import type {
   EphemeralUpdate,
   MessageAckResponse,
-  SessionEndAckResponse,
   SessionBroadcastContainer,
   UpdateBody as ProtocolUpdateBody,
   UpdateContainer as ProtocolUpdateContainer,
@@ -99,17 +93,6 @@ export function isCodexPermissionMode(value: PermissionMode): value is CodexPerm
   return (CODEX_PERMISSION_MODES as readonly string[]).includes(value)
 }
 
-export type UpdateReadCursorPayload =
-  | { sid: string, lastViewedSessionSeq: number, operation?: undefined }
-  | { sid: string, operation: 'mark-read' | 'mark-unread', lastViewedSessionSeq?: number }
-
-export type UpdateReadCursorAckResponse = {
-  result: 'success' | 'forbidden' | 'error',
-  lastViewedSessionSeq?: number,
-  didChange?: boolean,
-  readState?: 'read' | 'unread' | 'empty',
-}
-
 /**
  * Usage data type from Claude
  */
@@ -127,12 +110,10 @@ export type SessionMessageContent = SessionStoredMessageContent
 export const UpdateBodySchema = ProtocolUpdateBodySchema
 export type UpdateBody = ProtocolUpdateBody
 
-export const UpdateSchema = ProtocolUpdateContainerSchema
 export type Update = ProtocolUpdateContainer
 
 export type UpdateMachineBody = Extract<Update['body'], { t: 'update-machine' }>
 
-export const SessionBroadcastSchema = SessionBroadcastContainerSchema
 export type SessionBroadcast = SessionBroadcastContainer
 
 export type SocketRpcRequestPayload = ProtocolSocketRpcRequestPayload
@@ -174,14 +155,6 @@ export interface ClientToServerEvents {
     data: AcceptedPendingSettlementRequestV1,
     cb?: (answer: AcceptedPendingSettlementResponseV1) => void,
   ) => void
-  'transcript-observation-capability-v1': (
-    data: { v: 1; sessionId: string },
-    cb?: (answer: SessionTranscriptObservationCapabilityAckV1) => void,
-  ) => void
-  'transcript-observation-v1': (
-    data: SessionTranscriptObservationV1,
-    cb?: (answer: SessionTranscriptObservationAckV1) => void,
-  ) => void
   message: (
     data: { sid: string, message: string | SessionMessageContent, localId?: string | null, sidechainId?: string | null, echoToSender?: boolean, messageRole?: SessionMessageRole },
     cb?: (answer: MessageAckResponse) => void
@@ -194,7 +167,6 @@ export interface ClientToServerEvents {
     latestTurnStatus?: PrimaryTurnStatusV1;
     latestTurnStatusObservedAt?: number;
   }) => void
-  'session-end': (data: { sid: string, time: number }, cb?: (answer: SessionEndAckResponse) => void) => void,
   'pending-materialize-next': (data: {
     sid: string;
     pendingVersion?: number;
@@ -270,7 +242,6 @@ export interface ClientToServerEvents {
       pendingUserActionRequestCount: number,
     },
   }, cb: (answer: UpdateStateAckResponse) => void) => void,
-  'update-read-cursor': (data: UpdateReadCursorPayload, cb: (answer: UpdateReadCursorAckResponse) => void) => void,
   'ping': (callback: (response: unknown) => void) => void
   [SOCKET_RPC_EVENTS.REGISTER]: (data: { method: string }) => void
   [SOCKET_RPC_EVENTS.UNREGISTER]: (data: { method: string }) => void
@@ -573,15 +544,6 @@ export type Metadata = {
   terminalAccountSwitchV1?: TerminalAccountSwitchStateV1, // Terminal account switch banner state for codex/claude
   codexBackendMode?: 'mcp' | 'acp' | 'appServer',
   agentRuntimeDescriptorV1?: unknown,
-  // Compact, count-only workflow activity headline (CWF3). The live invalidation pointer to durable
-  // `activity/workflow_run.v1` system records; full phase/agent detail lives only in those records.
-  // Stored key is exactly `sessionWorkflowActivityHeadlineV1` in both repos (plan §3.3).
-  sessionWorkflowActivityHeadlineV1?: unknown,
-  // Unified agent-activity headline: the complete roster of agent work as compact entries, so a
-  // cold open does not depend on how much transcript has paginated in (R-3). Published in the SAME
-  // metadata write as the workflow headline above, which it is derived from and does not replace.
-  // Stored key is exactly `sessionAgentActivityHeadlineV1` in both repos (protocol-owned literal).
-  sessionAgentActivityHeadlineV1?: unknown,
   directSessionV1?: DirectSessionMetadataV1,
   directSessionAttentionV1?: {
     v: 1,
@@ -848,8 +810,6 @@ export type AgentState = {
     /**
      * Why in-flight steering is currently unavailable (lane P, O-design Seam A). Present only when
      * `inFlightSteerAvailable === false`; absence means an older CLI (back-compat by optionality).
-     * `mode_change_refused` is deliberately NOT a published reason — it is a property of the
-     * payload, computed UI-locally.
      */
     inFlightSteerUnavailableReason?: InFlightSteerUnavailableReason | null | undefined
     /** Timestamp (ms) of the last steerability evaluation — staleness guard for the UI. */

@@ -101,7 +101,6 @@ installAgentInputCommonModuleMocks({
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return mockEnv.agentInputChipDensity;
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
             useSettings: () => ({
@@ -109,13 +108,11 @@ installAgentInputCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: mockEnv.agentInputChipDensity,
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
             useSessionMessagesById: () => ({}),
             useSessionMessagesVersion: () => 0,
-            useSessionMessagesReducerState: () => null,
         });
     },
     storageStore: (importOriginal) =>
@@ -153,13 +150,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     resolveAgentIdFromFlavor: () => null,
     getAgentCore: () => ({
         displayNameKey: 'agents.codex',
-        toolRendering: { hideUnknownToolsByDefault: false },
         ui: { agentPickerIconName: 'code-slash' },
-    }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
     }),
 }));
 
@@ -196,11 +187,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({

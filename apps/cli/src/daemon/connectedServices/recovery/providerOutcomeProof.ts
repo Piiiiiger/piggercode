@@ -83,14 +83,6 @@ const TERMINAL_PROOF_KINDS: ReadonlySet<ProviderOutcomeProofKind> = new Set<Prov
   'terminal_exhausted',
 ]);
 
-const PROVIDER_OUTCOME_PROOF_KINDS: ReadonlySet<string> = new Set<ProviderOutcomeProofKind>([
-  'provider_activity',
-  'quota_probe_fresh',
-  'fresh_candidate_selected',
-  'terminal_action_required',
-  'terminal_exhausted',
-]);
-
 /**
  * Things that are explicitly NOT provider-outcome proof. These are the local
  * substeps that the live loops mistook for success. Resolvers that observe these
@@ -112,12 +104,6 @@ export const NON_PROOF_LOCAL_SUBSTEPS = [
   'provider_restart_only', // the provider was restarted; no subsequent outcome evidence
   'transcript_echo_suppression', // a userMessage.send echo was suppressed; not a lost prompt and not proof
 ] as const;
-
-export type NonProofLocalSubstep = (typeof NON_PROOF_LOCAL_SUBSTEPS)[number];
-
-export function isProviderOutcomeProofKind(kind: unknown): kind is ProviderOutcomeProofKind {
-  return typeof kind === 'string' && PROVIDER_OUTCOME_PROOF_KINDS.has(kind);
-}
 
 /**
  * True when the proof means the provider actually recovered (clear-as-recovered).

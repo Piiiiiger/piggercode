@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { applyEnvValues, restoreEnv, snapshotEnv } from "@/app/api/testkit/env";
+import { restoreEnv, snapshotEnv } from "@/app/api/testkit/env";
 import { applyLightAuthTestEnv } from "@/testkit/applyLightAuthTestEnv";
 
 describe("auth (oauth state tokens) ttl", () => {

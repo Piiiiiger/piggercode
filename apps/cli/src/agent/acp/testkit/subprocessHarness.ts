@@ -5,13 +5,11 @@ import type { ToolPattern, TransportHandler } from '@/agent/transport/TransportH
 import { waitForCondition } from '@/testkit/async/waitFor'
 import { createEnvKeyScope } from '@/testkit/env/envScope'
 
-const DEFAULT_TOOL_PATTERNS: ToolPattern[] = []
-
 export const ACP_SUBPROCESS_ENV_KEYS = [
   'PIGGERCODE_ACP_CAPTURE_IO',
   'PIGGERCODE_ACP_PROMPT_LIVENESS_TIMEOUT_MS',
   'PIGGERCODE_DEBUG_ARTIFACTS_DIR',
-  'PIGGERCODE_STACK_TOOL_TRACE_FILE',
+  'PIGGERCODE_TOOL_TRACE_FILE',
   'PIGGERCODE_SUBPROCESS_STDERR_MAX_BYTES',
 ] as const
 
@@ -44,7 +42,6 @@ export function createAcpTestTransportHandler(
   const transportHandler: TransportHandler = {
     agentName: options.agentName ?? 'test',
     getInitTimeout: () => options.initTimeoutMs ?? 5_000,
-    getToolPatterns: () => options.toolPatterns ?? DEFAULT_TOOL_PATTERNS,
   }
 
   if (options.initDelayMs !== undefined) {

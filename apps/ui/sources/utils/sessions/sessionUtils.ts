@@ -7,9 +7,7 @@ import {
     derivePendingRequestFlagsFromSession,
     deriveLatestPendingRequestObservedAtFromSession,
     listPendingPermissionRequestsFromSession,
-    listPendingTranscriptRequests as listPendingTranscriptRequestsFromSession,
     listPendingUserActionRequestsFromSession,
-    shouldReadTranscriptForPendingSessionRequests,
     type SessionPendingRequest,
 } from '@/sync/domains/session/pending/listPendingSessionRequests';
 import {
@@ -88,23 +86,12 @@ const DEFAULT_SESSION_STATUS_COLORS: SessionStatusColors = {
     default: '#8E8E93',
 };
 
-export function listPendingTranscriptRequests(
-    session: Session,
-    messages?: ReadonlyArray<Message>,
-): PendingPermissionRequest[] {
-    return listPendingTranscriptRequestsFromSession(session, messages);
-}
-
 export function listPendingPermissionRequests(session: Session, messages?: ReadonlyArray<Message>): PendingPermissionRequest[] {
     return listPendingPermissionRequestsFromSession(session, messages);
 }
 
 export function listPendingUserActionRequests(session: Session, messages?: ReadonlyArray<Message>): PendingPermissionRequest[] {
     return listPendingUserActionRequestsFromSession(session, messages);
-}
-
-export function shouldReadTranscriptForPendingRequests(session: Session): boolean {
-    return shouldReadTranscriptForPendingSessionRequests(session);
 }
 
 function hasPendingPermissionRequests(session: SessionStatusSource): boolean {
@@ -199,12 +186,6 @@ function useRuntimeStatusFreshnessRefresh(input: RuntimeStatusFreshnessRefreshIn
     ]);
 }
 
-export function shouldShowAbortButtonForSessionState(state: SessionState): boolean {
-    // Abort should only be available when there's an in-flight operation or a permission gate.
-    // Idle online sessions are represented as `waiting` today.
-    return state === 'thinking' || state === 'permission_required' || state === 'action_required';
-}
-
 /**
  * Get the current state of a session from the shared runtime presentation selector.
  * Generic activity, presence, and active process state do not imply active work.
@@ -244,8 +225,6 @@ export function getSessionStatus(session: SessionStatusSource, nowMs: number = D
     const { vibingIndex, workingTextMode = 'animated', statusColors = DEFAULT_SESSION_STATUS_COLORS } = resolveGetSessionStatusOptions(options);
     const isOnline = session.presence === "online";
     const isArchived = typeof session.archivedAt === 'number' && Number.isFinite(session.archivedAt);
-    const hasPermissions = hasPendingPermissionRequests(session);
-    const hasUserActions = hasPendingUserActionRequests(session);
     const terminalControlServiceability = 'terminalControlServiceabilityV1' in (session.metadata ?? {})
         ? (session.metadata as SessionListRenderableSession['metadata'])?.terminalControlServiceabilityV1
         : (session as Session).metadata?.terminal?.controlServiceabilityV1;
@@ -550,14 +529,6 @@ export function getSessionSubtitle(session: SessionStatusSource): string {
         return formatPathRelativeToHome(path, session.metadata?.homeDir ?? undefined);
     }
     return t('status.unknown');
-}
-
-/**
- * Checks if a session is currently online based on the active flag.
- * A session is considered online if the active flag is true.
- */
-export function isSessionOnline(session: Session): boolean {
-    return session.active;
 }
 
 /**

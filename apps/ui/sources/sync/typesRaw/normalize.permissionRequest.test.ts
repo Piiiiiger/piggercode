@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeRawMessage } from './normalize';
-import { formatPermissionRequestSummary } from '@piggercode/protocol';
 
 describe('typesRaw.normalizeRawMessage (permission-request)', () => {
   it('uses description as a permission title when options are missing', () => {
@@ -25,8 +24,6 @@ describe('typesRaw.normalizeRawMessage (permission-request)', () => {
     const toolCall = (normalized as any)?.content?.[0];
     expect(toolCall?.type).toBe('tool-call');
     expect(toolCall?.name).toBe('Bash');
-
-    const summary = formatPermissionRequestSummary({ toolName: toolCall.name, toolInput: toolCall.input });
-    expect(summary).toBe('Run: echo hello');
+    expect(toolCall?.input?.title).toBe('Run: echo hello');
   });
 });

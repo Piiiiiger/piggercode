@@ -1,22 +1,20 @@
+import '@/dev/testkit/setup/configuredRelay';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { Encryption } from '@/sync/encryption/encryption';
 import { storage } from '@/sync/domains/state/storage';
 import { loadPendingOutboxForSession, savePendingOutboxMessage } from '@/sync/domains/state/pendingOutboxPersistence';
-import { getPersistenceStorage } from '@/sync/domains/state/persistence';
-import { scopedSessionLocalStateKey } from '@/sync/domains/state/sessionLocalStateKeys';
 import { setActiveServerId, upsertServerProfile } from '@/sync/domains/server/serverProfiles';
-import { ServerFetchWriteTimeoutError } from '@/sync/http/client';
 
 import {
-    deletePendingMessageV2,
     enqueuePendingMessageV2 as enqueuePendingMessageV2Impl,
     fetchAndApplyPendingMessagesV2,
     replayPersistedPendingOutboxForSession,
     retryPendingOutboxOperationV2 as retryPendingOutboxOperationV2Impl,
-    updatePendingRequestedActionV2 as updatePendingRequestedActionV2Impl,
 } from './pendingQueueV2';
 import { buildSession, resetPendingQueueState, withExactPendingEnqueueAckIdentityForTest } from './pendingQueueV2.testHelpers';
+import { getPersistenceStorage } from '@/sync/domains/state/persistence';
+import { scopedSessionLocalStateKey } from '@/sync/domains/state/sessionLocalStateKeys';
 
 const enqueuePendingMessageV2 = (
     params: Omit<Parameters<typeof enqueuePendingMessageV2Impl>[0], 'wireMode'>,
@@ -32,9 +30,6 @@ const retryPendingOutboxOperationV2 = (
     request: withExactPendingEnqueueAckIdentityForTest(params.request),
     wireMode: 'pending_input_v1',
 });
-const updatePendingRequestedActionV2 = (
-    params: Omit<Parameters<typeof updatePendingRequestedActionV2Impl>[0], 'wireMode'>,
-) => updatePendingRequestedActionV2Impl({ ...params, wireMode: 'pending_input_v1' });
 
 function body(localId: string, text: string): string {
     return JSON.stringify({
@@ -597,96 +592,6 @@ describe('pendingQueueV2 scoped refresh reconciliation', () => {
             }),
         ]);
     });
-
-    it.each([
-        ['initial enqueue', 'during the cancellation-helper yield', 3],
-        ['retry', 'during the cancellation-helper yield', 3],
-        ['initial enqueue', 'after final enqueue proof before owner release', 4],
-        ['retry', 'after final enqueue proof before owner release', 4],
-    ] as const)(
-        'routes a late %s cancellation that starts %s',
-        async (operationKind, timing, cancellationMicrotaskHops) => {
-            const caseId = `${timing.replaceAll(' ', '-')}-${operationKind.replaceAll(' ', '-')}`;
-            const sessionId = `late-cancellation-${caseId}-session`;
-            const localId = `late-cancellation-${caseId}-local`;
-            const server = upsertServerProfile({ serverUrl: `https://${sessionId}.example.test`, name: sessionId });
-            const scope = { serverId: server.id, accountId: 'account' } as const;
-            storage.getState().applySessions([{ ...buildSession({ sessionId }), encryptionMode: 'plain' }]);
-            setActiveServerId(server.id, { scope: 'tab' });
-            storage.getState().activateProfileScope(scope);
-            if (operationKind === 'retry') {
-                (await persist({ sessionId, localId, text: 'durable retry content', scope, operation: 'enqueue' }));
-            }
-
-            const transportRequests: string[] = [];
-            let cancellation!: Promise<void>;
-            let cancellationStarted!: () => void;
-            const cancellationStartedGate = new Promise<void>((resolve) => { cancellationStarted = resolve; });
-            const startCancellationAfterHops = (remainingHops: number): void => {
-                if (remainingHops > 0) {
-                    queueMicrotask(() => startCancellationAfterHops(remainingHops - 1));
-                    return;
-                }
-                cancellation = deletePendingMessageV2({
-                    sessionId,
-                    pendingId: localId,
-                    outboxScope: scope,
-                    request: async (path, init) => {
-                        transportRequests.push(`${init?.method ?? 'GET'} ${path}`);
-                        return new Response(null, { status: 200 });
-                    },
-                });
-                cancellationStarted();
-            };
-            const acknowledgedPost = async (path: string, init?: RequestInit): Promise<Response> => {
-                transportRequests.push(`${init?.method ?? 'GET'} ${path}`);
-                if (init?.method === 'DELETE') return new Response(null, { status: 200 });
-                const payload = {
-                    pending: { localId },
-                    requestedAction: { v: 1, kind: 'enqueue' },
-                };
-                const acknowledgment = Response.json(payload);
-                Object.defineProperty(acknowledgment, 'json', {
-                    value: () => {
-                        startCancellationAfterHops(cancellationMicrotaskHops);
-                        return Promise.resolve(payload);
-                    },
-                });
-                return acknowledgment;
-            };
-
-            const operation = operationKind === 'initial enqueue'
-                ? enqueuePendingMessageV2({
-                    sessionId,
-                    localId,
-                    text: 'initial enqueue content',
-                    encryption: await Encryption.create(new Uint8Array(32).fill(29)),
-                    outboxScope: scope,
-                    requestedAction: { v: 1, kind: 'enqueue' },
-                    request: acknowledgedPost,
-                })
-                : retryPendingOutboxOperationV2({
-                    sessionId,
-                    localId,
-                    outboxScope: scope,
-                    request: acknowledgedPost,
-                });
-
-            await cancellationStartedGate;
-            const [operationResult] = await Promise.all([operation, cancellation]);
-
-            expect(transportRequests.filter((entry) => entry.startsWith('DELETE '))).toEqual([
-                `DELETE /v2/sessions/${sessionId}/pending/${localId}`,
-            ]);
-            if (operationKind === 'initial enqueue') {
-                expect(operationResult).toMatchObject({ localId, accepted: true });
-            } else {
-                expect(operationResult).toEqual({ accepted: true });
-            }
-            expect((await loadPendingOutboxForSession(sessionId, scope))).toEqual([]);
-            expect(storage.getState().sessionPending[sessionId]?.messages ?? []).toEqual([]);
-        },
-    );
 
     it.each([
         ['empty', null],
@@ -1278,32 +1183,6 @@ describe('pendingQueueV2 scoped refresh reconciliation', () => {
         ]));
         const reallocatedDiagnostic = messages.find((message) => message.pendingOutboxQuarantineReason);
         expect(reallocatedDiagnostic?.id).not.toBe(collidingServerLocalId);
-
-        let serverMutationCalled = false;
-        await updatePendingRequestedActionV2({
-            sessionId,
-            localId: collidingServerLocalId,
-            requestedAction: { v: 1, kind: 'send_now' },
-            outboxScope: scope,
-            request: async () => {
-                serverMutationCalled = true;
-                return Response.json({ didUpdate: false });
-            },
-        });
-        expect(serverMutationCalled).toBe(true);
-
-        let diagnosticMutationCalled = false;
-        await expect(updatePendingRequestedActionV2({
-            sessionId,
-            localId: reallocatedDiagnostic!.id,
-            requestedAction: { v: 1, kind: 'send_now' },
-            outboxScope: scope,
-            request: async () => {
-                diagnosticMutationCalled = true;
-                return Response.json({ didUpdate: false });
-            },
-        })).rejects.toThrow('Persisted Pending outbox row is quarantined');
-        expect(diagnosticMutationCalled).toBe(false);
 
         await fetchAndApplyPendingMessagesV2({
             sessionId,

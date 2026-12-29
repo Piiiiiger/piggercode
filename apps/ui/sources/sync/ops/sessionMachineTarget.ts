@@ -435,17 +435,6 @@ export function readDisplayPathForSession(input: Readonly<{
   });
 }
 
-export function readDisplayIdentityForSession(input: Readonly<{
-  sessionId?: string | null;
-  metadata?: SessionTargetMetadataLike;
-}>): SessionDisplayIdentity {
-  return resolveDisplayIdentityForSessionFromState({
-    state: storage.getState() as SessionMachineTargetState,
-    sessionId: input.sessionId,
-    metadata: input.metadata,
-  });
-}
-
 export function resolveMachinePathFromSessionBase(input: {
   basePath: string;
   agentBasePath?: string;

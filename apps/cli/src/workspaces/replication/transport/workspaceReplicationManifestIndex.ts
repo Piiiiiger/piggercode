@@ -1,7 +1,5 @@
 import type { WorkspaceManifest } from '@piggercode/protocol/workspaces';
 
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-
 export type WorkspaceReplicationManifestDigestIndexEntry = Readonly<{
     relativePath: string;
     sizeBytes: number;
@@ -20,17 +18,4 @@ export function buildWorkspaceReplicationManifestDigestIndex(
         });
     }
     return index;
-}
-
-export function resolveSafeWorkspaceReplicationManifestEntryPath(params: Readonly<{
-    workspaceRoot: string;
-    relativePath: string;
-}>): string {
-    // Workspace manifests are expected to contain root-relative paths. Fail closed to avoid path traversal.
-    const absolutePath = resolve(params.workspaceRoot, params.relativePath);
-    const rel = relative(params.workspaceRoot, absolutePath);
-    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-        throw new Error(`Invalid workspace manifest relativePath: ${params.relativePath}`);
-    }
-    return absolutePath;
 }

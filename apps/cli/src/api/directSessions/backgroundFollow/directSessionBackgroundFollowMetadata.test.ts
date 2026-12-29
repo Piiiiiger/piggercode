@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  updateMetadataWithDirectSessionBackgroundFollow,
   updateMetadataWithDirectSessionFollowPolicy,
-  updateMetadataWithDirectSessionObservedProgress,
-  updateSessionMetadataWithDirectSessionBackgroundFollow as updateSessionMetadataWithDirectSessionBackgroundFollowCompat,
   updateSessionMetadataWithDirectSessionFollowPolicy,
 } from './directSessionBackgroundFollowMetadata';
 import type { Metadata } from '@/api/types';
@@ -52,33 +49,6 @@ describe('directSessionBackgroundFollowMetadata', () => {
         },
       },
     });
-  });
-
-  it('keeps the legacy direct-session background-follow metadata updater export aligned with the observed-progress updater', () => {
-    expect(typeof updateSessionMetadataWithDirectSessionBackgroundFollowCompat).toBe('function');
-
-    const metadata = {
-      ...baseMetadata,
-      directSessionV1: {
-        v: 1 as const,
-        providerId: 'claude',
-        machineId: 'machine-1',
-        remoteSessionId: 'remote-1',
-        source: { kind: 'claudeConfig' as const },
-        linkedAtMs: 1,
-      },
-    };
-    const params = {
-      observedProgress: {
-        token: '123:message_1',
-        atMs: 123,
-      },
-      lastKnownActivityAtMs: 123,
-    };
-
-    expect(updateMetadataWithDirectSessionBackgroundFollow(metadata, params)).toEqual(
-      updateMetadataWithDirectSessionObservedProgress(metadata, params),
-    );
   });
 
   it('persists follow policy through the shared metadata retry path', async () => {

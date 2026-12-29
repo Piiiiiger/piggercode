@@ -104,7 +104,7 @@ describe('useFeatureDecision', () => {
     it('does not rerender local-only decisions for unrelated settings writes', async () => {
         getStorage().getState().applySettingsLocal({
             experiments: true,
-            featureToggles: { 'zen.navigation': true },
+            featureToggles: { 'files.reviewComments': true },
             showLineNumbers: false,
         });
 
@@ -112,7 +112,7 @@ describe('useFeatureDecision', () => {
         let renders = 0;
         const hook = await renderHook(() => {
             renders += 1;
-            return useFeatureDecision('zen.navigation');
+            return useFeatureDecision('files.reviewComments');
         });
 
         expect(hook.getCurrent()?.state).toBe('enabled');
@@ -131,13 +131,13 @@ describe('useFeatureDecision', () => {
 
         getStorage().getState().applySettingsLocal({
             experiments: true,
-            featureToggles: { 'execution.runs': true },
+            featureToggles: { 'files.reviewComments': true },
         });
 
         const initialProps: Readonly<{ scope?: FeatureDecisionScopeParams }> = { scope: undefined };
 
         const hook = await renderHook(
-            ({ scope }: Readonly<{ scope?: FeatureDecisionScopeParams }>) => useFeatureDecision('execution.runs', scope),
+            ({ scope }: Readonly<{ scope?: FeatureDecisionScopeParams }>) => useFeatureDecision('files.reviewComments', scope),
             {
                 // Start at the default (main selection) scope, then change scopes across rerenders.
                 // This would have crashed with the audit-reported conditional-hook implementation.

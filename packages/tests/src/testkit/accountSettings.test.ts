@@ -1,8 +1,9 @@
+import { openAccountScopedBlobCiphertext, sealAccountScopedBlobCiphertext } from '@piggercode/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { patchPlainAccountSettingsV2 } from './accountSettings';
+import { patchAccountSettingsV2 } from './accountSettings';
 
-describe('patchPlainAccountSettingsV2', () => {
+describe('patchAccountSettingsV2', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -26,7 +27,7 @@ describe('patchPlainAccountSettingsV2', () => {
       }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await patchPlainAccountSettingsV2({
+    await patchAccountSettingsV2({
       baseUrl: 'http://server.test',
       token: 'token',
       settingsPatch: {
@@ -71,7 +72,7 @@ describe('patchPlainAccountSettingsV2', () => {
       }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(patchPlainAccountSettingsV2({
+    await expect(patchAccountSettingsV2({
       baseUrl: 'http://server.test',
       token: 'token',
       settingsPatch: { requestedByTest: true },
@@ -90,5 +91,38 @@ describe('patchPlainAccountSettingsV2', () => {
         },
       },
     });
+  });
+
+  it('changes sealed settings with the key of the account and leaves them sealed', async () => {
+    const material = { type: 'dataKey', machineKey: new Uint8Array(32).fill(7) } as const;
+    const kind = 'account_settings';
+    const sealed = sealAccountScopedBlobCiphertext({
+      kind,
+      material,
+      payload: { existing: true },
+      randomBytes: (length) => new Uint8Array(length).fill(1),
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ content: { t: 'encrypted', c: sealed }, version: 3 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true, version: 4 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await patchAccountSettingsV2({
+      baseUrl: 'http://server.test',
+      token: 'token',
+      material,
+      settingsPatch: { requestedByTest: true },
+    });
+
+    const [, updateInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const { expectedVersion, content } = JSON.parse(String(updateInit.body)) as { expectedVersion: number; content: { t: string; c: string } };
+    expect({ expectedVersion, form: content.t }).toEqual({ expectedVersion: 3, form: 'encrypted' });
+    expect(openAccountScopedBlobCiphertext({ kind, material, ciphertext: content.c })?.value).toEqual({ existing: true, requestedByTest: true });
   });
 });

@@ -56,7 +56,6 @@ installNewSessionComponentsCommonModuleMocks({
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
             useSettings: () => ({
@@ -64,13 +63,11 @@ installNewSessionComponentsCommonModuleMocks({
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
             useSessionMessagesById: () => ({}),
             useSessionMessagesVersion: () => 0,
-            useSessionMessagesReducerState: () => null,
         });
     },
     text: async () => {
@@ -130,11 +127,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
     Switch: (props: Record<string, unknown>) => React.createElement('Switch', props, null),
 }));
 
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
-}));
-
 vi.mock('@/components/ui/status/StatusDot', () => ({
     StatusDot: () => null,
 }));
@@ -181,10 +173,6 @@ vi.mock('@/components/sessions/agentInput', () => ({
     },
 }));
 
-vi.mock('@/components/model/ModelPickerOverlay', () => ({
-    ModelPickerOverlay: () => null,
-}));
-
 vi.mock('@/components/autocomplete/useActiveSuggestions', () => ({
     useActiveSuggestions: () => [[], 0, () => {}, () => {}],
 }));
@@ -226,7 +214,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex', 'claude'],
     DEFAULT_AGENT_ID: 'codex',
     resolveAgentIdFromFlavor: () => null,
-    getAgentCore: () => ({ displayNameKey: 'agents.codex', toolRendering: { hideUnknownToolsByDefault: false } }),
+    getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
 }));
 
 vi.mock('@/sync/domains/models/modelOptions', () => ({
@@ -266,7 +254,7 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 }));
 
 vi.mock('@/sync/sync', () => ({
-    sync: { sendMessage: vi.fn() },
+    sync: { },
 }));
 
 vi.mock('@/utils/platform/deferOnWeb', async () => {
@@ -321,7 +309,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
                 containerStyle={{ flex: 0 }}
@@ -371,7 +358,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />,
@@ -420,7 +406,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />,
@@ -435,51 +420,6 @@ describe('NewSessionSimplePanel', () => {
             }),
         ]));
         expect(pressables.some((node) => flattenStyle(node.props.style).minHeight === 8)).toBe(true);
-    });
-
-    it('does not render the legacy visible session type selector even when the feature flag is enabled', async () => {
-        const { NewSessionSimplePanel } = await import('./NewSessionSimplePanel');
-
-        const screen = await renderScreen(
-            <NewSessionSimplePanel
-                popoverBoundaryRef={{ current: null } as unknown as React.RefObject<any>}
-                headerHeight={44}
-                safeAreaTop={0}
-                safeAreaBottom={0}
-                newSessionTopPadding={0}
-                newSessionSidePadding={0}
-                newSessionBottomPadding={0}
-                containerStyle={{}}
-                promptStore={createNewSessionPromptStore('')}
-                setSessionPrompt={() => {}}
-                handleCreateSession={() => {}}
-                canCreate={true}
-                isCreating={false}
-                emptyAutocompleteKinds={[]}
-                emptyAutocompleteSuggestions={async () => []}
-                sessionPromptInputMaxHeight={200}
-                agentInputExtraActionChips={[]}
-                agentType="codex"
-                handleAgentClick={() => {}}
-                permissionMode="default"
-                handlePermissionModeChange={() => {}}
-                modelMode="default"
-                setModelMode={() => {}}
-                modelOptions={[{ value: 'default', label: 'Default', description: '' }]}
-                connectionStatus={undefined}
-                machineName={undefined}
-                selectedPath=""
-                showResumePicker={false}
-                resumeSessionId={null}
-                isResumeSupportChecking={false}
-                useProfiles={false}
-                selectedProfileId={null}
-            />,
-        );
-
-        const textContent = screen.getTextContent();
-        expect(textContent).not.toContain('newSession.sessionType.title');
-        expect(textContent).not.toContain('newSession.selectSessionTypeTitle');
     });
 
     it('does not emit raw text nodes under non-Text parents when icons render as text on web', async () => {
@@ -516,7 +456,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />,
@@ -559,7 +498,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />,
@@ -602,7 +540,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />,
@@ -652,7 +589,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                isResumeSupportChecking={false}
                 useProfiles={false}
                 selectedProfileId={null}
             />
@@ -710,7 +646,6 @@ describe('NewSessionSimplePanel', () => {
                     selectedPath=""
                     showResumePicker={false}
                     resumeSessionId={null}
-                    isResumeSupportChecking={false}
                     useProfiles={false}
                     selectedProfileId={null}
         />);
@@ -759,7 +694,6 @@ describe('NewSessionSimplePanel', () => {
                     selectedPath=""
                     showResumePicker={false}
                     resumeSessionId={null}
-                    isResumeSupportChecking={false}
                     useProfiles={false}
                     selectedProfileId={null}
         />);

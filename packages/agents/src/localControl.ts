@@ -54,7 +54,3 @@ function isNativeTerminalSessionMetadata(metadata: unknown): boolean {
   return typeof metadata === 'object' && metadata !== null
     && (metadata as { nativeTerminal?: unknown }).nativeTerminal === true;
 }
-
-export function usesProviderAttachForLocalControl(agentId: AgentId): boolean {
-  return getAgentLocalControlCapability(agentId)?.attachStrategy === 'provider_attach';
-}

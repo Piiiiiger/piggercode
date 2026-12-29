@@ -16,7 +16,6 @@ import { requireReactNativeScreens } from '@/utils/web/reactNativeScreensCjs';
 type AppCrashRecoveryBoundaryProps = Readonly<{
   children: React.ReactNode;
   onRestart: () => void;
-  onError?: (error: Error, info: React.ErrorInfo) => void;
 }>;
 
 type AppCrashRecoveryBoundaryState = {
@@ -200,13 +199,8 @@ export class AppCrashRecoveryBoundary extends React.PureComponent<
 > {
   state: AppCrashRecoveryBoundaryState = { error: null, copied: false };
 
-  override componentDidCatch(error: Error, info: React.ErrorInfo): void {
+  override componentDidCatch(error: Error): void {
     this.setState({ error, copied: false });
-    try {
-      this.props.onError?.(error, info);
-    } catch {
-      // ignore
-    }
   }
 
   private readonly onCopyDetails = () => {

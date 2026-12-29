@@ -27,12 +27,6 @@ vi.mock('@/ui/logger', () => ({
   },
 }));
 
-vi.mock('./configuration', () => ({
-  configuration: {
-    serverUrl: 'https://api.example.com',
-  },
-}));
-
 function createTestCredentials(): Credentials {
   return {
     token: 'happy-token',

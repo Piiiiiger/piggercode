@@ -5,7 +5,6 @@ import {
   createRpcCallError,
   createSocketIoAckTimeoutError,
   isSocketIoAckTimeoutError,
-  isRpcError,
   isRpcMethodNotAvailableError,
   isRpcMethodNotFoundError,
   isRpcSessionMachineControlUnavailableError,
@@ -68,12 +67,6 @@ describe('rpcErrors', () => {
     expect(isRpcSessionMachineControlUnavailableError({
       message: RPC_ERROR_MESSAGES.SESSION_MACHINE_CONTROL_UNAVAILABLE,
     })).toBe(false);
-  });
-
-  it('detects RpcError instances', () => {
-    expect(isRpcError(new RpcError('x', RPC_ERROR_CODES.METHOD_NOT_FOUND))).toBe(true);
-    expect(isRpcError(new Error('x'))).toBe(false);
-    expect(isRpcError({ rpcErrorCode: RPC_ERROR_CODES.METHOD_NOT_FOUND, message: 'x' })).toBe(false);
   });
 
   it('reads rpcErrorCode when available', () => {

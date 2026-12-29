@@ -4,8 +4,6 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { WorkspaceManifest } from '@piggercode/protocol';
-
 import type { WorkspaceReplicationBaselineStore } from './baseline/workspaceReplicationBaselineStore';
 import type { WorkspaceReplicationCasStore } from './cas/workspaceReplicationCasStore';
 import type { WorkspaceReplicationJobRecord, WorkspaceReplicationJobStore } from './jobs/workspaceReplicationJobStore';
@@ -52,10 +50,7 @@ function createStubRelationshipStore(): WorkspaceReplicationRelationshipStore {
         upsert: vi.fn(async () => relationshipRecord),
         ensureRelationship: vi.fn(async () => relationshipRecord),
         read: vi.fn(async () => null),
-        readByScope: vi.fn(async () => null),
-        readById: vi.fn(async () => null),
         resolveFilePath: vi.fn(() => '/tmp/relationship.json'),
-        resolveRelationshipDirectory: vi.fn(() => '/tmp/relationship'),
         resolveBaselinePath: vi.fn(() => '/tmp/baseline.json'),
     };
 }
@@ -136,14 +131,11 @@ describe('createWorkspaceReplicationEngine', () => {
         const engineObject = engine as Record<string, unknown>;
         expect(engineObject.activeServerDir).toBe(activeServerDir);
         expect(engineObject.localMachineId).toBe(localMachineId);
-        expect(typeof engineObject.resolveRelationship).toBe('function');
         expect(typeof engineObject.plan).toBe('function');
         expect(typeof engineObject.createSourceOffer).toBe('function');
         expect(typeof engineObject.startJobFromOffer).toBe('function');
         expect(typeof engineObject.getJobStatus).toBe('function');
-        expect(typeof engineObject.listJobs).toBe('function');
         expect(typeof engineObject.abortJob).toBe('function');
-        expect(typeof engineObject.gc).toBe('function');
 
         const directionScope: WorkspaceReplicationDirectionScope = {
             sourceMachineId: 'source',
@@ -153,13 +145,6 @@ describe('createWorkspaceReplicationEngine', () => {
             mode: 'one_way_safe',
             ignorePatterns: ['node_modules/**'],
         };
-
-        const resolveRelationship = engineObject.resolveRelationship as (
-            scope: WorkspaceReplicationDirectionScope,
-        ) => Promise<unknown>;
-        await resolveRelationship(directionScope);
-        expect(stores.relationships.ensureRelationship).toHaveBeenCalledWith(directionScope);
-        expect(stores.baselines.load).toHaveBeenCalledWith(directionScope);
 
         const createSourceOfferOperation = engineObject.createSourceOffer as (
             scope: WorkspaceReplicationDirectionScope,
@@ -250,6 +235,7 @@ describe('createWorkspaceReplicationEngine', () => {
             requestBlobPackToFile: vi.fn(async () => undefined),
             correlationId: 'corr_stub',
         });
+        expect(stores.relationships.ensureRelationship).toHaveBeenCalledWith(directionScope);
         expect(stores.sourceOffers.write).toHaveBeenCalled();
         expect(stores.jobs.write).toHaveBeenCalledWith(expect.objectContaining({
             jobId: expect.any(String),

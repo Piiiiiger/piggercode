@@ -24,8 +24,3 @@ export const KeyboardShortcutOverridesSchema = z.record(z.string().trim().min(1)
 export const KeyboardShortcutDisabledCommandIdsSchema = z.array(z.unknown())
     .transform((ids) => ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))
     .catch([]);
-
-export function countKeyboardShortcutOverrides(value: unknown): number {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
-    return Object.keys(value as Record<string, unknown>).length;
-}

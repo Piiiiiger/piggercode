@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 
 import { resolveFirstPartyInstallLayout } from '@piggercode/cli-common/firstPartyRuntime';
 import type { PublicReleaseRingId } from '@piggercode/release-runtime/releaseRings';
 
-import { findAllHappyProcesses } from '@/daemon/doctor';
+import { getAllProcessInfosWindows, isWindowsHappyHostProcessCandidate } from '@/daemon/doctor';
 import { collectConfigReferencedManagedCliVersionIds } from '@/terminal/statusline/resolveStatuslineLaunch';
 
 function normalizeSearchText(value: string, platform: NodeJS.Platform): string {
@@ -81,6 +81,15 @@ function collectDarwinProcessObservations(): string[] {
   return observations;
 }
 
+async function collectWindowsProcessObservations(): Promise<string[]> {
+  const processes = [...(await getAllProcessInfosWindows()).values()];
+  // Windows can keep the whole list or single command lines to itself, and a version that runs unseen would be removed.
+  const complete = processes.some(({ pid }) => pid === process.pid)
+    && !processes.some(({ name, cmd }) => !cmd && isWindowsHappyHostProcessCandidate(name));
+  if (!complete) throw new Error('PiggerCode could not list the running programs');
+  return processes.flatMap(({ pid, cmd }) => (pid === process.pid || !cmd ? [] : [cmd]));
+}
+
 async function collectProcessObservations(platform: NodeJS.Platform): Promise<string[]> {
   if (platform === 'linux') {
     return collectLinuxProcessObservations();
@@ -88,10 +97,7 @@ async function collectProcessObservations(platform: NodeJS.Platform): Promise<st
   if (platform === 'darwin') {
     return collectDarwinProcessObservations();
   }
-  const happyProcs = await findAllHappyProcesses();
-  return happyProcs
-    .filter((proc) => proc.pid !== process.pid)
-    .map((proc) => proc.command);
+  return await collectWindowsProcessObservations();
 }
 
 export async function resolveActiveCliPayloadVersionIds(params: Readonly<{

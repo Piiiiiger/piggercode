@@ -1,47 +1,12 @@
 # PiggerCode 中继服务器
 
-PiggerCode 的中继：在 CLI、守护进程和网页端之间转发端到端加密的会话数据，自己看不到内容。代码来自上游的 Happier Server，下面的英文说明沿用上游文档，只改了和本仓库不符的地方。
+PiggerCode 的中继：在 CLI、守护进程和网页端之间转发端到端加密的会话数据，自己看不到内容。代码来自上游的 Happier Server。
 
-## What is Happier?
-
-Happier Server is the synchronization backbone for secure Claude Code clients. It enables multiple devices to share encrypted conversations while maintaining complete privacy - the server never sees your messages, only encrypted blobs it cannot read.
-
-## Features
-
-- 🔐 **Zero Knowledge** - The server stores encrypted data but has no ability to decrypt it
-- 🎯 **Minimal Surface** - Only essential features for secure sync, nothing more
-- 🕵️ **Privacy First** - No analytics, no tracking, no data mining
-- 📖 **Open Source** - Transparent implementation you can audit and self-host
-- 🔑 **Cryptographic Auth** - Public key signatures; the optional username/password login stores only a verifier derived in the browser, never the password
-- ⚡ **Real-time Sync** - WebSocket-based synchronization across all your devices
-- 📱 **Multi-device** - Seamless session management across phones, tablets, and computers
-- 🤝 **Session Sharing** - Collaborate on conversations with granular access control
-- 🔔 **Push Notifications** - Notify when Claude Code finishes tasks or needs permissions (encrypted, we can't see the content)
-- 🌐 **Distributed Ready** - Built to scale horizontally when needed
-
-## How It Works
-
-Your Claude Code clients generate encryption keys locally and use Happier Server as a secure relay. Messages are end-to-end encrypted before leaving your device. The server's job is simple: store encrypted blobs and sync them between your devices in real-time.
-
-### Session Sharing
-
-Happier Server supports secure collaboration through two sharing methods:
-
-**Direct Sharing**: Share sessions with specific users by username, with three access levels:
-- **View**: Read-only access to messages
-- **Edit**: Can send messages but cannot manage sharing
-- **Admin**: Full access including sharing management
-
-**Public Links**: Generate shareable URLs for broader access:
-- Always read-only for security
-- Optional expiration dates and usage limits
-- Consent-based access logging (IP/UA only logged with explicit consent)
-
-All sharing maintains end-to-end encryption - encrypted data keys are distributed to authorized users, and the server never sees unencrypted content.
+How to install and run it, with all settings: [docs/deployment.md](../../docs/deployment.md). This page is for people who work on its code or run several processes of it.
 
 ## Server flavors
 
-Happier Server supports two flavors that share the same API + internal logic. Flavors are **presets** (defaults); you can override individual backends via env vars.
+The relay supports two flavors that share the same API + internal logic. Flavors are **presets** (defaults); you can override individual backends via env vars.
 
 - **full** (default, recommended for production): defaults to Postgres, Redis-capable realtime, and S3/Minio-compatible public file storage.
 - **light** (recommended for self-hosting/testing): defaults to SQLite, in-memory realtime, and local public file storage served under `GET /files/*`.
@@ -84,7 +49,7 @@ Optional (recommended for multi-core / multi-replica):
 
 ### Bug report feature controls
 
-Happier clients read bug-report settings from `GET /v1/features`. Configure these env vars to control behavior:
+PiggerCode clients read bug-report settings from `GET /v1/features`. Configure these env vars to control behavior:
 
 - `PIGGERCODE_FEATURE_BUG_REPORTS__ENABLED` (default `1`)
 - `PIGGERCODE_FEATURE_BUG_REPORTS__PROVIDER_URL` (no default: bug reports stay off until this names a provider)
@@ -117,7 +82,7 @@ For shared multi-user servers, keep diagnostics enabled with owner-only access (
 
 If `PIGGERCODE_BUG_REPORTS_SERVER_DIAGNOSTICS_ACCESS_MODE=owner` and `PIGGERCODE_SERVER_OWNER_USER_IDS` is not set, the diagnostics endpoint returns `403` by design.
 
-`PIGGERCODE_SERVER_OWNER_USER_IDS` uses Happier account ids (owners can copy theirs from Settings → Account in the app).
+`PIGGERCODE_SERVER_OWNER_USER_IDS` uses PiggerCode account ids (owners can copy theirs from Settings → Account in the app).
 
 ### Example `.env` (full flavor, production)
 
@@ -159,8 +124,8 @@ METRICS_PORT=9090
 
 ```bash
 # Optional: where light flavor stores its local data (DB + files + secrets).
-# If unset, defaults to ~/.happy/server-light
-PIGGERCODE_SERVER_LIGHT_DATA_DIR=/var/lib/happy/server-light
+# If unset, defaults to ~/.piggercode/server-light
+PIGGERCODE_SERVER_LIGHT_DATA_DIR=/var/lib/piggercode
 
 # Optional: DB provider for light flavor (defaults to SQLite)
 # PIGGERCODE_DB_PROVIDER=sqlite
@@ -176,18 +141,18 @@ METRICS_PORT=9090
 
 ### PGlite TLS note
 
-The light flavor runs an embedded Postgres-compatible server (`pglite-socket`) bound to `127.0.0.1` and **does not support TLS**. Happy Server automatically connects to it with `sslmode=disable`.
+The light flavor runs an embedded Postgres-compatible server (`pglite-socket`) bound to `127.0.0.1` and **does not support TLS**. The relay automatically connects to it with `sslmode=disable`.
 
 This is specific to the PGlite provider under either preset. If your external Postgres requires TLS, keep using a normal `postgresql://...` `DATABASE_URL` (the server will not force-disable TLS for real Postgres URLs).
 
 Light DB version pairing note:
 
 - This repo is tested with `@electric-sql/pglite@0.3.15` + `@electric-sql/pglite-socket@0.0.20` (see `yarn.lock`).
-- If you change these versions, run `yarn --cwd packages/happy-server migrate:light:deploy` and `yarn --cwd packages/happy-server start:light` as a smoke check.
+- If you change these versions, run `yarn --cwd apps/server migrate:light:deploy` and `yarn --cwd apps/server start:light` as a smoke check.
 
 ## Production scaling (multi-core / multi-replica)
 
-Happy Server scales by running **multiple API processes** (one Node.js process uses one CPU core effectively for JS work). To scale safely with Socket.IO, you must use a shared adapter and a load balancer configuration that keeps long-lived websocket sessions stable.
+The relay scales by running **multiple API processes** (one Node.js process uses one CPU core effectively for JS work). To scale safely with Socket.IO, you must use a shared adapter and a load balancer configuration that keeps long-lived websocket sessions stable.
 
 ### Roles (API vs worker)
 
@@ -201,6 +166,8 @@ Recommended production topology:
 
 - **N× API replicas** with `SERVER_ROLE=api`
 - **1× worker replica** with `SERVER_ROLE=worker`
+
+A replica listens on `127.0.0.1`. When the load balancer runs on another machine, set `PIGGERCODE_SERVER_HOST` to the replica's address in the network they share.
 
 ### Redis adapter (required when running >1 API)
 
@@ -263,16 +230,18 @@ Prisma pooling is typically configured via the database connection string / driv
 
 - Set `PIGGERCODE_INSTANCE_ID` to something stable per process/pod for debugging (for example, Kubernetes `metadata.uid`). If unset, it is generated automatically at runtime.
 - If you run API + worker processes on the same host, ensure their `PORT`/`METRICS_PORT` values do not conflict.
-- To disable the metrics server (for example in some local multi-process setups), set `METRICS_ENABLED=false`. To avoid conflicts while keeping it enabled, set `METRICS_PORT=0` (random free port) or choose distinct ports per process.
+- The metrics server is off unless `METRICS_ENABLED=true`. To avoid conflicts between several processes on one host, set `METRICS_PORT=0` (random free port) or choose distinct ports per process.
 
 ### Choosing a flavor
 
 - **full**: run `yarn start` (uses `sources/main.ts` → `startServer('full')`)
 - **light**: run `yarn start:light` (uses `sources/main.light.ts` → `startServer('light')`)
 
-For local development, `yarn dev:light` is the easiest entrypoint for the light flavor (it creates the local dirs and runs `prisma migrate deploy` against embedded Postgres (PGlite) before starting).
+For local development, `yarn dev:light` is the easiest entrypoint for the light flavor: it creates the local folders and migrates the selected database (SQLite by default) before starting.
 
 ### Local development
+
+The server listens on this computer only. To open it from a phone in the same network, start it with `PIGGERCODE_SERVER_HOST=0.0.0.0`.
 
 #### Prerequisites
 
@@ -337,7 +306,7 @@ curl http://127.0.0.1:3005/ready
 Notes:
 
 - `yarn dev:light` runs migrations for the selected light DB provider before starting.
-- If you want a clean slate for local dev/testing, delete the light data dir (default: `~/.happy/server-light`) or point the light flavor at a fresh dir via `PIGGERCODE_SERVER_LIGHT_DATA_DIR=/tmp/happy-server-light`.
+- If you want a clean slate for local dev/testing, delete the light data dir (default: `~/.piggercode/server-light`) or point the light flavor at a fresh dir via `PIGGERCODE_SERVER_LIGHT_DATA_DIR=/tmp/relay-data`.
 
 ### Prisma schema (providers)
 
@@ -363,11 +332,11 @@ DB portability contract suite:
 - Spec location: `sources/storage/dbcontract/portability.dbcontract.spec.ts`
 - Run only contract tests (not the full server suite):
   - Preferred local (Docker-provisioned):
-    - Postgres: `yarn test:server:db-contract:postgres:docker` (repo root)
-    - MySQL: `yarn test:server:db-contract:mysql:docker` (repo root)
+    - Postgres: `yarn test:db-contract:postgres:docker` (repo root)
+    - MySQL: `yarn test:db-contract:mysql:docker` (repo root)
   - Direct package command (existing DB URL):
-    - Postgres: `PIGGERCODE_DB_PROVIDER=postgres DATABASE_URL=postgresql://... yarn test:server:db-contract`
-    - MySQL: `PIGGERCODE_DB_PROVIDER=mysql DATABASE_URL=mysql://... yarn test:server:db-contract`
+    - Postgres: `PIGGERCODE_DB_PROVIDER=postgres DATABASE_URL=postgresql://... yarn test:db-contract`
+    - MySQL: `PIGGERCODE_DB_PROVIDER=mysql DATABASE_URL=mysql://... yarn test:db-contract`
 
 Light flavor note (SQLite vs PGlite):
 
@@ -393,24 +362,20 @@ No-data-loss guidelines:
 
 Light defaults (when env vars are missing):
 
-- data dir: `~/.happy/server-light`
-- sqlite db file: `~/.happy/server-light/happier-server-light.sqlite`
-- pglite db dir (when `PIGGERCODE_DB_PROVIDER=pglite`): `~/.happy/server-light/pglite`
-- public files: `~/.happy/server-light/files/*`
-- `HANDY_MASTER_SECRET` is generated (once) and persisted to `~/.happy/server-light/handy-master-secret.txt`
+- data dir: `~/.piggercode/server-light`
+- sqlite db file: `~/.piggercode/server-light/happier-server-light.sqlite`
+- pglite db dir (when `PIGGERCODE_DB_PROVIDER=pglite`): `~/.piggercode/server-light/pglite`
+- public files: `~/.piggercode/server-light/files/*`
+- `HANDY_MASTER_SECRET` is generated (once) and persisted to `~/.piggercode/server-light/handy-master-secret.txt`
 
 ### Serve UI (optional, any flavor)
 
 You can serve a prebuilt web UI bundle (static directory) from the server process. This is opt-in and does not affect the full flavor unless enabled.
 
-- `HAPPY_SERVER_UI_DIR=/absolute/path/to/ui-build`
-- `HAPPY_SERVER_UI_PREFIX=/` (default) or `/ui`
+- `PIGGERCODE_SERVER_UI_DIR=/absolute/path/to/ui-build`
+- `PIGGERCODE_SERVER_UI_PREFIX=/` (default) or `/ui`
 
 Notes:
 
-- If `HAPPY_SERVER_UI_PREFIX=/`, the server serves the UI at `/` and uses an SPA fallback for unknown `GET` routes (it does **not** fallback for API paths like `/v1/*` or `/files/*`).
-- If `HAPPY_SERVER_UI_PREFIX=/ui`, the UI is served under `/ui` and the server keeps its default `/` route.
-
-## License
-
-MIT - Use it, modify it, deploy it anywhere.
+- If `PIGGERCODE_SERVER_UI_PREFIX=/`, the server serves the UI at `/` and uses an SPA fallback for unknown `GET` routes (it does **not** fallback for API paths like `/v1/*` or `/files/*`).
+- If `PIGGERCODE_SERVER_UI_PREFIX=/ui`, the UI is served under `/ui` and the server keeps its default `/` route.

@@ -135,7 +135,6 @@ export async function createPollingDirectSessionFollowLease(
       clearPollTimer();
       listeners.clear();
     },
-    getTailCursor: () => tailCursor,
     subscribeToTranscriptUpdates: (listener) => {
       if (released) return () => {};
       listeners.add(listener);

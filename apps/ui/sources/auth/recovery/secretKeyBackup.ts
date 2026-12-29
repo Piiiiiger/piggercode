@@ -1,36 +1,11 @@
 import { encodeBase64, decodeBase64 } from '@/encryption/base64';
 
 /**
- * Converts a 32-byte secret key to a user-readable format similar to 1Password
- * Format: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
- * Uses base32 encoding without padding for better readability
+ * Reads the backup format of a 32-byte secret key that earlier versions showed for writing down:
+ * base32 (RFC 4648) without padding, in groups of five characters joined by dashes.
  */
 
-// Base32 alphabet (RFC 4648) - excludes confusing characters
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function bytesToBase32(bytes: Uint8Array): string {
-    let result = '';
-    let buffer = 0;
-    let bufferLength = 0;
-
-    for (const byte of bytes) {
-        buffer = (buffer << 8) | byte;
-        bufferLength += 8;
-
-        while (bufferLength >= 5) {
-            bufferLength -= 5;
-            result += BASE32_ALPHABET[(buffer >> bufferLength) & 0x1f];
-        }
-    }
-
-    // Handle remaining bits
-    if (bufferLength > 0) {
-        result += BASE32_ALPHABET[(buffer << (5 - bufferLength)) & 0x1f];
-    }
-
-    return result;
-}
 
 function base32ToBytes(base32: string): Uint8Array {
     // Normalize the input:
@@ -74,39 +49,11 @@ function base32ToBytes(base32: string): Uint8Array {
 }
 
 /**
- * Formats a secret key for display in a user-friendly format
- * @param secretKey - Base64url encoded 32-byte secret key
- * @returns Formatted string like "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
- */
-export function formatSecretKeyForBackup(secretKey: string): string {
-    try {
-        // Decode from base64url to bytes
-        const bytes = decodeBase64(secretKey, 'base64url');
-
-        // Convert to base32
-        const base32 = bytesToBase32(bytes);
-
-        // Split into groups of 5 characters
-        const groups: string[] = [];
-        for (let i = 0; i < base32.length; i += 5) {
-            groups.push(base32.slice(i, i + 5));
-        }
-
-        // Join with dashes (need all groups to preserve all 32 bytes)
-        // 32 bytes = 256 bits = 52 base32 chars (51.2 rounded up)
-        // That's 11 groups of 5 chars (55 chars total)
-        return groups.join('-');
-    } catch (error) {
-        throw new Error('Invalid secret key format');
-    }
-}
-
-/**
  * Parses a user-friendly formatted secret key back to base64url
  * @param formattedKey - Formatted string like "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
  * @returns Base64url encoded secret key
  */
-export function parseBackupSecretKey(formattedKey: string): string {
+function parseBackupSecretKey(formattedKey: string): string {
     try {
         // Convert from base32 back to bytes
         const bytes = base32ToBytes(formattedKey);
@@ -127,30 +74,6 @@ export function parseBackupSecretKey(formattedKey: string): string {
             }
         }
         throw new Error('Invalid secret key format');
-    }
-}
-
-/**
- * Validates if a string is a properly formatted secret key
- * @param key - The key to validate (either base64url or formatted)
- * @returns true if valid, false otherwise
- */
-export function isValidSecretKey(key: string): boolean {
-    try {
-        // Prefer base64url validation first. Base64url secrets may contain `-` and `_`,
-        // so we must not treat `-` as an automatic signal for base32 backup format.
-        if (decodeBase64(key, 'base64url').length === 32) {
-            return true;
-        }
-    } catch {
-        // ignore and fall back to backup parsing below
-    }
-
-    try {
-        parseBackupSecretKey(key);
-        return true;
-    } catch {
-        return false;
     }
 }
 

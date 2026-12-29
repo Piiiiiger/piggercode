@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeMachineStoredContent } from '@/api/machine/machineStoredContent';
 import { resolvePublishedMachineContent } from '@/api/machine/resolveMachineRegistrationContent';
 import type { Credentials } from '@/persistence';
+import packageJson from '../../../../package.json';
 import { readManagementMachines } from './readManagementMachines';
 
 // The relay's HTTP API is the boundary: the machine inventory and the account's encryption mode.
@@ -45,6 +46,15 @@ describe('readManagementMachines', () => {
     await expect(readManagementMachines({ credentials, machineId: 'vm' })).resolves.toEqual({
       // A version that cannot be read or ordered could belong to any CLI: it blocks launches like an old one.
       outdatedMachines: ['old-mac', 'unreadable', 'asleep'],
+      thisMachineInUse: true,
+    });
+  });
+
+  it('does not count a computer that runs the CLI from this source as outdated', async () => {
+    serveRelay([{ id: 'vm', metadata: machineMetadata({ host: 'vm', happyCliVersion: packageJson.version }) }]);
+
+    await expect(readManagementMachines({ credentials, machineId: 'vm' })).resolves.toEqual({
+      outdatedMachines: [],
       thisMachineInUse: true,
     });
   });

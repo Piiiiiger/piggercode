@@ -1,13 +1,7 @@
 import {
   ConnectedServiceIdSchema,
-  isConnectedServiceCredentialHealthStatusUsable,
   type ConnectedServiceAuthGroupRuntimeStatePatchRequestV1,
   type ConnectedServiceAuthGroupV1,
-  openConnectedServiceCredentialCiphertext,
-  openConnectedServiceQuotaSnapshotCiphertext,
-  openProviderAccountUsageSnapshotCiphertext,
-  projectProviderAccountUsageSnapshotToConnectedServiceQuotaSnapshotV1,
-  sealProviderAccountUsageSnapshotCiphertext,
   type ConnectedServiceCredentialHealthV1,
   type ConnectedServiceCredentialHealthStatusV1,
   type ConnectedServiceCredentialRecordV1,
@@ -20,107 +14,36 @@ import {
   type ConnectedServiceQuotaSnapshotV1,
 } from '@piggercode/protocol';
 
-import type { Credentials } from '@/persistence';
 import { readConnectedServiceCredentialOrganizationId } from '../../descriptors/connectedAccountDescriptors';
 import {
-  invalidateConnectedServiceAccountMode,
-  resolveConnectedServiceAccountMode,
   type ConnectedServiceAccountMode,
 } from '@/cloud/connectedServices/resolveConnectedServiceAccountMode';
 import {
-  createKeyedBackoffTracker,
-} from '@/api/connection/scheduling';
-import {
-  classifyDaemonServerWorkError,
-  type DaemonServerWorkGate,
-  type DaemonServerWorkGateResult,
   type DaemonServerWorkOutcome,
-  type DaemonServerWorkScheduler,
 } from '@/daemon/serverWork';
 
 import {
   readConnectedServiceChildSelectionsFromEnv,
   type ConnectedServiceChildSelection,
 } from '../../connectedServiceChildEnvironment';
-import { ConnectedServiceAuthGroupRuntimeQuotaSnapshotStore } from '../../accountGroups/quotas/ConnectedServiceAuthGroupRuntimeQuotaSnapshotStore';
 import {
-  normalizeConnectedServiceAuthGroupPolicy,
-} from '../../accountGroups/switching/buildConnectedServiceAuthGroupSwitchState';
-import {
-  buildConnectedServiceAuthGroupSwitchStateFromAccountUsage,
-  resolveAccountUsageSnapshotsByGroupProfile,
   type AccountUsageStoreForAuthGroupSwitchState,
-  type ConnectedServiceUsageSourceRecordRef,
 } from '../../accountGroups/switching/buildConnectedServiceAuthGroupSwitchStateFromAccountUsage';
-import {
-  hasConnectedServiceAuthGroupCandidateEvidenceForSwitchReason,
-  isConnectedServiceAuthGroupSoftSwitchCandidateMeaningfullyBetter,
-  resolveConnectedServiceAuthGroupSoftSwitchSourceEvidence,
-  selectConnectedServiceAuthGroupCandidate,
-  type ConnectedServiceAuthGroupMemberRuntimeState,
-} from '../../accountGroups/selection/selectConnectedServiceAuthGroupCandidate';
-import { reconcileMemberRuntimeStateWithFreshQuotaEvidence } from '../../accountGroups/memberRuntimeState';
 import type { ConnectedServiceQuotaCredentialRefreshOutcome } from '../../refresh/refreshTypes';
-import { ConnectedServiceQuotaFetchError, type ConnectedServiceQuotaFetcher } from '../types';
+import { type ShouldPersistQuotaSnapshotStatus } from '../shouldPersistQuotaSnapshot';
 import {
-  buildQuotaPersistenceKey,
-  resolveQuotaPersistenceAccountScope,
-  type QuotaPersistenceAccountScope,
-} from '../quotaPersistenceKey';
-import {
-  computeQuotaSnapshotFingerprint,
-  deriveQuotaSnapshotFingerprintHmacKey,
-} from '../quotaSnapshotFingerprint';
-import { shouldPersistQuotaSnapshot, type ShouldPersistQuotaSnapshotStatus } from '../shouldPersistQuotaSnapshot';
-import {
-  createConnectedServiceQuotaPersistenceScheduler,
   type ConnectedServiceQuotaPersistenceFlushResult as InProcessQuotaPersistenceFlushResult,
-  type ConnectedServiceQuotaPersistenceScheduler,
 } from '../createConnectedServiceQuotaPersistenceScheduler';
 import {
-  reconcileIndexedSameAccountFanoutCandidates,
-} from '../identity/reconcileIndexedSameAccountFanoutCandidates';
-import {
-  resolveRuntimeAccountIdentityFanoutMatch,
-} from '../identity/resolveRuntimeAccountIdentityFanoutMatch';
-import { resolveSessionsSharingProviderAccount } from '../identity/resolveSessionsSharingProviderAccount';
-import {
-  requiresExactProviderAccountFanout,
   type ConnectedServiceSameAccountFanoutStrategy,
 } from '../identity/providerFanoutStrategy';
 import type {
   ReconciledRuntimeAccountIdentityEntry,
-  RuntimeAccountIdentityEntry,
   RuntimeAccountIdentityProbeResult,
-  RuntimeAccountIdentityRecordInput,
-  RuntimeAccountIdentityRecordResult,
-  RuntimeAccountIdentitySelectionInput,
   RuntimeAccountIdentitySource,
 } from '../identity/runtimeAccountIdentityTypes';
-import {
-  resolveQuotaProbeFreshProof,
-  type QuotaProbeFreshProofResult,
-} from '../proof/quotaProbeFreshProof';
 import type { ConnectedServiceRuntimeAuthApplyCapability } from '../../credentials/lifecycleTypes';
-import { evaluateConnectedServiceSwitchApplyPolicy } from '../../accountGroups/switching/predictiveSoftSwitchPolicy';
-import {
-  ConnectedServiceRuntimeRegistry,
-  type ConnectedServiceRuntimeQuotaTarget,
-} from '../../runtimeRegistry/registry';
 import type { ProviderAccountUsageStore } from '../../accountUsage/store';
-import type { ProviderAccountUsagePersistenceScheduler } from '../../accountUsage/persistence';
-import {
-  evaluateConnectedServiceAuthGroupQuotaLifecycle,
-  type ConnectedServiceAuthGroupQuotaLifecycleState,
-} from '../../accountGroups/quotas/lifecycle';
-import {
-  buildProviderAccountUsageSnapshotFromConnectedServiceQuotaObservation,
-} from '../../accountUsage/fromConnectedServiceQuotaObservation';
-import {
-  authorizeProviderAccountUsageObservation,
-  canRecordProviderAccountUsageSourceLinks,
-} from '../../accountUsage/record';
-import { computeProviderAccountUsageSnapshotFingerprint } from '../../accountUsage/fingerprint';
 
 export const DEFAULT_QUOTA_PERSISTENCE_MIN_FRESHNESS_REFRESH_MS = 60_000;
 export const ACCOUNT_MODE_UNKNOWN_RETRY_AFTER_MS = 30_000;
@@ -270,8 +193,6 @@ export type PersistedInBandQuotaState = Readonly<{
   refreshRequestedAt?: number;
 }>;
 
-export type SpawnTarget = ConnectedServiceRuntimeQuotaTarget;
-
 export type RuntimeAccountIdentityReader = (input: Readonly<{
   sessionId: string;
   serviceId: ConnectedServiceId;
@@ -290,11 +211,6 @@ export type ActiveSameAccountFanoutCandidate = Readonly<{
 export type ReconciledColdSameAccountFanoutCandidates = Readonly<{
   activeCandidateCount: number;
   candidates: ReadonlyArray<ReconciledRuntimeAccountIdentityEntry>;
-}>;
-export type GroupProfileAccountUsageEvidence = Readonly<{
-  snapshot: ProviderAccountUsageSnapshotV1;
-  source: ConnectedServiceUsageSourceV1;
-  sourceRef: ConnectedServiceUsageSourceRecordRef | null;
 }>;
 export type GroupSwitchTargetEligibility =
   | Readonly<{
@@ -731,7 +647,6 @@ export function buildQuotaAuthFailureCredentialHealth(
 ): ConnectedServiceCredentialHealthV1 {
   const status = providerHttpStatusForHealth((error as Readonly<{ status?: unknown }> | null)?.status);
   const providerCode = providerErrorCodeForHealth((error as Readonly<{ providerCode?: unknown }> | null)?.providerCode);
-  const consecutiveFailures = Math.max(1, Math.trunc(options.consecutiveFailuresBeforeCurrent) + 1);
   const reconnectRequired = isTerminalQuotaAuthFailure(error);
   return {
     v: 1,

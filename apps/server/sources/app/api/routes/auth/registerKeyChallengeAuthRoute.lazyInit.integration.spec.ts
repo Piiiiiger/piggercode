@@ -24,6 +24,8 @@ describe("registerKeyChallengeAuthRoute (lazy auth init) (integration)", () => {
     beforeAll(async () => {
         harness = await createLightSqliteHarness({
             tempDirPrefix: "happier-auth-key-challenge-",
+            // Every test here signs up an account of its own; who may sign up is authRoutes.policy's subject.
+            env: { AUTH_ANONYMOUS_SIGNUP_ENABLED: "true" },
             initAuth: false,
             initEncrypt: false,
             initFiles: false,

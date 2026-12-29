@@ -51,10 +51,6 @@ function setForwardedRef<T>(ref: React.ForwardedRef<T>, value: T | null) {
     }
 }
 
-function isRefObject<T>(ref: React.ForwardedRef<T>): ref is React.MutableRefObject<T | null> {
-    return Boolean(ref && typeof ref === 'object' && 'current' in ref);
-}
-
 export const ItemList = React.memo(React.forwardRef<ScrollView, ItemListProps>((props, ref) => {
     const { theme } = useUnistyles();
     const styles = stylesheet;

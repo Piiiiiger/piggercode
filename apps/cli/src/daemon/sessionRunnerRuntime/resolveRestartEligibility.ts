@@ -1,6 +1,5 @@
 import type { TrackedSession } from '@/daemon/types';
 
-import { readSessionRunnerStartingModeFromProcessCommand } from './readSessionRunnerStartingMode';
 import type { SessionRunnerRestartDisabledReason } from './types';
 
 export type SessionRunnerRestartEligibility =
@@ -45,9 +44,6 @@ export function resolveSessionRunnerRestartEligibility(
 ): SessionRunnerRestartEligibility {
   if (!tracked) return { eligible: false, disabledReason: 'no_tracked_process' };
   if (tracked.startedBy !== 'daemon') return { eligible: false, disabledReason: 'not_daemon_started' };
-  if (readSessionRunnerStartingModeFromProcessCommand(tracked.processCommand) !== 'remote') {
-    return { eligible: false, disabledReason: 'not_remote_started' };
-  }
   if (!isActiveTrackedRunner(tracked)) return { eligible: false, disabledReason: 'not_active' };
   if (!hasSpawnOptions(tracked)) return { eligible: false, disabledReason: 'missing_spawn_options' };
   if (!hasSessionRunnerResumeIdentity(tracked)) {

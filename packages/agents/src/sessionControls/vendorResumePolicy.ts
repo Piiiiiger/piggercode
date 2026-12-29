@@ -4,15 +4,12 @@ import {
 } from '@piggercode/protocol';
 import { AGENT_IDS, type AgentCore, type AgentId } from '../types.js';
 import { AGENTS_CORE } from '../manifest.js';
-import { isCodexVendorResumeBackendEnabled } from '../providerSettings/definitions/codex.js';
-import { resolveCodexSessionBackendMode } from './providerSessionBackends.js';
 import { readSessionMetadataRuntimeDescriptor } from './agentRuntimeDescriptor.js';
 import { resolveAgentIdFromSessionMetadata } from '../resolveAgentIdFromSessionMetadata.js';
 
 export type VendorResumeEligibilityReasonCode =
   | 'agent_unsupported'
   | 'vendor_resume_id_missing'
-  | 'experimental_disabled'
   | 'backend_disabled_by_account_settings';
 
 export type VendorResumeEligibility =
@@ -84,33 +81,6 @@ export function evaluateVendorResumeEligibility(input: Readonly<{
   const resumeConfig: AgentCore['resume'] | undefined = AGENTS_CORE[input.agentId]?.resume;
   if (!resumeConfig || resumeConfig.vendorResume === 'unsupported') {
     return { eligible: false, reasonCode: 'agent_unsupported' };
-  }
-
-  if (resumeConfig.vendorResume === 'experimental') {
-    const experimentalResumePolicy = 'experimentalResumePolicy' in resumeConfig
-      ? resumeConfig.experimentalResumePolicy
-      : undefined;
-
-    if (experimentalResumePolicy === 'runtime_checked') {
-      const vendorResumeId = resolveVendorResumeIdFromSessionMetadata(input.agentId, input.metadata);
-      if (!vendorResumeId) {
-        return { eligible: false, reasonCode: 'vendor_resume_id_missing' };
-      }
-      return { eligible: true, vendorResumeId };
-    }
-
-    // Codex vendor-resume is currently available through the supported richer backend modes.
-    if (input.agentId === 'codex') {
-      const codexBackendMode = resolveCodexSessionBackendMode({
-        metadata: input.metadata,
-        accountSettings,
-      });
-      if (!isCodexVendorResumeBackendEnabled(codexBackendMode ? { codexBackendMode } : {})) {
-        return { eligible: false, reasonCode: 'experimental_disabled' };
-      }
-    } else {
-      return { eligible: false, reasonCode: 'experimental_disabled' };
-    }
   }
 
   const vendorResumeId = resolveVendorResumeIdFromSessionMetadata(input.agentId, input.metadata);

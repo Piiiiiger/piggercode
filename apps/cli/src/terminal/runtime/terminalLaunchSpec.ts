@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -9,7 +9,6 @@ import { ensureJavaScriptRuntimeExecutable } from '@/runtime/js/ensureJavaScript
 import { buildMissingJavaScriptRuntimeMessage } from '@/runtime/js/buildMissingJavaScriptRuntimeMessage';
 import { isBun } from '@/utils/runtime';
 import { logger } from '@/ui/logger';
-import { delay, delayUnrefAbortable } from '@/utils/time';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
 
 export type TerminalSpawn = Readonly<{
@@ -17,8 +16,6 @@ export type TerminalSpawn = Readonly<{
   spawnEnv: Readonly<Record<string, string>>;
   launchSpecPath?: string;
   cleanupUnreadArtifacts?: () => Promise<void>;
-  /** One-shot native OS spawn proof for terminal-server launches without an IPC parent. */
-  awaitNativeSpawnResult?: (deadline: number, pollIntervalMs?: number, signal?: AbortSignal) => Promise<'spawned' | 'failed' | 'unknown'>;
 }>;
 
 export type PreparedTerminalSpawn = TerminalSpawn & Readonly<{
@@ -139,18 +136,5 @@ export async function prepareOwnedTerminalSpawn(params: Readonly<{
     cleanupUnreadArtifacts: createUnreadTerminalArtifactsCleanup({ launchSpecPath,
       ...(params.reportNativeSpawn ? { cleanup: () => removeNativeSpawnResult(launchSpecPath) } : {}),
     }),
-    ...(params.reportNativeSpawn ? { awaitNativeSpawnResult: async (deadline: number, pollIntervalMs = 100, signal?: AbortSignal) => {
-      for (;;) {
-        if (signal?.aborted) return 'unknown' as const;
-        let result: unknown;
-        try { result = JSON.parse(await readFile(nativeSpawnResultPath(launchSpecPath), 'utf8')); } catch { return 'unknown' as const; }
-        if (!result || typeof result !== 'object' || !('status' in result)) return 'unknown' as const;
-        if (result.status === 'spawned' || result.status === 'failed') return result.status;
-        if (result.status !== 'pending' || Date.now() >= deadline) return 'unknown' as const;
-        const waitMs = Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()));
-        if (signal) await delayUnrefAbortable(waitMs, signal);
-        else await delay(waitMs);
-      }
-    } } : {}),
   };
 }

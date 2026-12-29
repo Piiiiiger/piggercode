@@ -207,7 +207,10 @@ describe('buildAccountEncryptionMigrateToPlainRequest', () => {
       ],
       fetchConnectedServiceCredentialSealed: async () => ({
         sealed: { format: 'account_scoped_v1', ciphertext: sealedCiphertext },
-        metadata: { kind: 'oauth', providerEmail: null, providerAccountId: 'acct-1', expiresAt: 123 },
+        // As the relay answers.
+        metadata: { kind: 'oauth', providerEmail: null, providerAccountId: 'acct-1', providerOrganizationId: null, expiresAt: 123 },
+        revisionSemantics: 'revisioned',
+        credentialRevision: 'csr_1234567890123456789012',
       }),
       decryptAutomationTemplateRaw: async (payloadCiphertext) => {
         // See encodeAutomationTemplateForTransport above.
@@ -220,13 +223,16 @@ describe('buildAccountEncryptionMigrateToPlainRequest', () => {
 
     expect(request.connectedServices.action).toBe('migrate');
     if (request.connectedServices.action !== 'migrate') throw new Error('expected migrate');
-    expect(request.connectedServices.credentials).toHaveLength(1);
-    expect(request.connectedServices.credentials[0]).toEqual(expect.objectContaining({
-      serviceId: 'openai-codex',
-      profileId: 'work',
-      kind: 'plain',
-      record: expect.objectContaining({ kind: 'oauth' }),
-    }));
+    // The relay reads who the account belongs to from the record itself.
+    expect(request.connectedServices.credentials).toEqual([
+      {
+        serviceId: 'openai-codex',
+        profileId: 'work',
+        kind: 'plain',
+        record: expect.objectContaining({ kind: 'oauth' }),
+        expectedCredentialRevision: 'csr_1234567890123456789012',
+      },
+    ]);
 
     expect(request.automations.action).toBe('migrate');
     if (request.automations.action !== 'migrate') throw new Error('expected migrate');
@@ -269,7 +275,8 @@ describe('buildAccountEncryptionMigrateToPlainRequest', () => {
       automations: [],
       fetchConnectedServiceCredentialSealed: async () => ({
         sealed: { format: 'account_scoped_v1', ciphertext: sealedCiphertext },
-        metadata: { kind: 'token', providerEmail: null, providerAccountId: 'acct-1', expiresAt: null },
+        revisionSemantics: 'legacy_unfenced',
+        credentialRevision: null,
       }),
       decryptAutomationTemplateRaw: async () => null,
     })).rejects.toMatchObject({ code: 'connected_service_credential_binding_mismatch' });

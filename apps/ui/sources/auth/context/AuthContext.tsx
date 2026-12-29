@@ -4,7 +4,6 @@ import { syncSwitchServer } from '@/sync/sync';
 import { localSettingsDefaults } from '@/sync/domains/settings/localSettings';
 import { clearPersistence, loadLocalSettings, saveLocalSettings } from '@/sync/domains/state/persistence';
 import { useApplyLocalSettings } from '@/sync/store/settingsWriters';
-import { trackLogout } from '@/track';
 import { subscribeActiveServer } from '@/sync/domains/server/serverRuntime';
 import { switchConnectionToActiveServer } from '@/sync/runtime/orchestration/connectionManager';
 import { startConcurrentSessionCacheSync, stopConcurrentSessionCacheSync } from '@/sync/runtime/orchestration/concurrentSessionCache';
@@ -77,7 +76,6 @@ export function AuthProvider({ children, initialCredentials }: { children: React
     );
 
     const logout = React.useCallback(async () => {
-        trackLogout();
         storage.setState({ sessionArchiveOperations: {} });
         // Preserve device-local flags across logout — the user is signing out of
         // an account but the device itself has still seen the brand hero and

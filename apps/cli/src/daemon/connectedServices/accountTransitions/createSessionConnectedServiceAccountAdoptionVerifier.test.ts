@@ -33,12 +33,8 @@ function baseInput(): ConnectedServiceAccountAdoptionVerificationInput {
 describe('createSessionConnectedServiceAccountAdoptionVerifier', () => {
   it('fails closed when a provider has no explicit active-account verification policy', async () => {
     const adapterWithoutVerifier = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({ supported: true }),
-      canHotApply: () => ({ supported: true }),
       hotApply: async () => ({ applied: true }),
       recoverAfterRuntimeAuthSwitch: async () => ({ recovered: true }),
-      probeQuota: async () => ({ status: 'unsupported' }),
     } as ConnectedServiceProviderRuntimeAuthAdapter;
     const verify = createSessionConnectedServiceAccountAdoptionVerifier({
       resolveRuntimeAuthAdapter: async () => adapterWithoutVerifier,
@@ -54,16 +50,12 @@ describe('createSessionConnectedServiceAccountAdoptionVerifier', () => {
   it('does not inject stale tracked launch environment into a current runtime selection', async () => {
     let observedSelection: unknown;
     const adapter = {
-      classifyRuntimeAuthFailure: () => null,
-      materializeActiveProfile: async () => ({ supported: true }),
-      canHotApply: () => ({ supported: false }),
       hotApply: async () => ({ applied: false }),
       recoverAfterRuntimeAuthSwitch: async () => ({ recovered: false }),
       verifyActiveAccount: async (input) => {
         observedSelection = input.selection;
         return { status: 'verified' as const, reason: 'ok' };
       },
-      probeQuota: async () => ({ status: 'unsupported' }),
     } satisfies ConnectedServiceProviderRuntimeAuthAdapter;
     const verify = createSessionConnectedServiceAccountAdoptionVerifier({
       resolveRuntimeAuthAdapter: async () => adapter,

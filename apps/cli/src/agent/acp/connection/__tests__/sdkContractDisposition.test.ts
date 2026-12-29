@@ -26,10 +26,6 @@ describe('ACP SDK 1.2 contract disposition', () => {
     expect(ACP_SDK_CLIENT_METHOD_DISPOSITION['terminal/kill']).toBe('supported_not_advertised');
   });
 
-  it('classifies session/delete as integrated once the direct-session candidate action consumes it', () => {
-    expect(ACP_SDK_AGENT_METHOD_DISPOSITION['session/delete']).toBe('integrated');
-  });
-
   it('keeps every stable session-update variant explicit at compile time', () => {
     expect(Object.keys(ACP_SDK_SESSION_UPDATE_DISPOSITION).sort()).toEqual([
       'agent_message_chunk',
@@ -71,8 +67,9 @@ describe('ACP SDK 1.2 contract disposition', () => {
     expect(JSON.stringify(diagnostic)).not.toContain('must-not-appear');
   });
 
-  it('classifies stable plan lifecycle updates as integrated only after handler coverage exists', () => {
-    expect(ACP_SDK_SESSION_UPDATE_DISPOSITION.plan_update).toBe('integrated');
-    expect(ACP_SDK_SESSION_UPDATE_DISPOSITION.plan_removed).toBe('integrated');
+  it('classifies plan updates as ignored: no screen shows an agent plan', () => {
+    expect(ACP_SDK_SESSION_UPDATE_DISPOSITION.plan).toBe('ignored');
+    expect(ACP_SDK_SESSION_UPDATE_DISPOSITION.plan_update).toBe('ignored');
+    expect(ACP_SDK_SESSION_UPDATE_DISPOSITION.plan_removed).toBe('ignored');
   });
 });

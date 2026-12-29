@@ -157,13 +157,6 @@ async function writeWorkspaceReplicationBlobPackFile(input: Readonly<{
       });
 
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('Unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => {
-          throw new Error('Unexpected server-routed source-offer request');
-        },
-        publishDirectPeerBlobPack,
         requestDirectPeerBlobPackToFile,
         requestServerRoutedBlobPackToFile: async () => {
           throw new Error('Unexpected server-routed blob-pack request');
@@ -294,13 +287,6 @@ async function writeWorkspaceReplicationBlobPackFile(input: Readonly<{
 	      };
 
 	      const transfers: WorkspaceReplicationTransfers = {
-	        requestDirectPeerSourceOffer: async () => {
-	          throw new Error('Unexpected direct-peer source-offer request');
-	        },
-	        requestServerRoutedSourceOffer: async () => {
-	          throw new Error('Unexpected server-routed source-offer request');
-	        },
-	        publishDirectPeerBlobPack,
 	        requestDirectPeerBlobPackToFile,
 	        requestServerRoutedBlobPackToFile: async () => {
 	          throw new Error('Unexpected server-routed blob-pack request');
@@ -402,13 +388,6 @@ async function writeWorkspaceReplicationBlobPackFile(input: Readonly<{
       };
 
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('Unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => {
-          throw new Error('Unexpected server-routed source-offer request');
-        },
-        publishDirectPeerBlobPack,
         requestDirectPeerBlobPackToFile: async (input) => {
           didRequestPack = true;
           expect(input.transferId).toBe(expectedTransferId);
@@ -493,13 +472,6 @@ async function writeWorkspaceReplicationBlobPackFile(input: Readonly<{
       };
 
       const transfers: WorkspaceReplicationTransfers = {
-        requestDirectPeerSourceOffer: async () => {
-          throw new Error('Unexpected direct-peer source-offer request');
-        },
-        requestServerRoutedSourceOffer: async () => {
-          throw new Error('Unexpected server-routed source-offer request');
-        },
-        publishDirectPeerBlobPack: () => [],
         requestDirectPeerBlobPackToFile: async () => {
           throw new Error('Unexpected direct-peer blob-pack request');
         },

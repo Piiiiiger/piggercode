@@ -103,40 +103,6 @@ function resolveClaudeEffortLevelsForKnownAliasOrModel(modelIdRaw: unknown): rea
     return [];
 }
 
-function resolveClaudeDefaultEffortForKnownAliasOrModel(modelIdRaw: unknown): ClaudeEffortLevel | null {
-    const modelId = typeof modelIdRaw === 'string' ? modelIdRaw.trim().toLowerCase() : '';
-    if (!modelId) return null;
-
-    const direct = agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId(modelId) as ClaudeEffortLevel | null;
-    if (direct) return direct;
-
-    if (modelId === 'fable' || modelId.includes('fable-5')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-fable-5') as ClaudeEffortLevel | null;
-    }
-    if (modelId.includes('opus-5')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-opus-5') as ClaudeEffortLevel | null;
-    }
-    if (modelId === 'opus') {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId(agentProviders.claude.CURRENT_FLAGSHIP_CLAUDE_MODEL_ID) as ClaudeEffortLevel | null;
-    }
-    if (modelId.includes('opus-4-8')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-opus-4-8') as ClaudeEffortLevel | null;
-    }
-    if (modelId.includes('opus-4-7')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-opus-4-7') as ClaudeEffortLevel | null;
-    }
-    if (modelId.includes('opus-4-6')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-opus-4-6') as ClaudeEffortLevel | null;
-    }
-    if (modelId === 'sonnet' || modelId.includes('sonnet-4-6')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-sonnet-4-6') as ClaudeEffortLevel | null;
-    }
-    if (modelId.includes('opus-4-5')) {
-        return agentProviders.claude.resolveClaudeDefaultEffortLevelForModelId('claude-opus-4-5') as ClaudeEffortLevel | null;
-    }
-    return null;
-}
-
 function resolveBestSupportedClaudeEffort(
     effort: ClaudeEffortLevel,
     supportedLevels: readonly ClaudeEffortLevel[],
@@ -184,11 +150,6 @@ export function buildClaudeEffortCliArgs(params: Readonly<{
 }>): string[] {
     const resolved = resolveClaudeEffectiveEffortForModel(params);
     return resolved ? ['--effort', resolved] : [];
-}
-
-/** Alias-aware default effort for a Claude model id (tolerates `[1m]` variants). */
-export function resolveClaudeDefaultEffortForModel(modelIdRaw: unknown): ClaudeEffortLevel | null {
-    return resolveClaudeDefaultEffortForKnownAliasOrModel(modelIdRaw);
 }
 
 /** An Ultracode choice in either form it arrives in (a mode's boolean, an override's 'true'/'false'); null for none. */

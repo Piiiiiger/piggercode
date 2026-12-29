@@ -73,7 +73,9 @@ describe('direct-session import operation', () => {
     const runner = createActionOperationRunner({ store });
     const getScope = async () => ({ accountId: 'a1', machineId: 'm1' });
     registerActionOperationRpcHandlers({ rpcHandlerManager, store, runner, getScope });
-    registerMachineDirectSessionsRpcHandlers({ rpcHandlerManager, spawnSession, stopSession: async () => true, actionOperations: { runner, getScope } });
+    registerMachineDirectSessionsRpcHandlers({
+      rpcHandlerManager, spawnSession, stopSession: async () => true, findConversationHolder: async () => ({ kind: 'none' }), actionOperations: { runner, getScope },
+    });
   });
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await removeTempDir(root); });
 

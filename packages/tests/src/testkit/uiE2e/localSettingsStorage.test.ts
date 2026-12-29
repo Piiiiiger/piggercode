@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   mutateUiE2eLocalSettings,
-  readUiE2eLocalSettings,
 } from './localSettingsStorage';
 
 function createLocalStorage(values: Map<string, string>): Storage {
@@ -58,19 +57,6 @@ describe('localSettingsStorage', () => {
     expect(JSON.parse(values.get(localSettingsKey) ?? '{}')).toEqual({
       sessionListFolderSortModeV1: 'mixed',
       themePreference: 'adaptive',
-    });
-  });
-
-  it('reads the persisted MMKV local settings record', async () => {
-    const values = new Map<string, string>();
-    values.set('mmkv.default\\local-settings', JSON.stringify({
-      sessionListFolderSortModeV1: 'mixed',
-    }));
-
-    await expect(readUiE2eLocalSettings({
-      page: createPage(values) as never,
-    })).resolves.toEqual({
-      sessionListFolderSortModeV1: 'mixed',
     });
   });
 });

@@ -50,16 +50,6 @@ export async function clickWelcomeSignupProvider(params: Readonly<{
       continue;
     }
 
-    if (await clickVisible(params.page.getByTestId('onboarding-showcase-primary'))) {
-      await params.page.waitForTimeout(250);
-      continue;
-    }
-
-    if (await clickVisible(params.page.getByTestId('release-notes-primary'))) {
-      await params.page.waitForTimeout(250);
-      continue;
-    }
-
     if (await clickVisible(params.page.getByRole('button', { name: 'Get started' }))) {
       await params.page.waitForTimeout(250);
       continue;

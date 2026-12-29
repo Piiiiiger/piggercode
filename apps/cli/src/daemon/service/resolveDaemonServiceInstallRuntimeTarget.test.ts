@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { writeHappierCliChoice } from '@piggercode/cli-common/firstPartyRuntime';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { planDaemonServiceInstall, type DaemonServicePlatform } from './plan';
 import {
   resolveDaemonServiceInstallRuntimeTarget,
+  resolveDaemonServiceRefreshRuntimeTarget,
   resolveManagedDaemonServiceShimPath,
 } from './resolveDaemonServiceInstallRuntimeTarget';
 
@@ -22,6 +24,7 @@ async function createHappierHomeWithManagedShim(): Promise<Readonly<{ processEnv
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(tempDirs.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -41,6 +44,93 @@ describe('the managed shim a background service runs (R12)', () => {
 
     expect(await resolveManagedDaemonServiceShimPath({ targetMode: 'default-following', processEnv })).toBeNull();
     expect(await resolveManagedDaemonServiceShimPath({ targetMode: 'pinned', channel: 'stable', processEnv })).toBeNull();
+  });
+});
+
+describe('the program a refreshed service definition launches', () => {
+  /** The managed layout after an update from 1.0.0 to 1.1.0: both versions on disk, the shim, PiggerCode's own Node. */
+  async function createUpdatedManagedInstall(options: Readonly<{ ownNode?: boolean }> = {}) {
+    for (const name of ['PIGGERCODE_JS_RUNTIME_PATH', 'PIGGERCODE_MANAGED_NODE_BIN', 'PIGGERCODE_NODE_PATH']) vi.stubEnv(name, undefined);
+    const { processEnv, shimPath } = await createHappierHomeWithManagedShim();
+    const happierHomeDir = String(processEnv.PIGGERCODE_HOME_DIR);
+    const script = (version: string) => join(happierHomeDir, 'cli', 'versions', version, 'package-dist', 'index.mjs');
+    for (const version of ['1.0.0', '1.1.0']) {
+      await mkdir(join(script(version), '..'), { recursive: true });
+      await writeFile(script(version), '', 'utf8');
+    }
+    await writeFile(join(happierHomeDir, 'cli', 'current.version'), '1.1.0\n', 'utf8');
+    const windows = process.platform === 'win32';
+    const ownNode = join(happierHomeDir, 'tools', 'js-runtime', 'current', 'bin', windows ? 'happier-js-runtime.cmd' : 'happier-js-runtime');
+    if (options.ownNode ?? true) {
+      const nodeBinary = join(happierHomeDir, 'tools', 'js-runtime', 'current', 'runtime', ...(windows ? ['node.exe'] : ['bin', 'node']));
+      for (const file of [ownNode, nodeBinary]) {
+        await mkdir(join(file, '..'), { recursive: true });
+        await writeFile(file, '#!/bin/sh\n', { encoding: 'utf8', mode: 0o755 });
+      }
+    }
+    return { processEnv, happierHomeDir, shimPath, script, ownNode };
+  }
+
+  function definitionLaunching(platform: DaemonServicePlatform, happierHomeDir: string, nodePath: string, entryPath: string): string {
+    return planDaemonServiceInstall({
+      platform, mode: 'user', channel: 'stable', targetMode: 'default-following', instanceId: 'cloud', uid: 1000,
+      userHomeDir: join(happierHomeDir, '..'), happierHomeDir,
+      serverUrl: 'https://relay.example.test', webappUrl: 'https://relay.example.test', publicServerUrl: 'https://relay.example.test',
+      nodePath, entryPath,
+    }).files[0]!.content;
+  }
+
+  const target = { targetMode: 'default-following', channel: 'stable' } as const;
+
+  it.each(['linux', 'darwin'] as const)('is still the shim for a service that runs it (%s)', async (platform) => {
+    const { processEnv, happierHomeDir, shimPath, script, ownNode } = await createUpdatedManagedInstall();
+
+    expect(await resolveDaemonServiceRefreshRuntimeTarget({
+      ...target, platform, processEnv,
+      installedContents: definitionLaunching(platform, happierHomeDir, shimPath, ''),
+      runtime: { nodePath: ownNode, entryPath: script('1.1.0'), happierHomeDir },
+    })).toEqual({ nodePath: shimPath, entryPath: '' });
+  });
+
+  it.each([
+    { asks: 'the version the update replaced', nodePath: 'own', entry: '1.0.0' },
+    { asks: 'the CLI under another Node', nodePath: '/usr/bin/node', entry: '1.1.0' },
+  ])('is the current version\'s script for a service that runs the managed script, when $asks asks', async ({ nodePath, entry }) => {
+    const { processEnv, happierHomeDir, script, ownNode } = await createUpdatedManagedInstall();
+    const runtime = { nodePath: nodePath === 'own' ? ownNode : nodePath, entryPath: script(entry), happierHomeDir };
+
+    for (const installedVersion of ['1.0.0', '1.1.0']) {
+      expect(await resolveDaemonServiceRefreshRuntimeTarget({
+        ...target, platform: 'linux', processEnv, runtime,
+        installedContents: definitionLaunching('linux', happierHomeDir, ownNode, script(installedVersion)),
+      })).toEqual({ nodePath: ownNode, entryPath: script('1.1.0') });
+    }
+  });
+
+  it('is the shim for a service that ran the managed script with a Node of PiggerCode that is gone', async () => {
+    const { processEnv, happierHomeDir, shimPath, script, ownNode } = await createUpdatedManagedInstall({ ownNode: false });
+
+    expect(await resolveDaemonServiceRefreshRuntimeTarget({
+      ...target, platform: 'linux', processEnv,
+      installedContents: definitionLaunching('linux', happierHomeDir, ownNode, script('1.0.0')),
+      runtime: { nodePath: join(happierHomeDir, 'cli', 'versions', '1.1.0', 'piggercode'), entryPath: '', happierHomeDir },
+    })).toEqual({ nodePath: shimPath, entryPath: '' });
+  });
+
+  it.each(['a CLI of the user\'s own', 'the managed script, after this computer chose its own CLI'])('is the script of the CLI that asks for a service that runs %s', async (runs) => {
+    const { processEnv, happierHomeDir, script, ownNode } = await createUpdatedManagedInstall();
+    const ownCli = { nodePath: '/usr/bin/node', entryPath: '/usr/lib/node_modules/@piggercode/cli/package-dist/index.mjs' };
+    if (runs.startsWith('the managed')) {
+      await writeHappierCliChoice({ choice: { mode: 'own', command: '/usr/bin/piggercode' }, processEnv });
+    }
+
+    expect(await resolveDaemonServiceRefreshRuntimeTarget({
+      ...target, platform: 'linux', processEnv,
+      installedContents: runs.startsWith('the managed')
+        ? definitionLaunching('linux', happierHomeDir, ownNode, script('1.0.0'))
+        : definitionLaunching('linux', happierHomeDir, ownCli.nodePath, '/usr/lib/node_modules/@piggercode/cli/dist/index.mjs'),
+      runtime: { ...ownCli, happierHomeDir },
+    })).toEqual(ownCli);
   });
 });
 

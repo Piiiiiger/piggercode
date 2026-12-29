@@ -1,60 +1,8 @@
 /**
- * Phase 11.11 — Path picker UI e2e (agent-input-selection-list-popover-unification).
- *
- * Verifies the migrated `PathSelectionList` surface keeps a stable contract
- * inside the agent-input path popover after the SelectionList unification:
- *   - the popover container mounts under the `path-selection-list` root
- *     testID;
- *   - the in-input search/value field mounts under
- *     `path-selection-list:header:input`;
- *   - the tree-browser escape-hatch button mounts under
- *     `path-selection-list:open-tree-browser` (inside `inputSuffix`, never
- *     the footer);
- *   - the footer renders keyboard hints for navigate / commit / autocomplete
- *     / walk-up (and is suppressed on touch-only viewports — covered by
- *     unit tests, not asserted here because the e2e harness uses a desktop
- *     viewport with a hardware keyboard).
- *
- * R2 path-picker correctness fixes (Bug 4a-e) are covered as follows:
- *   - Bug 4a (double-commit): asserted via the vitest case
- *     "Bug 4a: fires onCommit exactly once per row press" in
- *     `apps/ui/sources/components/sessions/new/components/PathSelectionList.test.tsx`.
- *     The e2e spec smoke-verifies the popover wiring and does NOT
- *     re-assert tap-to-commit count (that requires deterministic
- *     RPC mocking which is what the vitest case owns).
- *   - Bug 4b (autocomplete descent): asserted via the vitest case
- *     "Bug 4b: directory kind appends trailing separator …" in
- *     `apps/ui/sources/utils/path/browseSegments.test.ts`.
- *   - Bug 4c (touch drill chevron drills, NOT commits): asserted via
- *     the vitest case "Bug 4c: dynamic-section directory rows expose a
- *     drill-down chevron that does NOT commit".
- *   - Bug 4d (UNC / partial Windows shapes): asserted via the
- *     "Bug 4d: UNC and partial Windows path handling" describe block in
- *     `browseSegments.test.ts`.
- *   - Bug 4e (initialValue resync): asserted via the vitest case
- *     "Bug 4e: resyncs the input value when the parent changes
- *     initialValue identity".
- *
- * The full keyboard journey listed in plan Phase 11.11 (drilling via ghost
- * suffixes, Tab autocomplete preserving shorthand, Backspace walk-up,
- * Enter-commit of resolved-absolute paths, Windows-platform semantics on a
- * remote host, reduced-motion behavior) is exercised in vitest unit tests
- * (`PathSelectionList.test.tsx`, `browseInputBehavior.test.ts`,
- * `browseSegments.test.ts`, `SelectionListInputController.test.tsx`,
- * `useSelectionListAutocomplete.test.ts`) because:
- *   1. The unit tests can deterministically drive the input string and
- *      assert on the path-domain helpers without provisioning a real
- *      remote filesystem;
- *   2. Playwright's keyboard simulation against a real `listDirectory`
- *      RPC is slow and adds little additional signal over the unit
- *      tests for the path-domain transformations;
- *   3. The browser-level keyboard handling (Tab focus management,
- *      reduced-motion, ghost width measurement) is owned by
- *      `SelectionListInputController` and tested there.
- *
- * Anything that requires a real session draft + machine + popover anchor
- * (the popover wiring, the chip → popover → SelectionList composition) is
- * what this e2e spec is for.
+ * The path picker in a real browser: the folder chip opens the shared selection list with its input, the button for the
+ * folder tree and the keyboard hints. Completion, going up a folder, committing a path once, Windows and UNC paths are
+ * covered in the app by `PathSelectionList.test.tsx`, `browseInputBehavior.test.ts`, `browseSegments.test.ts` and
+ * `useSelectionListAutocomplete.test.ts`.
  */
 
 import { test, expect } from '@playwright/test';
@@ -71,7 +19,7 @@ import { enableEnhancedSessionWizard } from '../../src/testkit/uiE2e/enableEnhan
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
-test.describe('ui e2e: /new path picker (Phase 11 SelectionList migration)', () => {
+test.describe('ui e2e: /new path picker', () => {
     test.describe.configure({ mode: 'serial' });
 
     const suiteDir = run.testDir('new-session-path-picker-suite');

@@ -11,7 +11,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawnSync: spawnSyncMock,
 }));
 
-import { applyServicePlan, inspectServiceRegistration, planServiceAction } from './manager';
+import { applyServicePlan, planServiceAction } from './manager';
 
 describe('Windows background service consoles', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -37,7 +37,6 @@ describe('Windows background service consoles', () => {
         taskName: 'PiggerCode\\piggercode-daemon.default',
         definitionPath: join(directory, 'piggercode-daemon.default.ps1'),
       }));
-      expect(inspectServiceRegistration({ backend: 'schtasks-user', label: 'piggercode-daemon.default' })).toBe('registered');
       expect(spawnSyncMock.mock.calls.some(([command]) => command === 'powershell.exe')).toBe(true);
       expect(spawnSyncMock.mock.calls.some(([command]) => command === 'schtasks')).toBe(true);
       for (const [, , options] of spawnSyncMock.mock.calls) expect(options.windowsHide).toBe(true);

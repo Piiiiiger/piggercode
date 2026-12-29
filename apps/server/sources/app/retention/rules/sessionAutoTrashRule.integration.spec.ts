@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { activityCache } from '@/app/presence/sessionCache';
 import { db } from '@/storage/db';
 import { createLightSqliteHarness, type LightSqliteHarness } from '@/testkit/lightSqliteHarness';
 
@@ -26,13 +25,11 @@ describe('trashUnusedSessions', () => {
     });
 
     afterAll(async () => {
-        activityCache.shutdown();
         await harness.close();
     });
 
     beforeEach(async () => {
         emitUpdate.mockReset();
-        activityCache.shutdown();
         harness.resetEnv();
         await harness.resetDbTables([
             () => db.accountChange.deleteMany(),

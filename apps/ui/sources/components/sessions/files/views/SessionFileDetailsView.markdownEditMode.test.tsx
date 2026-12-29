@@ -1,7 +1,8 @@
 import * as React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSessionFixture, renderScreen } from '@/dev/testkit';
+import { createSessionFixture, createStorageStoreMock, renderScreen } from '@/dev/testkit';
+import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
 import type { Session, ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
 import { installSessionFilesViewCommonModuleMocks } from './sessionFilesViewsTestHelpers';
 
@@ -10,6 +11,7 @@ import { installSessionFilesViewCommonModuleMocks } from './sessionFilesViewsTes
 
 const markdownSession: Session = createSessionFixture({
     id: 's1',
+    serverId: 'server-1',
     active: true,
     metadata: {
         path: '/workspace',
@@ -18,6 +20,8 @@ const markdownSession: Session = createSessionFixture({
         machineId: 'm1',
     } as Session['metadata'],
 });
+
+let reviewDrafts: readonly ReviewCommentDraft[] = [];
 
 const markdownEntry: ScmWorkingSnapshot['entries'][number] = {
     path: 'README.md',
@@ -65,11 +69,13 @@ installSessionFilesViewCommonModuleMocks({
     storage: async (importOriginal) => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
+            storage: createStorageStoreMock({
+                sessions: { [markdownSession.id]: markdownSession }, machines: {}, sessionListViewDataByServerId: {}, getProjectForSession: () => null,
+            }),
             useSession: () => markdownSession,
             useSessionWorkspacePath: () => '/workspace',
             useSessions: () => [],
-            useSessionReviewCommentsDrafts: () => [],
-            useWorkspaceReviewCommentsDrafts: () => [],
+            useWorkspaceReviewCommentsDrafts: () => reviewDrafts,
             useSessionProjectScmCommitSelectionPaths: () => [],
             useSessionProjectScmCommitSelectionPatches: () => [],
             useSessionProjectScmInFlightOperation: () => null,
@@ -196,11 +202,12 @@ vi.mock('@/components/ui/code/highlighting/useCodeLinesSyntaxHighlighting', () =
     useCodeLinesSyntaxHighlighting: () => ({ syntaxHighlighting: null }),
 }));
 
-const featureState = { markdownRichEditor: true };
+const featureState = { markdownRichEditor: true, reviewComments: false };
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
     useFeatureEnabled: (id: string) => {
         if (id === 'files.editor') return true;
         if (id === 'files.markdownRichEditor') return featureState.markdownRichEditor;
+        if (id === 'files.reviewComments') return featureState.reviewComments;
         return false;
     },
 }));
@@ -225,6 +232,8 @@ vi.mock('@/components/sessions/files/useSessionFileDownloadAvailability', () => 
 
 beforeEach(() => {
     featureState.markdownRichEditor = true;
+    featureState.reviewComments = false;
+    reviewDrafts = [];
     markdownEditModeState.markdownEditMode = 'rich';
     markdownEditModeState.richEligible = true;
     markdownEditModeState.richDisabledReason = undefined;
@@ -240,6 +249,16 @@ async function mountView(filePath = 'README.md') {
 }
 
 describe('SessionFileDetailsView (markdown edit mode)', () => {
+    it('offers the comments written on the code over the file', async () => {
+        featureState.reviewComments = true;
+        reviewDrafts = [{
+            id: 'c1', filePath: 'src/a.ts', source: 'file', anchor: { kind: 'line', filePath: 'src/a.ts', line: 1 },
+            snapshot: { selectedLines: [], beforeContext: [], afterContext: [] }, body: 'Rename this', createdAt: 1,
+        }];
+        const tree = await mountView();
+        expect(tree.root.findAllByProps({ testID: 'review-drafts-summary' })).not.toHaveLength(0);
+    });
+
     it('renders the RichMarkdownEditorPanel when mode is rich and the file is eligible', async () => {
         const tree = await mountView();
         expect(tree.findAllByType('RichMarkdownEditorPanel' as any).length).toBe(1);

@@ -50,10 +50,14 @@ const codexConnectedServiceCredentialLifecycleDescriptor: ConnectedServiceCreden
 function resolveCodexProbeConnectedServicesIdentity(
   connectedServices?: ConnectedServiceBindingsV1 | null,
 ): string {
-  const binding = connectedServices?.bindingsByServiceId['openai-codex'] ?? null;
-  if (!binding || binding.source === 'native') return 'cs=native';
-  if (binding.selection === 'group') return `cs=group:${binding.groupId}`;
-  return `cs=profile:${binding.profileId}`;
+  for (const serviceId of AGENTS_CORE.codex.connectedServices.supportedServiceIds) {
+    const binding = connectedServices?.bindingsByServiceId[serviceId];
+    if (binding?.source !== 'connected') continue;
+    return binding.selection === 'group'
+      ? `cs=${serviceId}:group:${binding.groupId}`
+      : `cs=${serviceId}:profile:${binding.profileId}`;
+  }
+  return 'cs=native';
 }
 
 export const agent = {

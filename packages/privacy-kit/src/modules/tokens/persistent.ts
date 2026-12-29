@@ -91,8 +91,3 @@ export async function createPersistentTokenVerifier(opts: {
         }
     }
 }
-
-export const persistentToken = {
-    generator: createPersistentTokenGenerator,
-    verifier: createPersistentTokenVerifier
-}

@@ -1,5 +1,5 @@
 import { executionRunBackendFactory as agy, resolveIsolation as agyResolveIsolation } from '@/backends/agy/executionRuns/executionRunBackendFactory';
-import { executionRunBackendFactory as claude, resolveIsolation as claudeResolveIsolation } from '@/backends/claude/executionRuns/executionRunBackendFactory';
+import { executionRunBackendFactory as claude } from '@/backends/claude/executionRuns/executionRunBackendFactory';
 import { executionRunBackendFactory as codex } from '@/backends/codex/executionRuns/executionRunBackendFactory';
 
 import type { BackendIsolationBundle, BackendIsolationRequest } from '@/runtime/isolation/types';
@@ -11,7 +11,7 @@ export type ExecutionRunBackendDescriptor = Readonly<{
 }>;
 
 const REGISTRY: Record<string, ExecutionRunBackendDescriptor> = {
-  claude: { factory: claude, resolveIsolation: claudeResolveIsolation },
+  claude: { factory: claude },
   codex: { factory: codex },
   agy: { factory: agy, resolveIsolation: agyResolveIsolation },
 };
@@ -23,15 +23,6 @@ export function resolveExecutionRunBackendDescriptor(backendId: string): Executi
   const key = String(backendId ?? '').trim();
   if (!key) return null;
   return Object.prototype.hasOwnProperty.call(REGISTRY, key) ? REGISTRY[key]! : null;
-}
-
-export function resolveExecutionRunBackendFactory(backendId: string): ExecutionRunBackendFactory | null {
-  return resolveExecutionRunBackendDescriptor(backendId)?.factory ?? null;
-}
-
-// Preferred name: matches plan terminology and makes call sites self-describing.
-export function getExecutionRunBackendFactory(backendId: string): ExecutionRunBackendFactory | null {
-  return resolveExecutionRunBackendFactory(backendId);
 }
 
 export function getExecutionRunBackendDescriptor(backendId: string): ExecutionRunBackendDescriptor | null {

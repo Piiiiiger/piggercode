@@ -80,7 +80,6 @@ async function createResumableSync(
     const units = {
         sessionsSync: createSyncUnitStub(),
         machinesSync: createSyncUnitStub(),
-        purchasesSync: createSyncUnitStub(),
         pushTokenSync: createSyncUnitStub(),
         nativeUpdateSync: createSyncUnitStub(),
     };

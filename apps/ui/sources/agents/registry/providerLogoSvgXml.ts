@@ -9,10 +9,6 @@ function svg(xml: string): string {
     return xml.replace(/\s{2,}/g, ' ').trim();
 }
 
-function themedSvg(body: string, viewBox: string): string {
-    return svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${body}</svg>`);
-}
-
 function monochrome(color: string, body: string, viewBox: string): string {
     return svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="${color}">${body}</svg>`);
 }

@@ -2,94 +2,77 @@ import { describe, expect, it } from 'vitest';
 
 import type { McpServerBindingV1, McpServerCatalogEntryV1, McpServersSettingsV1 } from '@piggercode/protocol';
 
-import {
-    addMcpServerBindingV1,
-    addMcpServerCatalogEntryV1,
-    deleteMcpServerCatalogEntryV1,
-    upsertMcpServerWithBindingsV1,
-} from './mcpServerCrud';
+import { deleteMcpServerCatalogEntryV1, upsertMcpServerWithBindingsV1 } from './mcpServerCrud';
 
-function baseSettings(): McpServersSettingsV1 {
-    return { v: 1, strictMode: false, servers: [], bindings: [] };
-}
+const NOW = 1_700_000_000_000;
 
-function makeStdioServer(params: { id: string; name: string; now?: number }): McpServerCatalogEntryV1 {
-    const now = params.now ?? 1_700_000_000_000;
+function stdioServer(id: string, name: string): McpServerCatalogEntryV1 {
     return {
-        id: params.id,
-        name: params.name,
+        id,
+        name,
         transport: 'stdio',
         stdio: { command: 'node', args: ['server.js'] },
         env: {},
-        createdAt: now,
-        updatedAt: now,
+        createdAt: NOW,
+        updatedAt: NOW,
     };
 }
 
-function makeAllMachinesBinding(params: { id: string; serverId: string; now?: number }): McpServerBindingV1 {
-    const now = params.now ?? 1_700_000_000_000;
-    return {
-        id: params.id,
-        serverId: params.serverId,
-        enabled: true,
-        target: { t: 'allMachines' },
-        createdAt: now,
-        updatedAt: now,
-    };
+function allMachinesBinding(id: string, serverId: string): McpServerBindingV1 {
+    return { id, serverId, enabled: true, target: { t: 'allMachines' }, createdAt: NOW, updatedAt: NOW };
+}
+
+function settingsWith(
+    servers: McpServerCatalogEntryV1[],
+    bindings: McpServerBindingV1[] = [],
+): McpServersSettingsV1 {
+    return { v: 1, strictMode: false, servers, bindings };
 }
 
 describe('mcpServerCrud', () => {
-    it('adds servers to the catalog', () => {
-        const settings = baseSettings();
-        const server = makeStdioServer({ id: 's1', name: 'foo' });
-        const next = addMcpServerCatalogEntryV1(settings, server);
-        expect(next.servers.map((s) => s.id)).toEqual(['s1']);
-    });
+    it('deletes the bindings of a deleted server and keeps those of the others', () => {
+        const settings = settingsWith(
+            [stdioServer('s1', 'one'), stdioServer('s2', 'two')],
+            [allMachinesBinding('b1', 's1'), allMachinesBinding('b2', 's2')],
+        );
 
-    it('rejects duplicate server names', () => {
-        const settings = addMcpServerCatalogEntryV1(baseSettings(), makeStdioServer({ id: 's1', name: 'foo' }));
-        expect(() => addMcpServerCatalogEntryV1(settings, makeStdioServer({ id: 's2', name: 'foo' }))).toThrow(/duplicate server name/i);
-    });
+        const next = deleteMcpServerCatalogEntryV1(settings, 's1');
 
-    it('adds bindings and deletes bindings when the server is deleted', () => {
-        const server = makeStdioServer({ id: 's1', name: 'foo' });
-        const binding = makeAllMachinesBinding({ id: 'b1', serverId: 's1' });
-        const settings = addMcpServerBindingV1(addMcpServerCatalogEntryV1(baseSettings(), server), binding);
-        expect(settings.bindings.map((b) => b.id)).toEqual(['b1']);
-
-        const deleted = deleteMcpServerCatalogEntryV1(settings, 's1');
-        expect(deleted.servers).toEqual([]);
-        expect(deleted.bindings).toEqual([]);
+        expect(next.servers.map((server) => server.id)).toEqual(['s2']);
+        expect(next.bindings.map((binding) => binding.id)).toEqual(['b2']);
     });
 
     it('returns the original settings when deleting a missing server', () => {
-        const settings = addMcpServerCatalogEntryV1(baseSettings(), makeStdioServer({ id: 's1', name: 'foo' }));
+        const settings = settingsWith([stdioServer('s1', 'one')]);
 
         expect(deleteMcpServerCatalogEntryV1(settings, 'missing')).toBe(settings);
     });
 
-    it('rejects bindings for missing serverId', () => {
-        const binding = makeAllMachinesBinding({ id: 'b1', serverId: 'missing' });
-        expect(() => addMcpServerBindingV1(baseSettings(), binding)).toThrow(/server not found/i);
+    it('adds a new server with its bindings', () => {
+        const next = upsertMcpServerWithBindingsV1(
+            settingsWith([]),
+            stdioServer('s1', 'one'),
+            [allMachinesBinding('b1', 's1')],
+        );
+
+        expect(next.servers.map((server) => server.id)).toEqual(['s1']);
+        expect(next.bindings.map((binding) => binding.id)).toEqual(['b1']);
     });
 
-    it('upserts a server and replaces its bindings', () => {
-        const server = makeStdioServer({ id: 's1', name: 'foo', now: 10 });
-        const binding1 = makeAllMachinesBinding({ id: 'b1', serverId: 's1', now: 10 });
-        const initial = addMcpServerBindingV1(addMcpServerCatalogEntryV1(baseSettings(), server), binding1);
+    it('updates a server and replaces its bindings', () => {
+        const server = stdioServer('s1', 'one');
+        const settings = settingsWith([server], [allMachinesBinding('b1', 's1')]);
 
-        const updatedServer: McpServerCatalogEntryV1 = { ...server, title: 'Foo', updatedAt: 20 };
-        const binding2: McpServerBindingV1 = { ...binding1, id: 'b2', updatedAt: 20 };
+        const next = upsertMcpServerWithBindingsV1(settings, { ...server, title: 'One' }, [allMachinesBinding('b2', 's1')]);
 
-        const next = upsertMcpServerWithBindingsV1(initial, updatedServer, [binding2]);
-        expect(next.servers[0]?.title).toBe('Foo');
-        expect(next.bindings.map((b) => b.id)).toEqual(['b2']);
+        expect(next.servers.map(({ id, title }) => ({ id, title }))).toEqual([{ id: 's1', title: 'One' }]);
+        expect(next.bindings.map((binding) => binding.id)).toEqual(['b2']);
     });
 
-    it('rejects upserting a server name that collides with another server', () => {
-        const s1 = makeStdioServer({ id: 's1', name: 'one' });
-        const s2 = makeStdioServer({ id: 's2', name: 'two' });
-        const initial = addMcpServerCatalogEntryV1(addMcpServerCatalogEntryV1(baseSettings(), s1), s2);
-        expect(() => upsertMcpServerWithBindingsV1(initial, { ...s2, name: 'one' }, [])).toThrow(/duplicate server name/i);
+    it('rejects a name another server already uses', () => {
+        const two = stdioServer('s2', 'two');
+        const settings = settingsWith([stdioServer('s1', 'one'), two]);
+
+        expect(() => upsertMcpServerWithBindingsV1(settings, { ...two, name: 'one' }, [])).toThrow(/duplicate server name/i);
     });
 });

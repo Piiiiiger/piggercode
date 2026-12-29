@@ -4,18 +4,16 @@ import { join } from 'node:path';
 
 import {
     AGENT_INPUT_CHIP_ICON_SIZE_PX,
-    AGENT_INPUT_CHIP_OPTION_ICON_SIZE_PX,
     AGENT_INPUT_MENU_ICON_SIZE_PX,
 } from './agentInputChipIconMetrics';
 
 const DEFINITIONS_DIR = join(__dirname);
 
 /**
- * A chip file writes glyphs for three different surfaces, and the surface decides the size:
+ * A chip file writes glyphs for two different surfaces, and the surface decides the size:
  *
  *   - the chip's own glyph, in the composer chip row      -> the chip anchor
  *   - a glyph handed to the collapsed action menu         -> the menu step
- *   - a glyph handed to a small badge                     -> the badge step
  *
  * Getting that wrong is not theoretical: the Phosphor migration once bumped ten collapsed-menu
  * glyphs to the chip size, because the menu LOOKS like it should normalise what it is given.
@@ -23,12 +21,11 @@ const DEFINITIONS_DIR = join(__dirname);
  * icon-like, so `SelectableRow` skips it and the declared number ships. This test encodes which
  * surface each call site is writing for, so the next sweep cannot quietly conflate them.
  */
-function classifySurface(source: string, index: number): 'chip' | 'menu' | 'badge' {
+function classifySurface(source: string, index: number): 'chip' | 'menu' {
     const preceding = [
         'collapsedAction',
         'collapsedContentPopover',
         'collapsedOptionsPopover',
-        'composerAttachmentBadge',
         'render:',
         'render(',
     ]
@@ -37,15 +34,12 @@ function classifySurface(source: string, index: number): 'chip' | 'menu' | 'badg
 
     if (preceding.length === 0) return 'chip';
     const [, nearest] = preceding.reduce((a, b) => (a[0] >= b[0] ? a : b));
-    if (nearest.startsWith('collapsed')) return 'menu';
-    if (nearest.startsWith('composer')) return 'badge';
-    return 'chip';
+    return nearest.startsWith('collapsed') ? 'menu' : 'chip';
 }
 
 const EXPECTED_CONSTANT = {
     chip: 'AGENT_INPUT_CHIP_ICON_SIZE_PX',
     menu: 'AGENT_INPUT_MENU_ICON_SIZE_PX',
-    badge: 'AGENT_INPUT_CHIP_OPTION_ICON_SIZE_PX',
 } as const;
 
 function chipFiles(dir: string): ReadonlyArray<readonly [string, string]> {
@@ -55,9 +49,8 @@ function chipFiles(dir: string): ReadonlyArray<readonly [string, string]> {
 }
 
 describe('composer chip icon sizes', () => {
-    it('keeps the chip anchor above the menu step, and the badge below it', () => {
+    it('keeps the chip anchor above the menu step', () => {
         expect(AGENT_INPUT_CHIP_ICON_SIZE_PX).toBeGreaterThan(AGENT_INPUT_MENU_ICON_SIZE_PX);
-        expect(AGENT_INPUT_CHIP_OPTION_ICON_SIZE_PX).toBeLessThan(AGENT_INPUT_MENU_ICON_SIZE_PX);
     });
 
     it('sizes every chip glyph by the surface it renders on', () => {

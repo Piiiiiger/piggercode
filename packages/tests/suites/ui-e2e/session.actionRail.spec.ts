@@ -17,6 +17,7 @@ import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi
 import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -143,11 +144,7 @@ test.describe('ui e2e: session action rail', () => {
         await expect(rail).toHaveCSS(`border-${edge}-width`, '0px');
       }
       await expect(page.getByTestId('session-header-right-sidebar-button')).toHaveCount(0);
-      for (const action of ['subagents', 'transcript-navigation', 'terminal']) {
-        await expect(page.getByTestId(`session-header-${action}-button`)).toHaveCount(0);
-      }
-      await expect(page.getByTestId('session-action-rail:agents')).toBeVisible();
-      await expect(page.getByTestId('session-action-rail:navigation')).toBeVisible();
+      await expect(page.getByTestId('session-header-terminal-button')).toHaveCount(0);
       await expect(page.getByTestId('session-action-rail:terminal')).toBeVisible();
       // These live dimensions prove the current rail bundle is loaded and its targets remain compact.
       expect((await rail.boundingBox())?.width).toBe(44);
@@ -156,16 +153,12 @@ test.describe('ui e2e: session action rail', () => {
       expect((await review.locator('svg').boundingBox())?.width).toBe(18);
       await expect(rightPaneLocator(page)).toHaveCount(0);
       await expect(detailsPaneLocator(page)).toHaveCount(0);
-      const composer = page.getByTestId('session-composer-input');
-      await composer.fill(`action rail alignment ${run.runId}`);
-      const send = page.getByTestId('session-composer-send');
-      await expect(send).toBeEnabled({ timeout: 60_000 });
-      await send.click();
-      await expect(page.getByText('FAKE_CLAUDE_OK_1').first()).toBeVisible({ timeout: 180_000 });
-      await expect(page.locator('[data-testid^="transcript-message-"]').first()).toBeVisible({ timeout: 60_000 });
-      // One bar over the page: from edge to edge, one line high, the terminal right under it.
-      const bar = await page.getByTestId('session-header').boundingBox();
-      expect(bar?.height).toBe(44);
+      await expect(sessionTerminal(page)).toBeVisible({ timeout: 60_000 });
+      // One bar over the page, and nothing between it and the terminal.
+      const bar = (await page.getByTestId('session-header').boundingBox())!;
+      const terminalGap = (await sessionTerminal(page).boundingBox())!.y - (bar.y + bar.height);
+      expect(terminalGap).toBeGreaterThanOrEqual(0);
+      expect(terminalGap).toBeLessThan(bar.height);
       await page.screenshot({ path: testInfo.outputPath('rail-closed-header.png') });
       await review.click();
       await expect(detailsPaneLocator(page)).toBeVisible();
@@ -286,8 +279,8 @@ test.describe('ui e2e: session action rail', () => {
       await expect(mobileBar).toBeVisible({ timeout: 60_000 });
       // Its tab is the way to the terminal panel, so the menu has none.
       await page.getByTestId('session-header-action-menu-trigger').click();
-      await expect(page.getByTestId('dropdown-option-header.sessionInfo')).toBeVisible();
-      await expect(page.getByTestId('dropdown-option-header.shell')).toHaveCount(0);
+      await expect(page.getByTestId('dropdown-option-header_sessionInfo')).toBeVisible();
+      await expect(page.getByTestId('dropdown-option-header_shell')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('session-cockpit-tab-terminal')).toBeVisible();
       const mobileTabs = mobileBar.getByRole('tab');
@@ -307,7 +300,7 @@ test.describe('ui e2e: session action rail', () => {
       await mutateUiE2eScopedAccountSettings({ page, settingsPatch: { mobileWorkspaceExperienceV1: 'classic' } });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByTestId('session-header-action-menu-trigger').click({ timeout: 60_000 });
-      await expect(page.getByTestId('dropdown-option-header.shell')).toBeVisible();
+      await expect(page.getByTestId('dropdown-option-header_shell')).toBeVisible();
       await expect(mobileBar).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath('mobile-classic-header-fallback.png') });
     } catch (error) {

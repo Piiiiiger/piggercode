@@ -5,6 +5,7 @@ import { spawnBackgroundSync } from '@piggercode/cli-common/process';
 
 import {
   buildServiceCommandEnv,
+  explainKnownServiceCommandFailure,
   isBenignServiceAbsenceFailure,
 } from '@piggercode/cli-common/service';
 
@@ -168,6 +169,8 @@ export function runDaemonServiceCommands(
       continue;
     }
     if (!result.ok && failureMode === 'strict') {
+      const explanation = explainKnownServiceCommandFailure({ cmd: command.cmd, args: command.args, stderr: result.out });
+      if (explanation) throw new Error(explanation);
       const output = result.out ? `\n${result.out}` : '';
       throw new Error(`Background service command failed: ${formatDaemonServiceCommand(command)}${output}`);
     }

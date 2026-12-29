@@ -1,6 +1,7 @@
 {
   "name": "@piggercode/cli",
-  "version": "0.2.17",
+  "version": "0.3.88",
+  "private": true,
   "description": "Mobile and Web client for Claude Code and Codex",
   "author": "Leeroy Brun <leeroy.brun@gmail.com>",
   "license": "MIT",
@@ -20,16 +21,6 @@
       "import": {
         "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
-      }
-    },
-    "./lib": {
-      "require": {
-        "types": "./dist/lib.d.cts",
-        "default": "./dist/lib.cjs"
-      },
-      "import": {
-        "types": "./dist/lib.d.mts",
-        "default": "./dist/lib.mjs"
       }
     },
     "./mcp/bridges/remoteMcpStdioBridge": {
@@ -67,19 +58,6 @@
     "piggercode": "./bin/piggercode.mjs",
     "piggercode-dev": "./bin/piggercode-dev.mjs"
   },
-  "files": [
-    "dist",
-    "dist/**",
-    "package-dist",
-    "package-dist/**",
-    "bin",
-    "scripts/**/*.cjs",
-    "scripts/**/*.mjs",
-    "scripts/shims/**",
-    "tools/archives",
-    "tools/licenses",
-    "package.json"
-  ],
   "bundledDependencies": [
     "@piggercode/agents",
     "@piggercode/cli-common",
@@ -104,35 +82,13 @@
     "dev": "node scripts/buildSharedDeps.mjs --source-dev && tsx src/index.ts",
     "dev:local-server": "$npm_execpath run build && tsx --env-file .env.dev-local-server src/index.ts",
     "dev:integration-test-env": "$npm_execpath run build && tsx --env-file .env.integration-test src/index.ts",
-    "prepublishOnly": "$npm_execpath run build && $npm_execpath test",
     "build:shared": "node scripts/buildSharedDeps.mjs",
     "prepare:declarations": "node scripts/buildSharedDeps.mjs --declarations",
     "pretypecheck": "yarn -s prepare:declarations",
     "prebuild": "yarn -s build:shared",
     "postinstall": "node -e \"const fs=require('fs');const cp=require('child_process');try{const gate=require('../../scripts/postinstall/shouldRunPostinstall.cjs');if(!gate.shouldRunPostinstall({workspace:'cli',scope:process.env.PIGGERCODE_INSTALL_SCOPE||''}))process.exit(0);}catch{}if(!fs.existsSync('scripts/unpack-tools.cjs'))process.exit(0);const r=cp.spawnSync(process.execPath,['scripts/unpack-tools.cjs'],{stdio:'inherit'});if((r.status??1)!==0)process.exit(r.status??1);if(fs.existsSync('scripts/postinstall/fix-node-pty-spawn-helper-permissions.cjs')){cp.spawnSync(process.execPath,['scripts/postinstall/fix-node-pty-spawn-helper-permissions.cjs'],{stdio:'inherit'});}process.exit(0);\"",
     "tool:trace:extract": "tsx scripts/tool-trace-extract.ts",
-    "tool:trace:fixtures:v1": "tsx scripts/tool-trace-fixtures-v1.ts",
-    "// ==== Dev/Stable Variant Management ====": "",
-    "stable": "node scripts/env-wrapper.cjs stable",
-    "dev:variant": "node scripts/env-wrapper.cjs dev",
-    "// ==== Stable Version Quick Commands ====": "",
-    "stable:daemon:start": "node scripts/env-wrapper.cjs stable daemon start",
-    "stable:daemon:stop": "node scripts/env-wrapper.cjs stable daemon stop",
-    "stable:daemon:status": "node scripts/env-wrapper.cjs stable daemon status",
-    "stable:auth": "node scripts/env-wrapper.cjs stable auth",
-    "// ==== Development Version Quick Commands ====": "",
-    "dev:daemon:start": "node scripts/env-wrapper.cjs dev daemon start",
-    "dev:daemon:stop": "node scripts/env-wrapper.cjs dev daemon stop",
-    "dev:daemon:status": "node scripts/env-wrapper.cjs dev daemon status",
-    "dev:auth": "node scripts/env-wrapper.cjs dev auth",
-    "// ==== Setup ====": "",
-    "setup:dev": "node scripts/setup-dev.cjs",
-    "doctor": "node scripts/env-wrapper.cjs stable doctor",
-    "// ==== Development Linking ====": "",
-    "link:dev": "node scripts/link-dev.cjs",
-    "unlink:dev": "node scripts/link-dev.cjs unlink",
-    "prepack": "yarn -s build && node scripts/syncPackageDist.mjs && node scripts/bundleWorkspaceDeps.mjs",
-    "postpack": "node scripts/postpack/patchPackedTarballForBun.mjs"
+    "tool:trace:fixtures:v1": "tsx scripts/tool-trace-fixtures-v1.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.2.1",
@@ -146,13 +102,6 @@
     "@piggercode/release-runtime": "0.0.0",
     "@huggingface/transformers": "^3.8.1",
     "@modelcontextprotocol/sdk": "^1.26.0",
-    "@stablelib/hex": "^2.0.1",
-    "@types/cross-spawn": "^6.0.6",
-    "@types/http-proxy": "^1.17.17",
-    "@types/ps-list": "^6.2.1",
-    "@types/qrcode-terminal": "^0.12.2",
-    "@types/react": "^19.2.7",
-    "@types/tmp": "^0.2.6",
     "archiver": "^7.0.1",
     "axios": "^1.13.2",
     "chalk": "^5.6.2",
@@ -161,7 +110,6 @@
     "expo-server-sdk": "^3.15.0",
     "fastify": "^5.12.7",
     "fastify-type-provider-zod": "6.1.0",
-    "http-proxy": "^1.18.1",
     "https-proxy-agent": "^7.0.6",
     "ink": "^6.5.1",
     "@homebridge/node-pty-prebuilt-multiarch": "^0.13.1",
@@ -181,21 +129,21 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@eslint/compat": "^1",
+    "@stablelib/hex": "^2.0.1",
     "@types/archiver": "^7.0.0",
+    "@types/cross-spawn": "^6.0.6",
     "@types/node": ">=20",
+    "@types/ps-list": "^6.2.1",
+    "@types/qrcode-terminal": "^0.12.2",
+    "@types/react": "^19.2.7",
+    "@types/tmp": "^0.2.6",
     "@types/ws-node": "npm:@types/ws@^8.18.1",
-    "cross-env": "^10.1.0",
+    "@typescript/native": "npm:typescript@7.0.2",
     "dotenv": "^16.6.1",
-    "eslint": "^9",
-    "eslint-config-prettier": "^10",
     "pkgroll": "^2.27.0",
-    "shx": "^0.3.3",
     "socket.io": "^4.8.1",
-    "ts-node": "^10",
     "tmp": "^0.2.6",
     "tsx": "^4.20.6",
-    "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "5.9.3",
     "vitest": "^3.2.4"
   },
@@ -203,9 +151,6 @@
     "whatwg-url": "14.2.0",
     "parse-path": "7.0.3",
     "@types/parse-path": "7.0.3"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org"
   },
   "packageManager": "yarn@1.22.22"
 }

@@ -5,7 +5,6 @@ import { createSessionsDomain } from './sessions';
 function createHarness() {
     let state: any = {
         sessions: {},
-        sessionsData: null,
         sessionListViewData: null,
         sessionListViewDataByServerId: {},
         sessionScmStatus: {},
@@ -48,22 +47,4 @@ describe('sessions domain: permissionMode normalization', () => {
         expect(get().sessions.s1.permissionModeUpdatedAt).toBe(1000);
     });
 
-    it('canonicalizes provider tokens when updating the session permission mode locally', () => {
-        const { get, domain } = createHarness();
-
-        domain.applySessions([
-            {
-                id: 's1',
-                createdAt: 1,
-                active: false,
-                activeAt: 1,
-                metadata: null,
-            } as any,
-        ]);
-
-        domain.updateSessionPermissionMode('s1', 'acceptEdits' as any);
-
-        expect(get().sessions.s1.permissionMode).toBe('safe-yolo');
-        expect(typeof get().sessions.s1.permissionModeUpdatedAt).toBe('number');
-    });
 });

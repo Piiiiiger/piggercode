@@ -125,7 +125,7 @@ describe('sessionHandoffPrepareTargetJobLease', () => {
       await vi.waitFor(() => {
         expect(heartbeat.getState()).toMatchObject({ status: 'lost' });
       }, { timeout: 5_000 });
-      await expect(heartbeat.proof.validate()).resolves.toBe(false);
+      await expect(heartbeat.proof.runIfValid(async () => 'ran')).resolves.toEqual({ valid: false });
       await expect(heartbeat.stop()).resolves.toMatchObject({ status: 'lost' });
     } finally {
       await rm(activeServerDir, { recursive: true, force: true });

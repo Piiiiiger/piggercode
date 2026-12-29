@@ -13,13 +13,7 @@ import { logger } from '@/ui/logger';
 import { CLI_UPDATE_SYSTEM_TASK_KIND } from '../systemTasks/kinds/cliUpdateRemote';
 import { getLiveSystemTasksRunnerAdapter } from '../systemTasks/liveSystemTasksRunner';
 
-export const SYSTEM_TASK_KIND_IDS = [
-  'remote.ssh.bootstrapMachine.v1',
-  'relay.runtime.installOrUpdate.v1',
-  'relay.runtime.start.v1',
-  'relay.runtime.status.v1',
-  'relay.runtime.stop.v1',
-] as const;
+export const SYSTEM_TASK_KIND_IDS = ['remote.ssh.bootstrapMachine.v1'] as const;
 
 /**
  * The kinds this daemon advertises. The list is the capability negotiation: an app offers an
@@ -47,43 +41,6 @@ function createUnsupportedRunner(): SystemTasksRunnerAdapter {
     },
     respond: async () => {
       throw new Error('systemTasks runner is not initialized');
-    },
-  };
-}
-
-export function createProtocolSystemTasksRunnerAdapter(
-  runner: Readonly<{
-    start: (params: Readonly<{ taskId: string; kind: string; params: unknown }>) => Promise<unknown>;
-    poll: (params: Readonly<{ taskId: string; cursor: number }>) => Promise<unknown>;
-    respond: (params: Readonly<{ taskId: string; answer: unknown }>) => Promise<void>;
-  }>,
-  params: Readonly<{
-    createTaskId?: () => string;
-  }> = {},
-): SystemTasksRunnerAdapter {
-  const createTaskId = params.createTaskId ?? (() => `system-task:${Date.now()}`);
-  return {
-    start: async (input) => {
-      const parsed = SystemTaskSpecSchema.parse((input as { spec?: unknown }).spec);
-      return await runner.start({
-        taskId: createTaskId(),
-        kind: parsed.kind,
-        params: parsed.params,
-      });
-    },
-    poll: async (input) => {
-      return await runner.poll({
-        taskId: String((input as { taskId?: unknown }).taskId ?? '').trim(),
-        cursor: typeof (input as { cursor?: unknown }).cursor === 'number'
-          ? (input as { cursor: number }).cursor
-          : Number((input as { cursor?: unknown }).cursor ?? 0),
-      });
-    },
-    respond: async (input) => {
-      await runner.respond({
-        taskId: String((input as { taskId?: unknown }).taskId ?? '').trim(),
-        answer: (input as { answer?: unknown }).answer,
-      });
     },
   };
 }

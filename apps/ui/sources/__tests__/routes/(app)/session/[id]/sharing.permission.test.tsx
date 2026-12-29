@@ -1,5 +1,5 @@
 import * as React from 'react';
-import renderer, { act } from 'react-test-renderer';
+import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installSessionRouteCommonModuleMocks } from './sessionRouteTestHelpers';
@@ -71,9 +71,6 @@ vi.mock('@/sync/api/social/apiSharing', () => ({
     createSessionShare: vi.fn(),
     updateSessionShare: vi.fn(),
     deleteSessionShare: vi.fn(),
-    getPublicShare: (...args: any[]) => getPublicShareSpy(...args),
-    createPublicShare: vi.fn(),
-    deletePublicShare: vi.fn(),
 }));
 
 vi.mock('@/sync/api/social/createSessionSocialRequest', () => ({
@@ -90,12 +87,6 @@ vi.mock('@/components/ui/lists/ItemGroup', () => ({
 
 vi.mock('@/components/ui/lists/ItemList', () => ({
     ItemList: ({ children }: { children?: React.ReactNode }) => React.createElement('ItemList', null, children),
-}));
-
-vi.mock('@/components/sessions/sharing', () => ({
-    FriendSelector: () => null,
-    PublicLinkDialog: () => null,
-    SessionShareDialog: () => null,
 }));
 
 vi.mock('@/components/sessions/shell/SessionInvalidLinkFallback', () => ({

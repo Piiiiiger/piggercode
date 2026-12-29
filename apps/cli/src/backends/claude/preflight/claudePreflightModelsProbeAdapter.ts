@@ -1,6 +1,11 @@
 import type { AgentModelDescriptor } from '@piggercode/agents';
 
 import type { PreflightSessionControlsProbeAdapter } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
+import {
+  CLAUDE_AUTH_ENV_KEYS,
+  CLAUDE_ROUTING_COMPANION_ENV_KEYS,
+  CLAUDE_ROUTING_ENV_KEYS,
+} from '@/backends/claude/auth/claudeAuthEnvKeys';
 import { resolveClaudeModelCatalogResolution } from '@/backends/claude/models/resolveClaudeModelCatalog';
 import { claudeEnvironmentSelectsAuth } from '@/backends/claude/models/resolveClaudeModelProbeTarget';
 import { probeClaudeCatalogs } from './probeClaudeCatalogs';
@@ -38,6 +43,7 @@ export const claudePreflightModelsProbeAdapter: PreflightSessionControlsProbeAda
     probeConfigOptions: 'not-required',
     probeCatalogs: 'materialized-env',
   },
+  loginEnvKeys: [...CLAUDE_AUTH_ENV_KEYS, ...CLAUDE_ROUTING_ENV_KEYS, ...CLAUDE_ROUTING_COMPANION_ENV_KEYS],
   environmentSelectsAuth: claudeEnvironmentSelectsAuth,
   probeCatalogsRaw: probeClaudeCatalogs,
   modelProbeCachePolicy: 'provider-owned',

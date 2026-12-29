@@ -18,7 +18,6 @@ import type {
   VoiceAgentInstance,
   VoiceAgentTurn,
   VoiceAgentTurnStreamState,
-  PermissionPolicy,
   Verbosity,
   VoiceAgentCommitResult,
   VoiceAgentSendTurnResult,

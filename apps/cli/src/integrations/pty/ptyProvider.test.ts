@@ -91,6 +91,7 @@ afterEach(() => {
   vi.unmock('node:module');
   vi.unmock('node:fs');
   vi.unmock('@/integrations/pty/nodePtyRelayProvider');
+  vi.unmock('@/integrations/pty/pythonPtyRelayProvider');
 });
 
 describe('createNodePtyProvider', () => {
@@ -403,6 +404,25 @@ describe('createNodePtyProvider', () => {
 
     expect(() => provider.spawn({ file: '/bin/bash', args: [], options: {} }))
       .toThrowError(new Error('terminal_pty_provider_missing'));
+  });
+
+  it.each([
+    { platform: 'linux', python: true, uses: 'python' },
+    { platform: 'darwin', python: true, uses: 'python' },
+    { platform: 'linux', python: false, uses: 'node' },
+    { platform: 'darwin', python: false, uses: 'node' },
+  ] as const)('on $platform under Bun, with Python: $python, the $uses helper owns the terminal', async ({ platform, python, uses }) => {
+    vi.stubGlobal('Bun', {});
+    const terminals = { python: createFakeProcess(), node: createFakeProcess() };
+    vi.doMock('@/integrations/pty/pythonPtyRelayProvider', () => ({
+      createPythonPtyRelayProvider: () => (python ? { spawn: () => terminals.python } : null),
+    }));
+    vi.doMock('@/integrations/pty/nodePtyRelayProvider', () => ({
+      createNodePtyRelayProvider: () => ({ spawn: () => terminals.node }),
+    }));
+    const { provider } = await loadProviderWithModules({}, { platform });
+
+    expect(provider.spawn({ file: '/bin/sh', args: [], options: {} })).toBe(terminals[uses]);
   });
 
   it('uses the managed Node relay fallback on Windows when native providers are unavailable', async () => {

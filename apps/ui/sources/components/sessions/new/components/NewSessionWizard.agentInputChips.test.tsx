@@ -114,7 +114,7 @@ vi.mock('@/hooks/server/useFeatureEnabled', () => ({
 }));
 
 vi.mock('@/sync/sync', () => ({
-    sync: { sendMessage: vi.fn() },
+    sync: { },
 }));
 
 vi.mock('@/components/profiles/ProfilesList', () => ({
@@ -180,7 +180,6 @@ function buildProps() {
             handleDuplicateProfile: () => {},
             handleDeleteProfile: () => {},
             openProfileEnvVarsPreview,
-            suppressNextSecretAutoPromptKeyRef: { current: null },
             openSecretRequirementModal: () => {},
             profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
             getSecretOverrideReady: () => false,
@@ -193,7 +192,6 @@ function buildProps() {
         } as any,
         agent: {
             cliAvailability: { available: true },
-            tmuxRequested: false,
             enabledAgentIds: ['codex'],
             isAgentSelectable: () => true,
             isCliBannerDismissed: () => true,
@@ -223,7 +221,6 @@ function buildProps() {
             setFavoriteMachines: () => {},
             selectedPath: '',
             recentPaths: [],
-            usePathPickerSearch: false,
             favoriteDirectories: [],
             setFavoriteDirectories: () => {},
         },
@@ -258,6 +255,18 @@ describe('NewSessionWizard agent input chips', () => {
         expect(boundaryProviders[0]?.props?.boundaryRef).toBe(popoverBoundaryRef);
     });
 
+    it('says that a machine without tmux can start no session', async () => {
+        const { NewSessionWizard } = await import('./NewSessionWizard');
+        const renderWizard = (tmux: boolean) => renderScreen(React.createElement(NewSessionWizard, {
+            ...buildProps(),
+            popoverBoundaryRef: { current: null },
+            agent: { ...buildProps().agent, cliAvailability: { available: { codex: true }, tmux } },
+        } as any));
+
+        expect((await renderWizard(false)).getTextContent()).toContain('machine.tmux.notDetectedMessage');
+        expect((await renderWizard(true)).getTextContent()).not.toContain('machine.tmux.notDetectedMessage');
+    });
+
     it('passes engine picker popover props to AgentInput instead of the legacy agent click handler', async () => {
         const { NewSessionWizard } = await import('./NewSessionWizard');
         const onAgentPickerSelect = vi.fn();
@@ -280,7 +289,6 @@ describe('NewSessionWizard agent input chips', () => {
         expect(AgentInputMock).toHaveBeenCalled();
         const props = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as any;
 
-        expect(props.agentPickerTitle).toBeUndefined();
         expect(props.agentPickerSelectedOptionId).toBe('agent:claude');
         expect(props.agentPickerOptions).toEqual([
             { id: 'agent:claude', label: 'Claude' },

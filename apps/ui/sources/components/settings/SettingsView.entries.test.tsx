@@ -60,7 +60,6 @@ installSettingsViewCommonModuleMocks({
     storage: async () => {
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
-            useEntitlement: () => false,
             useLocalSettingMutable: () => [false, vi.fn()],
             useSetting: (key: string) => {
                 if (key === 'serverSelectionGroups') return [];
@@ -139,14 +138,8 @@ vi.mock('@/auth/context/AuthContext', () => ({
 vi.mock('@/sync/sync', () => ({
     sync: {
         refreshMachinesThrottled: vi.fn(async () => {}),
-        presentPaywall: vi.fn(async () => ({ success: false, error: 'nope' })),
         refreshProfile: vi.fn(async () => {}),
     },
-}));
-
-vi.mock('@/track', () => ({
-    trackPaywallButtonClicked: vi.fn(),
-    trackWhatsNewClicked: vi.fn(),
 }));
 
 vi.mock('@/hooks/ui/useMultiClick', () => ({
@@ -159,10 +152,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 vi.mock('@/hooks/ui/useHappyAction', () => ({
     useHappyAction: (fn: any) => [false, fn],
-}));
-
-vi.mock('@/sync/api/account/apiVendorTokens', () => ({
-    disconnectVendorToken: vi.fn(async () => {}),
 }));
 
 vi.mock('@/sync/domains/profiles/profile', async (importOriginal) => ({
@@ -258,20 +247,6 @@ describe('SettingsView (entries)', () => {
         await screen.pressRowByTitle('common.actions');
 
         expect(routerPushSpy).toHaveBeenCalledWith('/settings/actions');
-    });
-
-    it("omits the What's New entry when changelog UI is disabled by build policy", async () => {
-        const previousDeny = process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
-        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'app.ui.changelog';
-        vi.resetModules();
-
-        try {
-            const screen = await renderSettingsViewUnderTest();
-            expect(screen.findRowByTitle('settings.whatsNew')).toBeNull();
-        } finally {
-            if (previousDeny === undefined) delete process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
-            else process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = previousDeny;
-        }
     });
 
     it('keeps About to the version, without upstream Happier links', async () => {

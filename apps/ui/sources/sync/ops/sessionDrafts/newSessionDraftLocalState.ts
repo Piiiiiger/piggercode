@@ -8,7 +8,6 @@ export type NewSessionDraftLocalState = Readonly<Pick<NewSessionDraft,
     | 'sessionOnlySecretValueEncByProfileIdByEnvVarName'
     | 'sessionConfigOptionOverrides'
     | 'agentNewSessionOptionStateByAgentId'
-    | 'windowsRemoteSessionLaunchModeOverride'
 > & {
     /** Folder staged by 'New session in folder'; kept device-local with the draft. */
     targetFolder?: NewSessionTargetFolderV1 | null;
@@ -26,7 +25,6 @@ export function buildNewSessionDraftLocalState(
         sessionOnlySecretValueEncByProfileIdByEnvVarName: draft.sessionOnlySecretValueEncByProfileIdByEnvVarName ?? null,
         sessionConfigOptionOverrides: draft.sessionConfigOptionOverrides ?? null,
         agentNewSessionOptionStateByAgentId: draft.agentNewSessionOptionStateByAgentId ?? null,
-        windowsRemoteSessionLaunchModeOverride: draft.windowsRemoteSessionLaunchModeOverride ?? null,
         ...(extras?.targetFolder ? { targetFolder: extras.targetFolder } : {}),
     };
 }

@@ -26,7 +26,6 @@ function createAdministrativePathTestBackend(matchesAdministrativeWorkspacePath:
             },
         },
         sourceController: {
-            inspectWorkspaceLocation: async () => null,
             isAdministrativeWorkspacePath: ({ relativePath }) => matchesAdministrativeWorkspacePath(relativePath),
         },
         detectRepo: async () => ({

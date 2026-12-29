@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { settingsDefaults, settingsParse } from '../settings/settings';
 import type { ServerAccountScope } from '../scope/serverAccountScope';
+import { DEFAULT_THEME_PROFILES_LOCAL_STATE } from '@/theme/profiles/themeProfilePersistence';
 
 const store = vi.hoisted(() => new Map<string, string>());
 
@@ -70,7 +71,6 @@ import {
     loadDirectSessionTailCursor,
     saveDirectSessionTailCursor,
     appendSyncReliabilityEvent,
-    clearSyncReliabilityEvents,
     loadSyncReliabilityEvents,
     loadLastChangesCursorByAccountId,
     saveLastChangesCursorByAccountId,
@@ -105,9 +105,9 @@ describe('persistence', () => {
 
     it('clears all persisted settings scopes and legacy settings state', async () => {
         store.set('settings', JSON.stringify({ settings: settingsDefaults, version: 1 }));
-        store.set('pending-settings', JSON.stringify({ analyticsOptOut: true }));
+        store.set('pending-settings', JSON.stringify({ useMachinePickerSearch: true }));
         store.set('account-settings:v2:8:server-a9:account-a', JSON.stringify({ settings: settingsDefaults, version: 2 }));
-        store.set('pending-account-settings:v2:8:server-a9:account-a', JSON.stringify({ viewInline: true }));
+        store.set('pending-account-settings:v2:8:server-a9:account-a', JSON.stringify({ wrapLinesInDiffs: true }));
         store.set('profile', JSON.stringify({ id: 'account-a' }));
 
         await clearPersistence();
@@ -153,10 +153,7 @@ describe('persistence', () => {
 
             expect(loadThemeRuntimeLocalState()).toEqual({
                 themePreference: 'adaptive',
-                themeProfiles: {
-                    profiles: [],
-                    activeProfileIds: { light: null, dark: null },
-                },
+                themeProfiles: DEFAULT_THEME_PROFILES_LOCAL_STATE,
             });
             consoleError.mockRestore();
         });
@@ -169,10 +166,7 @@ describe('persistence', () => {
 
             expect(loadThemeRuntimeLocalState()).toEqual({
                 themePreference: 'dark',
-                themeProfiles: {
-                    profiles: [],
-                    activeProfileIds: { light: null, dark: null },
-                },
+                themeProfiles: DEFAULT_THEME_PROFILES_LOCAL_STATE,
             });
         });
 
@@ -408,13 +402,6 @@ describe('persistence', () => {
             expect(loadSyncReliabilityEvents().map((event) => event.id)).toEqual(['e2', 'e3']);
         });
 
-        it('clears persisted reliability events', () => {
-            appendSyncReliabilityEvent({ id: 'e1', name: 'one', atMs: 1, fields: {} });
-
-            clearSyncReliabilityEvents();
-
-            expect(loadSyncReliabilityEvents()).toEqual([]);
-        });
     });
 
     describe('last changes cursor', () => {
@@ -645,39 +632,13 @@ describe('persistence', () => {
         });
 
         it('drops unknown keys from pending', () => {
-            store.set('pending-settings', JSON.stringify({ unknownFutureKey: 1, viewInline: true }));
-            expect(loadPendingSettings()).toEqual({ viewInline: true });
+            store.set('pending-settings', JSON.stringify({ unknownFutureKey: 1, wrapLinesInDiffs: true }));
+            expect(loadPendingSettings()).toEqual({ wrapLinesInDiffs: true });
         });
 
         it('drops invalid known keys from pending (type mismatch)', () => {
-            store.set('pending-settings', JSON.stringify({ viewInline: 'nope', analyticsOptOut: 123 }));
+            store.set('pending-settings', JSON.stringify({ wrapLinesInDiffs: 'nope', useMachinePickerSearch: 123 }));
             expect(loadPendingSettings()).toEqual({});
-        });
-
-        it('salvages voice pending delta even when nested fields are invalid (preserves BYO apiKey)', () => {
-            store.set('pending-settings', JSON.stringify({
-                voice: {
-                    providerId: 'realtime_elevenlabs',
-                    // Invalid nested type that would fail strict VoiceSettingsSchema parsing.
-                    privacy: { recentMessagesCount: 'nope' },
-                    adapters: {
-                        realtime_elevenlabs: {
-                            billingMode: 'byo',
-                            byo: {
-                                agentId: 'agent_1',
-                                apiKey: { _isSecretValue: true, encryptedValue: { t: 'enc-v1', c: 'abc' } },
-                            },
-                        },
-                    },
-                },
-            }));
-
-            const pending = loadPendingSettings() as any;
-            expect(Object.keys(pending).sort()).toEqual(['voice']);
-            expect(pending.voice?.adapters?.realtime_elevenlabs?.byo?.agentId).toBe('agent_1');
-            expect(pending.voice?.adapters?.realtime_elevenlabs?.byo?.apiKey).toEqual(
-                { _isSecretValue: true, encryptedValue: { t: 'enc-v1', c: 'abc' } },
-            );
         });
 
         it('keeps valid secrets delta and does not inject other defaults', () => {
@@ -909,27 +870,6 @@ describe('persistence', () => {
             });
         });
 
-        it('roundtrips transcriptStorage when persisted', () => {
-            store.set(
-                'new-session-draft-v1',
-                JSON.stringify({
-                    input: '',
-                    selectedMachineId: null,
-                    selectedPath: null,
-                    selectedProfileId: null,
-                    agentType: 'claude',
-                    permissionMode: 'default',
-                    modelMode: 'default',
-                    transcriptStorage: 'direct',
-                    sessionType: 'simple',
-                    updatedAt: Date.now(),
-                }),
-            );
-
-            const draft = loadNewSessionDraft();
-            expect((draft as any)?.transcriptStorage).toBe('direct');
-        });
-
         it('roundtrips a non-empty target server id when persisted', () => {
             store.set(
                 'new-session-draft-v1',
@@ -974,35 +914,7 @@ describe('persistence', () => {
             }));
         });
 
-        it('roundtrips a valid Windows remote launch override when persisted', () => {
-            store.set(
-                'new-session-draft-v1',
-                JSON.stringify({
-                    input: '',
-                    selectedMachineId: 'machine-2',
-                    selectedPath: null,
-                    selectedProfileId: null,
-                    agentType: 'claude',
-                    permissionMode: 'default',
-                    modelMode: 'default',
-                    windowsRemoteSessionLaunchModeOverride: {
-                        machineId: '  machine-2  ',
-                        mode: 'windows_terminal',
-                    },
-                    sessionType: 'simple',
-                    updatedAt: Date.now(),
-                }),
-            );
-
-            expect(loadNewSessionDraft()).toEqual(expect.objectContaining({
-                windowsRemoteSessionLaunchModeOverride: {
-                    machineId: 'machine-2',
-                    mode: 'windows_terminal',
-                },
-            }));
-        });
-
-        it('drops invalid Windows remote launch overrides when hydrating a draft', () => {
+        it('opens a draft of an earlier version without its Windows launch choice', () => {
             store.set(
                 'new-session-draft-v1',
                 JSON.stringify({
@@ -1015,16 +927,16 @@ describe('persistence', () => {
                     modelMode: 'default',
                     windowsRemoteSessionLaunchModeOverride: {
                         machineId: 'machine-2',
-                        mode: 'visible',
+                        mode: 'windows_terminal',
                     },
                     sessionType: 'simple',
                     updatedAt: Date.now(),
                 }),
             );
 
-            expect(loadNewSessionDraft()).not.toEqual(expect.objectContaining({
-                windowsRemoteSessionLaunchModeOverride: expect.anything(),
-            }));
+            const draft = loadNewSessionDraft();
+            expect(draft?.selectedMachineId).toBe('machine-2');
+            expect(draft).not.toHaveProperty('windowsRemoteSessionLaunchModeOverride');
         });
 
         it('preserves valid non-session modelMode values', () => {
@@ -1294,10 +1206,6 @@ describe('persistence', () => {
                 sessionOnlySecretValueEncByProfileIdByEnvVarName: {},
                 agentType: 'claude',
                 targetServerId: 'server-a',
-                windowsRemoteSessionLaunchModeOverride: {
-                    machineId: 'machine-a',
-                    mode: 'console',
-                },
                 permissionMode: 'default',
                 modelMode: 'default',
                 acpSessionModeId: null,
@@ -1314,10 +1222,6 @@ describe('persistence', () => {
                 selectedSecretId: 'secret-a',
                 resumeSessionId: 'resume-a',
                 targetServerId: 'server-a',
-                windowsRemoteSessionLaunchModeOverride: {
-                    machineId: 'machine-a',
-                    mode: 'console',
-                },
             }));
             expect(loadNewSessionDraft(sessionLocalScopeB)).toBeNull();
             expect(loadNewSessionDraft()).toBeNull();

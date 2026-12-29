@@ -1,12 +1,9 @@
-import * as React from 'react';
 import { View } from 'react-native';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 
-
-import type { AgentId } from '@/agents/catalog/catalog';
 import { renderDropdownItemIcon } from '@/components/settings/pickers/renderDropdownItemIcon';
 import type { DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
-import { getModelOptionsForAgentType, type ModelOption } from '@/sync/domains/models/modelOptions';
+import { type ModelOption } from '@/sync/domains/models/modelOptions';
 import { t } from '@/text';
 
 export const REFRESH_MODELS_DROPDOWN_ITEM_ID = '__refresh_models__';
@@ -61,16 +58,4 @@ export function getModelDropdownMenuItems(params: {
         },
         ...base,
     ];
-}
-
-export function getModelDropdownMenuItemsForAgentType(params: {
-    agentType: AgentId;
-    iconColor: string;
-    iconSize?: number;
-}): readonly DropdownMenuItem[] {
-    return getModelDropdownMenuItems({
-        modelOptions: getModelOptionsForAgentType(params.agentType),
-        iconColor: params.iconColor,
-        iconSize: params.iconSize,
-    });
 }

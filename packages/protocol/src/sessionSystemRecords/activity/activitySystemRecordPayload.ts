@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { SessionBackgroundTaskRecordV1Schema } from '../../activity/backgroundTask/backgroundTaskRecordV1.js';
 import { SessionWorkflowRunSnapshotV1Schema } from '../../sessionWorkflowActivity/sessionWorkflowRunSnapshotV1.js';
-import { ActivitySessionSystemRecordKindSchema } from './activitySystemRecordKinds.js';
 
 export const ActivityWorkflowRunSystemRecordPayloadSchema = z
   .object({
@@ -31,7 +30,3 @@ export const ActivitySessionSystemRecordRawPayloadSchema = z.union([
   SessionBackgroundTaskRecordV1Schema,
 ]);
 export type ActivitySessionSystemRecordRawPayload = z.infer<typeof ActivitySessionSystemRecordRawPayloadSchema>;
-
-export function isActivitySessionSystemRecordKind(value: string): value is z.infer<typeof ActivitySessionSystemRecordKindSchema> {
-  return ActivitySessionSystemRecordKindSchema.safeParse(value).success;
-}

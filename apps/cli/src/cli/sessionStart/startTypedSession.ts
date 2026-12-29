@@ -29,6 +29,10 @@ export async function startTypedSession(params: Readonly<{
 }>): Promise<void> {
   const { agentId, agentNamed, args } = params;
   const command = agentNamed ? `piggercode ${agentId}` : 'piggercode';
+  const mistyped = agentNamed ? undefined : args.unknown[0];
+  if (mistyped && !mistyped.startsWith('-')) {
+    throw new Error(`Unknown command "${mistyped}". See: piggercode --help`);
+  }
   refuseWhatIsNotTakenHere({ agentId, command, args });
   const start = readStart(agentId, args);
   let signedIn: Promise<Credentials> | undefined;

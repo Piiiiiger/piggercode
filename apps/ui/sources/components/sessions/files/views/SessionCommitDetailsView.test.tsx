@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSessionFixture, createStorageStoreMock, flushHookEffects, renderScreen } from '@/dev/testkit';
 import type { Session, ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
+import type { ReviewCommentDraft } from '@/sync/domains/input/reviewComments/reviewCommentTypes';
 import { installSessionFilesViewCommonModuleMocks } from './sessionFilesViewsTestHelpers';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,6 +32,7 @@ const sessionScmCommitBackoutSpy = vi.fn(async () => ({ success: true }));
 const modalAlertSpy = vi.fn();
 
 let reviewCommentsEnabled = false;
+let reviewDrafts: readonly ReviewCommentDraft[] = [];
 let scmWriteEnabled = true;
 let modalConfirmResult = false;
 let sessionsMock: Session[] | null = [];
@@ -162,7 +164,7 @@ installSessionFilesViewCommonModuleMocks({
             useProjectForSession: () => null,
             useSessionProjectScmSnapshot: () => stableSnapshot,
             useSessionProjectScmInFlightOperation: () => null,
-            useWorkspaceReviewCommentsDrafts: () => [],
+            useWorkspaceReviewCommentsDrafts: () => reviewDrafts,
             useSessionRpcAvailabilityState: () => ({
                 sessionExists: sessionMock !== null,
                 sessionRpcAvailable: sessionMock !== null,
@@ -208,10 +210,6 @@ vi.mock('@/sync/domains/session/resolveWorkspaceScopeForSession', () => ({
     ),
 }));
 
-vi.mock('@/track', () => ({
-    tracking: null,
-}));
-
 vi.mock('@/scm/scmStatusSync', () => ({
     scmStatusSync: {
         invalidateFromMutationAndAwait: vi.fn(async () => {}),
@@ -239,7 +237,6 @@ vi.mock('@/scm/operations/withOperationLock', () => ({
 
 vi.mock('@/scm/operations/reporting', () => ({
     reportSessionScmOperation: vi.fn(),
-    trackBlockedScmOperation: vi.fn(),
 }));
 
 vi.mock('@/components/ui/code/diff/DiffFilesListView', () => ({
@@ -274,6 +271,7 @@ describe('SessionCommitDetailsView', () => {
 
     beforeEach(() => {
         reviewCommentsEnabled = false;
+        reviewDrafts = [];
         scmWriteEnabled = true;
         modalConfirmResult = false;
         sessionScmDiffCommitSpy.mockClear();
@@ -291,6 +289,22 @@ describe('SessionCommitDetailsView', () => {
         expect(tree.findAllByType('DiffPresentationStyleToggleButton' as any)).toHaveLength(1);
         expect(tree.findAllByType('WrapLinesToggleButton' as any)).toHaveLength(1);
         expect(tree.findAllByType('ScrollView' as any)).toHaveLength(0);
+    });
+
+    it('offers the comments written on the code over the commit', async () => {
+        reviewCommentsEnabled = true;
+        reviewDrafts = [{
+            id: 'c1', filePath: 'src/a.ts', source: 'diff', anchor: { kind: 'line', filePath: 'src/a.ts', line: 1, side: 'after' },
+            snapshot: { selectedLines: [], beforeContext: [], afterContext: [] }, body: 'Rename this', createdAt: 1,
+        }];
+        const { AppPaneProvider } = await import('@/components/appShell/panes/AppPaneProvider');
+        const SessionCommitDetailsView = await loadSessionCommitDetailsViewComponent();
+
+        const screen = await renderScreen(<AppPaneProvider><SessionCommitDetailsView sessionId={commitSessionId} sha={commitSha} /></AppPaneProvider>);
+        mountedTrees.push(screen.tree);
+        await settleCommitDetailsView();
+
+        expect(screen.findByTestId('review-drafts-summary')).not.toBeNull();
     });
 
     it('waits for session storage hydration before loading a deep-linked commit', async () => {

@@ -174,7 +174,7 @@ describe('repoScmBranchService', () => {
 
         const { RepoScmBranchService } = await import('./repoScmBranchService');
         const service = new RepoScmBranchService();
-        const branches = await service.fetchBranchesForSession({
+        await service.fetchBranchesForSession({
             sessionId: 'session_1',
             includeRemotes: true,
         });
@@ -183,11 +183,6 @@ describe('repoScmBranchService', () => {
             cwd: '/Users/tester/repo',
             includeRemotes: true,
         });
-        expect(service.readCachedBranchesForMachinePath({
-            machineId: 'machine-a',
-            path: '~/repo',
-            includeRemotes: true,
-        })).toEqual(branches);
         expect(sessionScmBranchListMock).not.toHaveBeenCalled();
     });
 

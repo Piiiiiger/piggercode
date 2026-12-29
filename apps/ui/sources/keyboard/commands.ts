@@ -1,14 +1,6 @@
-import type { KeyboardCommand, KeyboardCommandId, KeybindingRule } from './types';
+import type { KeyboardCommand } from './types';
 
 export const defaultKeyboardCommands: readonly KeyboardCommand[] = [
-    {
-        id: 'composer.abortConfirm',
-        defaultBindings: [
-            { binding: 'Mod+.', allowInEditable: true, platforms: ['web'] },
-            { binding: 'Shift+Escape', allowInEditable: true, blockedSurfaces: ['web'] },
-        ],
-        settingsTitleKey: 'settingsKeyboard.commands.composerAbortConfirm',
-    },
     {
         id: 'composer.focus',
         defaultBinding: { binding: 'Mod+I' },
@@ -19,11 +11,6 @@ export const defaultKeyboardCommands: readonly KeyboardCommand[] = [
         id: 'composer.sendImmediate',
         defaultBinding: { binding: 'Mod+Enter', allowInEditable: true },
         settingsTitleKey: 'settingsKeyboard.commands.composerSendImmediate',
-    },
-    {
-        id: 'composer.sendPending',
-        defaultBinding: { binding: 'Mod+Shift+Enter', allowInEditable: true },
-        settingsTitleKey: 'settingsKeyboard.commands.composerSendPending',
     },
     {
         id: 'commandPalette.open',
@@ -38,9 +25,6 @@ export const defaultKeyboardCommands: readonly KeyboardCommand[] = [
         id: 'mode.cycle',
         defaultBinding: { binding: 'Alt+Shift+M', allowInEditable: true },
         settingsTitleKey: 'settingsKeyboard.commands.modeCycle',
-    },
-    {
-        id: 'permission.cycle',
     },
     {
         id: 'shortcutsHelp.open',
@@ -147,59 +131,4 @@ export const defaultKeyboardCommands: readonly KeyboardCommand[] = [
         id: 'settings.open',
         settingsTitleKey: 'settingsKeyboard.commands.settingsOpen',
     },
-    {
-        id: 'transcript.message.next',
-    },
-    {
-        id: 'transcript.message.previous',
-    },
-    {
-        id: 'transcript.selection.cancel',
-        defaultBinding: { binding: 'Escape' },
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.selection.copy',
-        defaultBinding: { binding: 'Alt+Shift+C' },
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.selection.selectAll',
-        defaultBinding: { binding: 'Alt+Shift+A' },
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.selection.sendToSession',
-        defaultBinding: { binding: 'Alt+Shift+S' },
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.scroll.bottom',
-        defaultBinding: { binding: 'End' },
-        settingsTitleKey: 'settingsKeyboard.commands.transcriptScrollBottom',
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.scroll.pageDown',
-        defaultBinding: { binding: 'PageDown' },
-        settingsTitleKey: 'settingsKeyboard.commands.transcriptScrollPageDown',
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.scroll.pageUp',
-        defaultBinding: { binding: 'PageUp' },
-        settingsTitleKey: 'settingsKeyboard.commands.transcriptScrollPageUp',
-        when: (context) => !context.isEditableTarget,
-    },
-    {
-        id: 'transcript.scroll.top',
-        defaultBinding: { binding: 'Home' },
-        settingsTitleKey: 'settingsKeyboard.commands.transcriptScrollTop',
-        when: (context) => !context.isEditableTarget,
-    },
 ];
-
-export function getDefaultKeybinding(commandId: KeyboardCommandId): KeybindingRule | undefined {
-    const command = defaultKeyboardCommands.find((entry) => entry.id === commandId);
-    return command?.defaultBindings?.[0] ?? command?.defaultBinding;
-}

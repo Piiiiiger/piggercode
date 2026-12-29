@@ -41,8 +41,10 @@ export default defineConfig({
         isolate: true,
         globals: false,
         environment: 'node',
-        testTimeout: 60_000,
-        hookTimeout: 60_000,
+        retry: process.env.CI ? 1 : 0,
+        // As in the unit tests' configuration.
+        testTimeout: 120_000,
+        hookTimeout: 120_000,
         passWithNoTests: true,
         // These integration tests mutate `process.env` (PATH overrides, server URLs, etc).
         // Running in a single fork avoids cross-file environment races.

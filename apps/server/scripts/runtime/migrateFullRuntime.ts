@@ -120,6 +120,7 @@ export async function runFullRuntimeMigration({
                     ...env,
                     DATABASE_URL: databaseUrl,
                     PIGGERCODE_DB_PROVIDER: provider,
+                    CHECKPOINT_DISABLE: '1',
                     PRISMA_SCHEMA_ENGINE_BINARY: schemaEnginePath,
                     PRISMA_QUERY_ENGINE_LIBRARY: queryEnginePath,
                 },

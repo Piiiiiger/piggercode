@@ -24,6 +24,7 @@ import {
 } from './types'
 import { getDefaultClaudeCodePath, getCleanEnv, logDebug, streamToStdin } from './utils'
 import type { Writable } from 'node:stream'
+import { stripVTControlCharacters } from 'node:util'
 import { logger } from '@/ui/logger'
 import { createManagedChildProcess } from '@/subprocess/supervision/managedChildProcess'
 import { resolveJavaScriptRuntimeExecutable } from '@/runtime/js/resolveJavaScriptRuntimeExecutable'
@@ -275,6 +276,11 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
     }
 }
 
+/** The end of what Claude wrote to stderr. It holds its own reason, such as an option that an old version does not know. */
+function lastLines(errorOutput: string): string {
+    return stripVTControlCharacters(errorOutput).split('\n').map((line) => line.trim()).filter(Boolean).slice(-3).join(' | ')
+}
+
 /**
  * Main query function to interact with Claude Code
  */
@@ -289,20 +295,17 @@ export function query(config: {
 	            executable = resolveJavaScriptRuntimeExecutable({
                 isBunRuntime: typeof process.versions.bun === 'string',
               }),
-	            pathToClaudeCodeExecutable = getDefaultClaudeCodePath(),
+	            env,
+	            pathToClaudeCodeExecutable = getDefaultClaudeCodePath(env),
 	            permissionMode = 'default',
 	            forcePermissionMode = false,
 	            resume,
 	            model,
 	            canCallTool,
-	            settingsPath,
 	            extraArgs,
-	            env,
 	            stderr,
 	        } = {}
 	    } = config
-
-    const envOverlay = env ?? {}
 
     // Build command arguments
     const args = ['--output-format', 'stream-json', '--verbose']
@@ -321,7 +324,6 @@ export function query(config: {
 	    if (permissionMode && (forcePermissionMode || permissionMode !== 'default')) {
 	        args.push('--permission-mode', permissionMode)
 	    }
-	    if (settingsPath) args.push('--settings', settingsPath)
 
 	    if (Array.isArray(extraArgs) && extraArgs.length > 0) {
 	        // Forward raw args before the prompt/positional payload is appended.
@@ -366,8 +368,12 @@ export function query(config: {
 
     // Spawn Claude Code process
     // Use clean env for global claude to avoid local node_modules/.bin taking precedence
-    const baseEnv = isCommandOnly ? getCleanEnv() : process.env
-    const spawnEnv = prepareClaudeSubprocessEnv({ baseEnv, envOverlay })
+    const processEnv = env ?? process.env
+    const spawnEnv = prepareClaudeSubprocessEnv({
+        baseEnv: isCommandOnly ? getCleanEnv(processEnv) : processEnv,
+        // Only a caller names an entry point: one that is in this process's own environment is of the Claude around it.
+        envOverlay: { CLAUDE_CODE_ENTRYPOINT: env?.CLAUDE_CODE_ENTRYPOINT },
+    })
     logClaudeRuntimeAuthEnvDiagnostic({
         logPrefix: 'claudeSdkQuery',
         sessionId: null,
@@ -404,7 +410,9 @@ export function query(config: {
 
     // Always drain stderr to avoid deadlocks when Claude (or wrappers) are chatty.
     // Only print when DEBUG is enabled to keep normal output clean.
+    let lastErrorOutput = ''
     child.stderr.on('data', (data) => {
+        lastErrorOutput = `${lastErrorOutput}${data}`.slice(-2_000)
         try {
             stderr?.(data.toString())
         } catch {
@@ -484,7 +492,8 @@ export function query(config: {
 
         if (event.type === 'exited') {
             if (event.code !== 0) {
-                query.setError(new Error(`Claude Code process exited with code ${event.code}`))
+                const reason = lastLines(lastErrorOutput)
+                query.setError(new Error(`Claude Code process exited with code ${event.code}${reason ? `: ${reason}` : ''}`))
             }
             return
         }

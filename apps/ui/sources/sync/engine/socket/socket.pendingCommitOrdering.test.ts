@@ -2,10 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiUpdateContainer } from '@/sync/api/types/apiTypes';
 import type { PendingMessage, Session } from '@/sync/domains/state/storageTypes';
-import { clearActiveViewingSessionsForServerScopeReset } from '@/sync/domains/session/activeViewingSession';
+import { clearActiveViewingSessionsForServerScopeReset, markSessionVisible } from '@/sync/domains/session/activeViewingSession';
 import { storage } from '@/sync/domains/state/storage';
 import { projectManager } from '@/sync/runtime/orchestration/projectManager';
-import { registerSessionRealtimeTranscriptConsumer } from '@/sync/runtime/sessionRealtimeTranscriptConsumers';
 import { Encryption } from '@/sync/encryption/encryption';
 import { upsertServerProfile } from '@/sync/domains/server/serverProfiles';
 import { fetchAndApplyPendingMessagesV2 } from '@/sync/engine/pending/pendingQueueV2';
@@ -135,7 +134,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         markSessionTranscriptDeferred: vi.fn(),
         markSessionTranscriptStale: vi.fn(),
         assumeUsers: vi.fn(async () => {}),
-        applyTodoSocketUpdates: vi.fn(async () => {}),
         invalidateMachines: vi.fn(),
         invalidateSessions: vi.fn(),
         invalidateArtifacts: vi.fn(),
@@ -143,7 +141,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         invalidateFriendRequests: vi.fn(),
         invalidateFeed: vi.fn(),
         invalidateAutomations: vi.fn(),
-        invalidateTodos: vi.fn(),
         log: { log: vi.fn() },
         ...overrides,
     };
@@ -158,21 +155,18 @@ function carriesTheUtterance(state: ReturnType<typeof storage.getState>): boolea
 }
 
 describe('socket pending -> committed ordering', () => {
-    let unregisterConsumer: (() => void) | null = null;
     let unsubscribe: (() => void) | null = null;
 
     beforeEach(() => {
         storage.setState(initialStorageState, true);
         projectManager.clear();
         clearActiveViewingSessionsForServerScopeReset();
-        unregisterConsumer = registerSessionRealtimeTranscriptConsumer(SESSION_ID);
+        markSessionVisible(SESSION_ID);
     });
 
     afterEach(() => {
         unsubscribe?.();
         unsubscribe = null;
-        unregisterConsumer?.();
-        unregisterConsumer = null;
         storage.setState(initialStorageState, true);
         projectManager.clear();
         clearActiveViewingSessionsForServerScopeReset();

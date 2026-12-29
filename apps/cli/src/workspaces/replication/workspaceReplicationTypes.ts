@@ -48,12 +48,6 @@ export type WorkspaceReplicationEngineDependencies = Readonly<{
     executeJobInBackground?: (input: WorkspaceReplicationJobExecutionInput) => void;
 }>;
 
-export type WorkspaceReplicationResolvedRelationship = Readonly<{
-    relationshipId: string;
-    directionId: string;
-    baseline: WorkspaceReplicationBaselineRecord | null;
-}>;
-
 export type WorkspaceReplicationPreflightSummary = Readonly<{
     plannedFileCount: number;
     plannedByteCount: number;
@@ -102,26 +96,6 @@ export type WorkspaceReplicationStartJobFromOfferInput = Readonly<{
 export type WorkspaceReplicationStartJobFromOfferResult = Readonly<{
     jobId: string;
     initialStatus: WorkspaceReplicationJobRecord;
-}>;
-
-export type WorkspaceReplicationListJobsInput = Readonly<{
-    correlationId?: string;
-    limit?: number;
-}>;
-
-export type WorkspaceReplicationGcInput = Readonly<{
-    nowMs?: number;
-    terminalTtlMs: number;
-    casUnreferencedTtlMs?: number;
-    casMaxBytes?: number;
-}>;
-
-export type WorkspaceReplicationGcResult = Readonly<{
-    jobs: Readonly<{ removedJobIds: string[] }>;
-    cas?: Readonly<{
-        skippedDueToActiveJobs: boolean;
-        removedDigests: readonly string[];
-    }>;
 }>;
 
 export type WorkspaceReplicationJobExecutionInput = Readonly<{

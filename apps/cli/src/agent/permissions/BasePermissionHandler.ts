@@ -19,7 +19,6 @@ import type { AccountSettings } from '@piggercode/protocol';
 import type {
     PermissionRequestPushSender as PermissionRequestPushSenderFromSettings,
 } from '@/settings/notifications/permissionRequestPush';
-import { cloneStringKeyedRecordToNullProto } from '@/api/session/agentStateRecords';
 import { resolveAgentRequestKind } from './requestKind';
 import {
     SESSION_RPC_METHODS,
@@ -53,8 +52,6 @@ export type { PermissionResult } from './permissionResult';
 
 export type PermissionRequestPushSender = PermissionRequestPushSenderFromSettings;
 
-type AgentStateRequestsRecord = NonNullable<AgentState['requests']>;
-type AgentStateCompletedRequestsRecord = NonNullable<AgentState['completedRequests']>;
 let permissionRpcConsumerSequence = 0;
 
 /**
@@ -167,39 +164,6 @@ export abstract class BasePermissionHandler {
         } catch (error) {
             logger.debug(`${this.getLogPrefix()} Failed to read account settings`, error);
             return null;
-        }
-    }
-
-    /**
-     * Update the session reference (used after offline reconnection swaps sessions).
-     * This is critical for avoiding stale session references after onSessionSwap.
-     */
-    updateSession(newSession: ApiSessionClient): void {
-        logger.debug(`${this.getLogPrefix()} Session reference updated`);
-        this.session = newSession;
-        // Re-setup RPC handler with new session
-        this.setupRpcHandler();
-        this.publishStructuredQuestionCapability();
-        // Prevent per-session allowlists from leaking across session references.
-        // The new session snapshot will re-seed any persisted per-session approvals.
-        this.allowedToolIdentifiers.clear();
-        this.requestStore.updateSession(newSession);
-        this.seedAllowedToolsFromAgentState();
-
-        // If we were mid-permission when the session reference swapped (offline reconnect),
-        // republish still-pending items into the new agentState and re-attempt push notifications.
-        for (const id of this.pendingRequests.keys()) {
-            const context = this.requestCoordinator.getResponseContext(id);
-            if (!context) continue;
-            if (!this.requestStore.hasOutstandingRequest(id)) {
-                this.requestStore.publishRequest(context);
-            } else {
-                this.requestStore.notifyPermissionRequestPushBestEffort({
-                    permissionId: id,
-                    toolName: context.toolName,
-                    toolInput: context.toolInput,
-                });
-            }
         }
     }
 
@@ -464,7 +428,6 @@ export abstract class BasePermissionHandler {
             if (response.approved) {
                 this.autoApproveNowAllowedPendingRequests(response.id);
             }
-
         };
         const completed = await this.requestCoordinator.completeRpcResponse({
             context, completion: { result, completedRequest }, onAdmitted,

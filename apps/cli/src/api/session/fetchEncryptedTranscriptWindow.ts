@@ -1,7 +1,6 @@
 import axios from 'axios';
 
 import { createAuthenticationHttpStatusError, isAuthenticationStatus } from '@/api/client/httpStatusError';
-import { configuration } from '@/configuration';
 import { resolveServerHttpBaseUrl } from '@/session/transport/http/serverHttpBaseUrl';
 import { SessionMessageContentSchema, type SessionMessageContent } from '../types';
 
@@ -28,10 +27,6 @@ function resolveTranscriptFetchTimeoutMs(value: number | undefined): number {
     ? Math.max(1, Math.trunc(value))
     : DEFAULT_TRANSCRIPT_FETCH_TIMEOUT_MS;
 }
-
-export type FetchEncryptedTranscriptRangeResult =
-  | Readonly<{ ok: true; rows: TranscriptRow[] }>
-  | Readonly<{ ok: false; errorCode: 'window_too_large'; maxMessages: number; requestedMessages: number }>;
 
 function parseTranscriptRows(raw: unknown): TranscriptRow[] {
   if (!Array.isArray(raw)) return [];
@@ -111,34 +106,4 @@ export async function fetchEncryptedTranscriptPageLatest(params: Readonly<{
   }
 
   return parseTranscriptRows((response.data as any)?.messages);
-}
-
-export async function fetchEncryptedTranscriptRange(params: Readonly<{
-  token: string;
-  sessionId: string;
-  seqFrom: number;
-  seqTo: number;
-}>): Promise<FetchEncryptedTranscriptRangeResult> {
-  const seqFrom = Math.max(0, Math.trunc(params.seqFrom));
-  const seqTo = Math.max(0, Math.trunc(params.seqTo));
-  const requestedMessages = seqTo >= seqFrom ? (seqTo - seqFrom + 1) : 0;
-  const maxMessages = configuration.memoryMaxTranscriptWindowMessages;
-
-  if (requestedMessages <= 0) {
-    return { ok: true, rows: [] };
-  }
-
-  if (requestedMessages > maxMessages) {
-    return { ok: false, errorCode: 'window_too_large', maxMessages, requestedMessages };
-  }
-
-  const afterSeq = Math.max(0, seqFrom - 1);
-  const limit = requestedMessages;
-  const rows = await fetchEncryptedTranscriptPageAfterSeq({
-    token: params.token,
-    sessionId: params.sessionId,
-    afterSeq,
-    limit,
-  });
-  return { ok: true, rows };
 }

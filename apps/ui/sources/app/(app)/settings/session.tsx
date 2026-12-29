@@ -2,11 +2,6 @@ import React from 'react';
 import { Platform } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { useRouter } from 'expo-router';
-import {
-    DEFAULT_CODING_PROMPT_BEHAVIOR_V1,
-    type CodingPromptBehaviorV1,
-    type CodingPromptSessionTitleUpdatesModeV1,
-} from '@piggercode/protocol';
 
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
@@ -29,14 +24,12 @@ import {
     resolveEffectiveSessionListFolderSortMode,
     type SessionListOrderingModeV1,
 } from '@/sync/domains/session/listing/sessionListOrderingRules';
-import { getCodingPromptTitleUpdatesModeItems } from '@/components/settings/session/codingPromptBehaviorOptions';
 import { AuditDiscussionSettingsSection } from '@/components/settings/auditDiscussion/AuditDiscussionSettingsSection';
 
 export default React.memo(function SessionSettingsScreen() {
     const { theme } = useUnistyles();
     const router = useRouter();
     const popoverBoundaryRef = React.useRef<any>(null);
-    const [codingPromptBehavior, setCodingPromptBehavior] = useSettingMutable('codingPromptBehaviorV1');
     const [sessionHeaderIdentityDisplay, setSessionHeaderIdentityDisplay] = useSettingMutable('sessionHeaderIdentityDisplay');
     const [rememberLastProjectSessionSelections, setRememberLastProjectSessionSelections] = useSettingMutable('rememberLastProjectSessionSelections');
     const [rememberLastEngineSelections, setRememberLastEngineSelections] = useSettingMutable('rememberLastEngineSelectionsV1');
@@ -45,7 +38,6 @@ export default React.memo(function SessionSettingsScreen() {
 
     const [sessionTagsEnabled, setSessionTagsEnabled] = useSettingMutable('sessionTagsEnabled');
     const [sessionListWorkingStatusAnimatedTextEnabled, setSessionListWorkingStatusAnimatedTextEnabled] = useSettingMutable('sessionListWorkingStatusAnimatedTextEnabled');
-    const [sessionListAgentActivityCountEnabled, setSessionListAgentActivityCountEnabled] = useSettingMutable('sessionListAgentActivityCountEnabled');
     const [sessionListNarrowWorkingIndicatorStyle, setSessionListNarrowWorkingIndicatorStyle] = useSettingMutable('sessionListNarrowWorkingIndicatorStyle');
 
     // Session list settings (moved from Appearance)
@@ -88,44 +80,8 @@ export default React.memo(function SessionSettingsScreen() {
     const [openSessionListLayoutMenu, setOpenSessionListLayoutMenu] = React.useState(false);
     const [openWorkspacePathDisplayMenu, setOpenWorkspacePathDisplayMenu] = React.useState(false);
     const [openWorkingIndicatorMenu, setOpenWorkingIndicatorMenu] = React.useState(false);
-    const [openTitleUpdatesModeMenu, setOpenTitleUpdatesModeMenu] = React.useState(false);
     const rememberProjectSelectionsEnabled = rememberLastProjectSessionSelections !== false;
     const rememberEngineSelectionsEnabled = rememberLastEngineSelections !== false;
-    const normalizedCodingPromptBehavior = React.useMemo<CodingPromptBehaviorV1>(() => {
-        const raw = codingPromptBehavior && typeof codingPromptBehavior === 'object' && !Array.isArray(codingPromptBehavior)
-            ? codingPromptBehavior as Partial<CodingPromptBehaviorV1>
-            : {};
-        return {
-            ...DEFAULT_CODING_PROMPT_BEHAVIOR_V1,
-            ...(raw.sessionTitleUpdates === 'disabled' || raw.sessionTitleUpdates === 'initial' || raw.sessionTitleUpdates === 'ongoing'
-                ? { sessionTitleUpdates: raw.sessionTitleUpdates }
-                : {}),
-            ...(raw.responseOptions === 'disabled' ? { responseOptions: 'disabled' as const } : {}),
-        };
-    }, [codingPromptBehavior]);
-    const titleUpdatesModeItems = React.useMemo(getCodingPromptTitleUpdatesModeItems, []);
-    const setSessionTitleUpdatesMode = React.useCallback(
-        (mode: CodingPromptSessionTitleUpdatesModeV1) => {
-            setCodingPromptBehavior({
-                ...normalizedCodingPromptBehavior,
-                sessionTitleUpdates: mode,
-            } satisfies CodingPromptBehaviorV1);
-        },
-        [normalizedCodingPromptBehavior, setCodingPromptBehavior],
-    );
-    const handleSessionTitleUpdatesModeSelect = React.useCallback((itemId: string) => {
-        if (itemId !== 'disabled' && itemId !== 'initial' && itemId !== 'ongoing') return;
-        setSessionTitleUpdatesMode(itemId);
-    }, [setSessionTitleUpdatesMode]);
-    const setCodingPromptResponseOptionsEnabled = React.useCallback(
-        (enabled: boolean) => {
-            setCodingPromptBehavior({
-                ...normalizedCodingPromptBehavior,
-                responseOptions: enabled ? 'agent' : 'disabled',
-            } satisfies CodingPromptBehaviorV1);
-        },
-        [normalizedCodingPromptBehavior, setCodingPromptBehavior],
-    );
 
     const groupingMenuItems = React.useMemo(() => [
         {
@@ -460,12 +416,6 @@ export default React.memo(function SessionSettingsScreen() {
                     onPress={() => router.push('/settings/session/provider-limits')}
                 />
                 <Item
-                    title={t('settingsSession.resume.title')}
-                    subtitle={t('settingsSession.resume.entrySubtitle')}
-                    icon={<Icon name="arrow-clockwise" size={29} color={theme.colors.state.success.foreground} />}
-                    onPress={() => router.push('/settings/session/resume')}
-                />
-                <Item
                     title={t('settingsSession.runtime.title')}
                     subtitle={t('settingsSession.runtime.entrySubtitle')}
                     icon={<Icon name="terminal" size={29} color={theme.colors.accent.indigo} />}
@@ -675,7 +625,7 @@ export default React.memo(function SessionSettingsScreen() {
                     onOpenChange={(next) => setOpenGroupingMenu(next ? 'active' : null)}
                     variant="selectable"
                     search={false}
-                    // `directory` (pigger.10's folder tree) groups like `project`.
+                    // `directory`, the folder tree of an older version, groups like `project`.
                     selectedId={sessionListActiveGroupingV1 === 'directory' ? 'project' : sessionListActiveGroupingV1}
                     showCategoryTitles={false}
                     matchTriggerWidth={true}
@@ -889,23 +839,6 @@ export default React.memo(function SessionSettingsScreen() {
                     showChevron={false}
                     onPress={() => setSessionListWorkingStatusAnimatedTextEnabled(sessionListWorkingStatusAnimatedTextEnabled === false)}
                 />
-                <Item
-                    testID="settings-session-agentActivityCount-item"
-                    title={t('settingsSession.sessionList.agentActivityCountTitle')}
-                    subtitle={sessionListAgentActivityCountEnabled === true
-                        ? t('settingsSession.sessionList.agentActivityCountEnabledSubtitle')
-                        : t('settingsSession.sessionList.agentActivityCountDisabledSubtitle')}
-                    icon={<Icon name="robot" size={29} color={theme.colors.accent.blue} />}
-                    rightElement={
-                        <Switch
-                            testID="settings-session-agentActivityCount-toggle"
-                            value={sessionListAgentActivityCountEnabled === true}
-                            onValueChange={(next) => setSessionListAgentActivityCountEnabled(Boolean(next))}
-                        />
-                    }
-                    showChevron={false}
-                    onPress={() => setSessionListAgentActivityCountEnabled(sessionListAgentActivityCountEnabled !== true)}
-                />
                 <DropdownMenu
                     open={openSessionListAttentionPromotionModeMenu}
                     onOpenChange={setOpenSessionListAttentionPromotionModeMenu}
@@ -1070,58 +1003,7 @@ export default React.memo(function SessionSettingsScreen() {
                 />
             </ItemGroup>
 
-            <ItemGroup
-                title={t('settingsSession.rootGroups.agentPersonalization.title')}
-                footer={t('settingsSession.rootGroups.agentPersonalization.footer')}
-            >
-                <DropdownMenu
-                    open={openTitleUpdatesModeMenu}
-                    onOpenChange={setOpenTitleUpdatesModeMenu}
-                    variant="selectable"
-                    search={false}
-                    selectedId={normalizedCodingPromptBehavior.sessionTitleUpdates}
-                    showCategoryTitles={false}
-                    matchTriggerWidth={true}
-                    connectToTrigger={true}
-                    rowKind="item"
-                    popoverBoundaryRef={popoverBoundaryRef}
-                    itemTrigger={{
-                        title: t('settingsSession.promptPersonalization.askAgentToRenameSessionsTitle'),
-                        subtitle: t(
-                            normalizedCodingPromptBehavior.sessionTitleUpdates === 'disabled'
-                                ? 'settingsSession.promptPersonalization.askAgentToRenameSessionsDisabledSubtitle'
-                                : normalizedCodingPromptBehavior.sessionTitleUpdates === 'initial'
-                                    ? 'settingsSession.promptPersonalization.askAgentToRenameSessionsInitialSelectedSubtitle'
-                                    : 'settingsSession.promptPersonalization.askAgentToRenameSessionsOngoingSelectedSubtitle',
-                        ),
-                        icon: <Icon name="text-aa" size={29} color={theme.colors.accent.indigo} />,
-                        showSelectedSubtitle: false,
-                        itemProps: { testID: 'settings-session-title-updates-mode-trigger' },
-                    }}
-                    items={titleUpdatesModeItems}
-                    onSelect={handleSessionTitleUpdatesModeSelect}
-                />
-                <Item
-                    title={t('settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsTitle')}
-                    subtitle={t(
-                        normalizedCodingPromptBehavior.responseOptions === 'agent'
-                            ? 'settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsEnabledSubtitle'
-                            : 'settingsSession.promptPersonalization.askAgentToSuggestReplyOptionsDisabledSubtitle',
-                    )}
-                    icon={<Icon name="list" size={29} color={theme.colors.accent.blue} />}
-                    rightElement={
-                        <Switch
-                            value={normalizedCodingPromptBehavior.responseOptions === 'agent'}
-                            onValueChange={(next) => setCodingPromptResponseOptionsEnabled(Boolean(next))}
-                        />
-                    }
-                    showChevron={false}
-                    onPress={() => setCodingPromptResponseOptionsEnabled(normalizedCodingPromptBehavior.responseOptions !== 'agent')}
-                />
-            </ItemGroup>
-
             <AuditDiscussionSettingsSection popoverBoundaryRef={popoverBoundaryRef} />
-
         </ItemList>
     );
 });

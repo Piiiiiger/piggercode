@@ -1,8 +1,6 @@
 import { resolveHappierRuntimeContextEnvFromConfiguration } from '@/utils/env/resolveHappierRuntimeContextEnvFromConfiguration';
 import { configuration, type ShellBridgeContextEnvMode } from '@/configuration';
 
-export const PIGGERCODE_SHELL_BRIDGE_CONTEXT_ENV_KEY = 'PIGGERCODE_SHELL_BRIDGE_CONTEXT_ENV';
-
 export function resolveHappierToolsShellBridgeContextEnv(): Record<string, string> {
   const mode: ShellBridgeContextEnvMode = configuration.shellBridgeContextEnvMode;
   if (mode === 'off') return {};

@@ -1,4 +1,3 @@
-import { tracking } from '@/track';
 import { HappyError } from '@/utils/errors/errors';
 import { applySettings, settingsDefaults, settingsParse, type Settings } from '@/sync/domains/settings/settings';
 import { summarizeSettings, summarizeSettingsDelta, dbgSettings, isSettingsSyncDebugEnabled } from '@/sync/domains/settings/debugSettings';
@@ -39,9 +38,6 @@ import {
     type AccountSettingsStoredContentEnvelope,
     type AccountSettingsV2UpdateResponse,
 } from '@piggercode/protocol';
-import { applyCrashReportsOptOut } from '@/utils/system/sentry';
-import { emitAccountSettingChangedEvents } from '@/track/settingsAnalytics/emitSettingChangedEvent';
-import type { SettingsAnalyticsSource } from '@/track/settingsAnalytics/types';
 import {
     isServerIssuedIdentityId,
     migrateAccountSettingsServerIdentityKeys,
@@ -238,14 +234,6 @@ async function syncSettingsInTurn(params: SyncSettingsParams): Promise<void> {
             return;
         }
         storage.getState().replaceSettings(nextSettings, nextVersion);
-    }
-
-    function applyActiveSettingsSideEffects(nextSettings: Settings): void {
-        if (!isSettingsScopeActive()) return;
-        if (tracking) {
-            nextSettings.analyticsOptOut ? tracking.optOut() : tracking.optIn();
-        }
-        applyCrashReportsOptOut(nextSettings.crashReportsOptOut);
     }
 
     type AccountSettingsServerBaseline = {
@@ -559,8 +547,6 @@ async function syncSettingsInTurn(params: SyncSettingsParams): Promise<void> {
         } else {
             applySettingsForCapturedScope(nextSettings, params.version);
         }
-        // The store keeps the newest version it has seen; side effects follow what it accepted.
-        applyActiveSettingsSideEffects(storage.getState().settings);
     }
 
     function clearCommittedPendingSettings(submittedPendingSettings: Partial<Settings>): Partial<Settings> {
@@ -916,7 +902,6 @@ export function applySettingsLocalDelta(params: {
     getPendingSettings: () => Partial<Settings>;
     setPendingSettings: (next: Partial<Settings>) => void;
     schedulePendingSettingsFlush: () => void;
-    source?: SettingsAnalyticsSource;
 }): void {
     const { settingsSecretsKey, getPendingSettings, setPendingSettings, schedulePendingSettingsFlush } = params;
     let { delta } = params;
@@ -968,12 +953,6 @@ export function applySettingsLocalDelta(params: {
         });
     }
 
-    const nextSettings = applySettings(currentSettings, delta);
-    emitAccountSettingChangedEvents({
-        previousSettings: currentSettings,
-        nextSettings,
-        source: params.source,
-    });
     storage.getState().applySettingsLocal(delta);
 
     const deltaForServer = stripMigratedSessionOrganizationSettings(
@@ -992,14 +971,6 @@ export function applySettingsLocalDelta(params: {
     dbgSettings('applySettings: pendingSettings updated', {
         pendingKeys: Object.keys(nextPending).sort(),
     });
-
-    // Sync PostHog opt-out state if it was changed
-    if (tracking && 'analyticsOptOut' in delta) {
-        nextSettings.analyticsOptOut ? tracking.optOut() : tracking.optIn();
-    }
-    if ('crashReportsOptOut' in delta) {
-        applyCrashReportsOptOut(nextSettings.crashReportsOptOut);
-    }
 
     schedulePendingSettingsFlush();
 }

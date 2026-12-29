@@ -85,7 +85,7 @@ describe('daemonService system task handlers', () => {
     vi.stubEnv('PIGGERCODE_HOME_DIR', home);
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_CLI_PATH', '');
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', '');
-    vi.stubEnv('PIGGERCODE_STACK_REPO_DIR', join(home, 'elsewhere'));
+    vi.stubEnv('PIGGERCODE_BOOTSTRAP_REPO_DIR', join(home, 'elsewhere'));
     vi.stubEnv('PATH', '');
     cliVersionResponseMock.mockReturnValue('0.2.13');
     await installManagedCliFixture({ processEnv: process.env });
@@ -248,7 +248,7 @@ describe('daemonService system task handlers', () => {
     writeFileSync(join(npmBin, 'piggercode'), '#!/bin/sh\n', 'utf8');
     chmodSync(join(npmBin, 'piggercode'), 0o755);
     vi.stubEnv('PIGGERCODE_HOME_DIR', join(home, 'piggercode'));
-    vi.stubEnv('PIGGERCODE_STACK_REPO_DIR', join(home, 'elsewhere'));
+    vi.stubEnv('PIGGERCODE_BOOTSTRAP_REPO_DIR', join(home, 'elsewhere'));
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_CLI_PATH', '');
     vi.stubEnv('PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', '');
     vi.stubEnv('PATH', npmBin);

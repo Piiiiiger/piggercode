@@ -71,10 +71,6 @@ export class CodexLikePermissionHandler extends BasePermissionHandler {
     return this.logPrefix;
   }
 
-  updateSession(newSession: ApiSessionClient): void {
-    super.updateSession(newSession);
-  }
-
   setPermissionMode(mode: PermissionMode, updatedAt?: number): void {
     this.currentPermissionMode = mode;
     if (typeof updatedAt === 'number' && Number.isFinite(updatedAt) && updatedAt > this.currentPermissionModeUpdatedAt) {

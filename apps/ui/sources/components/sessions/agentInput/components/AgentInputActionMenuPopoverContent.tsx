@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { View } from 'react-native';
 
 import { ActionListSection, type ActionListItem } from '@/components/ui/lists/ActionListSection';

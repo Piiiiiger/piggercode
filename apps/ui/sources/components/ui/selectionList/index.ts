@@ -29,13 +29,8 @@ export { SelectionList } from './SelectionList';
 export { SelectionListSectionHeader } from './SelectionListSectionHeader';
 export { resolvePopoverSelectionListHeightBehavior } from './resolvePopoverSelectionListHeightBehavior';
 export {
-    DrillDownChevron,
     KeyChip,
-    RelativeTimeText,
     StatusPill,
-    type DrillDownChevronPressEvent,
-    type DrillDownChevronProps,
     type KeyChipProps,
-    type RelativeTimeTextProps,
     type StatusPillProps,
 } from './accessories';

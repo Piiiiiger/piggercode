@@ -27,14 +27,11 @@ import {
     resolveBuiltInAgentIdForBackendTarget,
 } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 
-import type { NewSessionDraft } from '@/sync/domains/state/persistence';
 import { consumeProfileIdParam } from '@/profileRouteParams';
 import { normalizeOptionalParam } from '@/profileRouteParams';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMachineEnvPresence } from '@/hooks/machine/useMachineEnvPresence';
 import {
-    buildNewSessionOptionsFromUiState,
-    buildSpawnEnvironmentVariablesFromUiState,
 } from '@/agents/catalog/catalog';
 import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayoutWidth';
 import { buildProfileEnvironmentVariablesForSession, useProfileMap } from '@/components/sessions/new/modules/profileHelpers';
@@ -54,8 +51,7 @@ import {
 } from '@/components/sessions/new/modules/newSessionAgentSelection';
 import type { OptionPickerProbeState } from '@/components/sessions/pickers/OptionPickerOverlay';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
-import { resolveLocalFeaturePolicyEnabled } from '@/sync/domains/features/featureLocalPolicy';
-import { useNewSessionConnectedServices } from '@/components/sessions/new/modules/useNewSessionConnectedServices';
+import { resolveNewSessionConnectedServicesBindingsForAgent } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 import { useNewSessionAccountAssignmentChip } from '@/components/sessions/new/modules/useNewSessionAccountAssignmentChip';
 import {
     buildNewSessionAuthoringDraftFromPersistedDraft,
@@ -72,9 +68,7 @@ import { useNewSessionMachinePathState } from '@/components/sessions/new/hooks/s
 import { useNewSessionPreflightModelsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState';
 import { useNewSessionPreflightConfigOptionsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPreflightConfigOptionsState';
 import { useNewSessionRepoScmSnapshot } from '@/components/sessions/new/hooks/screenModel/useNewSessionRepoScmSnapshot';
-import { buildAcpConfigOptionOverridesV1, buildBackendTargetKey, type AcpConfigOptionOverridesV1, type WindowsRemoteSessionLaunchMode } from '@piggercode/protocol';
-import { useNewSessionMcpSelection } from '@/components/sessions/new/hooks/useNewSessionMcpSelection';
-import { resolveEffectiveWindowsRemoteSessionLaunchMode } from '@/sync/domains/session/spawn/windowsRemoteSessionLaunchMode';
+import { buildAcpConfigOptionOverridesV1, buildBackendTargetKey, type AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import { useNewSessionAvailabilityState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAvailabilityState';
 import { useNewSessionMachineRefreshState } from '@/components/sessions/new/hooks/screenModel/useNewSessionMachineRefreshState';
 import { useNewSessionAuthoringState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAuthoringState';
@@ -86,8 +80,6 @@ import { useNewSessionCheckoutSelectionState } from '@/components/sessions/new/h
 import { useNewSessionProfileEditPersistence } from '@/components/sessions/new/hooks/screenModel/useNewSessionProfileEditPersistence';
 import { buildNewSessionScreenVariantModel } from '@/components/sessions/new/hooks/screenModel/buildNewSessionScreenVariantModel';
 import { useNewSessionAgentInputPresentation } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentInputPresentation';
-import { useNewSessionSourceContext } from '@/components/sessions/new/sourceContext/useNewSessionSourceContext';
-import { useNewSessionTranscriptStorageState } from '@/components/sessions/new/hooks/screenModel/useNewSessionTranscriptStorageState';
 import { useNewSessionAgentAuthoringOptionsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentAuthoringOptionsState';
 import { useNewSessionPermissionModeState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPermissionModeState';
 import { useNewSessionPromptState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPromptState';
@@ -117,13 +109,13 @@ import { NEW_SESSION_CAPABILITY_PROBE_TIMEOUT_MS } from '@/components/sessions/n
 import type { ComposerSuggestionKindId } from '@/components/autocomplete/composerSuggestionKinds';
 import { resolveNewSessionFileSuggestionScope } from '@/components/sessions/new/modules/resolveNewSessionFileSuggestionScope';
 
-
 import { useStableValueBySignature } from '@/hooks/ui/useStableValueBySignature';
 import { useActionOperation, useAllActionOperations } from '@/sync/domains/actionOperations/useActionOperations';
 import { resolvePersistedNewSessionOperationIdentity } from '@/sync/domains/actionOperations/actionOperationReentry';
 import { buildNewSessionTargetFolder, readNewSessionTargetFolder } from '@/sync/domains/session/folders/newSessionTargetFolder';
 import {
     flushSessionDraft,
+    getSessionDraftSnapshot,
     writeNewSessionDraft,
     writeSessionDraftLocalSupplement,
 } from '@/sync/ops/sessionDrafts/sessionDraftRepository';
@@ -253,8 +245,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const recentMachinePaths = useSetting('recentMachinePaths');
     const lastUsedAgent = useSetting('lastUsedAgent');
     const lastUsedBackendTarget = useSetting('lastUsedBackendTarget');
-    const newSessionDefaultPersistenceModeV1 = useSetting('newSessionDefaultPersistenceModeV1');
-    const newSessionDefaultPersistenceModeByTargetKeyV1 = useSetting('newSessionDefaultPersistenceModeByTargetKeyV1');
     const rememberLastEngineSelections = useSetting('rememberLastEngineSelectionsV1') !== false;
     const [lastEngineSelectionsByScope, setLastEngineSelectionsByScope] = useSettingMutable('lastEngineSelectionsByScopeV1');
 
@@ -322,12 +312,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         return typeof persistedDraft?.targetServerId === 'string' ? persistedDraft.targetServerId : null;
     }, [persistedDraft?.targetServerId, spawnServerIdParam]);
     const {
-        serverProfiles,
-        serverTargets,
         resolvedSettingsTarget,
         allowedTargetServerIds,
         targetServerId,
-        targetServerProfile,
         targetServerName,
         showServerPickerChip,
     } = useNewSessionServerTargetState({
@@ -340,12 +327,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     });
     // New-session capability gating should be evaluated in spawn scope (target server),
     // not in main selection scope (which can be a multi-server group).
-    // The continuation recipe rides the same one-shot temp-data channel as every
-    // other rich New Session handoff; removing the chip clears only this value.
-    const sourceContextState = useNewSessionSourceContext({
-        seed: tempSessionData,
-        targetServerId: targetServerId ?? null,
-    });
     // Automations went with the chat: the authoring model still carries a draft, and it stays off.
     const automationFeatureEnabled = false;
     const automationDraft = DEFAULT_NEW_SESSION_AUTOMATION_DRAFT;
@@ -356,12 +337,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
             activeServerId: activeServerSource.activeServerId,
         });
     }, [activeServerSource.activeServerId, targetServerId]);
-    const directSessionsFeatureEnabled = useFeatureEnabled('sessions.direct', { scopeKind: 'spawn', serverId: targetServerId });
     const connectedServicesFeatureEnabled = useFeatureEnabled('connectedServices', { scopeKind: 'spawn', serverId: targetServerId });
     const connectedServicesAccountGroupsFeatureEnabled = useFeatureEnabled('connectedServices.accountGroups', { scopeKind: 'spawn', serverId: targetServerId });
-    const executionRunsEnabled = resolveLocalFeaturePolicyEnabled('execution.runs', settings);
     const useMachinePickerSearch = useSetting('useMachinePickerSearch');
-    const usePathPickerSearch = useSetting('usePathPickerSearch');
     const newSessionWizardSectionPresentation = useSetting('newSessionWizardSectionPresentationV1');
     const newSessionWizardColumnsEnabled = useSetting('newSessionWizardColumnsEnabled');
     const newSessionDefaultCheckoutMode = useSetting('newSessionDefaultCheckoutModeV1');
@@ -596,9 +574,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setAcpSessionModeId,
         sessionConfigOptionOverrides,
         setSessionConfigOptionOverrides,
-        setSessionConfigOptionOverride,
         mcpSelection,
-        setMcpSelection,
     } = useNewSessionAgentAuthoringOptionsState({
         agentType,
         backendTarget,
@@ -644,11 +620,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setAcpSessionModeId(nextSessionModeId);
         rememberCurrentEngineSelection({ acpSessionModeId: nextSessionModeId });
     }, [acpSessionModeId, rememberCurrentEngineSelection, setAcpSessionModeId]);
-    const setRememberedSessionConfigOptionOverrides = React.useCallback<React.Dispatch<React.SetStateAction<AcpConfigOptionOverridesV1 | null>>>((next) => {
-        const nextOverrides = typeof next === 'function' ? next(sessionConfigOptionOverrides) : next;
-        setSessionConfigOptionOverrides(nextOverrides);
-        rememberCurrentEngineSelection({ sessionConfigOptionOverrides: nextOverrides });
-    }, [rememberCurrentEngineSelection, sessionConfigOptionOverrides, setSessionConfigOptionOverrides]);
     const setRememberedSessionConfigOptionOverride = React.useCallback((configId: string, value: string) => {
         const normalizedConfigId = readNonBlankSessionControlIdentifier(configId) ?? '';
         const normalizedValue = readSessionControlValueId(value) ?? '';
@@ -698,7 +669,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     React.useEffect(() => {
         getBestPathForMachineRef.current = getBestPathForMachine;
     }, [getBestPathForMachine]);
-    const [pathPickerSearchQuery, setPathPickerSearchQuery] = React.useState('');
     const repoScmSnapshot = useNewSessionRepoScmSnapshot({
         machineId: selectedMachineId,
         path: selectedPath,
@@ -742,32 +712,19 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     }), [selectedMachineId, selectedMachineHomeDir, selectedPath, targetServerId]);
     const {
         cliAvailability,
-        selectedMachineCapabilities,
-        selectedMachineCapabilitiesSnapshot,
-        tmuxRequested,
         showResumePicker,
-        wizardInstallableDeps,
-        installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId,
         isAgentSelectable,
         isBackendEntrySelectable,
         getCompatibleProfileBackendEntries,
         profileAvailabilityById,
-        selectedMachineIsWindows,
         selectedMachineSpawnReadiness,
-        windowsTerminalAvailable,
     } = useNewSessionAvailabilityState({
         selectedMachineId,
         selectedMachine,
         capabilityServerId,
         settings,
         agentType,
-        resumeSessionId,
-        enabledAgentIds,
-        agentNewSessionOptionStateByAgentId,
         resolvedBackendEntries,
-        selectedBackendEntry,
-        setBackendTarget,
         machines,
         dismissedCliWarnings: dismissedCLIWarnings,
         setDismissedCliWarnings: setDismissedCLIWarnings,
@@ -815,15 +772,23 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         });
     }, [selectedBackendTargetKey]);
 
-    const { connectedServicesBindingsPayload, connectedServicesAuthChip } = useNewSessionConnectedServices({
+    const connectedServicesBindingsPayload = React.useMemo(() => resolveNewSessionConnectedServicesBindingsForAgent({
+        agentId: agentType,
         agentCore,
         agentOptionState,
+        accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
         settings,
-        targetServerId,
-        targetMachineId: selectedMachineId,
-        router,
-        setAgentOptionStateForCurrentAgent,
-    });
+        connectedServicesFeatureEnabled,
+        accountGroupsFeatureEnabled: connectedServicesAccountGroupsFeatureEnabled,
+    }), [
+        accountProfile?.connectedServicesV2,
+        agentCore,
+        agentOptionState,
+        agentType,
+        connectedServicesAccountGroupsFeatureEnabled,
+        connectedServicesFeatureEnabled,
+        settings,
+    ]);
 
     const {
         accountAssignmentChip,
@@ -846,8 +811,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         : connectedServicesBindingsPayload;
 
     const agentNewSessionOptions = React.useMemo(() => {
-        const base = buildNewSessionOptionsFromUiState({ agentId: agentType, agentOptionState }) ?? {};
-        const merged: Record<string, unknown> = { ...base };
+        const merged: Record<string, unknown> = {};
         if (effectiveConnectedServicesBindings) {
             merged.connectedServices = effectiveConnectedServicesBindings;
         }
@@ -859,8 +823,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         }
         return Object.keys(merged).length > 0 ? merged : null;
     }, [
-        agentOptionState,
-        agentType,
         agyAccountAssignmentV1,
         effectiveConnectedServicesBindings,
         terminalAccountAssignmentV1,
@@ -934,7 +896,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         reentryOperation?.actionId === 'session.spawn_new'
         && (reentryOperation.state === 'accepted' || reentryOperation.state === 'running')
     );
-    const [isResumeSupportChecking, setIsResumeSupportChecking] = React.useState(false);
 
     React.useEffect(() => {
         setResumeSessionId(hydratedResumeSessionId);
@@ -948,10 +909,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setResumeSessionId(resumeSessionIdParam);
     }, [resumeSessionIdParam]);
 
-    // Computed values
-    const compatibleProfiles = React.useMemo(() => {
-        return allProfiles.filter((profile) => isProfileCompatibleWithBackendTarget(profile, backendTarget));
-    }, [allProfiles, backendTarget]);
     const selectedProfile = React.useMemo(() => {
         if (!selectedProfileId) {
             return null;
@@ -962,71 +919,13 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         return getBuiltInProfile(selectedProfileId);
     }, [selectedProfileId, profileMap]);
 
-    const [windowsRemoteSessionLaunchModeOverrideDraft, setWindowsRemoteSessionLaunchModeOverrideDraft] =
-        React.useState<NewSessionDraft['windowsRemoteSessionLaunchModeOverride']>(() => {
-            const persistedOverride = persistedDraft?.windowsRemoteSessionLaunchModeOverride ?? null;
-            if (!persistedOverride || persistedOverride.machineId !== selectedMachineId) return null;
-            return persistedOverride;
-        });
-
-    React.useEffect(() => {
-        setWindowsRemoteSessionLaunchModeOverrideDraft((current) => {
-            if (!current || current.machineId === selectedMachineId) return current;
-            return null;
-        });
-    }, [selectedMachineId]);
-    const windowsRemoteSessionLaunchModeOverride = windowsRemoteSessionLaunchModeOverrideDraft?.machineId === selectedMachineId
-        ? windowsRemoteSessionLaunchModeOverrideDraft.mode
-        : null;
-    const setWindowsRemoteSessionLaunchModeOverride = React.useCallback((nextMode: WindowsRemoteSessionLaunchMode | null) => {
-        if (!selectedMachineId || !nextMode) {
-            setWindowsRemoteSessionLaunchModeOverrideDraft(null);
-            return;
-        }
-        setWindowsRemoteSessionLaunchModeOverrideDraft({
-            machineId: selectedMachineId,
-            mode: nextMode,
-        });
-    }, [selectedMachineId]);
-    const effectiveWindowsRemoteSessionLaunchMode = React.useMemo(() => {
-        return resolveEffectiveWindowsRemoteSessionLaunchMode({
-            machineMetadata: selectedMachine?.metadata,
-            settings,
-            sessionOverride: windowsRemoteSessionLaunchModeOverride ?? undefined,
-        }).mode;
-    }, [selectedMachine?.metadata, settings, windowsRemoteSessionLaunchModeOverride]);
-    const handleOpenMcpSettings = React.useCallback(() => {
-        // `router.push` expects the public route (group segments like `/(app)` are not valid here on web).
-        router.push('/settings/mcp' as any);
-    }, [router]);
-    const { mcpChip } = useNewSessionMcpSelection({
-        selectedMachineId,
-        selectedPath,
-        selectedMachineName: selectedMachine?.metadata?.displayName || selectedMachine?.metadata?.host || null,
-        agentType,
-        targetServerId,
-        mcpSelection,
-        setMcpSelection,
-        onOpenSettings: handleOpenMcpSettings,
-    });
-
     const {
         selectedSecretIdByProfileIdByEnvVarName,
-        setSelectedSecretIdByProfileIdByEnvVarName,
         sessionOnlySecretValueByProfileIdByEnvVarName,
-        setSessionOnlySecretValueByProfileIdByEnvVarName,
         getSessionOnlySecretValueEncByProfileIdByEnvVarName,
         openSecretRequirementModal,
         prepareSecretPromptForProfileSelection,
-        suppressNextSecretAutoPromptKeyRef,
         selectedSecretId,
-        setSelectedSecretId,
-        sessionOnlySecretValue,
-        setSessionOnlySecretValue,
-        selectedSavedSecret,
-        activeSecretSource,
-        secretRequirements,
-        shouldShowSecretSection,
     } = useNewSessionSecretSelectionState({
         draftId,
         persistedDraft,
@@ -1057,18 +956,13 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const catalogMachineEnv = Object.fromEntries((catalogProfile?.envVarRequirements ?? []).map((requirement) => [
         requirement.name, Boolean(machineEnvPresence.meta?.[requirement.name]?.isSet),
     ]));
-    const catalogBaseEnvironment = buildSpawnEnvironmentVariablesFromUiState({
-        agentId: agentType, settings,
-        environmentVariables: catalogProfile ? getProfileEnvironmentVariables(catalogProfile) : undefined,
-        newSessionOptions: { ...agentNewSessionOptions, targetServerId },
-    });
     const catalogScopeValue = {
         workspace: composerWorkspace, agentId: agentType, backendTarget,
         accountId: draftScope?.serverId === targetServerId ? draftScope.accountId : null,
         profile: catalogProfile, profileId: catalogProfileId,
         selectedSecretIds: catalogSelectedSecrets, sessionOnlyValues: catalogSessionOnlyValues,
         defaultBindings: catalogDefaultSecrets, secrets: catalogSecrets, machineEnvReadyByName: catalogMachineEnv,
-        environmentVariables: catalogBaseEnvironment,
+        environmentVariables: catalogProfile ? getProfileEnvironmentVariables(catalogProfile) : undefined,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
         connectedServices: connectedServicesBindingsPayload,
     };
@@ -1091,17 +985,12 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
                     decryptSecretValue: (value) => sync.decryptSecretValue(value),
                 }) : null;
                 if (profileEnvironment && !profileEnvironment.satisfaction.isSatisfied) throw new Error('Selected profile secrets are unresolved');
-                const environmentVariables = buildSpawnEnvironmentVariablesFromUiState({
-                    agentId: catalogScope.agentId, settings,
-                    environmentVariables: profileEnvironment?.environmentVariables,
-                    newSessionOptions: { ...agentNewSessionOptions, targetServerId },
-                });
                 return {
                     cwd: workspace.path, timeoutMs: NEW_SESSION_CAPABILITY_PROBE_TIMEOUT_MS,
                     ...(catalogScope.profileId ? { profileId: catalogScope.profileId } : {}),
                     ...catalogScope.probeContext?.capabilityParams,
                     ...(catalogScope.connectedServices ? { connectedServices: catalogScope.connectedServices } : {}),
-                    environmentVariables: environmentVariables ?? {},
+                    environmentVariables: profileEnvironment?.environmentVariables ?? {},
                 };
             },
         });
@@ -1141,24 +1030,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setSelectedProfileId(null);
     }, []);
 
-    const {
-        transcriptStorage,
-        setTranscriptStorage,
-        supportsDirectTranscriptStorage,
-        hasUserSelectedTranscriptStorageRef,
-    } = useNewSessionTranscriptStorageState({
-        hydratedTempAuthoringDraft,
-        hydratedPersistedAuthoringDraft,
-        profileMap,
-        selectedProfileId,
-        newSessionDefaultPersistenceModeV1,
-        newSessionDefaultPersistenceModeByTargetKeyV1,
-        resolvedBackendTargets: resolvedBackendEntries.map((entry) => entry.target),
-        agentType,
-        backendTarget,
-        settings,
-        directSessionsFeatureEnabled,
-    });
     const {
         permissionMode,
         hasUserSelectedPermissionModeRef,
@@ -1373,17 +1244,11 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
             currentTargetKey: selectedBackendTargetKey,
             detectionTimestamp: cliAvailability.timestamp,
             availabilityById: cliAvailability.available,
-            authStatusById: cliAvailability.authStatus,
-            installableDepKeyCountByAgentId,
-            selectableWithoutCliByAgentId,
         });
     }, [
-        cliAvailability.authStatus,
         cliAvailability.available,
         cliAvailability.timestamp,
         getCompatibleProfileBackendEntries,
-        installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId,
         selectedBackendTargetKey,
     ]);
 
@@ -1415,8 +1280,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         resolveDefaultPermissionMode,
         cliAvailability.available,
         cliAvailability.timestamp,
-        installableDepKeyCountByAgentId,
-        selectableWithoutCliByAgentId,
         profileMap,
         resolvePreferredCompatibleProfileBackendEntry,
         selectedProfileId,
@@ -1439,7 +1302,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
             return false;
         }
         // Keep profiles selectable when they still have structural backend support,
-        // even if all compatible backends are currently logged out or undiscovered.
+        // even if none of the compatible backends has been found on the machine.
         return getCompatibleProfileBackendEntries(profile).length > 0;
     }, [getCompatibleProfileBackendEntries, profileMap]);
 
@@ -1450,9 +1313,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const getProfileSubtitleExtra = React.useCallback((profile: { id: string }) => {
         const availability = profileAvailabilityById.get(profile.id) ?? { available: true };
         if (availability.available || !availability.reason) return null;
-        if (availability.reason.startsWith('logged-out:')) {
-            return t('profiles.machineLogin.status.notLoggedIn');
-        }
         if (availability.reason.startsWith('requires-agent:')) {
             const required = availability.reason.split(':')[1];
             const agentLabel = isAgentId(required) ? t(getAgentCore(required).displayNameKey) : required;
@@ -1708,8 +1568,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const {
         authoringContext: newSessionAuthoringContext,
         currentAuthoringDraft,
-        effectiveAutomationDraft,
-        canCreate: canCreateFromAuthoring,
+        canCreate,
         buildCurrentPersistedDraft,
         stageDraftIfEnabled,
         persistDraftIfEnabled,
@@ -1729,7 +1588,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         targetFolder,
         agentType,
         backendTarget,
-        transcriptStorage,
         useProfiles,
         selectedProfileId,
         resumeSessionId,
@@ -1738,11 +1596,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         mcpSelection,
         agentNewSessionOptions,
         settings,
-        effectiveWindowsRemoteSessionLaunchMode: effectiveWindowsRemoteSessionLaunchMode ?? null,
         targetServerId: targetServerId ?? null,
-        windowsRemoteSessionLaunchModeOverride: windowsRemoteSessionLaunchModeOverrideDraft?.machineId === selectedMachineId
-            ? windowsRemoteSessionLaunchModeOverrideDraft
-            : null,
         acpSessionModeId,
         sessionConfigOptionOverrides,
         automationEditId: null,
@@ -1770,11 +1624,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         preferInitialPrompt: hydratedTempAuthoringDraft?.displayText !== undefined || typeof prompt === 'string',
         onDraftRemoved: retireRemovedDraft,
     });
-
-    // V1 requires the source Session and the target to share a server. Block
-    // submission rather than silently dropping the continuation recipe; the user
-    // can switch back or remove the chip.
-    const canCreate = canCreateFromAuthoring && !sourceContextState.serverMismatch;
 
     const persistDraftForLaunch = React.useCallback(async () => {
         if (!draftScope) return;
@@ -1822,9 +1671,8 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
             draft: launchIntentWithoutText,
             machineId: selectedMachineId,
             targetServerId: targetServerId ?? null,
-            sourceContext: sourceContextState.sourceContext,
         });
-    }, [currentAuthoringDraft, selectedMachineId, sourceContextState.sourceContext, targetServerId]);
+    }, [currentAuthoringDraft, selectedMachineId, targetServerId]);
     const previousLaunchIntentSignatureRef = React.useRef(launchIntentSignature);
     React.useEffect(() => {
         if (previousLaunchIntentSignatureRef.current === launchIntentSignature) return;
@@ -1847,8 +1695,13 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
 
     const draftTextSource = React.useMemo(() => ({
         getLength: () => promptStore.getPrompt().length,
-        subscribe: promptStore.subscribe,
-    }), [promptStore]);
+        // A text the draft itself has just brought is nothing to save. Saving because of it would write the page's
+        // other values, which are still the older ones, over those that arrived together with the text.
+        subscribe: (listener: () => void) => promptStore.subscribe(() => {
+            const saved = draftScope ? getSessionDraftSnapshot(draftScope, draftAddress) : null;
+            if (saved?.document.composer.text.value !== promptStore.getPrompt()) listener();
+        }),
+    }), [draftAddress, draftScope, promptStore]);
 
     const { handleCreateSession, resumePersistedLaunchKey } = useCreateNewSession({
         router,
@@ -1858,9 +1711,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         getRequestedPath,
         selectedMachine,
         setIsCreating,
-        setIsResumeSupportChecking,
         checkoutCreationDraft,
-        transcriptStorage,
         settings,
         useProfiles,
         selectedProfileId,
@@ -1876,16 +1727,13 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         automationEditId: null,
         resumeSessionId,
         agentNewSessionOptions,
-        executionRunsEnabled,
         authoringDraft: currentAuthoringDraft,
         mcpSelection,
-        windowsRemoteSessionLaunchModeOverride,
         machineEnvPresence,
         secrets,
         secretBindingsByProfileId,
         selectedSecretIdByProfileIdByEnvVarName,
         sessionOnlySecretValueByProfileIdByEnvVarName,
-        selectedMachineCapabilities,
         targetServerId,
         allowedTargetServerIds: allowedTargetServerIds.length > 0 ? allowedTargetServerIds : resolvedSettingsTarget.allowedServerIds,
         draftScope,
@@ -1896,8 +1744,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         launchUserAttemptId,
         onLaunchUserAttemptIdChange,
         persistedOperationReentry,
-        sourceContext: sourceContextState.sourceContext,
-        preflightModels,
     });
 
     const {
@@ -1922,26 +1768,14 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         router,
         promptStore,
         setSessionPrompt,
-        handleCreateSession,
         backendTarget,
         agentType,
         agentOptionState,
         setAgentOptionStateForCurrentAgent,
-        connectedServicesAuthChip: accountAssignmentChip ?? connectedServicesAuthChip,
+        connectedServicesAuthChip: accountAssignmentChip,
         showServerPickerChip,
         targetServerId,
         targetServerName,
-        mcpChip,
-        sourceContextChip: sourceContextState.chip,
-        directSessionsFeatureEnabled,
-        supportsDirectTranscriptStorage,
-        transcriptStorage,
-        hasUserSelectedTranscriptStorageRef,
-        setTranscriptStorage,
-        selectedMachineIsWindows,
-        effectiveWindowsRemoteSessionLaunchMode: effectiveWindowsRemoteSessionLaunchMode ?? null,
-        windowsTerminalAvailable,
-        setWindowsRemoteSessionLaunchModeOverride,
     });
 
     const {
@@ -1959,6 +1793,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         draftPersistenceGenerationRef,
         draftText: draftTextSource,
         draftChangeKey: launchIntentSignature,
+        savedDraft: scopedDraftSnapshot,
     });
 
     const submitAccessibilityLabel = newSessionAuthoringContext.submitAccessibilityLabelKey
@@ -1985,7 +1820,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         safeAreaTop: safeArea.top,
         safeAreaBottom: safeArea.bottom,
         headerHeight,
-        newSessionTopPadding: simpleNewSessionTopPadding,
         newSessionSidePadding,
         newSessionBottomPadding,
         shouldBottomAnchor,
@@ -2006,7 +1840,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         openProfileEdit,
         handleDuplicateProfile,
         handleDeleteProfile,
-        suppressNextSecretAutoPromptKeyRef,
         openSecretRequirementModal,
         profilesGroupTitles,
 
@@ -2016,12 +1849,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         selectedSecretIdByProfileIdByEnvVarName,
         sessionOnlySecretValueByProfileIdByEnvVarName,
 
-        wizardInstallableDeps,
-        selectedMachineCapabilities,
         targetServerId,
 
         cliAvailability,
-        tmuxRequested,
         enabledAgentIds,
         isAgentSelectable,
         agentType,
@@ -2063,7 +1893,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setFavoriteMachines,
         selectedPath,
         recentPaths,
-        usePathPickerSearch,
         favoriteDirectories,
         setFavoriteDirectories,
 
@@ -2079,7 +1908,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         machinePopover,
         resumeSessionId,
         resumePopover,
-        isResumeSupportChecking,
         sessionPromptInputMaxHeight,
         agentInputExtraActionChips,
         resumePersistedLaunchKey,
@@ -2149,7 +1977,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         showResumePicker,
         resumeSessionId,
         resumePopover,
-        isResumeSupportChecking,
         useProfiles,
         selectedProfileId,
         profilePopover,

@@ -14,6 +14,7 @@ import { toTestIdSafeValue } from '../../src/testkit/uiE2e/testIdSafeValue';
 import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 import { collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -132,12 +133,9 @@ test.describe('ui e2e: SCM partial staging + commit + discard', () => {
 
       const sessionId = await spawnSessionFromDaemon({ daemon: runDaemon, directory: repoDir });
       await gotoDomContentLoadedWithPathFallback(page, `${uiBaseUrl}/session/${sessionId}?right=git`, `/session/${sessionId}`, 180_000);
-      await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+      await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
 
-      // Ensure right pane is open and on Source control.
-      if ((await rightPaneLocator(page).count()) === 0) {
-        await page.getByTestId('session-open-source-control').click();
-      }
+      // The address names the pane to open.
       await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
 
       const rightPane = rightPaneLocator(page);

@@ -5,7 +5,6 @@ import { renderHook, renderScreen, flushHookEffects } from '@/dev/testkit';
 import { createExpoRouterMock } from '@/dev/testkit/mocks/router';
 import type { Router } from 'expo-router';
 import { createNewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
-import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';
 
 vi.mock('@/text', async () => {
     const { createTextModuleMock } = await import('@/dev/testkit/mocks/text');
@@ -124,7 +123,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             router,
             promptStore: createNewSessionPromptStore('hello'),
             setSessionPrompt,
-            handleCreateSession: vi.fn(),
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
             agentType: 'claude',
             agentOptionState: null,
@@ -133,16 +131,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             showServerPickerChip: false,
             targetServerId: 'srv',
             targetServerName: 'Server A',
-            mcpChip: null,
-            directSessionsFeatureEnabled: false,
-            supportsDirectTranscriptStorage: false,
-            transcriptStorage: 'persisted',
-            hasUserSelectedTranscriptStorageRef: { current: false },
-            setTranscriptStorage: vi.fn(),
-            selectedMachineIsWindows: false,
-            effectiveWindowsRemoteSessionLaunchMode: null,
-            windowsTerminalAvailable: false,
-            setWindowsRemoteSessionLaunchModeOverride: vi.fn(),
         }));
 
         const chip = hook.getCurrent().agentInputExtraActionChips.find((c) => c.key === 'new-session-link-file');
@@ -247,7 +235,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             router,
             promptStore,
             setSessionPrompt,
-            handleCreateSession: vi.fn(),
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
             agentType: 'claude',
             agentOptionState: null,
@@ -256,16 +243,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             showServerPickerChip: false,
             targetServerId: 'srv',
             targetServerName: 'Server A',
-            mcpChip: null,
-            directSessionsFeatureEnabled: false,
-            supportsDirectTranscriptStorage: false,
-            transcriptStorage: 'persisted',
-            hasUserSelectedTranscriptStorageRef: { current: false },
-            setTranscriptStorage: vi.fn(),
-            selectedMachineIsWindows: false,
-            effectiveWindowsRemoteSessionLaunchMode: null,
-            windowsTerminalAvailable: false,
-            setWindowsRemoteSessionLaunchModeOverride: vi.fn(),
         });
 
         const hook = await renderHook(renderPresentation, {
@@ -341,7 +318,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             router,
             promptStore: createNewSessionPromptStore(''),
             setSessionPrompt: vi.fn(),
-            handleCreateSession: vi.fn(),
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
             agentType: 'claude',
             agentOptionState: null,
@@ -350,16 +326,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             showServerPickerChip: false,
             targetServerId: null,
             targetServerName: 'Server A',
-            mcpChip: null,
-            directSessionsFeatureEnabled: false,
-            supportsDirectTranscriptStorage: false,
-            transcriptStorage: 'persisted',
-            hasUserSelectedTranscriptStorageRef: { current: false },
-            setTranscriptStorage: vi.fn(),
-            selectedMachineIsWindows: false,
-            effectiveWindowsRemoteSessionLaunchMode: null,
-            windowsTerminalAvailable: false,
-            setWindowsRemoteSessionLaunchModeOverride: vi.fn(),
         }));
 
         expect(hook.getCurrent().connectionStatus).toMatchObject({
@@ -415,7 +381,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             router,
             promptStore: createNewSessionPromptStore(''),
             setSessionPrompt: vi.fn(),
-            handleCreateSession: vi.fn(),
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
             agentType: 'claude',
             agentOptionState: null,
@@ -424,16 +389,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             showServerPickerChip: false,
             targetServerId: null,
             targetServerName: 'Server A',
-            mcpChip: null,
-            directSessionsFeatureEnabled: false,
-            supportsDirectTranscriptStorage: false,
-            transcriptStorage: 'persisted',
-            hasUserSelectedTranscriptStorageRef: { current: false },
-            setTranscriptStorage: vi.fn(),
-            selectedMachineIsWindows: false,
-            effectiveWindowsRemoteSessionLaunchMode: null,
-            windowsTerminalAvailable: false,
-            setWindowsRemoteSessionLaunchModeOverride: vi.fn(),
         });
 
         const hook = await renderHook((props: Parameters<typeof useNewSessionAgentInputPresentation>[0]) => (
@@ -491,7 +446,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             router,
             promptStore: createNewSessionPromptStore(''),
             setSessionPrompt: vi.fn(),
-            handleCreateSession: vi.fn(),
             backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
             agentType: 'claude',
             agentOptionState: null,
@@ -500,16 +454,6 @@ describe('useNewSessionAgentInputPresentation', () => {
             showServerPickerChip: false,
             targetServerId: null,
             targetServerName: 'Server A',
-            mcpChip: null,
-            directSessionsFeatureEnabled: false,
-            supportsDirectTranscriptStorage: false,
-            transcriptStorage: 'persisted',
-            hasUserSelectedTranscriptStorageRef: { current: false },
-            setTranscriptStorage: vi.fn(),
-            selectedMachineIsWindows: false,
-            effectiveWindowsRemoteSessionLaunchMode: null,
-            windowsTerminalAvailable: false,
-            setWindowsRemoteSessionLaunchModeOverride: vi.fn(),
         }));
 
         expect(hook.getCurrent().connectionStatus).toMatchObject({

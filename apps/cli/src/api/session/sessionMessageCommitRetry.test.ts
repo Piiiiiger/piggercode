@@ -128,50 +128,6 @@ describe('createSessionMessageCommitRetry', () => {
         expect(retry.size).toBe(0);
     });
 
-  it('can reschedule the current generation after reconnect and clears it on materialization', () => {
-        const timers = createManualTimers();
-        const retry = createSessionMessageCommitRetry<string, number>({
-            maxAttempts: 3,
-            resolveDelayMs: () => 1,
-            scheduleTimer: timers.schedule,
-            clearTimer: timers.clear,
-        });
-        const token = retry.beginIntent('same-local-id', 'revision-1');
-        const ready: string[] = [];
-        retry.schedule(token, () => ready.push('stale-timer-fired'));
-        const firstTimer = timers.latest();
-
-        expect(retry.rescheduleCurrent('same-local-id', (currentToken) => {
-            const current = retry.readCurrent(currentToken);
-            if (current) ready.push(current.payload);
-        })).toBe(true);
-        expect(timers.wasCleared(firstTimer.id)).toBe(true);
-        timers.run(firstTimer.id, { evenIfCleared: true });
-        expect(ready).toEqual([]);
-        expect(retry.readCurrent(token)?.attempts).toBe(1);
-        expect(retry.completeCurrent('same-local-id')).toBe(true);
-        expect(retry.size).toBe(0);
-    });
-
-    it('does not reopen an exhausted retry budget on reconnect reschedule', () => {
-        const timers = createManualTimers();
-        const retry = createSessionMessageCommitRetry<string, number>({
-            maxAttempts: 2,
-            resolveDelayMs: () => 1,
-            scheduleTimer: timers.schedule,
-            clearTimer: timers.clear,
-        });
-        const token = retry.beginIntent('same-local-id', 'revision-1');
-
-        expect(retry.schedule(token, () => undefined)).toBe(true);
-        timers.run(timers.latest().id);
-        expect(retry.schedule(token, () => undefined)).toBe(true);
-        timers.run(timers.latest().id);
-
-        expect(retry.rescheduleCurrent('same-local-id', () => undefined)).toBe(false);
-        expect(retry.readCurrent(token)?.attempts).toBe(2);
-    });
-
     it('cancels every timer and rejects future work after disposal', () => {
         const timers = createManualTimers();
         const retry = createSessionMessageCommitRetry<string, number>({

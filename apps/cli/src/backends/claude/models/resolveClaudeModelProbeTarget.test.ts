@@ -11,18 +11,32 @@ const credentials: Credentials = {
   encryption: { type: 'legacy', secret: new Uint8Array(32) },
 };
 
-function anthropicRecord(token: string): ConnectedServiceCredentialRecordV1 {
-  return {
-    v: 1,
-    serviceId: 'anthropic',
-    profileId: 'selected-account',
-    kind: 'token',
-    token: { token, providerAccountId: null, providerEmail: null, raw: null },
-    oauth: null,
-    createdAt: 1,
-    updatedAt: 1,
-    expiresAt: null,
-  };
+function accountRecord(serviceId: 'anthropic' | 'claude-subscription'): ConnectedServiceCredentialRecordV1 {
+  const base = { v: 1 as const, profileId: 'selected-account', createdAt: 1, updatedAt: 1, expiresAt: null };
+  return serviceId === 'anthropic'
+    ? {
+      ...base,
+      serviceId,
+      kind: 'token',
+      token: { token: 'account-login', providerAccountId: null, providerEmail: null, raw: null },
+      oauth: null,
+    }
+    : {
+      ...base,
+      serviceId,
+      kind: 'oauth',
+      token: null,
+      oauth: {
+        accessToken: 'account-login',
+        refreshToken: 'refresh',
+        idToken: null,
+        scope: null,
+        tokenType: 'Bearer',
+        providerAccountId: null,
+        providerEmail: null,
+        raw: null,
+      },
+    };
 }
 
 describe('resolveClaudeModelProbeTarget', () => {
@@ -50,8 +64,9 @@ describe('resolveClaudeModelProbeTarget', () => {
     })).resolves.toBeNull();
   });
 
-  it('uses the selected connected Anthropic account instead of ambient auth', async () => {
-    const record = anthropicRecord('selected-api-key');
+  /** An account signed in in PiggerCode: a Claude subscription or an Anthropic API key. */
+  async function targetForAccount(serviceId: 'anthropic' | 'claude-subscription', processEnv: NodeJS.ProcessEnv) {
+    const record = accountRecord(serviceId);
     const api: ConnectedServiceCredentialApi & ConnectedServiceAuthGroupApi = {
       getAccountEncryptionMode: async () => 'plain',
       getConnectedServiceCredentialSealed: async () => null,
@@ -63,23 +78,38 @@ describe('resolveClaudeModelProbeTarget', () => {
       listConnectedServiceAuthGroups: async () => [],
       getConnectedServiceAuthGroup: async () => null,
     };
-
-    const target = await resolveClaudeModelProbeTarget({
+    return await resolveClaudeModelProbeTarget({
       credentials,
       connectedServices: {
         v: 1,
-        bindingsByServiceId: {
-          anthropic: {
-            source: 'connected',
-            selection: 'profile',
-            profileId: 'selected-account',
-          },
-        },
+        bindingsByServiceId: { [serviceId]: { source: 'connected', selection: 'profile', profileId: 'selected-account' } },
       },
-      processEnv: { ANTHROPIC_API_KEY: 'wrong-ambient-key' },
+      processEnv,
       createCredentialApi: () => api,
     });
+  }
 
-    expect(target?.credential).toEqual({ kind: 'api_key', value: 'selected-api-key' });
+  it('uses the selected connected account instead of ambient auth', async () => {
+    const processEnv = { ANTHROPIC_API_KEY: 'wrong-ambient-key' };
+
+    expect((await targetForAccount('anthropic', processEnv))?.credential).toEqual({ kind: 'api_key', value: 'account-login' });
+    expect((await targetForAccount('claude-subscription', processEnv))?.credential).toEqual({ kind: 'bearer', value: 'account-login' });
+  });
+
+  it('asks Anthropic itself with a subscription login, whatever address the request names', async () => {
+    for (const address of ['https://gateway.example/anthropic', 'not a url']) {
+      await expect(targetForAccount('claude-subscription', { ANTHROPIC_BASE_URL: address })).resolves.toMatchObject({
+        baseUrl: null,
+        credential: { value: 'account-login' },
+      });
+    }
+  });
+
+  it('asks the address the request names with an API key account', async () => {
+    await expect(targetForAccount('anthropic', { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic' })).resolves.toMatchObject({
+      baseUrl: 'https://gateway.example/anthropic',
+      credential: { value: 'account-login' },
+    });
+    await expect(targetForAccount('anthropic', { ANTHROPIC_BASE_URL: 'not a url' })).resolves.toBeNull();
   });
 });

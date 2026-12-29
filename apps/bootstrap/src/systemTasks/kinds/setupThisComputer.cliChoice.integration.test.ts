@@ -123,7 +123,7 @@ async function createComputer(options: Readonly<{ brokenNpmCli?: boolean; userOw
   vi.stubEnv('HOME', home);
   vi.stubEnv('SHELL', '/bin/bash');
   vi.stubEnv('PATH', npmBin);
-  vi.stubEnv('PIGGERCODE_STACK_REPO_DIR', join(root, 'elsewhere'));
+  vi.stubEnv('PIGGERCODE_BOOTSTRAP_REPO_DIR', join(root, 'elsewhere'));
 
   const preparePayload = vi.fn(async () => ({ versionId: MANAGED_VERSION, payloadRoot, cleanup: async () => undefined }));
   const kind = createSetupThisComputerKind({

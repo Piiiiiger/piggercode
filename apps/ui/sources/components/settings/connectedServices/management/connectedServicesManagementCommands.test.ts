@@ -35,11 +35,15 @@ vi.mock('@/sync/runtime/getSyncSingleton', () => ({
     }),
 }));
 
-import { changeManagingMachine, setConnectedServicePoolsPaused } from './connectedServicesManagementCommands';
+import {
+    changeManagingMachine,
+    chooseOnlyManagingMachine,
+    setConnectedServicePoolsPaused,
+} from './connectedServicesManagementCommands';
 
-const machine = (id: string, version: string): Machine => createMachineFixture({
+const machine = (id: string, version: string, agentsHosted = true): Machine => createMachineFixture({
     id,
-    metadata: { host: id, platform: 'linux', happyCliVersion: version, happyHomeDir: '/h', homeDir: '/h' },
+    metadata: { host: id, platform: 'linux', happyCliVersion: version, happyHomeDir: '/h', homeDir: '/h', agentsHosted },
 });
 
 function serveAccountProfile(codexProfileIds: readonly string[] | 'unreadable'): void {
@@ -96,6 +100,24 @@ describe('changeManagingMachine', () => {
     it('changes nothing when signed out', async () => {
         boundary.credentials = null;
         await expect(changeManagingMachine('vm')).resolves.toEqual({ ok: false, reason: 'unconfirmed' });
+        expect(boundary.server.writes).toEqual([]);
+    });
+});
+
+describe('chooseOnlyManagingMachine', () => {
+    it('chooses the only machine that runs agents', async () => {
+        boundary.machines = [machine('vm', '0.3.42'), machine('mac', '0.3.42', false)];
+        await chooseOnlyManagingMachine();
+        expect(boundary.server.writes).toEqual([{ v: 1, managingMachineId: 'vm', poolsPaused: false }]);
+    });
+
+    it('leaves the choice to the person where there is one, and keeps the choice made', async () => {
+        await chooseOnlyManagingMachine();
+        boundary.machines = [];
+        await chooseOnlyManagingMachine();
+        boundary.machines = [machine('vm', '0.3.42')];
+        boundary.server.management = { v: 1, managingMachineId: 'mac', poolsPaused: false };
+        await chooseOnlyManagingMachine();
         expect(boundary.server.writes).toEqual([]);
     });
 });

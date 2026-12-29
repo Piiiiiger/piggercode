@@ -117,7 +117,6 @@ export const githubOAuthProvider: OAuthFlowProvider = Object.freeze({
     id: "github",
     resolveStatus: (env) => resolveGitHubOAuthConfigFromEnv(env).status,
     isConfigured: (env) => resolveGitHubOAuthConfigFromEnv(env).status.configured,
-    resolveRedirectUrl: (env) => resolveGitHubOAuthConfigFromEnv(env).redirectUrl,
     resolveScope: ({ env }) => {
         return shouldRequestReadOrgScopeForGitHub(env) ? "read:user read:org" : "read:user";
     },

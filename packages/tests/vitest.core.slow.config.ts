@@ -13,6 +13,7 @@ export default defineConfig({
     environment: 'node',
     include: ['suites/core-e2e/**/*.slow.e2e.test.ts'],
     globalSetup: ['src/testkit/vitest/globalSetup.coreSlow.ts'],
+    retry: process.env.CI ? 1 : 0,
     testTimeout: 180_000,
     hookTimeout: 180_000,
     globals: false,

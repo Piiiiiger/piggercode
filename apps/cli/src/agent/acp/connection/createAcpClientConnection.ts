@@ -11,28 +11,11 @@ export type AcpClientConnection = Readonly<{
   close: (error?: unknown) => void;
 }>;
 
-function defaultExtensionContext(
-  method: string,
-  signal: AbortSignal,
-): ReturnType<NonNullable<AcpClientConnectionOptions['createExtensionContext']>> {
-  return {
-    method,
-    sessionId: null,
-    signal,
-    agentName: 'acp',
-  };
-}
-
 export function createAcpClientConnection(
   options: AcpClientConnectionOptions,
 ): AcpClientConnection {
   const app = client({ name: options.name });
-  registerAcpClientHandlers({
-    app,
-    handlers: options.handlers,
-    extensions: options.extensions ?? [],
-    createExtensionContext: options.createExtensionContext ?? defaultExtensionContext,
-  });
+  registerAcpClientHandlers({ app, handlers: options.handlers });
 
   const connection = options.transport instanceof AgentApp
     ? app.connect(options.transport)

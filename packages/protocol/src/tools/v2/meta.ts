@@ -24,12 +24,3 @@ export const ToolEnvelopeMetaContainerV2Schema = z.object({
   _happier: ToolHappierMetaV2Schema.optional(),
   _happy: ToolHappyMetaV2Schema.optional(),
 }).passthrough();
-
-export function resolveToolEnvelopeMetaV2(value: unknown): ToolHappierMetaV2 | null {
-  const parsed = ToolEnvelopeMetaContainerV2Schema.safeParse(value);
-  if (!parsed.success) return null;
-
-  // Canonical key wins if both are present.
-  const meta = parsed.data._happier ?? parsed.data._happy;
-  return meta ?? null;
-}

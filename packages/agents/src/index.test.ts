@@ -6,7 +6,6 @@ import {
   CLAUDE_UNIFIED_TERMINAL_DIALOG_CHOICE_REQUEST_SOURCE,
   connectedServiceProfileKey,
   isAgentStateRequestCoveredByCompletedRequests,
-  getAgentMediaCapabilities,
   isClaudeLocalPermissionBridgeAgentStateRequest,
   isClaudeUnifiedTerminalDialogChoiceAgentStateRequest,
   resolveConnectedServiceDefaultProfileId,
@@ -62,10 +61,6 @@ describe('agents package exports', () => {
       source: CLAUDE_UNIFIED_TERMINAL_DIALOG_CHOICE_REQUEST_SOURCE_FROM_CLAUDE_INDEX,
     })).toBe(true);
     expect(isClaudeUnifiedTerminalDialogChoiceAgentStateRequestFromClaudeIndex({ source: 'other' })).toBe(false);
-  });
-
-  it('re-exports provider media capability helpers from the package root', () => {
-    expect(getAgentMediaCapabilities('codex').nativeImageGeneration).toBe('supported');
   });
 
   it('re-exports connected-service session option helpers from the package root', () => {

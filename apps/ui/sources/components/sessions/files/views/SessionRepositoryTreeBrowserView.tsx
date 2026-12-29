@@ -1,6 +1,6 @@
 import { useRepositoryTreeRevealedPaths } from '@/hooks/session/files/useRepositoryTreeRevealedPaths';
 import * as React from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 
@@ -57,17 +57,6 @@ export type SessionRepositoryTreeBrowserViewProps = Readonly<{
     onRequestClose?: () => void;
     revealRequest?: Readonly<{ path: string }>;
 }>;
-
-type ToolbarActionId =
-    | 'repository-tree-filter-changed'
-    | 'repository-tree-toggle-details'
-    | 'repository-tree-upload'
-    | 'repository-tree-create-file'
-    | 'repository-tree-create-folder'
-    | 'repository-tree-clear-search'
-    | 'repository-tree-refresh'
-    | 'repository-tree-collapse-all'
-    | 'repository-tree-close';
 
 type ToolbarActionConfig = FilesystemBrowserToolbarAction;
 

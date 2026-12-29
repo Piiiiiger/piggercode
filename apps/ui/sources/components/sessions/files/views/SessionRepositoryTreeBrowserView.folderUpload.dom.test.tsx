@@ -138,10 +138,6 @@ vi.mock('@/components/sessions/files/content/RepositoryTreeList', () => ({
     RepositoryTreeList: () => React.createElement('div'),
 }));
 
-vi.mock('@/components/sessions/files/content/ChangedFilesTreeList', () => ({
-    ChangedFilesTreeList: () => React.createElement('div'),
-}));
-
 vi.mock('@/components/sessions/files/content/SearchResultsList', () => ({
     SearchResultsList: () => React.createElement('div'),
 }));

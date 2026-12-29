@@ -4,7 +4,6 @@ import { AVATAR_STYLE_IDS } from '@/sync/domains/settings/registry/account/avata
 import {
     AVATAR_STYLE_OPTIONS,
     getMeshGradientVariantForAvatarStyle,
-    getNextAvatarStyleId,
     normalizeAvatarStyleId,
 } from './avatarStyleOptions';
 
@@ -18,12 +17,6 @@ describe('avatarStyleOptions', () => {
 
     it('normalizes unknown avatar styles to the legacy gradient fallback', () => {
         expect(normalizeAvatarStyleId('not-a-style')).toBe('gradient');
-    });
-
-    it('cycles through mesh gradient after brutalist, then layered raster gradients, then wraps to pixelated', () => {
-        expect(getNextAvatarStyleId('brutalist')).toBe('meshGradient');
-        expect(getNextAvatarStyleId('meshGradientSoftNoise')).toBe('photoGradient');
-        expect(getNextAvatarStyleId('photoGradientMeshGrid')).toBe('pixelated');
     });
 
     it('surfaces mesh gradient variants as selectable style options', () => {
@@ -54,8 +47,6 @@ describe('avatarStyleOptions', () => {
             'photoGradientMeshGrid',
         ]));
         expect(optionIds.indexOf('meshGradientSoftNoise')).toBeLessThan(optionIds.indexOf('photoGradient'));
-        expect(getNextAvatarStyleId('photoGradientColumns')).toBe('photoGradientDiagonal');
-        expect(getNextAvatarStyleId('photoGradientDiagonal')).toBe('photoGradientWaves');
     });
 
     it('maps persisted mesh gradient style ids to renderer variants', () => {

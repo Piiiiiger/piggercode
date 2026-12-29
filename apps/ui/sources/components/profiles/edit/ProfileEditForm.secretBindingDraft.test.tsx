@@ -58,10 +58,6 @@ installProfileEditFormModuleMocks({
     }),
 });
 
-vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: () => false,
-}));
-
 vi.mock('@/agents/hooks/useEnabledAgentIds', () => ({
     useEnabledAgentIds: () => ['codex'],
 }));
@@ -69,12 +65,8 @@ vi.mock('@/agents/hooks/useEnabledAgentIds', () => ({
 vi.mock('@/agents/catalog/catalog', () => ({
     DEFAULT_AGENT_ID: 'codex',
     getAgentCore: () => ({
-        cli: { machineLoginKey: 'codex' },
         sessionStorage: { direct: false },
         subtitleKey: 'agent.codex.subtitle',
-    }),
-    getAgentBehavior: () => ({
-        newSession: {},
     }),
 }));
 

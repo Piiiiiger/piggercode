@@ -1,9 +1,6 @@
 export {
   BUG_REPORT_DEFAULT_ISSUE_OWNER,
   BUG_REPORT_DEFAULT_ISSUE_REPO,
-  BUG_REPORT_DEFAULT_ISSUE_LABELS,
-  BUG_REPORT_FALLBACK_MAX_LABELS,
-  BUG_REPORT_FALLBACK_MAX_LABEL_LENGTH,
   BUG_REPORT_FALLBACK_BODY_TRUNCATION_SUFFIX,
   BUG_REPORT_FALLBACK_ISSUE_URL_MAX_LENGTH,
   type BugReportArtifactPayload,
@@ -35,11 +32,9 @@ export { submitBugReportToService } from './bugReports/submit.js';
 export { searchBugReportSimilarIssues, type BugReportSimilarIssue } from './bugReports/similarIssues.js';
 export {
   sanitizeBugReportDaemonDiagnosticsPayload,
-  sanitizeBugReportStackContextPayload,
   type BugReportMachineDaemonLogLike,
   type BugReportMachineDaemonStateLike,
   type BugReportMachineDiagnosticsLike,
   type BugReportMachineRuntimeLike,
-  type BugReportMachineStackContextLike,
 } from './bugReports/machineDiagnostics.js';
 export { buildBugReportExportBundle, serializeBugReportExportBundle, type BugReportExportArtifact, type BugReportExportBundle } from './bugReports/export.js';

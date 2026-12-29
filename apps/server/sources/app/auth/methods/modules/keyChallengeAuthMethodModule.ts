@@ -18,10 +18,6 @@ export const keyChallengeAuthMethodModule: AuthMethodModule = Object.freeze({
             ui: { displayName: "Device key", iconHint: null },
         };
     },
-    isViable: (env) => {
-        const featureEnv = readAuthFeatureEnv(env);
-        return featureEnv.loginKeyChallengeEnabled;
-    },
     registerRoutes: (app) => {
         const featureEnv = readAuthFeatureEnv(process.env);
         if (!featureEnv.loginKeyChallengeEnabled) return;

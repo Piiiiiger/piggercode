@@ -7,6 +7,7 @@ import {
   type ConnectedServiceCredentialApi,
   type ConnectedServiceAuthGroupApi,
 } from '@/api/connectedServices/connectedServiceCredentialApi';
+import type { ClaudeAuthEnvKey } from '@/backends/claude/auth/claudeAuthEnvKeys';
 import { readClaudeCodeNativeCredential } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
 import { resolveConnectedServiceCredentialsWithRevisions } from '@/cloud/connectedServices/resolveConnectedServiceCredentials';
 import type { Credentials } from '@/persistence';
@@ -32,12 +33,13 @@ export type ClaudeProbeBinding = Readonly<{
 }>;
 
 const CLAUDE_PROBE_SERVICE_IDS = ['claude-subscription', 'anthropic'] as const;
-const CLAUDE_AUTH_ENV_KEYS = [
+/** The logins the model list can be asked for with, in the order Claude Code prefers them. */
+const MODEL_LIST_LOGIN_ENV_KEYS = [
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_OAUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_API_KEY',
-] as const;
+] as const satisfies readonly ClaudeAuthEnvKey[];
 
 function readNonBlankString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
@@ -61,7 +63,7 @@ export function resolveClaudeProbeBinding(
 }
 
 function readAuthFromEnv(env: NodeJS.ProcessEnv | Readonly<Record<string, string>>): ClaudeModelProbeCredential | null {
-  for (const key of CLAUDE_AUTH_ENV_KEYS) {
+  for (const key of MODEL_LIST_LOGIN_ENV_KEYS) {
     const value = readNonBlankString(env[key]);
     if (!value) continue;
     return key === 'ANTHROPIC_API_KEY'
@@ -183,10 +185,11 @@ export async function resolveClaudeModelProbeTarget(
   params: ResolveClaudeModelProbeTargetParams,
 ): Promise<ClaudeModelProbeTarget | null> {
   const env = params.processEnv ?? process.env;
-  const baseUrl = normalizeExplicitBaseUrl(env);
+  const binding = resolveClaudeProbeBinding(params.connectedServices);
+  // A subscription login goes only to Anthropic, as in the session itself (`isolateClaudeRuntimeAuthEnv`).
+  const baseUrl = binding?.serviceId === 'claude-subscription' ? null : normalizeExplicitBaseUrl(env);
   if (baseUrl === 'invalid') return null;
 
-  const binding = resolveClaudeProbeBinding(params.connectedServices);
   if (binding) {
     if (!params.credentials) return null;
     try {

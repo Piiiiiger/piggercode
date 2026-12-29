@@ -42,7 +42,7 @@ vi.mock('../../domains/state/storage', () => ({
   },
 }));
 
-import { sessionDelete, sessionDeleteWithServerScope } from '../../ops';
+import { sessionDeleteWithServerScope } from '../../ops';
 
 function makeResponse(opts: Readonly<{ ok: boolean; status?: number; json?: unknown; text?: string }>) {
   return {
@@ -104,29 +104,6 @@ describe('sessionDeleteWithServerScope', () => {
     expect(new Headers((deleteCall?.[1] as RequestInit | undefined)?.headers).get('Authorization'))
       .toBe('Bearer tok_scoped');
     expect(mockRequest).not.toHaveBeenCalled();
-  });
-
-  it('sessionDelete defaults to the preferred owner server from local cache', async () => {
-    mockStorageState.sessions = {
-      'sid-owned': {
-        serverId: 'server-owned',
-      },
-    };
-    mockResolveContext.mockResolvedValue({
-      scope: 'active',
-      targetServerUrl: 'https://active.example',
-      targetServerId: 'server-owned',
-      token: 'tok',
-      timeoutMs: 1000,
-      encryption: null,
-    });
-    mockRequest.mockResolvedValue(makeResponse({ ok: true }));
-
-    const res = await sessionDelete('sid-owned');
-
-    expect(res).toEqual({ success: true });
-    expect(mockResolveContext).toHaveBeenCalledWith({ serverId: 'server-owned' });
-    expect(mockRequest).toHaveBeenCalledWith('/v1/sessions/sid-owned', { method: 'DELETE' });
   });
 
   describe('sessions linked to a provider session', () => {

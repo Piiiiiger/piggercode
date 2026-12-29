@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildClaudeEffortCliArgs,
-  resolveClaudeDefaultEffortForModel,
   resolveClaudeUltracodeLaunchSetting,
 } from './claudeEffort';
 
@@ -138,14 +137,5 @@ describe('resolveClaudeUltracodeLaunchSetting', () => {
       ultracode: true,
       supportedLevels: ['low', 'medium', 'high'],
     })).toBeNull();
-  });
-});
-
-describe('resolveClaudeDefaultEffortForModel', () => {
-  it('resolves the model default effort with alias and [1m] tolerance', () => {
-    expect(resolveClaudeDefaultEffortForModel('claude-fable-5')).toBe('high');
-    expect(resolveClaudeDefaultEffortForModel('opus')).toBe('medium');
-    expect(resolveClaudeDefaultEffortForModel('claude-opus-4-7[1m]')).toBe('xhigh');
-    expect(resolveClaudeDefaultEffortForModel('claude-haiku-4-5')).toBeNull();
   });
 });

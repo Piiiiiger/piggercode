@@ -2,30 +2,20 @@ import { logger } from '@/ui/logger'
 import { EventEmitter } from 'node:events'
 import axios from 'axios';
 import { Socket } from 'socket.io-client'
-import { AgentState, ClientToServerEvents, MessageAckResponseSchema, MessageContent, Metadata, ServerToClientEvents, Session, SessionMessageContent, SessionMessageContentSchema, Update, UserMessage, UserMessageSchema, Usage } from '../types'
+import { AgentState, ClientToServerEvents, MessageAckResponseSchema, MessageContent, Metadata, ServerToClientEvents, Session, SessionMessageContent, Update, UserMessage, UserMessageSchema } from '../types'
 import { decodeBase64, decrypt, encodeBase64, encrypt } from '../encryption';
-import { backoff, delayUnrefAbortable } from '@/utils/time';
+import { delayUnrefAbortable } from '@/utils/time';
 import { LruSet } from '@/utils/collections/lru';
 import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers';
 import { createSerializedWorkQueueDiagnostics, type SerializedWorkDiagnosticContext } from '@/utils/serializedWorkQueueDiagnostics';
 import {
     isConditionalPendingSteerClaim,
     normalizeSessionMetadataForRead,
-    projectSessionMetadataForWire,
     readPendingLocalId,
     redactBugReportSensitiveText,
 } from '@piggercode/protocol';
 import { inferAgentIdFromSessionMetadata } from '@piggercode/agents';
 import { configuration } from '@/configuration';
-import type { RawJSONLines } from '@/backends/claude/types';
-import {
-    buildClaudeJsonlLocalId,
-    buildClaudeJsonlLocalIdFromMessageKey,
-    buildClaudeJsonlMessageKey,
-    extractClaudeJsonlMessageKeyFromLocalId,
-    extractClaudeJsonlMessageKeyFromSessionContent,
-    type CommittedClaudeJsonlMessageBaseline,
-} from '@/backends/claude/utils/claudeJsonlMessageKey';
 import { randomUUID } from 'node:crypto';
 import {
     openAgentStateRequestSettlement,
@@ -49,11 +39,6 @@ import { registerExecutionRunHandlers } from '@/rpc/handlers/executionRuns';
 import { createExecutionRunTranscriptWriter } from '@/api/session/executionRunTranscriptWriter';
 import { registerEphemeralTaskHandlers } from '@/rpc/handlers/ephemeralTasks';
 import { emitSocketWithAck } from '@/session/transport/shared/socketAck';
-import {
-    fetchSessionSystemRecord as fetchSessionSystemRecordHttp,
-    fetchSessionSystemRecordsPage as fetchSessionSystemRecordsPageHttp,
-    upsertSessionSystemRecord as upsertSessionSystemRecordHttp,
-} from '@/session/transport/http/sessionSystemRecordsHttp';
 import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createExecutionRunBackend';
 import { CodexLikePermissionHandler } from '@/agent/permissions/CodexLikePermissionHandler';
 import type { PermissionRequestPushSender } from '@/agent/permissions/BasePermissionHandler';
@@ -70,14 +55,12 @@ import {
 import { AccountSettingsV2GetResponseSchema } from '@piggercode/protocol';
 import {
     getActiveAccountSettingsSnapshot,
-    subscribeActiveAccountSettingsSnapshot,
 } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 import { resolveSessionPendingQueueDeliveryTiming } from '@/agent/runtime/sessionInput/pendingQueueDrainPolicy';
 import type { CatalogAgentId } from '@/backends/types';
-import { addDiscardedCommittedMessageLocalIds } from '../queue/discardedCommittedMessageLocalIds';
 import { fetchSessionSnapshotUpdateFromServer, shouldSyncSessionSnapshotOnConnect } from './snapshotSync';
 import { createUserScopedSocket } from './sockets';
-import { isToolTraceEnabled, recordAcpToolTraceEventIfNeeded, recordClaudeToolTraceEvents, recordCodexToolTraceEventIfNeeded } from './toolTrace';
+import { recordAcpToolTraceEventIfNeeded, recordCodexToolTraceEventIfNeeded } from './toolTrace';
 import type {
     SessionRuntimeActivityContributionHandle,
     SessionRuntimeActivitySnapshotPublisher,
@@ -172,7 +155,6 @@ import {
 } from '@piggercode/protocol';
 import {
     readSessionRuntimeActivityProjectionBoundary,
-    type SessionRuntimeActivityProjectionBoundary,
 } from './runtimeActivityProjection';
 import type {
     PrimaryTurnStatusV1,
@@ -180,34 +162,20 @@ import type {
     SessionPendingQueueDeliveryTiming,
     PendingRequestedActionV1,
     SessionRuntimeActivityProjection,
-    SessionSystemRecord,
-    SessionSystemRecordKind,
-    SessionSystemRecordNamespace,
-    SessionSystemRecordUpsertRequest,
     SessionTranscriptObservationProvenanceV1,
     SessionTurnsProjectionV1,
 } from '@piggercode/protocol';
-import { calculateCost } from '@/utils/pricing';
 import { buildAcpAgentMessageEnvelope, shouldTraceAcpMessageType } from './acpMessageEnvelope';
 import { normalizeAcpSessionMessageBody, normalizeCodexSessionMessageBody } from './sessionOutboundMessageNormalization';
 import {
     resolveAcpSessionMessageRole,
-    resolveClaudeSessionMessageRole,
     resolveCodexSessionMessageRole,
     resolveSessionEventMessageRole,
 } from './messageRole';
 import { buildUsageReportFromAcpTokenCount } from './acpTokenCountUsageReport';
 import {
-    fetchLatestUserPermissionIntentFromEncryptedTranscript,
-    fetchRecentTranscriptTextItemsForAcpImportFromServer,
-    type CommittedTranscriptIdentitySnapshot,
-} from './transcriptQueries';
-import { extractSemanticTranscriptItemFromDecryptedPayload } from '@/session/services/transcript/extractSemanticTranscriptItem';
-import {
-    discardPendingQueueV2Messages,
     enqueuePendingQueueV2MessageViaHttp,
     listPendingQueueV2DeliveryStatusesFromServer,
-    listPendingQueueV2LocalIdsFromServer,
     listPendingQueueV2ProviderDeliveryLocalIdsFromServer,
     materializeNextPendingQueueV2Message,
     blockPendingQueueV2Delivery,
@@ -221,14 +189,9 @@ import {
     type PendingQueueMaterializedMessage,
     type PendingQueueMaterializeNextResult,
 } from './pendingQueueV2Transport';
-import {
-    resolvePendingQueueReconcileWhenEmpty,
-    type PendingQueueReadOptions,
-} from './pendingQueueReadPolicy';
 import { waitForTranscriptEncryptedMessageByLocalId } from './transcriptMessageLookup';
 import { continuePendingQueueV2OnReleasedServer } from './pendingQueueV2ReleasedServerAdapter';
 import { catchUpSessionMessagesAfterSeq } from './sessionMessageCatchUp';
-import { fetchEncryptedTranscriptMessagesPage } from '@/session/replay/fetchEncryptedTranscriptMessages';
 import {
     isV2ChangesSyncEnabled,
     runSessionChangesSyncOnConnect,
@@ -252,12 +215,6 @@ import {
 } from './sessionTurnStatusSnapshot';
 import type { ACPMessageData, ACPProvider, SessionEventMessage } from './sessionMessageTypes';
 import {
-    createTurnAssistantTextSnapshotStore,
-    extractTurnAssistantTextFromSessionContent,
-    type TurnAssistantTextCandidate,
-    type TurnAssistantTextSnapshot,
-} from './turnAssistantTextSnapshot';
-import {
     createManagedConnectionSupervisor,
     DEFAULT_MANAGED_CONNECTION_POLICY,
     type ManagedConnectionState,
@@ -270,7 +227,6 @@ import { ensureSessionConnectionSupervisionActive } from './connection/ensureSes
 import { SESSION_CONNECTION_STATE_EVENT } from './connection/sessionConnectionStateEvent';
 import { connectionState } from '@/api/offline/serverConnectionErrors';
 import {
-    createAuthenticationHttpStatusError,
     isAuthenticationError,
     readAuthenticationStatus,
 } from '@/api/client/httpStatusError';
@@ -282,23 +238,12 @@ import {
 import { serializeOutboundError } from './outboundErrorSerialization';
 import { resolveServerHttpBaseUrl } from '@/session/transport/http/serverHttpBaseUrl';
 import { resolveSessionControlSocketConnectTimeoutMs } from '@/session/transport/shared/sessionTimeouts';
-import {
-    executeExecutionRunAction,
-    getExecutionRun,
-    listExecutionRuns,
-    sendExecutionRunMessage,
-    startExecutionRun,
-    stopExecutionRun,
-    waitForExecutionRun,
-} from '@/session/services/executionRuns';
-import { normalizeExecutionRunWaitTimeoutMs } from '@/session/services/executionRunWaitTiming';
 import { createEventShapeLoggerForLog } from '@/diagnostics/eventShapeForLog';
 import { runSupervisedRequest } from '@/api/connection/requestSupervision/runSupervisedRequest';
-import { updateAgentStateBestEffort, updateMetadataBestEffort, type AgentStateWriteOptions } from './sessionWritesBestEffort';
+import { updateAgentStateBestEffort, type AgentStateWriteOptions } from './sessionWritesBestEffort';
 import { readCliClientUpgradeRequired } from '@/api/clientCompatibility/cliClientCompatibility';
 import { normalizeAgentPromptPayload } from '@/agent/core/AgentPromptPayload';
 import type {
-    MaterializeNextPendingOptions,
     MaterializeNextPendingResult,
     PendingMaterializationDiagnosticPhase,
     SessionUserMessageDeliveryInfo,
@@ -310,7 +255,6 @@ import {
 import {
     createSessionMutationOutbox,
     SessionMutationJournalAdmissionBlockedError,
-    type RuntimeActivitySnapshotTail,
     type SessionMutationOutbox,
 } from './mutations/createSessionMutationOutbox';
 import {
@@ -341,7 +285,6 @@ import type { PendingForegroundSteerability } from './pendingForegroundSteerabil
 import {
     type PendingQueueRuntimeActivityProjection,
 } from '@/agent/runtime/sessionInput/pendingQueueDrainPolicy';
-import type { ProviderOwnedUserMessageEchoClassifier } from './providerOwnedUserMessageEcho';
 
 function reportPendingMaterializationDiagnosticPhase(
     observer: ((phase: PendingMaterializationDiagnosticPhase) => void) | undefined,
@@ -354,42 +297,6 @@ function reportPendingMaterializationDiagnosticPhase(
     }
 }
 
-export type SessionProviderInputOutcomeProducer = Readonly<{
-    providerId: CatalogAgentId;
-    mode: string;
-    /** Provider-owned proof that this producer is the active runtime tuple for this session. */
-    matchesCurrentSession: (session: Readonly<{ metadata: Metadata | null }>) => boolean;
-}>;
-
-type SessionProviderInputOutcomeIdentity = Readonly<{
-    localId: string;
-}>;
-
-export type SessionProviderInputRejectedBeforeEffectReason = Extract<
-    PendingQueueDeliveryBlockedReason,
-    | 'terminal_composer_draft'
-    | 'runtime_config_blocked'
-    | 'provider_unavailable_before_acceptance'
-    | 'runtime_disposed_before_delivery'
-    | 'invalid_prompt_text'
-    | 'attempt_expired_before_write'
-    | 'provider_rejected_before_acceptance'
-    | 'steering_unavailable'
-    | 'payload_too_large'
->;
-
-const PROVIDER_INPUT_REJECTED_BEFORE_EFFECT_REASONS = new Set<PendingQueueDeliveryBlockedReason>([
-    'terminal_composer_draft',
-    'runtime_config_blocked',
-    'provider_unavailable_before_acceptance',
-    'runtime_disposed_before_delivery',
-    'invalid_prompt_text',
-    'attempt_expired_before_write',
-    'provider_rejected_before_acceptance',
-    'steering_unavailable',
-    'payload_too_large',
-]);
-
 const REVERSIBLE_PROVIDER_INPUT_BLOCK_REASONS = new Set<PendingQueueDeliveryBlockedReason>([
     'terminal_composer_draft',
     'runtime_config_blocked',
@@ -401,30 +308,6 @@ function isReversibleProviderInputBlockReason(
 ): boolean {
     return REVERSIBLE_PROVIDER_INPUT_BLOCK_REASONS.has(reason);
 }
-
-function isSessionProviderInputRejectedBeforeEffectReason(
-    value: unknown,
-): value is SessionProviderInputRejectedBeforeEffectReason {
-    return typeof value === 'string'
-        && PROVIDER_INPUT_REJECTED_BEFORE_EFFECT_REASONS.has(value as PendingQueueDeliveryBlockedReason);
-}
-
-export type SessionProviderInputOutcome =
-    | (SessionProviderInputOutcomeIdentity & Readonly<{
-        kind: 'accepted';
-        providerRequestId?: string;
-        providerTurnId?: string;
-        /** Model captured for this new provider prompt before dispatch. Omitted for in-flight steer. */
-        appliedModelId?: string;
-    }>)
-    | (SessionProviderInputOutcomeIdentity & Readonly<{
-        kind: 'rejected_before_effect';
-        reason: SessionProviderInputRejectedBeforeEffectReason;
-    }>)
-    | (SessionProviderInputOutcomeIdentity & Readonly<{ kind: 'effect_may_have_occurred' }>)
-    | (SessionProviderInputOutcomeIdentity & Readonly<{ kind: 'custody_observed' }>);
-
-export type SessionProviderInputOutcomeObserver = (outcome: SessionProviderInputOutcome) => void;
 
 function resolveSessionCatalogAgentId(metadata: unknown): CatalogAgentId {
     return inferAgentIdFromSessionMetadata(metadata, 'claude');
@@ -471,11 +354,6 @@ function resolveSessionSocketMachineIdForBootstrap(metadata: Metadata | null): s
     }
     const machineId = metadata.machineId.trim();
     return machineId.length > 0 ? machineId : undefined;
-}
-
-function readUnknownRecordProperty(value: unknown, key: string): unknown {
-    if (!value || typeof value !== 'object') return undefined;
-    return (value as Record<string, unknown>)[key];
 }
 
 function isTerminalPendingDeliveryNotFound(
@@ -585,8 +463,6 @@ function createSessionSocketNotReadyError(params: Readonly<{
 }
 
 export class ApiSessionClient extends EventEmitter {
-    private static readonly STARTUP_MESSAGE_CATCH_UP_RETRY_DELAYS_MS = [250, 1_000, 2_500] as const;
-
     private readonly token: string;
     private readonly requestSettlementEncryptionScope: AgentStateRequestSettlementEncryptionScope;
     readonly sessionId: string;
@@ -681,8 +557,6 @@ export class ApiSessionClient extends EventEmitter {
     private localActiveTurnStartedAtMs: number | null = null;
     private lastLocalActiveTurnProgressAtMs: number | null = null;
     private runtimeActivityProjection: RuntimeActivityProjectionForPendingDrain = {};
-    private lastTurnStatusRefreshPendingVersion: number | null = null;
-    private lastBlockedTurnStatusRefreshAt = 0;
     private readonly sessionMessageCommitRetry = createSessionMessageCommitRetry<{
         message: string | { t: 'plain'; v: unknown };
         sidechainId: string | null;
@@ -709,9 +583,6 @@ export class ApiSessionClient extends EventEmitter {
     private readonly receivedMessageIds = new LruSet(SESSION_CLIENT_RECEIVED_MESSAGE_ID_CACHE_MAX_ENTRIES);
     private lastObservedMessageSeq = 0;
     private lastObservedUserMessageSeq = 0;
-    private readonly turnAssistantTextSnapshotStore = createTurnAssistantTextSnapshotStore({
-        maxTextChars: configuration.readyNotificationAssistantTextMaxChars,
-    });
     private hasConnectedOnce = false;
     /**
      * Increments on every session socket connect. Live-stream writers use this to detect
@@ -730,13 +601,6 @@ export class ApiSessionClient extends EventEmitter {
     private accountSettingsEventRevision = 0;
     private accountSettingsHighestObservedVersion = -1;
     private userSocketSettingsConnectionEpoch = 0;
-    private userSocketSettingsConvergedEpoch = -1;
-    private userSocketSettingsConvergenceInFlight: Promise<void> | null = null;
-    private startupMessageCatchUpStarted = false;
-    private startupMessageCatchUpRetryIndex = 0;
-    private startupMessageCatchUpRetryTimer: ReturnType<typeof setTimeout> | null = null;
-    private startupMessageCatchUpInitialAfterSeq = 0;
-    private readonly startupMessageCatchUpExplicitAfterSeq: number | null;
     private readonly startedByDaemonProcess: boolean;
     private readonly transcriptStorage: 'persisted' | 'direct';
     private readonly transcriptRecoveryErrorStateByLocalId = new Map<string, { lastLoggedAt: number; suppressed: number }>();
@@ -762,48 +626,6 @@ export class ApiSessionClient extends EventEmitter {
     private readonly sessionRuntimeControls: Partial<SessionRuntimeControls> = {};
     private readonly baseSessionRuntimeControls: Partial<SessionRuntimeControls> = {};
     private readonly sessionRuntimeControlRegistrations = new Set<Partial<SessionRuntimeControls>>();
-    private providerOwnedUserMessageEchoClassifier: ProviderOwnedUserMessageEchoClassifier | null = null;
-    readonly executionRuns = {
-        start: async (request: unknown) =>
-            await startExecutionRun({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        list: async (request: unknown) =>
-            await listExecutionRuns({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        get: async (request: unknown) =>
-            await getExecutionRun({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        send: async (request: unknown) =>
-            await sendExecutionRunMessage({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        stop: async (request: unknown) =>
-            await stopExecutionRun({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        action: async (request: unknown) =>
-            await executeExecutionRunAction({
-                ...this.getExecutionRunServiceContext(),
-                request,
-            }),
-        wait: async (request: unknown) => {
-            const rawTimeoutSeconds = readUnknownRecordProperty(request, 'timeoutSeconds');
-
-            return await waitForExecutionRun({
-                ...this.getExecutionRunServiceContext(),
-                runId: String(readUnknownRecordProperty(request, 'runId') ?? ''),
-                timeoutMs: normalizeExecutionRunWaitTimeoutMs(rawTimeoutSeconds),
-            });
-        },
-    } as const;
 
     /**
      * Returns the latest known agentState (may be stale if socket is disconnected).
@@ -818,32 +640,6 @@ export class ApiSessionClient extends EventEmitter {
             token: this.token,
             sessionId: this.sessionId,
         });
-    }
-
-    beginTurnAssistantTextSnapshot(params?: {
-        turnToken?: string;
-        startSeqExclusive?: number | null;
-    }): string {
-        return this.turnAssistantTextSnapshotStore.beginTurn(params);
-    }
-
-    getTurnAssistantTextSnapshot(params: {
-        turnToken?: string | null;
-        startSeqExclusive?: number | null;
-    }): TurnAssistantTextSnapshot | null {
-        return this.turnAssistantTextSnapshotStore.getForTurn(params);
-    }
-
-    private getExecutionRunServiceContext() {
-        return {
-            token: this.token,
-            sessionId: this.sessionId,
-            mode: this.sessionEncryptionMode,
-            ctx: {
-                encryptionKey: this.encryptionKey,
-                encryptionVariant: this.encryptionVariant,
-            },
-        } as const;
     }
 
     private logSendWhileDisconnected(context: string, details?: Record<string, unknown>): void {
@@ -939,23 +735,6 @@ export class ApiSessionClient extends EventEmitter {
         });
     }
 
-    private observeTurnAssistantTextFromSessionContent(
-        content: unknown,
-        params: Omit<TurnAssistantTextCandidate, 'text' | 'provider' | 'sidechainId'> & {
-            provider?: string | null;
-            sidechainId?: string | null;
-        },
-    ): void {
-        const extracted = extractTurnAssistantTextFromSessionContent(content);
-        if (!extracted) return;
-        this.turnAssistantTextSnapshotStore.observe({
-            ...params,
-            text: extracted.text,
-            provider: params.provider ?? extracted.provider,
-            sidechainId: params.sidechainId ?? extracted.sidechainId,
-        });
-    }
-
         constructor(
             token: string,
             session: Session,
@@ -989,12 +768,6 @@ export class ApiSessionClient extends EventEmitter {
                 typeof session.seq === 'number' && Number.isFinite(session.seq) && session.seq >= 0
                     ? Math.trunc(session.seq)
                     : 0;
-            this.startupMessageCatchUpExplicitAfterSeq =
-                typeof session.initialTranscriptAfterSeq === 'number'
-                && Number.isFinite(session.initialTranscriptAfterSeq)
-                && session.initialTranscriptAfterSeq >= 0
-                    ? Math.trunc(session.initialTranscriptAfterSeq)
-                    : null;
 	        if (session.encryptionMode === 'plain') {
 	            this.sessionEncryptionMode = 'plain';
 	            // Plaintext sessions should not require encryption materials. Keep dummy values for
@@ -1050,7 +823,6 @@ export class ApiSessionClient extends EventEmitter {
         this.rebuildSessionRuntimeControls();
         this.rpcLifecycleRegistrations.push(registerSessionHandlers(this.rpcHandlerManager, this.metadata?.path, {
             getSessionMetadata: () => this.getMetadataSnapshot(),
-            updateSessionMetadata: (handler) => this.updateMetadata(handler),
             updateSessionMetadataWithResult: (handler) => this.updateMetadataWithResult(handler),
             enqueueSessionUserMessage: (request) => this.enqueueSessionUserMessage(request),
             revalidateExplicitUserRequest: async ({ localId }) => {
@@ -1136,8 +908,6 @@ export class ApiSessionClient extends EventEmitter {
         const streamedTranscriptSession = {
             subscribeToSessionConnectionState: (listener: (state: ManagedConnectionState) => void) =>
                 this.subscribeToSessionConnectionState(listener),
-            enqueueAgentMessageCommitted: (provider: ACPProvider, body: ACPMessageData, opts: { localId: string; meta?: Record<string, unknown>; provenance: SessionTranscriptObservationProvenanceV1 }) =>
-                this.enqueueAgentMessageCommitted(provider, body, opts),
             sendAgentMessageCommitted: (provider: ACPProvider, body: ACPMessageData, opts: { localId: string; meta?: Record<string, unknown> }) =>
                 this.sendAgentMessageCommitted(provider, body, opts),
             sendAgentMessageEphemeral: (provider: ACPProvider, body: ACPMessageData, opts: { localId: string; createdAt: number; updatedAt?: number; meta?: Record<string, unknown>; tick?: number }) =>
@@ -1248,7 +1018,6 @@ export class ApiSessionClient extends EventEmitter {
         }));
         this.userSocket.on('connect', () => {
             this.userSocketSettingsConnectionEpoch += 1;
-            this.userSocketSettingsConvergenceInFlight = null;
         });
         // Broadcast-safe session events are optional hints; ignore unless explicitly used.
         this.userSocket.on('session', () => {});
@@ -1535,37 +1304,6 @@ export class ApiSessionClient extends EventEmitter {
             });
     }
 
-
-    setSessionRuntimeControls(controls: SessionRuntimeControls | null): void {
-        clearSessionRuntimeControls(this.baseSessionRuntimeControls);
-        copyCallableSessionRuntimeControls(this.baseSessionRuntimeControls, controls);
-        this.rebuildSessionRuntimeControls();
-        this.publishSessionGoalControlCapabilities();
-    }
-
-    registerSessionRuntimeControls(controls: Partial<SessionRuntimeControls> | null): () => void {
-        const registration: Partial<SessionRuntimeControls> = {};
-        copyCallableSessionRuntimeControls(registration, controls);
-        if (Object.keys(registration).length === 0) {
-            return () => {};
-        }
-        this.sessionRuntimeControlRegistrations.add(registration);
-        this.rebuildSessionRuntimeControls();
-        this.publishSessionGoalControlCapabilities();
-        let disposed = false;
-        return () => {
-            if (disposed) return;
-            disposed = true;
-            this.sessionRuntimeControlRegistrations.delete(registration);
-            this.rebuildSessionRuntimeControls();
-            this.publishSessionGoalControlCapabilities();
-        };
-    }
-
-    setProviderOwnedUserMessageEchoClassifier(classifier: ProviderOwnedUserMessageEchoClassifier | null): void {
-        this.providerOwnedUserMessageEchoClassifier = classifier;
-    }
-
     private debugTranscriptRecoveryFetchError(localId: string, error: unknown): void {
         const now = Date.now();
         const throttleMs = configuration.transcriptRecoveryErrorLogThrottleMs;
@@ -1621,14 +1359,6 @@ export class ApiSessionClient extends EventEmitter {
             this.publishPendingEligibilityWake();
         }
         return didClear || hadMaterializedLocalId;
-    }
-
-    private clearCanonicalPendingDeliveryLocalStates(localIds: readonly string[]): boolean {
-        let didClear = false;
-        for (const localId of this.normalizeProviderAcceptedUserMessageLocalIds(localIds)) {
-            didClear = this.clearCanonicalPendingDeliveryLocalState(localId) || didClear;
-        }
-        return didClear;
     }
 
     private async retireStaleCanonicalPendingDeliveryAfterTerminalMiss(
@@ -1843,18 +1573,6 @@ export class ApiSessionClient extends EventEmitter {
         while (this.acceptedCanonicalPendingDeliveryResolutionWrites.size > 0) {
             await Promise.all([...this.acceptedCanonicalPendingDeliveryResolutionWrites]);
         }
-    }
-
-    async blockPendingMessageDelivery(params: Readonly<{
-        localIds: readonly string[] | null | undefined;
-        reason: PendingQueueDeliveryBlockedReason;
-        providerEffect?: 'none';
-    }>): Promise<boolean> {
-        return await this.blockCanonicalPendingDeliveries(
-            params.localIds,
-            params.reason,
-            params.providerEffect,
-        );
     }
 
     private async blockCanonicalPendingDeliveries(
@@ -2086,14 +1804,6 @@ export class ApiSessionClient extends EventEmitter {
         return await reconcile;
     }
 
-    shouldAttemptPendingMaterialization(opts: {
-        activeTurnSteerability?: PendingForegroundSteerability;
-        pendingQueueDeliveryTiming?: SessionPendingQueueDeliveryTiming;
-    } = {}): boolean {
-        if (this.hasMaterializationBlockingCanonicalPendingDelivery()) return false;
-        return countMaterializablePendingRows(this.pendingQueueState) > 0;
-    }
-
     private resolvePendingForegroundState(
         activeTurnSteerability?: PendingForegroundSteerability,
     ): 'ready' | 'active_steerable' | 'active_unsteerable' {
@@ -2105,19 +1815,6 @@ export class ApiSessionClient extends EventEmitter {
         return activeTurnSteerability === 'steerable'
             ? 'active_steerable'
             : 'active_unsteerable';
-    }
-
-    /**
-     * True when the canonical pending queue holds rows but every one of them is blocked
-     * (undeliverable), i.e. there is no genuinely-deliverable pending work that a completed turn
-     * should defer its ready/notification to. Consumers (the Claude ready handler) gate on this so
-     * a stuck/blocked row cannot suppress the `ready` session event + push forever. Read-only;
-     * distinct from the keepalive/self-healing thinking guard.
-     */
-    hasOnlyBlockedPendingWork(): boolean {
-        const state = this.pendingQueueState;
-        if (!state.known || state.pendingCount <= 0) return false;
-        return countMaterializablePendingRows(state) === 0;
     }
 
     private canBypassStaleLocalActiveTurnBlock(now = Date.now()): boolean {
@@ -2171,68 +1868,6 @@ export class ApiSessionClient extends EventEmitter {
         });
         this.publishPendingEligibilityWake();
         void this.reconcilePendingQueueState({ force: false }).catch(() => undefined);
-    }
-
-    /**
-     * Self-heal a stale 'in_progress' snapshot status: when ONLY the snapshot status
-     * blocks materialization (no canonical active turn locally — e.g. a respawned
-     * runner that never began the turn, or a lost turn-end signal), re-fetch the
-     * server snapshot on a throttle so queued messages can never starve forever.
-     */
-    private async refreshStaleBlockedTurnStatusIfNeeded(): Promise<void> {
-        const hasLocalActiveTurn = this.sessionTurnLifecycle.hasActiveTurn();
-        const localActiveTurnIsStale = hasLocalActiveTurn && this.hasStaleLocalActiveTurnWithoutProgress();
-        if (hasLocalActiveTurn && !localActiveTurnIsStale) return;
-        if (!isActiveLatestTurnStatus(this.latestTurnStatus)) return;
-        const now = Date.now();
-        if (
-            this.lastBlockedTurnStatusRefreshAt > 0
-            && now - this.lastBlockedTurnStatusRefreshAt < configuration.pendingQueueStateReconcileThrottleMs
-        ) {
-            return;
-        }
-        this.lastBlockedTurnStatusRefreshAt = now;
-        if (localActiveTurnIsStale) {
-            logger.debug('[pendingQueue] stale local active turn snapshot reconcile', {
-                sessionId: this.sessionId,
-                latestTurnStatus: this.latestTurnStatus ?? null,
-                localActiveTurnStartedAtMs: this.localActiveTurnStartedAtMs,
-                lastLocalActiveTurnProgressAtMs: this.lastLocalActiveTurnProgressAtMs,
-                staleAfterMs: STALE_LOCAL_ACTIVE_TURN_RECONCILE_MS,
-            });
-        }
-        await this.syncSessionSnapshotFromServer({ reason: 'explicit-drain' });
-    }
-
-    private async reconcileTurnStatusBeforePendingMaterializationIfNeeded(opts: {
-        activeTurnSteerability?: PendingForegroundSteerability;
-    } = {}): Promise<boolean> {
-        if (!this.pendingQueueState.known || countMaterializablePendingRows(this.pendingQueueState) <= 0) return true;
-        if (
-            (this.sessionTurnLifecycle.hasActiveTurn() && !this.canBypassStaleLocalActiveTurnBlock())
-            || isActiveLatestTurnStatus(this.latestTurnStatus)
-        ) {
-            await this.refreshStaleBlockedTurnStatusIfNeeded();
-            return true;
-        }
-        if (this.latestTurnStatus === undefined) return true;
-
-        const pendingVersion = this.pendingQueueState.pendingVersion;
-        if (
-            this.lastTurnStatusRefreshPendingVersion === pendingVersion
-        ) {
-            return true;
-        }
-
-        const refreshed = await this.syncSessionSnapshotFromServer({ reason: 'explicit-drain' });
-        if (!refreshed) {
-            return false;
-        }
-
-        if (this.pendingQueueState.known && this.latestTurnStatus !== undefined) {
-            this.lastTurnStatusRefreshPendingVersion = this.pendingQueueState.pendingVersion;
-        }
-        return true;
     }
 
     private syncSessionSnapshotFromServer(opts: { reason: SessionSnapshotRefreshReasonInput }): Promise<boolean> {
@@ -2428,10 +2063,6 @@ export class ApiSessionClient extends EventEmitter {
     private hasSelfEchoSuppressedLocalId(localId: string): boolean {
         return this.pendingMaterializedLocalIds.has(localId)
             || this.committedLocalIdsAwaitingEcho.has(localId);
-    }
-
-    private hasAgentQueueEchoSuppressedLocalId(localId: string): boolean {
-        return this.agentQueueEchoSuppressedLocalIds.has(localId);
     }
 
     private hasAgentQueueDeliveredLocalId(localId: string): boolean {
@@ -2708,7 +2339,6 @@ export class ApiSessionClient extends EventEmitter {
             logger.debug('[accountSettings] Ignoring malformed live account settings update and withholding pending eligibility wakes');
             this.accountSettingsSyncBarrier = Promise.resolve(false);
             this.accountSettingsSyncBarrierState = 'failed';
-            this.userSocketSettingsConvergedEpoch = -1;
             return;
         }
 
@@ -2765,7 +2395,6 @@ export class ApiSessionClient extends EventEmitter {
             ) return;
             if (!didApply) {
                 this.accountSettingsSyncBarrierState = 'failed';
-                this.userSocketSettingsConvergedEpoch = -1;
                 if (this.accountSettingsPendingEligibilityWakeWithheld) {
                     this.accountSettingsPendingEligibilityWakeWithheld = false;
                     this.publishPendingEligibilityWake();
@@ -2774,7 +2403,6 @@ export class ApiSessionClient extends EventEmitter {
             }
             this.accountSettingsSyncBarrier = null;
             this.accountSettingsSyncBarrierState = null;
-            this.userSocketSettingsConvergedEpoch = this.userSocketSettingsConnectionEpoch;
             const deliveryTimingAfterUpdate = resolveSessionPendingQueueDeliveryTiming(
                 getActiveAccountSettingsSnapshot()?.settings ?? null,
             );
@@ -2832,13 +2460,6 @@ export class ApiSessionClient extends EventEmitter {
                     if (isProviderProgressTranscriptBody(message.body) && this.sessionTurnLifecycle.hasActiveTurn()) {
                         this.lastLocalActiveTurnProgressAtMs = message.createdAt ?? Date.now();
                     }
-                    this.observeTurnAssistantTextFromSessionContent(message.body, {
-                        source: 'transcript',
-                        seq: message.seq,
-                        localId: message.localId,
-                        sidechainId: message.sidechainId,
-                        observedAtMs: message.createdAt ?? Date.now(),
-                    });
                 },
                 emit: (event, payload) => this.emit(event, payload),
                 debug: (message, payload) => logger.debug(message, payload),
@@ -3050,83 +2671,6 @@ export class ApiSessionClient extends EventEmitter {
         });
     }
 
-    private shouldRunStartupTranscriptCatchUp(): boolean {
-        return (
-            this.startedByDaemonProcess ||
-            this.metadata?.startedBy === 'daemon' ||
-            this.metadata?.startedFromDaemon === true
-        );
-    }
-
-    private resolveStartupTranscriptCatchUpInitialCursor(): SessionCatchUpRequest {
-        if (this.startupMessageCatchUpExplicitAfterSeq !== null) {
-            return {
-                afterSeq: this.startupMessageCatchUpExplicitAfterSeq,
-                replayPreviouslyObservedMessageIdsForObservation: true,
-            };
-        }
-
-        const base = Math.max(0, Math.trunc(this.lastObservedMessageSeq));
-        if (!this.shouldRunStartupTranscriptCatchUp()) {
-            return { afterSeq: base };
-        }
-        const rewind = Math.max(0, Math.trunc(configuration.startupTranscriptCatchUpSeqRewind));
-        if (rewind <= 0) {
-            return { afterSeq: base };
-        }
-        return { afterSeq: Math.max(0, base - rewind) };
-    }
-
-    private scheduleNextStartupMessageCatchUpRetry(): void {
-        if (this.closed) return;
-        if (this.startupMessageCatchUpRetryTimer) return;
-        if (!this.shouldRunStartupTranscriptCatchUp()) return;
-        if (this.currentConnectionState?.phase === 'auth_failed') return;
-
-        const delayMs = ApiSessionClient.STARTUP_MESSAGE_CATCH_UP_RETRY_DELAYS_MS[this.startupMessageCatchUpRetryIndex];
-        if (typeof delayMs !== 'number') return;
-
-        logger.debug('[API] Scheduling startup transcript catch-up retry', {
-            delayMs,
-            retryIndex: this.startupMessageCatchUpRetryIndex,
-            startupMessageCatchUpInitialAfterSeq: this.startupMessageCatchUpInitialAfterSeq,
-            lastObservedMessageSeq: this.lastObservedMessageSeq,
-        });
-        this.startupMessageCatchUpRetryTimer = setTimeout(() => {
-            this.startupMessageCatchUpRetryTimer = null;
-            if (this.closed) return;
-
-            this.startupMessageCatchUpRetryIndex += 1;
-            logger.debug('[API] Running startup transcript catch-up retry', {
-                retryIndex: this.startupMessageCatchUpRetryIndex,
-                afterSeq: this.startupMessageCatchUpInitialAfterSeq,
-            });
-            void this.catchUpSessionMessages({
-                afterSeq: this.startupMessageCatchUpInitialAfterSeq,
-                replayPreviouslyObservedMessageIdsForObservation:
-                    this.startupMessageCatchUpExplicitAfterSeq !== null,
-            })
-                .then(() => true, (error) => {
-                    if (isAuthenticationError(error)) {
-                        logger.debug('[API] Startup transcript catch-up retry failed with terminal auth', {
-                            error: serializeAxiosErrorForLog(error),
-                        });
-                        return false;
-                    }
-                    logger.debug('[API] Startup transcript catch-up retry failed (non-fatal)', {
-                        error: serializeAxiosErrorForLog(error),
-                    });
-                    return true;
-                })
-                .then((shouldContinue) => {
-                    if (shouldContinue) {
-                        this.scheduleNextStartupMessageCatchUpRetry();
-                    }
-                });
-        }, delayMs);
-        this.startupMessageCatchUpRetryTimer.unref?.();
-    }
-
     private async syncChangesOnConnect(opts: { reason: SessionChangesSyncReason }): Promise<void> {
         const enabled = isV2ChangesSyncEnabled(process.env.HAPPY_ENABLE_V2_CHANGES);
         if (!enabled) {
@@ -3163,6 +2707,21 @@ export class ApiSessionClient extends EventEmitter {
             if (this.changesSyncInFlight === p) {
                 this.changesSyncInFlight = null;
             }
+        }
+    }
+
+    /**
+     * Settles once every change of the account's settings this session was told of is applied, or has failed (logged where
+     * it fails; the last known settings then stay). For a CLI that is started again and takes a setting along, such as
+     * the subagent limit. A finished refresh whose connection is gone stays set as the barrier, so what ends the wait is
+     * that no other one has taken its place, not its state.
+     */
+    async whenAccountSettingsSynced(): Promise<void> {
+        let barrier = this.accountSettingsSyncBarrier;
+        while (barrier) {
+            await barrier;
+            if (this.accountSettingsSyncBarrier === barrier) return;
+            barrier = this.accountSettingsSyncBarrier;
         }
     }
 
@@ -3235,7 +2794,6 @@ export class ApiSessionClient extends EventEmitter {
             if (!didApply) {
                 if (this.accountSettingsSyncBarrier === current) {
                     this.accountSettingsSyncBarrierState = 'failed';
-                    this.userSocketSettingsConvergedEpoch = -1;
                     if (this.accountSettingsPendingEligibilityWakeWithheld) {
                         this.accountSettingsPendingEligibilityWakeWithheld = false;
                         this.publishPendingEligibilityWake();
@@ -3255,33 +2813,6 @@ export class ApiSessionClient extends EventEmitter {
                 this.publishPendingEligibilityWake();
             }
         });
-    }
-
-    private convergeAccountSettingsForUserSocketConnection(): Promise<void> {
-        const epoch = this.userSocketSettingsConnectionEpoch;
-        if (this.userSocketSettingsConvergedEpoch === epoch) return Promise.resolve();
-        if (this.userSocketSettingsConvergenceInFlight) {
-            return this.userSocketSettingsConvergenceInFlight;
-        }
-        const current = this.refreshAccountSettingsFromChangesHint(null, {
-            sourceSocket: this.userSocket,
-            publishPendingEligibilityWake: false,
-        }).then(() => {
-            if (
-                !this.closed
-                && this.userSocket.connected
-                && this.userSocketSettingsConnectionEpoch === epoch
-            ) {
-                this.userSocketSettingsConvergedEpoch = epoch;
-            }
-        });
-        const tracked = current.finally(() => {
-            if (this.userSocketSettingsConvergenceInFlight === tracked) {
-                this.userSocketSettingsConvergenceInFlight = null;
-            }
-        });
-        this.userSocketSettingsConvergenceInFlight = tracked;
-        return tracked;
     }
 
     private async readSessionChangesCursor(accountId: string): Promise<number> {
@@ -3411,69 +2942,6 @@ export class ApiSessionClient extends EventEmitter {
         return true;
     }
 
-    onUserMessage(callback: (data: UserMessage, info?: SessionUserMessageDeliveryInfo) => unknown | Promise<unknown>) {
-        logger.debug('[API] onUserMessage callback attached', {
-            sessionId: this.sessionId,
-            startedByDaemonProcess: this.startedByDaemonProcess,
-            metadataStartedBy: this.metadata?.startedBy ?? null,
-            metadataStartedFromDaemon: this.metadata?.startedFromDaemon ?? null,
-        });
-        this.pendingMessageCallback = callback;
-        if (this.userSocketDisconnectTimer) {
-            clearTimeout(this.userSocketDisconnectTimer);
-            this.userSocketDisconnectTimer = null;
-        }
-        this.kickUserSocketConnect();
-        while (this.pendingMessages.length > 0) {
-            // Only live provider-claim handoffs enter this process-local buffer while no
-            // callback is attached; transcript catch-up never populates it. Preserve the
-            // recorded delivery info, including seq=null for an uncommitted provider claim.
-            // Publisher replacement/re-registration contracts any surviving claim to durable
-            // uncertainty server-side, so draining this buffer is not a resume/replay path.
-            const message = this.pendingMessages.shift()!;
-            const localId = typeof message.localId === 'string' ? message.localId : null;
-            const deliveryInfo = localId
-                ? this.bufferedPendingMessageDeliveryInfoByLocalId.get(localId)
-                : undefined;
-            if (localId) this.bufferedPendingMessageDeliveryInfoByLocalId.delete(localId);
-            void Promise.resolve(callback(message, deliveryInfo ?? { seq: null })).catch((error) => {
-                logger.debug('[pendingQueue] buffered provider-input callback failed', {
-                    sessionId: this.sessionId,
-                    localId,
-                    error: serializeAxiosErrorForLog(error),
-                });
-            });
-        }
-        if (!this.startupMessageCatchUpStarted) {
-            this.startupMessageCatchUpStarted = true;
-            this.startupMessageCatchUpRetryIndex = 0;
-            const startupCursor = this.resolveStartupTranscriptCatchUpInitialCursor();
-            this.startupMessageCatchUpInitialAfterSeq = startupCursor.afterSeq;
-            void this.catchUpSessionMessages({
-                afterSeq: this.startupMessageCatchUpInitialAfterSeq,
-                replayPreviouslyObservedMessageIdsForObservation:
-                    startupCursor.replayPreviouslyObservedMessageIdsForObservation,
-            })
-                .then(() => true, (error) => {
-                    if (isAuthenticationError(error)) {
-                        logger.debug('[API] Initial transcript catch-up failed with terminal auth', {
-                            error: serializeAxiosErrorForLog(error),
-                        });
-                        return false;
-                    }
-                    logger.debug('[API] Initial transcript catch-up failed (non-fatal)', {
-                        error: serializeAxiosErrorForLog(error),
-                    });
-                    return true;
-                })
-                .then((shouldContinue) => {
-                    if (shouldContinue) {
-                        this.scheduleNextStartupMessageCatchUpRetry();
-                    }
-                });
-        }
-    }
-
     private publishPendingEligibilityWake(): void {
         this.pendingWakeSeq += 1;
         this.emit('metadata-updated');
@@ -3484,150 +2952,10 @@ export class ApiSessionClient extends EventEmitter {
         this.emit('pending-eligibility-updated');
     }
 
-    waitForPendingEligibilityUpdate(abortSignal?: AbortSignal): Promise<boolean> {
-        if (this.closed || abortSignal?.aborted) return Promise.resolve(false);
-        const startPendingWakeSeq = this.pendingWakeSeq;
-        return new Promise((resolve) => {
-            let cleanedUp = false;
-            const finish = (value: boolean) => {
-                cleanup();
-                resolve(value);
-            };
-            const onUpdate = () => finish(true);
-            const onAbort = () => finish(false);
-            let connectConvergenceStarted = false;
-            const onConnect = () => {
-                if (cleanedUp || connectConvergenceStarted) return;
-                connectConvergenceStarted = true;
-                const connectionEpoch = this.userSocketSettingsConnectionEpoch;
-                void this.convergeAccountSettingsForUserSocketConnection().then(
-                    () => finish(true),
-                    () => {
-                        // A failed connection attempt is not the end of this input wait.
-                        // Keep observing eligibility, and converge a newer connection if one
-                        // arrived while the previous connection's settings request was pending.
-                        connectConvergenceStarted = false;
-                        if (
-                            !cleanedUp
-                            && this.userSocket.connected
-                            && this.userSocketSettingsConnectionEpoch !== connectionEpoch
-                        ) onConnect();
-                    },
-                );
-            };
-            const cleanup = () => {
-                if (cleanedUp) return;
-                cleanedUp = true;
-                this.off('pending-eligibility-updated', onUpdate);
-                abortSignal?.removeEventListener('abort', onAbort);
-                this.metadataWaitAbortController.signal.removeEventListener('abort', onAbort);
-                this.userSocket.off('connect', onConnect);
-                this.maybeScheduleUserSocketDisconnect();
-            };
-            this.on('pending-eligibility-updated', onUpdate);
-            abortSignal?.addEventListener('abort', onAbort, { once: true });
-            this.metadataWaitAbortController.signal.addEventListener('abort', onAbort, { once: true });
-            this.userSocket.on('connect', onConnect);
-            this.kickUserSocketConnect();
-            if (this.closed || abortSignal?.aborted) {
-                onAbort();
-            } else if (
-                this.userSocket.connected
-                && this.userSocketSettingsConvergedEpoch !== this.userSocketSettingsConnectionEpoch
-            ) {
-                onConnect();
-            } else if (this.pendingWakeSeq !== startPendingWakeSeq) {
-                onUpdate();
-            }
-        });
-    }
-
-    waitForMetadataUpdate(abortSignal?: AbortSignal): Promise<boolean> {
-        if (this.closed || abortSignal?.aborted) {
-            return Promise.resolve(false);
-        }
-
-        const startMetadataVersion = this.metadataVersion;
-        const startAgentStateVersion = this.agentStateVersion;
-        const startPendingWakeSeq = this.pendingWakeSeq;
-        const startPendingQueueDeliveryTiming = resolveSessionPendingQueueDeliveryTiming(
-            getActiveAccountSettingsSnapshot()?.settings ?? null,
-        );
-        if (startMetadataVersion < 0 || startAgentStateVersion < 0) {
-            void this.syncSessionSnapshotFromServer({ reason: 'waitForMetadataUpdate' });
-        }
-        return new Promise((resolve) => {
-            let cleanedUp = false;
-            let unsubscribeAccountSettings = () => {};
-            const onUpdate = () => {
-                cleanup();
-                resolve(true);
-            };
-            const onAbort = () => {
-                cleanup();
-                resolve(false);
-            };
-            const onConnect = () => {
-                cleanup();
-                resolve(true);
-            };
-            const cleanup = () => {
-                if (cleanedUp) return;
-                cleanedUp = true;
-                this.off('metadata-updated', onUpdate);
-                abortSignal?.removeEventListener('abort', onAbort);
-                this.metadataWaitAbortController.signal.removeEventListener('abort', onAbort);
-                this.userSocket.off('connect', onConnect);
-                unsubscribeAccountSettings();
-                this.maybeScheduleUserSocketDisconnect();
-            };
-
-            this.on('metadata-updated', onUpdate);
-            abortSignal?.addEventListener('abort', onAbort, { once: true });
-            this.metadataWaitAbortController.signal.addEventListener('abort', onAbort, { once: true });
-            this.userSocket.on('connect', onConnect);
-            unsubscribeAccountSettings = subscribeActiveAccountSettingsSnapshot((previous, next) => {
-                if (
-                    this.accountSettingsSyncBarrier === null
-                    &&
-                    resolveSessionPendingQueueDeliveryTiming(previous?.settings ?? null) === 'after_runtime_idle'
-                    && resolveSessionPendingQueueDeliveryTiming(next.settings) === 'after_foreground_ready'
-                ) {
-                    onUpdate();
-                }
-            });
-
-            // Ensure we can observe metadata updates even when the server broadcasts them only to user-scoped clients.
-            // This keeps idle agents wakeable without requiring server changes.
-            this.kickUserSocketConnect();
-
-            if (this.closed || abortSignal?.aborted) {
-                onAbort();
-                return;
-            }
-
-            // Avoid lost wakeups if a snapshot sync or socket event raced with handler registration.
-            if (
-                this.metadataVersion !== startMetadataVersion ||
-                this.agentStateVersion !== startAgentStateVersion ||
-                this.pendingWakeSeq !== startPendingWakeSeq ||
-                (
-                    startPendingQueueDeliveryTiming === 'after_runtime_idle'
-                    && resolveSessionPendingQueueDeliveryTiming(
-                        getActiveAccountSettingsSnapshot()?.settings ?? null,
-                    ) === 'after_foreground_ready'
-                )
-            ) {
-                onUpdate();
-                return;
-            }
-        });
-    }
-
     /**
      * Ensure we have a decrypted metadata snapshot from the server.
      *
-     * Unlike waitForMetadataUpdate(), this does not resolve early just because the socket connected.
+     * This does not resolve early just because the socket connected.
      * It resolves only once metadataVersion is >= 0 and metadata is available (or times out).
      */
     async ensureMetadataSnapshot(opts?: { timeoutMs?: number; abortSignal?: AbortSignal }): Promise<Metadata | null> {
@@ -3684,17 +3012,6 @@ export class ApiSessionClient extends EventEmitter {
             // Avoid lost wakeups if the snapshot sync raced with handler registration.
             onUpdate();
         });
-    }
-
-    /**
-     * Force a session snapshot sync from the server.
-     *
-     * This is useful when metadata/agentState may have been updated by another client (e.g. daemon RPC)
-     * and this runner needs the latest snapshot before making turn decisions (e.g. replaySeedV1).
-     */
-    async refreshSessionSnapshotFromServerBestEffort(opts?: { reason?: 'connect' | 'waitForMetadataUpdate' }): Promise<void> {
-        const reason = opts?.reason ?? 'waitForMetadataUpdate';
-        await this.syncSessionSnapshotFromServer({ reason });
     }
 
     private async commitSessionMessage(
@@ -4131,206 +3448,6 @@ export class ApiSessionClient extends EventEmitter {
             : await request();
     }
 
-    private prepareClaudeSessionMessage(body: RawJSONLines, meta?: Record<string, unknown>): {
-        content: MessageContent;
-        localId: string;
-        sidechainId: string | null;
-    } {
-        this.outboundShapeLogger.log('claude:raw-jsonl', body);
-
-        const sidechainId = (() => {
-            const raw = (body as any)?.sidechainId;
-            return readNonBlankOpaqueIdentifier(raw);
-        })();
-
-        let content: MessageContent;
-
-        // Check if body is already a MessageContent (has role property)
-        if (
-            body.type === 'user' &&
-            typeof body.message.content === 'string' &&
-            body.isSidechain !== true &&
-            body.isMeta !== true
-        ) {
-            content = this.buildUserTextMessageContent(body.message.content, meta);
-        } else {
-            // Wrap Claude messages in the expected format
-            content = {
-                role: 'agent',
-                content: {
-                    type: 'output',
-                    data: body  // This wraps the entire Claude message
-                },
-                meta: {
-                    sentFrom: 'cli',
-                    source: 'cli',
-                    ...(meta && typeof meta === 'object' ? meta : {}),
-                }
-            };
-        }
-
-        this.outboundShapeLogger.log('claude:session-content', content);
-        logger.debugLargeJson('[SOCKET] Sending message through socket:', content)
-
-        return {
-            content,
-            localId: buildClaudeJsonlLocalId(body),
-            sidechainId,
-        };
-    }
-
-    private applyClaudeSessionMessageAuxiliaryEffects(body: RawJSONLines): void {
-        // Track usage from assistant messages
-        if (body.type === 'assistant' && body.message?.usage) {
-            try {
-                this.sendUsageData(body.message.usage, body.message.model);
-            } catch (error) {
-                logger.debug('[SOCKET] Failed to send usage data:', serializeAxiosErrorForLog(error));
-            }
-        }
-
-        // Update metadata with summary if this is a summary message
-        if (body.type === 'summary' && 'summary' in body && 'leafUuid' in body) {
-            updateMetadataBestEffort(
-                this,
-                (metadata) => ({
-                    ...metadata,
-                    summary: {
-                        text: body.summary,
-                        updatedAt: Date.now()
-                    }
-                }),
-                '[SOCKET]',
-                'summary_message',
-            );
-        }
-    }
-
-    /**
-     * Send message to session
-     * @param body - Message body (can be MessageContent or raw content for agent messages)
-     */
-    sendClaudeSessionMessage(body: RawJSONLines, meta?: Record<string, unknown>) {
-        if (isToolTraceEnabled()) {
-            recordClaudeToolTraceEvents({ sessionId: this.sessionId, body });
-        }
-        const { content, localId, sidechainId } = this.prepareClaudeSessionMessage(body, meta);
-
-        this.logSendWhileDisconnected('Claude session message', { type: body.type });
-
-        const payload = this.buildOutboundSessionMessagePayload(content);
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'ephemeral',
-            localId,
-            sidechainId,
-            provider: 'claude',
-        });
-        this.commitSessionMessageBestEffort({
-            message: payload,
-            localId,
-            sidechainId,
-            messageRole: resolveClaudeSessionMessageRole(body),
-            logErrorMessage: '[SOCKET] Failed to commit Claude session message (non-fatal)',
-        });
-
-        this.applyClaudeSessionMessageAuxiliaryEffects(body);
-    }
-
-    async sendClaudeSessionMessageCommittedExact(
-        body: RawJSONLines,
-        meta?: Record<string, unknown>,
-    ): Promise<void> {
-        if (isToolTraceEnabled()) {
-            recordClaudeToolTraceEvents({ sessionId: this.sessionId, body });
-        }
-        const { content, localId, sidechainId } = this.prepareClaudeSessionMessage(body, meta);
-        requireExactCommitLocalId(localId);
-
-        this.logSendWhileDisconnected('Claude session message', { type: body.type });
-        const commitResult = await this.enqueueMessageCommit('required', {
-            operation: 'claude-message-exact-commit',
-            details: {
-                localId,
-                messageType: body.type,
-                requireCommit: true,
-                connectionEpoch: this.userSocketSettingsConnectionEpoch,
-            },
-        }, () =>
-            this.commitSessionMessage({
-                message: this.buildOutboundSessionMessagePayload(content),
-                localId,
-                sidechainId,
-                messageRole: resolveClaudeSessionMessageRole(body),
-                requireCommit: true,
-                requireWriteDisposition: true,
-            }),
-        );
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'committed',
-            seq: commitResult?.seq ?? null,
-            localId,
-            sidechainId,
-            provider: 'claude',
-        });
-        this.applyClaudeSessionMessageAuxiliaryEffects(body);
-    }
-
-    async sendClaudeSessionMessageCommitted(
-        body: RawJSONLines,
-        opts: Readonly<{
-            createdAt: number;
-            updatedAt?: number;
-            provenance: SessionTranscriptObservationProvenanceV1;
-            meta?: Record<string, unknown>;
-        }>,
-    ): Promise<Readonly<{ persisted: boolean; delivered: boolean }>> {
-        const { content, localId, sidechainId } = this.prepareClaudeSessionMessage(body, opts.meta);
-        requireExactCommitLocalId(localId);
-
-        this.logSendWhileDisconnected('Claude session message', { type: body.type });
-        return await this.sessionMutationOutbox.enqueueTranscriptMessage(createTranscriptMessageAppendMutation({
-            sessionId: this.sessionId,
-            localId,
-            content: this.buildOutboundSessionMessagePayload(content),
-            sidechainId,
-            messageRole: resolveClaudeSessionMessageRole(body),
-            createdAt: opts.createdAt,
-            updatedAt: opts.updatedAt ?? opts.createdAt,
-            provenance: opts.provenance,
-        }));
-    }
-
-    recordClaudeJsonlMessageConsumed(body: RawJSONLines, meta?: Record<string, unknown>): void {
-        const key = buildClaudeJsonlMessageKey(body);
-        if (!key) return;
-        const sidechainId = readNonBlankOpaqueIdentifier((body as Record<string, unknown>).sidechainId);
-        const content = {
-            role: 'agent',
-            content: {
-                type: 'output',
-                data: {
-                    type: 'progress',
-                    marker: 'claude_jsonl_consumed_marker',
-                    reason: 'prompt_echo_suppressed',
-                },
-            },
-            meta: {
-                sentFrom: 'cli',
-                source: 'cli',
-                happier: { kind: 'claude_jsonl_consumed_marker.v1' },
-                ...(meta && typeof meta === 'object' ? meta : {}),
-            },
-        };
-
-        this.commitSessionMessageBestEffort({
-            message: this.buildOutboundSessionMessagePayload(content),
-            localId: buildClaudeJsonlLocalIdFromMessageKey(key),
-            sidechainId,
-            messageRole: 'event',
-            logErrorMessage: '[SOCKET] Failed to commit Claude JSONL consumed marker (non-fatal)',
-        });
-    }
-
     private prepareCodexMessage(body: any) {
         const normalizedBody = normalizeCodexSessionMessageBody({
             body,
@@ -4363,12 +3480,6 @@ export class ApiSessionClient extends EventEmitter {
 
         const payload = this.buildOutboundSessionMessagePayload(content);
         const localId = randomUUID();
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'ephemeral',
-            localId,
-            sidechainId: null,
-            provider: 'codex',
-        });
         this.commitSessionMessageBestEffort({
             message: payload,
             localId,
@@ -4422,13 +3533,6 @@ export class ApiSessionClient extends EventEmitter {
                 requireWriteDisposition: true,
             }),
         ), localId);
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'committed',
-            seq: result.seq,
-            localId,
-            sidechainId: null,
-            provider: 'codex',
-        });
         return result;
     }
 
@@ -4513,12 +3617,6 @@ export class ApiSessionClient extends EventEmitter {
         logger.debug(`[SOCKET] Sending ACP message from ${provider}:`, { type: normalizedBody.type, hasMessage: 'message' in normalizedBody });
         this.logSendWhileDisconnected(`${provider} ACP message`, { type: normalizedBody.type });
         const payload = this.buildOutboundSessionMessagePayload(content);
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'ephemeral',
-            localId,
-            sidechainId,
-            provider,
-        });
         this.commitSessionMessageBestEffort({
             message: payload,
             localId,
@@ -4578,13 +3676,6 @@ export class ApiSessionClient extends EventEmitter {
                     : typeof metaUpdatedAt === 'number'
                         ? Math.max(createdAt, metaUpdatedAt)
                         : Math.max(createdAt, Date.now());
-            this.observeTurnAssistantTextFromSessionContent(content, {
-                source: 'ephemeral',
-                localId,
-                sidechainId,
-                provider,
-                observedAtMs: updatedAt,
-            });
             if (!this.socket.connected) {
                 return createDisconnectedEphemeralSendOutcome(this.sessionConnectionEpoch);
             }
@@ -4647,8 +3738,6 @@ export class ApiSessionClient extends EventEmitter {
                     ? Math.max(createdAt, Math.trunc(opts.updatedAt))
                     : Math.max(createdAt, Date.now());
 
-            // Intentionally no observeTurnAssistantTextFromSessionContent here: delta bodies carry
-            // only appended chars. Periodic full checkpoints keep the turn snapshot fresh.
             if (!this.socket.connected) {
                 return createDisconnectedEphemeralSendOutcome(this.sessionConnectionEpoch);
             }
@@ -4883,7 +3972,7 @@ export class ApiSessionClient extends EventEmitter {
                 ? Math.max(createdAt, Math.trunc(metaRecord.updatedAtMs))
                 : createdAt;
         const provenance = SessionTranscriptObservationProvenanceV1Schema.parse(opts.provenance);
-        const result = await this.sessionMutationOutbox.enqueueTranscriptMessage(createTranscriptMessageAppendMutation({
+        return await this.sessionMutationOutbox.enqueueTranscriptMessage(createTranscriptMessageAppendMutation({
             sessionId: this.sessionId,
             localId,
             content: payload,
@@ -4893,15 +3982,6 @@ export class ApiSessionClient extends EventEmitter {
             updatedAt,
             provenance,
         }));
-        if (result.delivered) {
-            this.observeTurnAssistantTextFromSessionContent(content, {
-                source: 'committed',
-                localId,
-                sidechainId,
-                provider,
-            });
-        }
-        return result;
     }
 
     async sendAgentMessageCommitted(
@@ -4930,7 +4010,7 @@ export class ApiSessionClient extends EventEmitter {
         }
 
         const payload = this.buildOutboundSessionMessagePayload(content);
-        const commitResult = await this.enqueueMessageCommit('required', {
+        await this.enqueueMessageCommit('required', {
             operation: 'agent-message-commit',
             details: {
                 localId,
@@ -4942,225 +4022,6 @@ export class ApiSessionClient extends EventEmitter {
         }, () =>
             this.commitSessionMessage({ message: payload, localId, sidechainId, messageRole: resolveAcpSessionMessageRole(normalizedBody), requireCommit: true }),
         );
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'committed',
-            seq: commitResult?.seq ?? null,
-            localId,
-            sidechainId,
-            provider,
-        });
-    }
-
-    async sendAgentMessageCommittedExact(
-        provider: ACPProvider,
-        body: ACPMessageData,
-        opts: { localId: string; meta?: Record<string, unknown> },
-    ): Promise<SessionMessageCommitResult> {
-        const requestedLocalId = requireExactCommitLocalId(opts?.localId);
-        const { normalizedBody, content, localId, sidechainId } = this.prepareAcpAgentMessage({
-            provider,
-            body,
-            meta: opts?.meta,
-            localId: requestedLocalId,
-        });
-
-        if (shouldTraceAcpMessageType(normalizedBody.type)) {
-            recordAcpToolTraceEventIfNeeded({ sessionId: this.sessionId, provider, body: normalizedBody, localId });
-        }
-
-        const result = requireExactCommitResult(await this.enqueueMessageCommit('required', {
-            operation: 'agent-message-exact-commit',
-            details: {
-                localId,
-                provider,
-                messageType: normalizedBody.type,
-                requireCommit: true,
-                connectionEpoch: this.userSocketSettingsConnectionEpoch,
-            },
-        }, () =>
-            this.commitSessionMessage({
-                message: this.buildOutboundSessionMessagePayload(content),
-                localId,
-                sidechainId,
-                messageRole: resolveAcpSessionMessageRole(normalizedBody),
-                requireCommit: true,
-                requireWriteDisposition: true,
-            }),
-        ), localId);
-        this.observeTurnAssistantTextFromSessionContent(content, {
-            source: 'committed',
-            seq: result.seq,
-            localId,
-            sidechainId,
-            provider,
-        });
-        return result;
-    }
-
-    async fetchRecentTranscriptTextItemsForAcpImport(opts?: { take?: number }): Promise<Array<{ role: 'user' | 'agent'; text: string }>> {
-        const request = () => fetchRecentTranscriptTextItemsForAcpImportFromServer({
-            token: this.token,
-            sessionId: this.sessionId,
-            encryptionKey: this.encryptionKey,
-            encryptionVariant: this.encryptionVariant,
-            take: opts?.take,
-        });
-        const supervisor = this.sessionConnectionSupervisor;
-        if (!supervisor) {
-            return request();
-        }
-        return runSupervisedRequest({
-            supervisor,
-            requireAuth: true,
-            requireOnline: false,
-            request,
-        });
-    }
-
-    async fetchCommittedTranscriptIdentitySnapshot(opts?: { sidechainId: string }): Promise<CommittedTranscriptIdentitySnapshot> {
-        const request = async (): Promise<CommittedTranscriptIdentitySnapshot> => {
-            const rows: Array<CommittedTranscriptIdentitySnapshot['rows'][number]> = [];
-            let complete = true;
-            let beforeSeq: number | undefined;
-            for (;;) {
-                const page = await fetchEncryptedTranscriptMessagesPage({
-                    token: this.token, sessionId: this.sessionId, limit: 500,
-                    ...(beforeSeq !== undefined ? { beforeSeq } : {}),
-                    scope: opts ? 'all' : 'main', roles: ['user', 'agent'],
-                });
-                for (const row of page.messages) {
-                    const stored = SessionMessageContentSchema.safeParse(row.content);
-                    if (!stored.success) { complete = false; continue; }
-                    let decoded: unknown;
-                    try { decoded = this.decodeStoredSessionMessageContent(stored.data); }
-                    catch { complete = false; continue; }
-                    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) { complete = false; continue; }
-                    const item = extractSemanticTranscriptItemFromDecryptedPayload({
-                        decrypted: decoded, row, index: rows.length,
-                        options: { mode: 'transcript', transcriptRoles: ['user', 'assistant'] },
-                    }).item;
-                    if (!item || (item.role !== 'user' && item.role !== 'assistant')) continue;
-                    const payload = decoded as Record<string, unknown>;
-                    const meta = payload.meta && typeof payload.meta === 'object' && !Array.isArray(payload.meta)
-                        ? payload.meta as Record<string, unknown> : null;
-                    // Released imported user rows can carry sidechain identity only in metadata.
-                    // Read both forms rather than assuming the relay materialized the column.
-                    if (opts ? (row.sidechainId ?? meta?.sidechainId) !== opts.sidechainId
-                        : row.sidechainId || meta?.sidechainId) continue;
-                    rows.push({ localId: readNonBlankOpaqueIdentifier(row.localId), role: item.role === 'user' ? 'user' : 'agent',
-                        ...(item.provider ? { provider: item.provider } : {}), meta });
-                }
-                if (!page.hasMore) break;
-                if (page.messages.length === 0 || page.nextBeforeSeq === null
-                    || (beforeSeq !== undefined && page.nextBeforeSeq >= beforeSeq)) {
-                    complete = false;
-                    break;
-                }
-                beforeSeq = page.nextBeforeSeq;
-            }
-            return { rows, complete };
-        };
-        return this.sessionConnectionSupervisor
-            ? runSupervisedRequest({ supervisor: this.sessionConnectionSupervisor, requireAuth: true, requireOnline: false, request })
-            : request();
-    }
-
-    async fetchCommittedClaudeJsonlMessageBaseline(opts?: { take?: number }): Promise<CommittedClaudeJsonlMessageBaseline> {
-        const take = typeof opts?.take === 'number' && Number.isFinite(opts.take) && opts.take > 0
-            ? Math.trunc(opts.take)
-            : 5_000;
-        const request = async (): Promise<CommittedClaudeJsonlMessageBaseline> => {
-            const keys = new Set<string>();
-            let remaining = take;
-            let beforeSeq: number | undefined;
-            let complete = true;
-            let oldestCoveredAtMs: number | null = null;
-            const observeRowCoverage = (createdAt: unknown): void => {
-                const createdAtMs = typeof createdAt === 'number' && Number.isFinite(createdAt)
-                    ? createdAt
-                    : typeof createdAt === 'string'
-                        ? Date.parse(createdAt)
-                        : Number.NaN;
-                if (!Number.isFinite(createdAtMs)) return;
-                if (oldestCoveredAtMs === null || createdAtMs < oldestCoveredAtMs) {
-                    oldestCoveredAtMs = createdAtMs;
-                }
-            };
-            while (remaining > 0) {
-                const page = await fetchEncryptedTranscriptMessagesPage({
-                    token: this.token,
-                    sessionId: this.sessionId,
-                    limit: Math.min(500, remaining),
-                    ...(typeof beforeSeq === 'number' ? { beforeSeq } : {}),
-                    scope: 'all',
-                    roles: ['user', 'agent', 'event'],
-                });
-                for (const row of page.messages) {
-                    observeRowCoverage(row.createdAt);
-                    const keyFromLocalId = typeof row.localId === 'string'
-                        ? extractClaudeJsonlMessageKeyFromLocalId(row.localId)
-                        : null;
-                    if (keyFromLocalId) {
-                        keys.add(keyFromLocalId);
-                        continue;
-                    }
-                    const parsedContent = SessionMessageContentSchema.safeParse(row.content);
-                    if (!parsedContent.success) continue;
-                    try {
-                        const decoded = this.decodeStoredSessionMessageContent(parsedContent.data);
-                        const keyFromContent = extractClaudeJsonlMessageKeyFromSessionContent(decoded);
-                        if (keyFromContent) keys.add(keyFromContent);
-                    } catch (error) {
-                        logger.debug('[API] Failed to decode committed Claude transcript row for resume dedupe', {
-                            seq: row.seq,
-                            error: serializeAxiosErrorForLog(error),
-                        });
-                    }
-                }
-                remaining -= page.messages.length;
-                if (!page.hasMore || page.nextBeforeSeq === null || page.messages.length === 0) break;
-                if (remaining <= 0) {
-                    // The take budget ran out while the server still had older rows: the baseline
-                    // window is PARTIAL, and rows older than `oldestCoveredAtMs` cannot be proven
-                    // uncommitted (Lane N4).
-                    complete = false;
-                    break;
-                }
-                beforeSeq = page.nextBeforeSeq;
-            }
-            return { keys, complete, oldestCoveredAtMs };
-        };
-        const supervisor = this.sessionConnectionSupervisor;
-        if (!supervisor) {
-            return request();
-        }
-        return runSupervisedRequest({
-            supervisor,
-            requireAuth: true,
-            requireOnline: false,
-            request,
-        });
-    }
-
-    async fetchLatestUserPermissionIntentFromTranscript(opts?: { take?: number }): Promise<{ intent: import('../types').PermissionMode; updatedAt: number } | null> {
-        const request = () => fetchLatestUserPermissionIntentFromEncryptedTranscript({
-            token: this.token,
-            sessionId: this.sessionId,
-            encryptionKey: this.encryptionKey,
-            encryptionVariant: this.encryptionVariant,
-            sessionEncryptionMode: this.sessionEncryptionMode,
-            take: opts?.take,
-        });
-        const supervisor = this.sessionConnectionSupervisor;
-        if (!supervisor) {
-            return request();
-        }
-        return runSupervisedRequest({
-            supervisor,
-            requireAuth: true,
-            requireOnline: false,
-            request,
-        });
     }
 
     private buildSessionEventContent(event: SessionEventMessage, id: string) {
@@ -5191,36 +4052,6 @@ export class ApiSessionClient extends EventEmitter {
             sessionEventType: event.type === 'ready' ? 'ready' : undefined,
             logErrorMessage: '[SOCKET] Failed to commit session event (non-fatal)',
         });
-    }
-
-    async sendSessionEventCommitted(
-        event: SessionEventMessage,
-        opts: { localId: string },
-    ): Promise<SessionMessageCommitResult> {
-        const localId = requireExactCommitLocalId(opts?.localId);
-        const content = this.buildSessionEventContent(event, localId);
-
-        this.logSendWhileDisconnected('session event', { eventType: event.type });
-
-        return requireExactCommitResult(await this.enqueueMessageCommit('required', {
-            operation: 'session-event-commit',
-            details: {
-                localId,
-                eventType: event.type,
-                requireCommit: true,
-                connectionEpoch: this.userSocketSettingsConnectionEpoch,
-            },
-        }, () =>
-            this.commitSessionMessage({
-                message: this.buildOutboundSessionMessagePayload(content),
-                localId,
-                sidechainId: null,
-                messageRole: resolveSessionEventMessageRole(),
-                sessionEventType: event.type === 'ready' ? 'ready' : undefined,
-                requireCommit: true,
-                requireWriteDisposition: true,
-            }),
-        ), localId);
     }
 
     /**
@@ -5362,14 +4193,6 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     /**
-     * Whether the canonical session turn lifecycle currently has an open (non-terminal) turn.
-     * Used by terminal-runtime arbiters to bound their own turn-state heuristics (Lane N2).
-     */
-    hasActiveCanonicalTurn(): boolean {
-        return this.sessionTurnLifecycle.hasActiveTurn();
-    }
-
-    /**
      * Send session death message
      */
     sendSessionDeath(): Promise<void> {
@@ -5416,39 +4239,6 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     /**
-     * Send usage data to the server
-     */
-    sendUsageData(usage: Usage, model?: string) {
-        // Calculate total tokens
-        const totalTokens = usage.input_tokens + usage.output_tokens + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-
-        const costs = calculateCost(usage, model);
-
-        // Transform Claude usage format to backend expected format
-        const usageReport = {
-            key: 'claude-session',
-            sessionId: this.sessionId,
-            tokens: {
-                total: totalTokens,
-                input: usage.input_tokens,
-                output: usage.output_tokens,
-                cache_creation: usage.cache_creation_input_tokens || 0,
-                cache_read: usage.cache_read_input_tokens || 0
-            },
-            cost: {
-                total: costs.total,
-                input: costs.input,
-                output: costs.output
-            }
-        }
-        logger.debugLargeJson('[SOCKET] Sending usage data:', usageReport)
-        if (!this.socket.connected) {
-            return;
-        }
-        this.socket.emit('usage-report', usageReport);
-    }
-
-    /**
      * Update session metadata
      * @param handler - Handler function that returns the updated metadata
      */
@@ -5466,180 +4256,6 @@ export class ApiSessionClient extends EventEmitter {
             normalized.push(localId);
         }
         return normalized;
-    }
-
-    /**
-     * Bind one provider-owned exact-input evidence producer to this live session generation.
-     * Rebinding fences every older observer, so a replaced runtime cannot settle current Queue
-     * custody even when its final callback arrives late.
-     */
-    bindProviderInputOutcomeProducer(
-        producer: SessionProviderInputOutcomeProducer,
-    ): SessionProviderInputOutcomeObserver {
-        const currentProviderId = resolveSessionCatalogAgentId(this.metadata);
-        const mode = readNonBlankOpaqueIdentifier(producer.mode);
-        let matchesCurrentSession = producer.providerId === currentProviderId
-            && mode !== null
-            && typeof producer.matchesCurrentSession === 'function';
-        if (matchesCurrentSession) {
-            try {
-                matchesCurrentSession = producer.matchesCurrentSession({ metadata: this.metadata });
-            } catch {
-                matchesCurrentSession = false;
-            }
-        }
-        if (!matchesCurrentSession || !mode) return () => {};
-
-        // Only a valid canonical producer may advance the generation. Invalid bind attempts must
-        // not fence the currently active runtime observer.
-        const generation = ++this.providerInputOutcomeProducerGeneration;
-
-        return (outcome) => {
-            if (
-                this.closed
-                || this.runtimeTerminationStarted
-                || generation !== this.providerInputOutcomeProducerGeneration
-            ) {
-                return;
-            }
-            this.observeProviderInputOutcome(
-                outcome,
-                { providerId: producer.providerId, mode },
-                generation,
-            );
-        };
-    }
-
-    /** Exact accepted/rejected outcomes are terminal and monotonic per Queue localId. */
-    private observeProviderInputOutcome(
-        outcome: SessionProviderInputOutcome,
-        producer: Pick<SessionProviderInputOutcomeProducer, 'providerId' | 'mode'>,
-        producerGeneration: number,
-    ): void {
-        const localId = readPendingLocalId(outcome.localId);
-        if (!localId) return;
-
-        for (const trackedLocalId of this.providerInputTerminalOutcomeByLocalId.keys()) {
-            if (!this.canonicalPendingDeliveryByLocalId.has(trackedLocalId)) {
-                this.providerInputTerminalOutcomeByLocalId.delete(trackedLocalId);
-            }
-        }
-        for (const trackedLocalId of this.providerInputUncertainLocalIds) {
-            if (!this.canonicalPendingDeliveryByLocalId.has(trackedLocalId)) {
-                this.providerInputUncertainLocalIds.delete(trackedLocalId);
-            }
-        }
-
-        if (outcome.kind === 'custody_observed' || outcome.kind === 'effect_may_have_occurred') {
-            logger.debug('[pendingQueue] observed nonterminal provider-input outcome', {
-                sessionId: this.sessionId,
-                providerId: producer.providerId,
-                providerMode: producer.mode,
-                localId,
-                outcomeKind: outcome.kind,
-            });
-            if (outcome.kind === 'effect_may_have_occurred') {
-                if (this.providerInputUncertainLocalIds.has(localId)) return;
-                this.providerInputUncertainLocalIds.add(localId);
-                void this.blockPendingMessageDelivery({
-                    localIds: [localId],
-                    reason: 'delivery_outcome_uncertain',
-                });
-            }
-            return;
-        }
-
-        if (
-            outcome.kind === 'rejected_before_effect'
-            && !isSessionProviderInputRejectedBeforeEffectReason(outcome.reason)
-        ) {
-            logger.warn('[pendingQueue] ignored invalid pre-effect provider rejection reason', {
-                sessionId: this.sessionId,
-                providerId: producer.providerId,
-                providerMode: producer.mode,
-                localId,
-                reason: outcome.reason,
-            });
-            return;
-        }
-
-        const terminalOutcome = outcome.kind;
-        const existingTerminalOutcome = this.providerInputTerminalOutcomeByLocalId.get(localId);
-        if (existingTerminalOutcome) {
-            if (existingTerminalOutcome !== terminalOutcome) {
-                logger.warn('[pendingQueue] ignored conflicting provider-input terminal outcome', {
-                    sessionId: this.sessionId,
-                    providerId: producer.providerId,
-                    providerMode: producer.mode,
-                    localId,
-                    acceptedOutcome: existingTerminalOutcome,
-                    ignoredOutcome: terminalOutcome,
-                });
-            }
-            return;
-        }
-
-        if (outcome.kind === 'accepted') {
-            const appliedModelId = readNonBlankOpaqueIdentifier(outcome.appliedModelId);
-            if (appliedModelId) {
-                updateMetadataBestEffort(
-                    this,
-                    (metadata) => {
-                        const existing = metadata.sessionAppliedModelV1;
-                        if (
-                            existing?.provider === producer.providerId
-                            && existing.modelId === appliedModelId
-                        ) {
-                            return metadata;
-                        }
-                        return {
-                            ...metadata,
-                            sessionAppliedModelV1: {
-                                v: 1,
-                                provider: producer.providerId,
-                                updatedAt: Date.now(),
-                                modelId: appliedModelId,
-                            },
-                        };
-                    },
-                    '[pendingQueue]',
-                    'provider_prompt_applied_model',
-                );
-            }
-        }
-
-        if (!this.canonicalPendingDeliveryByLocalId.has(localId)) return;
-        this.providerInputUncertainLocalIds.delete(localId);
-        this.providerInputTerminalOutcomeByLocalId.set(localId, terminalOutcome);
-
-        if (terminalOutcome === 'accepted') {
-            // Exact provider acceptance supersedes any earlier ambiguity/pre-effect block write
-            // that failed and was parked for retry. A late failure must not resurrect that block.
-            this.acceptedProviderInputLocalIds.add(localId);
-            const authority = this.captureAcceptedCanonicalPendingDeliveryOperationAuthority(producerGeneration);
-            if (!authority) return;
-            this.trackAcceptedCanonicalPendingDeliveryResolution(
-                localId,
-                this.resolveAcceptedCanonicalPendingDelivery(localId, authority),
-            );
-            return;
-        }
-
-        void this.blockPendingMessageDelivery({
-            localIds: [localId],
-            reason: outcome.reason,
-            providerEffect: 'none',
-        });
-    }
-
-    hasPendingProviderInputAcceptance(localId: string): boolean {
-        const exactLocalId = readPendingLocalId(localId);
-        return exactLocalId !== null && this.acceptedProviderInputLocalIds.has(exactLocalId);
-    }
-
-    hasCanonicalPendingProviderInputDelivery(localId: string): boolean {
-        const exactLocalId = readPendingLocalId(localId);
-        return exactLocalId !== null && this.canonicalPendingDeliveryByLocalId.has(exactLocalId);
     }
 
     updateMetadata(handler: (metadata: Metadata) => Metadata): Promise<void> {
@@ -5696,14 +4312,6 @@ export class ApiSessionClient extends EventEmitter {
         return this.runtimeActivitySnapshotPublisher;
     }
 
-    readRuntimeActivitySnapshotTail(): RuntimeActivitySnapshotTail {
-        return this.sessionMutationOutbox.readRuntimeActivitySnapshotTail();
-    }
-
-    async waitForRuntimeActivitySnapshotTailChange(sequence: number, signal?: AbortSignal): Promise<boolean> {
-        return await this.sessionMutationOutbox.waitForRuntimeActivitySnapshotTailChange(sequence, signal);
-    }
-
     private applyRuntimeActivityProjectionFromServer(
         projectionLike: unknown,
         opts?: { emitPendingEligibility?: boolean },
@@ -5736,59 +4344,6 @@ export class ApiSessionClient extends EventEmitter {
         this.pendingWakeSeq += 1;
         this.emit('metadata-updated');
         this.emitPendingEligibilityUpdated();
-    }
-
-    getStoredContentEncryptionContext(): Readonly<{
-        mode: 'e2ee' | 'plain';
-        ctx?: Readonly<{ encryptionKey: Uint8Array; encryptionVariant: 'legacy' | 'dataKey' }>;
-    }> {
-        if (this.sessionEncryptionMode === 'plain') {
-            return { mode: 'plain' };
-        }
-        return {
-            mode: 'e2ee',
-            ctx: {
-                encryptionKey: this.encryptionKey,
-                encryptionVariant: this.encryptionVariant,
-            },
-        };
-    }
-
-    async upsertSessionSystemRecord(request: SessionSystemRecordUpsertRequest): Promise<void> {
-        await upsertSessionSystemRecordHttp({
-            token: this.token,
-            sessionId: this.sessionId,
-            namespace: request.namespace,
-            kind: request.kind,
-            localId: request.localId,
-            content: request.content,
-        });
-    }
-
-    async fetchSessionSystemRecord(params: Readonly<{
-        namespace: SessionSystemRecordNamespace;
-        localId: string;
-    }>): Promise<SessionSystemRecord | null> {
-        return fetchSessionSystemRecordHttp({
-            token: this.token,
-            sessionId: this.sessionId,
-            namespace: params.namespace,
-            localId: params.localId,
-        });
-    }
-
-    async fetchSessionSystemRecordsPage(params: Readonly<{
-        namespace: SessionSystemRecordNamespace;
-        kind: SessionSystemRecordKind;
-        cursor?: string;
-    }>) {
-        return fetchSessionSystemRecordsPageHttp({
-            token: this.token,
-            sessionId: this.sessionId,
-            namespace: params.namespace,
-            kind: params.kind,
-            ...(params.cursor ? { cursor: params.cursor } : {}),
-        });
     }
 
     /**
@@ -5995,12 +4550,6 @@ export class ApiSessionClient extends EventEmitter {
         return this.metadata;
     }
 
-    setRuntimeWorkingDirectory(directory: string): void {
-        const normalized = directory.trim();
-        if (!normalized) return;
-        this.runtimeWorkingDirectory = normalized;
-    }
-
     private resolveWorkingDirectory(): string {
         return this.runtimeWorkingDirectory ?? this.metadata?.path ?? process.cwd();
     }
@@ -6020,10 +4569,6 @@ export class ApiSessionClient extends EventEmitter {
             this.sessionPermissionRpcRouter = new SessionPermissionRpcRouter(this.rpcHandlerManager);
         }
         return this.sessionPermissionRpcRouter;
-    }
-
-    getLastObservedUserMessageSeq(): number {
-        return this.lastObservedUserMessageSeq;
     }
 
     getCommittedUserMessageSeq(localId: string): number | null {
@@ -6048,10 +4593,6 @@ export class ApiSessionClient extends EventEmitter {
         // Disposing only stops future retry timers; it never cancels a commit already in flight,
         // which the drain below still settles.
         this.sessionMessageCommitRetry.dispose();
-        if (this.startupMessageCatchUpRetryTimer) {
-            clearTimeout(this.startupMessageCatchUpRetryTimer);
-            this.startupMessageCatchUpRetryTimer = null;
-        }
         if (this.userSocketDisconnectTimer) {
             clearTimeout(this.userSocketDisconnectTimer);
             this.userSocketDisconnectTimer = null;
@@ -6113,14 +4654,6 @@ export class ApiSessionClient extends EventEmitter {
         this.emit('local-closed');
     }
 
-    beginRuntimeTermination(): void {
-        if (this.runtimeTerminationStarted) return;
-        this.runtimeTerminationStarted = true;
-        this.providerInputOutcomeProducerGeneration += 1;
-        this.acceptedCanonicalPendingDeliveryOperationAbortController.abort();
-        this.startExecutionRunDisposal();
-    }
-
     private startExecutionRunDisposal(): void {
         // Child processes must not wait behind parent provider or transport shutdown.
         // The retained registration joins this same idempotent disposal during close().
@@ -6129,10 +4662,6 @@ export class ApiSessionClient extends EventEmitter {
                 error: serializeAxiosErrorForLog(error),
             });
         });
-    }
-
-    hasRuntimeTerminationStarted(): boolean {
-        return this.runtimeTerminationStarted;
     }
 
     private async blockUnresolvedCanonicalPendingDeliveriesBeforeClose(): Promise<void> {
@@ -6248,144 +4777,6 @@ export class ApiSessionClient extends EventEmitter {
                 error: serializeAxiosErrorForLog(error),
             });
         });
-    }
-
-    async listPendingMessageQueueV2LocalIds(): Promise<string[]> {
-        const request = () => listPendingQueueV2LocalIdsFromServer({
-            token: this.token,
-            sessionId: this.sessionId,
-        });
-        const supervisor = this.sessionConnectionSupervisor;
-        if (!supervisor) {
-            return request();
-        }
-        return runSupervisedRequest({
-            supervisor,
-            requireAuth: true,
-            requireOnline: false,
-            request,
-        });
-    }
-
-    async peekPendingMessageQueueV2Count(opts?: PendingQueueReadOptions): Promise<number> {
-        const policy = resolvePendingQueueReconcileWhenEmpty(opts, 'force');
-        if (!this.pendingQueueState.known) {
-            await this.reconcilePendingQueueState({ force: true });
-        } else if (this.pendingQueueState.pendingCount <= 0) {
-            if (policy === 'force') {
-                await this.reconcilePendingQueueState({ force: true });
-            } else if (policy === 'throttled') {
-                await this.reconcilePendingQueueState({ force: false });
-            }
-        }
-
-        if (this.pendingQueueState.known && this.pendingQueueState.pendingCount <= 0) {
-            return this.pendingQueueMaterializedLocalIds.size;
-        }
-
-        if (!this.pendingQueueState.known) {
-            return this.pendingQueueMaterializedLocalIds.size;
-        }
-
-        const localIds = await this.listPendingMessageQueueV2LocalIds();
-        // Include materialized-but-not-yet-observed messages as "pending-ish" work.
-        // These are messages we already removed from the server pending queue but haven't
-        // seen broadcast into the transcript yet; switching modes during this window can
-        // silently drop user intent in non-interactive (no TTY) flows.
-        return localIds.length + this.pendingQueueMaterializedLocalIds.size;
-    }
-
-    async discardPendingMessageQueueV2All(opts: { reason: 'switch_to_local' | 'manual' }): Promise<number> {
-        const localIds = await this.listPendingMessageQueueV2LocalIds();
-        if (localIds.length === 0) return 0;
-        const request = () => discardPendingQueueV2Messages({
-            token: this.token,
-            sessionId: this.sessionId,
-            localIds,
-            reason: opts.reason,
-        });
-        const supervisor = this.sessionConnectionSupervisor;
-        if (!supervisor) {
-            return request();
-        }
-        return runSupervisedRequest({
-            supervisor,
-            requireAuth: true,
-            requireOnline: false,
-            request,
-        });
-    }
-
-    async discardCommittedMessageLocalIds(opts: { localIds: string[]; reason: 'switch_to_local' | 'manual' }): Promise<number> {
-        if (!this.socket.connected) {
-            return 0;
-        }
-        if (!this.metadata) {
-            return 0;
-        }
-
-        const localIds = opts.localIds.filter((id) => typeof id === 'string' && id.length > 0);
-        if (localIds.length === 0) {
-            return 0;
-        }
-
-        let addedCount = 0;
-
-        await this.metadataLock.inLock(async () => {
-            await backoff(async () => {
-                const current = this.metadata as unknown as Record<string, unknown>;
-
-                const existingRaw = (current as any).discardedCommittedMessageLocalIds;
-                const existing = Array.isArray(existingRaw) ? existingRaw.filter((v) => typeof v === 'string') : [];
-                const existingSet = new Set(existing);
-                const uniqueNew = localIds.filter((id) => !existingSet.has(id));
-                if (uniqueNew.length === 0) {
-                    addedCount = 0;
-                    return;
-                }
-
-                const nextMetadata = addDiscardedCommittedMessageLocalIds(current, uniqueNew);
-                const metadataPayload =
-                    this.sessionEncryptionMode === 'plain'
-                        ? JSON.stringify(projectSessionMetadataForWire(nextMetadata))
-                        : encodeBase64(encrypt(this.encryptionKey, this.encryptionVariant, projectSessionMetadataForWire(nextMetadata)));
-                const answer = await emitSocketWithAck<any>({
-                    socket: this.socket as any,
-                    event: 'update-metadata',
-                    payload: {
-                        sid: this.sessionId,
-                        expectedVersion: this.metadataVersion,
-                        metadata: metadataPayload,
-                    },
-                });
-
-                if (answer.result === 'success') {
-                    this.metadata = normalizeSessionMetadataForRead<Metadata>(
-                        this.sessionEncryptionMode === 'plain'
-                            ? JSON.parse(String(answer.metadata ?? 'null'))
-                            : decrypt(this.encryptionKey, this.encryptionVariant, decodeBase64(answer.metadata)));
-                    this.metadataVersion = answer.version;
-                    addedCount = uniqueNew.length;
-                    return;
-                }
-
-                if (answer.result === 'version-mismatch') {
-                    if (answer.version > this.metadataVersion) {
-                        this.metadataVersion = answer.version;
-                        this.metadata = normalizeSessionMetadataForRead<Metadata>(
-                            this.sessionEncryptionMode === 'plain'
-                                ? JSON.parse(String(answer.metadata ?? 'null'))
-                                : decrypt(this.encryptionKey, this.encryptionVariant, decodeBase64(answer.metadata)));
-                    }
-                    throw new Error('Metadata version mismatch');
-                }
-
-                // Hard error - ignore
-                addedCount = 0;
-            });
-        });
-
-        return addedCount;
     }
 
     /**
@@ -6819,118 +5210,5 @@ export class ApiSessionClient extends EventEmitter {
         }
 
         return { didMaterialize: true, result: { type: 'no_pending' } };
-    }
-
-    async materializeNextPendingMessageSafely(opts: MaterializeNextPendingOptions = {}): Promise<MaterializeNextPendingResult> {
-        const supervisorState = this.sessionConnectionSupervisor?.getState();
-        if (supervisorState?.phase === 'auth_failed') {
-            return { type: 'auth_failure', statusCode: 401 };
-        }
-        if (supervisorState && supervisorState.phase === 'shutting_down') {
-            return { type: 'deferred', reason: 'supervisor_offline' };
-        }
-        if (supervisorState && supervisorState.phase !== 'online') {
-            // Supervisor state may lag an exact still-connected session socket. Do not hard-defer
-            // here; the server-contract result and exact socket identity are rechecked by the
-            // canonical materialization owner below. A disconnected or replaced socket fails closed.
-            logger.debug('[pendingQueue] materializing with degraded session socket supervisor', {
-                sessionId: this.sessionId,
-                phase: supervisorState.phase,
-            });
-        }
-        reportPendingMaterializationDiagnosticPhase(opts.onDiagnosticPhase, 'materialize.delivery_reconcile');
-        if (!await this.reconcileCanonicalPendingDeliveriesBeforeMaterialization()) {
-            return { type: 'no_pending' };
-        }
-
-        const policy = resolvePendingQueueReconcileWhenEmpty(opts, 'skip');
-        if (!this.pendingQueueState.known) {
-            reportPendingMaterializationDiagnosticPhase(opts.onDiagnosticPhase, 'materialize.pending_snapshot');
-            await this.reconcilePendingQueueState({ force: true });
-        } else if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            if (policy === 'force') {
-                reportPendingMaterializationDiagnosticPhase(opts.onDiagnosticPhase, 'materialize.pending_snapshot');
-                await this.reconcilePendingQueueState({ force: true });
-            } else if (policy === 'throttled') {
-                reportPendingMaterializationDiagnosticPhase(opts.onDiagnosticPhase, 'materialize.pending_snapshot');
-                await this.reconcilePendingQueueState({ force: false });
-            }
-        }
-        if (!this.pendingQueueState.known) {
-            return { type: 'retryable_transport' };
-        }
-        if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            return { type: 'no_pending' };
-        }
-        reportPendingMaterializationDiagnosticPhase(opts.onDiagnosticPhase, 'materialize.turn_status');
-        const refreshedTurnStatus = await this.reconcileTurnStatusBeforePendingMaterializationIfNeeded({
-            activeTurnSteerability: opts.activeTurnSteerability,
-        });
-        if (!refreshedTurnStatus) {
-            this.logPendingMaterializationSkip('turn_status_refresh_failed');
-            return { type: 'retryable_transport' };
-        }
-        if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            return { type: 'no_pending' };
-        }
-        opts.expectedPendingVersion ??= this.pendingQueueState.pendingVersion;
-
-        const inner = await this.runMaterializeNextPendingMessageInner({
-            expectedPendingVersion: opts.expectedPendingVersion,
-            expectedRuntimeActivityRevision: opts.expectedRuntimeActivityRevision,
-            pendingQueueDeliveryTiming: opts.pendingQueueDeliveryTiming,
-            foregroundState: this.resolvePendingForegroundState(opts.activeTurnSteerability),
-            onDiagnosticPhase: opts.onDiagnosticPhase,
-        });
-        return inner.result;
-    }
-
-    /**
-     * Known-positive pending count with no materialization attempt is the silent-stuck
-     * shape (QA A-F3/C-F2); log why the drain was skipped so it is diagnosable from
-     * runner logs without instrumented builds.
-     */
-    private logPendingMaterializationSkip(
-        reason: 'blocked' | 'waiting_for_runtime_activity' | 'runtime_activity_unknown' | 'turn_status_refresh_failed',
-        opts: { activeTurnSteerability?: PendingForegroundSteerability } = {},
-    ): void {
-        logger.debug('[pendingQueue] materialization skipped', {
-            sessionId: this.sessionId,
-            reason,
-            activeTurnSteerability: opts.activeTurnSteerability ?? 'unsteerable',
-            hasCanonicalActiveTurn: this.sessionTurnLifecycle.hasActiveTurn(),
-            latestTurnStatus: this.latestTurnStatus ?? null,
-            pendingCount: this.pendingQueueState.known ? this.pendingQueueState.pendingCount : null,
-            pendingVersion: this.pendingQueueState.known ? this.pendingQueueState.pendingVersion : null,
-        });
-    }
-
-    async popPendingMessage(): Promise<boolean> {
-        if (!await this.reconcileCanonicalPendingDeliveriesBeforeMaterialization()) {
-            return false;
-        }
-        if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            await this.reconcilePendingQueueState({ force: !this.pendingQueueState.known });
-        }
-        if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            return false;
-        }
-        const refreshedTurnStatus = await this.reconcileTurnStatusBeforePendingMaterializationIfNeeded();
-        if (!refreshedTurnStatus) {
-            return false;
-        }
-        if (countMaterializablePendingRows(this.pendingQueueState) <= 0) {
-            return false;
-        }
-        const inner = await this.runMaterializeNextPendingMessageInner({
-            foregroundState: this.resolvePendingForegroundState(),
-        });
-        if (inner.result.type === 'auth_failure') {
-            throw createAuthenticationHttpStatusError(
-                inner.result.statusCode,
-                'Pending queue materialization authentication failed',
-            );
-        }
-        return inner.didMaterialize;
     }
 }

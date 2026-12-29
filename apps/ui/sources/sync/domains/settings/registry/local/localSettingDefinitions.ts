@@ -6,7 +6,6 @@ import {
 } from '@/sync/domains/pets/companionPosition/companionPosition';
 import {
     PET_COMPANION_SIZE_SCALE_DEFAULT,
-    normalizePetCompanionSizeScale,
 } from '@/sync/domains/pets/companionSizeScale';
 import {
     DEFAULT_THEME_PROFILES_LOCAL_STATE,
@@ -26,44 +25,6 @@ import {
     SESSION_LIST_FOLDER_SORT_MODE_DEFAULT_V1,
     SESSION_LIST_FOLDER_SORT_MODES_V1,
 } from '@/sync/domains/session/listing/sessionListFolderSortMode';
-
-function bucketNormalizedPaneSize(
-    value: number,
-    basisValue: unknown,
-    smallMaxFraction: number,
-    mediumMaxFraction: number,
-): 'small' | 'medium' | 'large' {
-    const basisPx =
-        typeof basisValue === 'number' && Number.isFinite(basisValue) && basisValue > 0
-            ? basisValue
-            : 1;
-    const normalizedFraction = value / basisPx;
-    if (normalizedFraction <= smallMaxFraction) return 'small';
-    if (normalizedFraction <= mediumMaxFraction) return 'medium';
-    return 'large';
-}
-
-function serializeNormalizedPaneSizeWithBasisKey(
-    basisKey: string,
-    smallMaxFraction: number,
-    mediumMaxFraction: number,
-) {
-    return (value: number, record: Readonly<Record<string, unknown>>) =>
-        bucketNormalizedPaneSize(value, record[basisKey], smallMaxFraction, mediumMaxFraction);
-}
-
-function objectKeyCount(value: unknown): number {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
-    return Object.keys(value as Record<string, unknown>).length;
-}
-
-function serializePetCompanionSizeScaleBucket(value: number): 'small' | 'default' | 'large' | 'xlarge' {
-    const scale = normalizePetCompanionSizeScale(value);
-    if (scale < 0.95) return 'small';
-    if (scale <= 1.05) return 'default';
-    if (scale <= 1.25) return 'large';
-    return 'xlarge';
-}
 
 const PetEnabledOverrideSchema = z.enum(['inherit', 'enabled', 'disabled']);
 const PetSelectedOverrideSchema = z.discriminatedUnion('kind', [
@@ -94,12 +55,6 @@ const SessionMruOrderSchema = z.array(z.unknown())
     .catch([]);
 
 export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
-    debugMode: {
-        schema: z.boolean(),
-        default: false,
-        description: 'Enable debug logging',
-        storageScope: 'local',
-    },
     devModeEnabled: {
         schema: z.boolean(),
         default: false,
@@ -111,14 +66,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: [],
         description: 'Most recently used session order, stored as server-scoped session keys',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'count',
-            privacy: 'count_only',
-            identityScope: 'device_user',
-            serializeCurrent: (value: readonly unknown[]) => value.length,
-        },
     },
     sessionListAgentFilterV1: {
         schema: z.string().nullable(),
@@ -143,14 +90,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: {},
         description: 'Collapsed state for session list groups on this device',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'count',
-            privacy: 'count_only',
-            identityScope: 'device_user',
-            serializeCurrent: objectKeyCount,
-        },
     },
     sessionListFocusedFolderV1: {
         schema: SessionListFocusedFolderV1Schema,
@@ -175,14 +114,12 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: SESSION_LIST_FOLDER_SORT_MODE_DEFAULT_V1,
         description: 'Session list folder sort mode',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     themePreference: {
         schema: z.enum(['light', 'dark', 'adaptive']),
         default: 'adaptive',
         description: 'Theme preference: light, dark, or adaptive (follows system)',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     themeProfiles: {
         schema: ThemeProfilesLocalStateSchema,
@@ -213,51 +150,30 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 1,
         description: 'In-app UI font scale multiplier (stacks with OS font scale)',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: false,
-            trackChanges: false,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeDerivedProperties: (value: number) => ({
-                uiFontScaleBucket:
-                    value < 0.9
-                        ? 'small'
-                        : value <= 1.1
-                            ? 'default'
-                            : value <= 1.3
-                                ? 'large'
-                                : 'xlarge',
-            }),
-        },
     },
     uiItemDensity: {
         schema: z.enum(['comfortable', 'cozy', 'compact']),
         default: 'cozy',
         description: 'Preferred item density for Item-based UI rows',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     loadingIndicatorStyle: {
         schema: LoadingIndicatorStyleIdSchema,
         default: DEFAULT_LOADING_INDICATOR_STYLE_ID,
         description: 'Which loading indicator spinners draw: a dotted Happier mark or H, or the classic ring',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     loadingIndicatorSpeed: {
         schema: LoadingIndicatorSpeedIdSchema,
         default: DEFAULT_LOADING_INDICATOR_SPEED_ID,
         description: 'How fast dot loading indicators play: slow, normal or fast',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     loadingIndicatorPause: {
         schema: LoadingIndicatorPauseIdSchema,
         default: DEFAULT_LOADING_INDICATOR_PAUSE_ID,
         description: 'How long dot loading indicators rest between loops: none, short or long',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     uiFontSize: {
         schema: z.enum(['xxsmall', 'xsmall', 'small', 'default', 'large', 'xlarge', 'xxlarge']).optional(),
@@ -270,21 +186,12 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: false,
         description: 'Collapse the permanent sidebar on tablets',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     sidebarWidthPx: {
         schema: z.number(),
         default: 320,
         description: 'Preferred sidebar width in px',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeCurrentWithContext: serializeNormalizedPaneSizeWithBasisKey('sidebarWidthBasisPx', 0.25, 0.4),
-        },
     },
     sidebarWidthBasisPx: {
         schema: z.number(),
@@ -297,28 +204,24 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: true,
         description: 'Enable multi-pane right/details panels (web/tablet)',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     sessionsRightPaneDefaultOpen: {
         schema: z.boolean(),
         default: false,
         description: 'Automatically open the right sidebar when entering a session (web/tablet)',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     detailsPaneTabsBehavior: {
         schema: z.enum(['preview', 'persistent']),
         default: 'preview',
         description: 'Details pane tab behavior: preview (single slot) or persistent',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     activityBadgesEnabled: {
         schema: z.boolean(),
         default: true,
         description: 'Enable app icon badges on this device',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     activityBadgeShowUnread: {
         schema: z.boolean(),
@@ -338,12 +241,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         description: 'Include sessions with pending user-action requests in app icon badges',
         storageScope: 'local',
     },
-    activityBadgeShowQueuedUserInput: {
-        schema: z.boolean(),
-        default: true,
-        description: 'Include sessions with queued user input in app icon badges',
-        storageScope: 'local',
-    },
     activityBadgeShowFriendRequestsInboxCount: {
         schema: z.boolean(),
         default: true,
@@ -361,7 +258,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: true,
         description: 'Enable local notifications on this device',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     localNotificationsShowReady: {
         schema: z.boolean(),
@@ -404,7 +300,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 'inherit',
         description: 'Device override for pet companion enablement',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     petsSelectedPetOverride: {
         schema: PetSelectedOverrideSchema,
@@ -429,28 +324,12 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: PET_COMPANION_SIZE_SCALE_DEFAULT,
         description: 'Device-local size multiplier for pet companion surfaces',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeCurrent: serializePetCompanionSizeScaleBucket,
-        },
-    },
-    petsDetectCodexPets: {
-        schema: z.boolean(),
-        default: true,
-        description: 'Discover Codex pet packages from local Codex homes on this device',
-        storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     desktopAlwaysMoveDefaultFollowingService: {
         schema: z.boolean(),
         default: false,
         description: 'Move this device\u2019s default-following background service with the selected default relay without asking',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     desktopKeptBackgroundService: {
         schema: z.object({ relayKey: z.string().min(1), accountId: z.string().min(1).nullable() }).nullable().catch(null),
@@ -463,21 +342,18 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 'inherit',
         description: 'Device override for desktop pet overlay enablement',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     desktopPetOverlayVisibilityModeOverride: {
         schema: DesktopPetOverlayVisibilityModeOverrideSchema,
         default: 'inherit',
         description: 'Device override for desktop pet overlay visibility mode',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     desktopPetOverlayAnchor: {
         schema: DesktopPetOverlayAnchorSchema,
         default: 'bottomRight',
         description: 'Desktop pet overlay anchor on this device',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     desktopPetOverlayOffset: {
         schema: DesktopPetOverlayOffsetSchema,
@@ -490,21 +366,12 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: false,
         description: 'Lock desktop pet overlay dragging on this device',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'boolean', privacy: 'safe', identityScope: 'device_user' },
     },
     rightPaneWidthPx: {
         schema: z.number(),
         default: 360,
         description: 'Preferred right pane dock width in px',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeCurrentWithContext: serializeNormalizedPaneSizeWithBasisKey('rightPaneWidthBasisPx', 0.25, 0.4),
-        },
     },
     rightPaneWidthBasisPx: {
         schema: z.number(),
@@ -517,14 +384,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 520,
         description: 'Preferred details pane dock width in px',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeCurrentWithContext: serializeNormalizedPaneSizeWithBasisKey('detailsPaneWidthBasisPx', 0.25, 0.4),
-        },
     },
     detailsPaneWidthBasisPx: {
         schema: z.number(),
@@ -537,14 +396,6 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: 320,
         description: 'Preferred bottom pane dock height in px',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'bucket',
-            privacy: 'bucketed',
-            identityScope: 'device_user',
-            serializeCurrentWithContext: serializeNormalizedPaneSizeWithBasisKey('bottomPaneHeightBasisPx', 0.25, 0.4),
-        },
     },
     bottomPaneHeightBasisPx: {
         schema: z.number(),
@@ -557,63 +408,18 @@ export const LOCAL_SETTING_DEFINITIONS = defineSettingDefinitions({
         default: DEFAULT_TERMINAL_WHEEL_SPEED_ID,
         description: 'How far the mouse wheel or trackpad scrolls a terminal (web and desktop)',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     embeddedTerminalDockLocation: {
         schema: z.enum(['sidebar', 'details', 'bottom']),
         default: 'bottom',
         description: 'Embedded terminal dock location',
         storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
-    },
-    sessionsListStorageTab: {
-        schema: z.enum(['persisted', 'direct']),
-        default: 'persisted',
-        description: 'Selected session list storage tab',
-        storageScope: 'local',
-        analytics: { trackCurrentState: true, trackChanges: true, valueKind: 'enum', privacy: 'safe', identityScope: 'device_user' },
     },
     sessionLastMobileSurfaceBySessionId: {
         schema: z.record(z.string(), z.enum(['chat', 'browse', 'git', 'navigation', 'tabs', 'terminal'])).default({}),
         default: {},
         description: 'Last active mobile session surface by server-scoped session key, with legacy bare session ids accepted for compatibility',
         storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'count',
-            privacy: 'count_only',
-            identityScope: 'device_user',
-            serializeCurrent: objectKeyCount,
-        },
-    },
-    sessionComposerCollapsedBannerKinds: {
-        schema: z.record(z.string(), z.boolean()).default({}),
-        default: {},
-        description: 'Composer banner kinds collapsed on this device, honored only while sessionComposerRememberBannerVisibility is enabled',
-        storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'count',
-            privacy: 'count_only',
-            identityScope: 'device_user',
-            serializeCurrent: objectKeyCount,
-        },
-    },
-    acknowledgedCliVersions: {
-        schema: z.record(z.string(), z.string()),
-        default: {},
-        description: 'Acknowledged CLI versions per machine',
-        storageScope: 'local',
-        analytics: {
-            trackCurrentState: true,
-            trackChanges: true,
-            valueKind: 'count',
-            privacy: 'count_only',
-            identityScope: 'device_user',
-            serializeCurrent: objectKeyCount,
-        },
     },
 });
 

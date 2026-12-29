@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -69,6 +69,30 @@ describe("storage/prisma", () => {
             for (const field of fields) {
                 expect(migrationSql).toContain(field);
             }
+        }
+    });
+
+    it("keeps the runtime activity of a Session alike in every database, also in the generated clients", () => {
+        const schemas = [
+            "prisma/schema.prisma",
+            "prisma/mysql/schema.prisma",
+            "prisma/sqlite/schema.prisma",
+            "generated/mysql-client/schema.prisma",
+            "generated/sqlite-client/schema.prisma",
+        ];
+        for (const schema of schemas) {
+            const file = join(process.cwd(), schema);
+            // A developer may have generated only some of the clients; CI has them all.
+            if (schema.startsWith("generated/") && !existsSync(file) && !process.env.CI) continue;
+            const session = readFileSync(file, "utf-8").match(/^model Session \{$([\s\S]*?)^\}$/m)?.[1] ?? "";
+            const fields = [...session.matchAll(/^\s*(runtimeActivity\w+)\s+(.+?)\s*$/gm)]
+                .map(([, name, definition]) => [name, definition!.replace(/\s+/g, " ")]);
+            expect(Object.fromEntries(fields), schema).toEqual({
+                runtimeActivityState: 'String @default("unknown")',
+                runtimeActivityActiveCount: "Int @default(0)",
+                runtimeActivityObservedAt: "BigInt?",
+                runtimeActivityRevision: "BigInt @default(0)",
+            });
         }
     });
 

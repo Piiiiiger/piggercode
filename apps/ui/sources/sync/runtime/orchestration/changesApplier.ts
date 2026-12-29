@@ -1,4 +1,3 @@
-import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import {
     classifyChangeForCheckpoint,
     getChangeSessionDraftHint,
@@ -9,12 +8,6 @@ import {
 } from './changesPlanner';
 import { canonicalSessionDraftAddressV1, type SessionDraftAddressV1 } from '@piggercode/protocol';
 import { runTasksWithLimit } from './runTasksWithLimit';
-
-export type TodoSocketUpdate = Readonly<{
-    key: string;
-    value: string | null;
-    version: number;
-}>;
 
 export type PlannedChangesApplyResult =
     | Readonly<{
@@ -39,7 +32,6 @@ export type SessionListInvalidationContext = Readonly<{
 
 export async function applyPlannedChangeActions(params: {
     planned: PlannedChangeActions;
-    credentials: AuthCredentials;
     isSessionMessagesLoaded: (sessionId: string) => boolean;
     shouldCatchUpSessionMessages?: (sessionId: string) => boolean;
     getSessionMaterializedMaxSeq?: (sessionId: string) => number;
@@ -56,15 +48,12 @@ export async function applyPlannedChangeActions(params: {
         automations?: () => Promise<void>;
         pets?: () => Promise<void>;
         sessions?: (context: SessionListInvalidationContext) => Promise<void>;
-        todos?: () => Promise<void>;
     };
     refreshSessionFolderAssignments?: (plan: Exclude<PlannedChangeActions['sessionFolderAssignments'], { mode: 'none' }>) => Promise<void>;
     refreshSessionOrganization?: (plan: Exclude<PlannedChangeActions['sessionOrganization'], { mode: 'none' }>) => Promise<void>;
     invalidateMessagesForSession: (sessionId: string) => Promise<void>;
     repairSessionTranscriptRevision?: (repair: PlannedChangeActions['sessionTranscriptRepairs'][number]) => Promise<void>;
     invalidateScmStatusForSession: (sessionId: string) => void;
-    applyTodoSocketUpdates: (changes: TodoSocketUpdate[]) => Promise<void>;
-    kvBulkGet: (credentials: AuthCredentials, keys: string[]) => Promise<{ values: TodoSocketUpdate[] }>;
     convergePendingForSession?: (sessionId: string) => Promise<void>;
     materializeSessionDraft?: (address: SessionDraftAddressV1) => Promise<void>;
 }): Promise<PlannedChangesApplyResult> {
@@ -252,31 +241,6 @@ export async function applyPlannedChangeActions(params: {
                 completedSessionDraftAddresses.add(key);
             } catch {
                 failedSessionDraftAddresses.add(key);
-            }
-        });
-    }
-
-    if (planned.kv.type === 'refresh-feature' && planned.kv.feature === 'todos') {
-        tasks.push(() => params.invalidate.todos?.() ?? Promise.resolve());
-    }
-
-    if (planned.kv.type === 'bulk-keys' && planned.kv.feature === 'todos') {
-        const keys = planned.kv.keys;
-        tasks.push(async () => {
-            const todoKeys = keys.filter((key: string) => key.startsWith('todo.'));
-            if (todoKeys.length === 0) {
-                return;
-            }
-
-            try {
-                const bulk = await params.kvBulkGet(params.credentials, todoKeys);
-                if (bulk.values.length !== todoKeys.length) {
-                    await (params.invalidate.todos?.() ?? Promise.resolve());
-                    return;
-                }
-                await params.applyTodoSocketUpdates(bulk.values.map((value): TodoSocketUpdate => ({ key: value.key, value: value.value, version: value.version })));
-            } catch {
-                await (params.invalidate.todos?.() ?? Promise.resolve());
             }
         });
     }

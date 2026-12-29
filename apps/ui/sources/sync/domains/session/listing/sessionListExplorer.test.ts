@@ -348,12 +348,12 @@ describe('buildSessionExplorerItems in the Files view', () => {
     });
 
     describe('folders the user\'s computers share with a server', () => {
-        const mac: SessionExplorerMachine = { serverId: 's1', machineId: 'm2', label: 'PiggerdeMacBook-Air', homeDir: '/Users/u', online: true, agentsHosted: false };
+        const mac: SessionExplorerMachine = { serverId: 's1', machineId: 'm2', label: 'MacBook-Air', homeDir: '/Users/u', online: true, agentsHosted: false };
         const mount = '/home/u/code';
         const sharedWithVm: BuildSessionExplorerInput['getSharedFolders'] = (machine) => (machine.machineId === 'm1'
             ? [
                 { label: '/', path: '/' },
-                { label: '~/code', path: mount, sharedFolder: { folder: 'code', computerMachineId: 'm2', computerLabel: 'piggerdemacbook-air' } },
+                { label: '~/code', path: mount, sharedFolder: { folder: 'code', computerMachineId: 'm2', computerLabel: 'macbook-air' } },
             ]
             : null);
         const headers = (items: SessionListViewItem[]) => items.filter((item): item is Header => item.type === 'header');
@@ -367,7 +367,7 @@ describe('buildSessionExplorerItems in the Files view', () => {
             });
 
             const code = headers(result.items).find((item) => item.groupKey === folder(mount))!;
-            expect(code).toMatchObject({ title: 'code', explorerSharedFrom: 'PiggerdeMacBook-Air', explorerCanChange: false });
+            expect(code).toMatchObject({ title: 'code', explorerSharedFrom: 'MacBook-Air', explorerCanChange: false });
             const downloads = headers(result.items).find((item) => item.groupKey === folder('/home/u/Downloads'))!;
             expect(downloads.explorerSharedFrom).toBeUndefined();
             expect(downloads.explorerCanChange).toBe(true);
@@ -389,7 +389,7 @@ describe('buildSessionExplorerItems in the Files view', () => {
         it('name an unknown computer by the server\'s label for it', () => {
             const result = build({ machines: [vm], getSharedFolders: sharedWithVm, getListing: listings({ '/home/u': { status: 'loaded', dirs: ['code'] } }) });
 
-            expect(headers(result.items).find((item) => item.groupKey === folder(mount))!.explorerSharedFrom).toBe('piggerdemacbook-air');
+            expect(headers(result.items).find((item) => item.groupKey === folder(mount))!.explorerSharedFrom).toBe('macbook-air');
         });
 
         it('are asked for once per machine that runs agents and is online', () => {

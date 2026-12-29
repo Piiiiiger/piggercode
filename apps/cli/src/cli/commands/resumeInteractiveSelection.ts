@@ -17,7 +17,7 @@ export type ResumeIneligibilityCategory =
   | 'still_active'                // excluded from stopped rows; counted for the standalone footer
   | 'vendor_resume_not_supported' // agent has no vendor resume capability
   | 'vendor_resume_id_missing'    // metadata is incomplete
-  | 'experimental_disabled'        // backend gated by account settings
+  | 'agent_turned_off'            // turned off in the account settings
   | 'path_unknown'                // no folder to reopen it in
   | 'system_session'              // system sessions shouldn't be resumed
   | 'other_machine'               // reopened by the service that has it, not from here
@@ -103,9 +103,8 @@ function classifyResumeIneligibility(rowModel: CliSessionRowModel, here: ThisMac
       return 'vendor_resume_not_supported';
     case 'vendor_resume_id_missing':
       return 'vendor_resume_id_missing';
-    case 'experimental_disabled':
     case 'backend_disabled_by_account_settings':
-      return 'experimental_disabled';
+      return 'agent_turned_off';
     default:
       return 'unknown';
   }
@@ -121,8 +120,8 @@ function shortReasonForResume(category: ResumeIneligibilityCategory): string {
       return 'this agent does not support resume';
     case 'vendor_resume_id_missing':
       return 'vendor resume id is missing from metadata';
-    case 'experimental_disabled':
-      return 'resume is disabled in your account settings';
+    case 'agent_turned_off':
+      return 'this agent is turned off in your settings';
     case 'path_unknown':
       return 'session has no working directory recorded';
     case 'system_session':
@@ -144,8 +143,8 @@ function fullReasonForResume(category: ResumeIneligibilityCategory): string {
       return 'This session\'s agent does not support resume from the CLI.';
     case 'vendor_resume_id_missing':
       return 'The vendor resume id is missing from this session\'s metadata.';
-    case 'experimental_disabled':
-      return 'Resume is disabled by your account settings (Session → Resume).';
+    case 'agent_turned_off':
+      return 'This agent is turned off in your settings. Turn it on in the app: Settings → AI backends.';
     case 'path_unknown':
       return 'This session has no working directory recorded; CLI resume needs one.';
     case 'system_session':

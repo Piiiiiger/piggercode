@@ -5,17 +5,15 @@ import { join, resolve } from 'node:path';
 import { createRunDirs } from '../../src/testkit/runDir';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { resolveUiWebBeforeAllTimeoutMs, startUiWeb, type StartedUiWeb } from '../../src/testkit/process/uiWeb';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { startCliAuthLoginForTerminalConnect, type StartedCliTerminalConnect } from '../../src/testkit/uiE2e/cliTerminalConnect';
+import { type StartedDaemon } from '../../src/testkit/daemon/daemon';
 import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
-import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
-import { acknowledgeTerminalConnectSuccessIfPresent } from '../../src/testkit/uiE2e/acknowledgeTerminalConnectSuccessIfPresent';
+import { normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { createGitRepoForBranchPublishAndStashFixture, execGit } from '../../src/testkit/uiE2e/gitRepoFixtures';
 import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 import { toTestIdSafeValue } from '../../src/testkit/uiE2e/testIdSafeValue';
-import { waitForInitialAppUi } from '../../src/testkit/uiE2e/waitForInitialAppUi';
-import { ensureAccountReadyForConnect } from '../../src/testkit/uiE2e/ensureAccountReadyForConnect';
 import { appendBrowserDiagnostics, collectBrowserDiagnostics } from '../../src/testkit/uiE2e/browserDiagnostics';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
+import { authenticateAndStartDaemon } from '../../src/testkit/uiE2e/authenticateAndStartDaemon';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -100,56 +98,17 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
     let runDaemon: StartedDaemon | null = null;
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await gotoDomContentLoadedWithRetries(page, uiBaseUrl);
-
-      await waitForInitialAppUi({ page, browserDiagnostics });
-      await ensureAccountReadyForConnect({ page, timeoutMs: 120_000 });
-
       await mkdir(testDir, { recursive: true });
-
-      const cliLogin: StartedCliTerminalConnect = await startCliAuthLoginForTerminalConnect({
+      runDaemon = await authenticateAndStartDaemon({
+        page,
         testDir,
         cliHomeDir,
         serverUrl: server.baseUrl,
-        webappUrl: uiBaseUrl,
-        env: {
-          ...process.env,
-          HOME: cliHomeDir,
-          CI: '1',
-          PIGGERCODE_DISABLE_CAFFEINATE: '1',
-          PIGGERCODE_VARIANT: 'dev',
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-        },
-      });
-
-      await page.goto(cliLogin.connectUrl, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('terminal-connect-approve')).toHaveCount(1, { timeout: 60_000 });
-      await page.getByTestId('terminal-connect-approve').click();
-      await cliLogin.waitForSuccess();
-      await acknowledgeTerminalConnectSuccessIfPresent(page);
-
-      const fakeClaudeLogPath = resolve(join(testDir, 'fake-claude.jsonl'));
-      const fakeClaudePath = fakeClaudeFixturePath();
-
-      runDaemon = await startTestDaemon({
-        testDir,
-        happyHomeDir: cliHomeDir,
-        env: {
-          ...process.env,
-          HOME: cliHomeDir,
-          CI: '1',
-          PIGGERCODE_HOME_DIR: cliHomeDir,
-          PIGGERCODE_SERVER_URL: server.baseUrl,
-          PIGGERCODE_WEBAPP_URL: uiBaseUrl,
-          PIGGERCODE_DISABLE_CAFFEINATE: '1',
-          PIGGERCODE_VARIANT: 'dev',
-          PIGGERCODE_E2E_PROVIDER_USE_CLI_SOURCE_ENTRYPOINT: '1',
-          // Machine-scoped RPC must be allowed to read the repo fixture directory.
+        uiBaseUrl,
+        extraEnv: {
+          // The daemon may read the folder of the repository.
           PIGGERCODE_MACHINE_RPC_WORKING_DIRECTORY: testDir,
-          PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-          PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeClaudeLogPath,
-          PIGGERCODE_E2E_FAKE_CLAUDE_SESSION_ID: `fake-claude-session-${run.runId}`,
-          PIGGERCODE_E2E_FAKE_CLAUDE_INVOCATION_ID: `fake-claude-invocation-${run.runId}`,
+          PIGGERCODE_CLAUDE_PATH: fakeClaudeFixturePath(),
         },
       });
       daemon = runDaemon;
@@ -165,7 +124,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
 
       const sessionId = await spawnSessionFromDaemon({ daemon: runDaemon, directory: repoDir });
       await page.goto(`${uiBaseUrl}/session/${sessionId}?right=git`, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+      await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
 
       await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
       let rightPane = rightPaneLocator(page);
@@ -200,7 +159,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
       // a fresh SCM snapshot instead of waiting on the default 5-minute auto-refresh interval.
       await writeFile(resolve(join(repoDir, 'src', 'app.txt')), 'local-1\nbase-2\nbase-3\n', 'utf8');
       await page.goto(`${uiBaseUrl}/session/${sessionId}?right=git`, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+      await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
       await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
       rightPane = rightPaneLocator(page);
       const changedPath = 'src/app.txt';
@@ -249,7 +208,7 @@ test.describe('ui e2e: SCM branch publish + switch-with-changes + stash restore'
       // Recreate a managed stash on the target branch, then discard it from the stash details view.
       await writeFile(resolve(join(repoDir, changedPath)), 'discard-me\nbase-2\nother-3\n', 'utf8');
       await page.goto(`${uiBaseUrl}/session/${sessionId}?right=git`, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+      await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
       await expect(rightPaneLocator(page)).toHaveCount(1, { timeout: 60_000 });
       rightPane = rightPaneLocator(page);
       await expect(rightPane.getByTestId(`scm-change-row-${toTestIdSafeValue(changedPath)}`)).toHaveCount(1, { timeout: 180_000 });

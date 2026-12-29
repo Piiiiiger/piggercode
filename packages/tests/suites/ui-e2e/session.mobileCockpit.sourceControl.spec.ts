@@ -12,6 +12,7 @@ import { createGitRepoWithChanges } from '../../src/testkit/uiE2e/gitRepoFixture
 import { gotoDomContentLoadedWithRetries, normalizeLoopbackBaseUrl } from '../../src/testkit/uiE2e/pageNavigation';
 import { spawnSessionFromDaemon } from '../../src/testkit/uiE2e/spawnSessionFromDaemon';
 import { toTestIdSafeValue } from '../../src/testkit/uiE2e/testIdSafeValue';
+import { sessionTerminal } from '../../src/testkit/uiE2e/sessionTerminal';
 
 const run = createRunDirs({ runLabel: 'ui-e2e' });
 
@@ -94,7 +95,7 @@ test.describe('ui e2e: mobile session cockpit source control', () => {
 
     await page.goto(`${uiBaseUrl}/session/${sessionId}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId(`session-cockpit-tabbar-${sessionId}`)).toHaveCount(1, { timeout: 180_000 });
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 180_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 180_000 });
 
     await page.getByTestId('session-cockpit-tab-git').click();
     await expect(page.getByTestId('session-git-screen')).toHaveCount(1, { timeout: 120_000 });
@@ -119,6 +120,6 @@ test.describe('ui e2e: mobile session cockpit source control', () => {
     await expect(page.getByTestId(`session-details-tab-${toTestIdSafeValue('file:README.md')}`)).toHaveCount(1, { timeout: 120_000 });
 
     await page.getByTestId('session-cockpit-tab-chat').click();
-    await expect(page.getByTestId('session-composer-input')).toHaveCount(1, { timeout: 120_000 });
+    await expect(sessionTerminal(page)).toHaveCount(1, { timeout: 120_000 });
   });
 });

@@ -98,6 +98,11 @@ export type DirectSessionProviderOps = Readonly<{
     source: DirectSessionsSource;
     remoteSessionId: string;
   }>) => Promise<DirectSessionActivitySample>;
+  /** The folder the conversation works in, as the provider recorded it. */
+  getWorkingDirectory?: (params: Readonly<{
+    source: DirectSessionsSource;
+    remoteSessionId: string;
+  }>) => Promise<string | null>;
   pageTranscript?: (params: Readonly<{
     source: DirectSessionsSource;
     remoteSessionId: string;

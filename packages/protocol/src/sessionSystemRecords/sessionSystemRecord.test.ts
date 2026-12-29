@@ -241,18 +241,6 @@ describe('session system record protocol schemas', () => {
     }).success).toBe(false);
   });
 
-  it('addresses one background task at one stable local id', () => {
-    const build = (protocol as Record<string, unknown>).buildBackgroundTaskSystemRecordLocalId as (
-      params: { taskId: string },
-    ) => string;
-
-    expect(build({ taskId: 'task_1' })).toBe('activity:background_task:v1:task_1');
-    expect(build({ taskId: '  task_1  ' })).toBe(build({ taskId: 'task_1' }));
-    // An empty id would collide every unaddressable task onto one record; task ids arrive from
-    // provider events, so this is a reachable input rather than a programmer-only mistake.
-    expect(() => build({ taskId: '   ' })).toThrow();
-  });
-
   it('rejects unregistered namespaces, kinds, and blank local ids', () => {
     const schema = protocolSchema('SessionSystemRecordUpsertRequestSchema');
 

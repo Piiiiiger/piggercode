@@ -163,6 +163,7 @@ test.describe('ui e2e: machine identity and replacement surfaces', () => {
         },
       });
     } else {
+      if (!accessKey.encryption) throw new Error('expected a command line signed in with a key');
       await seedCliDataKeyAuthForServer({
         cliHome: secondHomeDir,
         serverUrl,

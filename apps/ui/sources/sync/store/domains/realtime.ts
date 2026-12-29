@@ -4,8 +4,6 @@ import {
   type AccountSettingsSyncStatus,
 } from '@/sync/domains/settings/accountSettingsSyncStatus';
 
-export type RealtimeStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
-export type RealtimeMode = 'idle' | 'speaking';
 export type SocketStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export type SyncError = {
@@ -53,8 +51,6 @@ export type EndpointConnectivitySnapshot = Readonly<{
 }>;
 
 export type RealtimeDomain = {
-  realtimeStatus: RealtimeStatus;
-  realtimeMode: RealtimeMode;
   socketStatus: SocketStatus;
   socketLastConnectedAt: number | null;
   socketLastDisconnectedAt: number | null;
@@ -72,9 +68,6 @@ export type RealtimeDomain = {
   endpointLastErrorMessage: string | null;
   nativeUpdateStatus: NativeUpdateStatus;
   applyNativeUpdateStatus: (status: NativeUpdateStatus) => void;
-  setRealtimeStatus: (status: RealtimeStatus) => void;
-  setRealtimeMode: (mode: RealtimeMode, immediate?: boolean) => void;
-  clearRealtimeModeDebounce: () => void;
   setSocketStatus: (status: SocketStatus) => void;
   setSocketError: (message: string | null) => void;
   setSyncError: (error: SyncError) => void;
@@ -83,7 +76,6 @@ export type RealtimeDomain = {
   resetAccountSettingsSyncStatus: () => void;
   setLastSyncAt: (ts: number) => void;
   setEndpointConnectivity: (snapshot: EndpointConnectivitySnapshot) => void;
-  resetEndpointConnectivity: () => void;
 };
 
 export function createRealtimeDomain<S extends RealtimeDomain>({
@@ -92,13 +84,7 @@ export function createRealtimeDomain<S extends RealtimeDomain>({
   set: StoreSet<S>;
   get: StoreGet<S>;
 }): RealtimeDomain {
-  // Debounce timer for realtimeMode changes
-  let realtimeModeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  const REALTIME_MODE_DEBOUNCE_MS = 150;
-
   return {
-    realtimeStatus: 'disconnected',
-    realtimeMode: 'idle',
     socketStatus: 'disconnected',
     socketLastConnectedAt: null,
     socketLastDisconnectedAt: null,
@@ -120,36 +106,6 @@ export function createRealtimeDomain<S extends RealtimeDomain>({
         ...state,
         nativeUpdateStatus: mergeNativeUpdateStatus(state.nativeUpdateStatus, status),
       })),
-    setRealtimeStatus: (status) =>
-      set((state) => ({
-        ...state,
-        realtimeStatus: status,
-      })),
-    setRealtimeMode: (mode, immediate) => {
-      if (immediate) {
-        // Clear any pending debounce and set immediately
-        if (realtimeModeDebounceTimer) {
-          clearTimeout(realtimeModeDebounceTimer);
-          realtimeModeDebounceTimer = null;
-        }
-        set((state) => ({ ...state, realtimeMode: mode }));
-      } else {
-        // Debounce mode changes to avoid flickering
-        if (realtimeModeDebounceTimer) {
-          clearTimeout(realtimeModeDebounceTimer);
-        }
-        realtimeModeDebounceTimer = setTimeout(() => {
-          realtimeModeDebounceTimer = null;
-          set((state) => ({ ...state, realtimeMode: mode }));
-        }, REALTIME_MODE_DEBOUNCE_MS);
-      }
-    },
-    clearRealtimeModeDebounce: () => {
-      if (realtimeModeDebounceTimer) {
-        clearTimeout(realtimeModeDebounceTimer);
-        realtimeModeDebounceTimer = null;
-      }
-    },
     setSocketStatus: (status) =>
       set((state) => {
         const now = Date.now();
@@ -198,16 +154,6 @@ export function createRealtimeDomain<S extends RealtimeDomain>({
       endpointLastConnectedAt: snapshot.lastConnectedAt,
       endpointLastDisconnectedAt: snapshot.lastDisconnectedAt,
       endpointLastErrorMessage: snapshot.lastErrorMessage,
-    })),
-    resetEndpointConnectivity: () => set((state) => ({
-      ...state,
-      endpointStatus: 'idle',
-      endpointReason: null,
-      endpointAttempt: 0,
-      endpointNextRetryAt: null,
-      endpointLastConnectedAt: null,
-      endpointLastDisconnectedAt: null,
-      endpointLastErrorMessage: null,
     })),
   };
 }

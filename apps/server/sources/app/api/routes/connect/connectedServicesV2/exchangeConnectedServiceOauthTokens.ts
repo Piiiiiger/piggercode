@@ -14,7 +14,6 @@ import {
     normalizeClaudeOauthProfileEntitlement,
 } from "@piggercode/agents";
 import { parseIntEnv } from "@/config/env";
-import { warn } from "@/utils/logging/log";
 import { assertNonEmptyString } from "./connectValueParsers";
 import {
     extractOpenAiCodexAccountId,

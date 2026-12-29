@@ -135,7 +135,7 @@ describe('BasePermissionHandler allowlist', () => {
       createdAt: Date.now(),
     };
 
-    const handler = new TestPermissionHandler(session as any);
+    new TestPermissionHandler(session as any);
 
     const rpc = session.rpcHandlerManager.handlers.get('permission');
     expect(rpc).toBeDefined();
@@ -584,28 +584,6 @@ describe('BasePermissionHandler allowlist', () => {
     ]);
     expect(raced).toBe('timeout');
     expect(session.agentState.requests['perm-2']).toBeDefined();
-  });
-
-  it('clears the allowlist when the session reference is updated', async () => {
-    const session1 = new FakeSession();
-    const handler = new TestPermissionHandler(session1 as any);
-
-    const input = { command: ['bash', '-lc', 'echo hello'] };
-    const promise = handler.request('perm-1', 'bash', input);
-
-    const rpc1 = session1.rpcHandlerManager.handlers.get('permission');
-    expect(rpc1).toBeDefined();
-    await rpc1!({ id: 'perm-1', approved: true, decision: 'approved_for_session' });
-
-    await promise;
-    expect(handler.isAllowed('bash', input)).toBe(true);
-
-    const session2 = new FakeSession();
-    // Simulate a new session reference without persisted allowlist entries.
-    session2.agentState = { requests: {}, completedRequests: {} };
-    handler.updateSession(session2 as any);
-
-    expect(handler.isAllowed('bash', input)).toBe(false);
   });
 
   it('keeps a failed UI approval pending for retry when updateAgentState rejects', async () => {

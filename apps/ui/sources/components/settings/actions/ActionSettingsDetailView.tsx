@@ -13,7 +13,7 @@ import { ItemInfoNotice } from '@/components/ui/lists/ItemInfoNotice';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { Text } from '@/components/ui/text/Text';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
-import { useSetting, useSettingMutable } from '@/sync/domains/state/storage';
+import { useSettingMutable } from '@/sync/domains/state/storage';
 import { t } from '@/text';
 
 import { ActionSettingsTargetModeControl } from './ActionSettingsTargetModeControl';
@@ -133,27 +133,20 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
     const [rawSettings, setRawSettings] = useSettingMutable('actionsSettingsV1');
     const [rawSpawnPolicy, setRawSpawnPolicy] = useSettingMutable('sessionAgentSpawnPolicyV1');
     const settings = React.useMemo(() => normalizeActionsSettings(rawSettings), [rawSettings]);
-    const voiceSettings = useSetting('voice') as Readonly<{ privacy?: { shareDeviceInventory?: boolean } }> | null;
-    const executionRunsEnabled = useFeatureEnabled('execution.runs');
     const memorySearchEnabled = useFeatureEnabled('memory.search');
     const voiceEnabled = useFeatureEnabled('voice');
     const sessionHandoffEnabled = useFeatureEnabled('sessions.handoff');
     const mcpServersEnabled = useFeatureEnabled('mcp.servers');
-    const voiceShareDeviceInventory = voiceSettings?.privacy?.shareDeviceInventory !== false;
     const availability = React.useMemo(() => ({
-        executionRunsEnabled,
         memorySearchEnabled,
         voiceEnabled,
         sessionHandoffEnabled,
         mcpServersEnabled,
-        voiceShareDeviceInventory,
     }), [
-        executionRunsEnabled,
         memorySearchEnabled,
         mcpServersEnabled,
         sessionHandoffEnabled,
         voiceEnabled,
-        voiceShareDeviceInventory,
     ]);
     const entry = React.useMemo<ActionSettingsEntry | null>(() => {
         const entries = buildActionSettingsEntries({
@@ -244,16 +237,13 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
         );
     }
 
-    const hasTargets = entry.targets.length > 0;
     return (
         <View style={styles.screen}>
-            {hasTargets ? (
-                <SearchHeader
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    placeholder={t('settingsActions.detailSearchPlaceholder')}
-                />
-            ) : null}
+            <SearchHeader
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={t('settingsActions.detailSearchPlaceholder')}
+            />
 
             <ItemList>
                 <ItemGroup>
@@ -289,7 +279,7 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
                 {targetSections.length === 0 ? (
                     <ItemGroup>
                         <View style={styles.emptyState}>
-                            <Text style={styles.emptyText}>{t(hasTargets ? 'settingsActions.noTargetsMatch' : 'settingsActions.noTargets')}</Text>
+                            <Text style={styles.emptyText}>{t('settingsActions.noTargetsMatch')}</Text>
                         </View>
                     </ItemGroup>
                 ) : null}

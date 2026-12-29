@@ -179,20 +179,12 @@ vi.mock('@/components/sessions/files/SourceControlOperationsHistorySection', () 
     SourceControlOperationsHistorySection: (props: any) => React.createElement('SourceControlOperationsHistorySection', props),
 }));
 
-vi.mock('@/components/sessions/files/SourceControlOperationsLogSection', () => ({
-    SourceControlOperationsLogSection: (props: any) => React.createElement('SourceControlOperationsLogSection', props),
-}));
-
 vi.mock('@/components/sessions/files/content/ChangedFilesList', () => ({
     ChangedFilesList: (props: any) => React.createElement('ChangedFilesList', props),
 }));
 
 vi.mock('@/components/sessions/files/SourceControlBranchSummary', () => ({
     SourceControlBranchSummary: (props: any) => React.createElement('SourceControlBranchSummary', props),
-}));
-
-vi.mock('@/components/sessions/sourceControl/commitSelection/ScmChangesSelectionHeaderRow', () => ({
-    ScmChangesSelectionHeaderRow: (props: any) => React.createElement('ScmChangesSelectionHeaderRow', props),
 }));
 
 vi.mock('@/components/sessions/sourceControl/commitSelection/ScmCommitSelectionToggleButton', () => ({
@@ -237,7 +229,6 @@ vi.mock('@/scm/settings/commitStrategy', () => ({
 }));
 
 vi.mock('@/scm/operations/commitSelectionHints', () => ({
-    countCommitSelectionItems: () => 0,
 }));
 
 vi.mock('@/scm/operations/applyFileStageAction', () => ({

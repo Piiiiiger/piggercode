@@ -31,13 +31,13 @@ describe('password login', () => {
 
         const username = await setAccountPassword({
             credentials: { token: 'token-before', secret },
-            username: ' Pigger ',
+            username: ' Alex ',
             password: 'correct horse battery',
         });
-        expect(username).toBe('pigger');
+        expect(username).toBe('alex');
         expect(relay.readStored()?.wrappedSecret).not.toContain(secret);
 
-        const session = await loginWithPassword({ username: 'PIGGER', password: 'correct horse battery' });
+        const session = await loginWithPassword({ username: 'ALEX', password: 'correct horse battery' });
         expect(session).toEqual({ token: 'token-from-key-challenge', secret });
         expect(relay.keyChallengeBodies).toHaveLength(1);
     }, 30_000);
@@ -48,11 +48,11 @@ describe('password login', () => {
         const { loginWithPassword, setAccountPassword, PasswordLoginError } = await import('./passwordLogin');
         await setAccountPassword({
             credentials: { token: 'token-before', secret: encodeBase64(new Uint8Array(32).fill(7), 'base64url') },
-            username: 'pigger',
+            username: 'alex',
             password: 'correct horse battery',
         });
 
-        await expect(loginWithPassword({ username: 'pigger', password: 'wrong horse battery' }))
+        await expect(loginWithPassword({ username: 'alex', password: 'wrong horse battery' }))
             .rejects.toEqual(new PasswordLoginError('invalid-credentials'));
         await expect(loginWithPassword({ username: 'nobody', password: 'correct horse battery' }))
             .rejects.toEqual(new PasswordLoginError('invalid-credentials'));
@@ -64,7 +64,7 @@ describe('password login', () => {
         const { setAccountPassword, PasswordLoginError } = await import('./passwordLogin');
         await expect(setAccountPassword({
             credentials: { token: 'token-before', secret: 'c2VjcmV0' },
-            username: 'pigger',
+            username: 'alex',
             password: 'short',
         })).rejects.toEqual(new PasswordLoginError('password-too-short'));
         expect(passwordRouteCalls()).toHaveLength(0);

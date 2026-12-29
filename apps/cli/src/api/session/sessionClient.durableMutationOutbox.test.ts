@@ -18,7 +18,6 @@ import {
   createApiSessionSocketStub,
 } from '@/testkit/backends/apiSessionSocketHarness';
 import type { ACPMessageData } from './sessionMessageTypes';
-import type { StreamedTranscriptWriterSession } from './streamedTranscriptWriter';
 import type { AgentState } from '@/api/types';
 import type { createSessionSocketTransport } from './connection/createSessionSocketTransport';
 import type { createUserScopedSocket } from './sockets';
@@ -38,7 +37,6 @@ let supervisorConnectedTransitions = 0;
 let useRealSupervisor = false;
 let transportCreationCount = 0;
 let sessionConnectionGate: Promise<void> | null = null;
-let disconnectSessionTransport: (() => void) | null = null;
 let tempHomeDir: string | null = null;
 const originalHappyHomeDir = process.env.PIGGERCODE_HOME_DIR;
 async function createRuntimePersistenceContext(sessionId: string) {
@@ -83,13 +81,7 @@ vi.mock('./connection/createSessionSocketTransport', () => ({
           connectedListener = listener;
           return () => { connectedListener = null; };
         },
-        onDisconnected: (listener) => {
-          disconnectSessionTransport = () => {
-            transportSocketStub.connected = false;
-            listener({ reason: 'transport close' });
-          };
-          return () => { disconnectSessionTransport = null; };
-        },
+        onDisconnected: () => () => {},
         onError: () => () => {},
       },
     };
@@ -635,7 +627,6 @@ describe('ApiSessionClient durable mutation outbox', () => {
     useRealSupervisor = false;
     transportCreationCount = 0;
     sessionConnectionGate = null;
-    disconnectSessionTransport = null;
     sessionSocketStub = null;
     sessionSocketStubFactory = null;
     userSocketStub = null;
@@ -670,185 +661,6 @@ describe('ApiSessionClient durable mutation outbox', () => {
     expect(supervisorControl?.getState()).toEqual({ phase: 'online' });
     expect(supervisorConnectedTransitions).toBe(1);
     await client.close();
-  });
-
-  it.each([
-    { recoverFeatures: false, bindLifecycleBeforeConnection: false, replaceSocketOnReconnect: false },
-    { recoverFeatures: true, bindLifecycleBeforeConnection: false, replaceSocketOnReconnect: false },
-    { recoverFeatures: false, bindLifecycleBeforeConnection: true, replaceSocketOnReconnect: false },
-    { recoverFeatures: false, bindLifecycleBeforeConnection: true, replaceSocketOnReconnect: true },
-  ])('withholds pending materialization until Runtime Activity acknowledgement ($recoverFeatures transient failure, $bindLifecycleBeforeConnection early lifecycle, $replaceSocketOnReconnect replacement socket)', async ({ recoverFeatures, bindLifecycleBeforeConnection, replaceSocketOnReconnect }) => {
-    useRealSupervisor = true;
-    const connectionReady = createDeferred<void>();
-    if (bindLifecycleBeforeConnection) sessionConnectionGate = connectionReady.promise;
-    const featuresResponse = createDeferred<Response>();
-    const fetchFeatures = vi.fn(async () => await featuresResponse.promise);
-    if (recoverFeatures) fetchFeatures.mockRejectedValueOnce(new TypeError('temporary network failure'));
-    vi.stubGlobal('fetch', fetchFeatures);
-    const currentFeaturesResponseBody = JSON.stringify({
-      features: {
-        sharing: {
-          pendingQueueV2: { enabled: true },
-          pendingDeliveryState: { enabled: true },
-        },
-      },
-      capabilities: {
-        session: {
-          runtimeActivity: { protocolVersion: 2 },
-          pendingInput: { protocolVersion: bindLifecycleBeforeConnection ? 2 : 1 },
-        },
-      },
-    });
-
-    const runtimeActivityAck = createDeferred<void>();
-    const runtimeActivityRequest = createDeferred<Readonly<{
-      sessionId: string;
-      mutationId: string;
-      snapshot: Readonly<{ state: string; activeCount: number }>;
-    }>>();
-    let pendingMaterializeCount = 0;
-    let publisherRegistered = false;
-    let activitySnapshotCount = 0;
-    const createSessionSocket = (id: string, connected: boolean) => createApiSessionSocketStub({
-      id,
-      connected,
-      emit: (event, args) => {
-        if (event !== 'ping') return;
-        const callback = args[0];
-        if (typeof callback === 'function') callback();
-      },
-      emitWithAck: async (event, payload) => {
-        if (event === 'ping') return { v: 1 };
-        if (event === 'session-runtime-activity-snapshot') {
-          activitySnapshotCount += 1;
-          const request = payload as Awaited<typeof runtimeActivityRequest.promise>;
-          runtimeActivityRequest.resolve(request);
-          await runtimeActivityAck.promise;
-          return {
-            status: activitySnapshotCount === 1 ? 'applied' : 'unchanged',
-            sessionId: request.sessionId,
-            mutationId: request.mutationId,
-            projection: {
-              ...request.snapshot,
-              observedAt: 1,
-              revision: 1,
-            },
-          };
-        }
-        if (event === 'pending-materialize-next') {
-          pendingMaterializeCount += 1;
-          if (!publisherRegistered) {
-            return { ok: false, error: 'forbidden' };
-          }
-          return {
-            ok: true,
-            didMaterialize: false,
-            pendingCount: 0,
-            pendingBlockedCount: 0,
-            pendingVersion: 2,
-          };
-        }
-        if (event === 'session-runtime-activity-close') {
-          return { status: 'closed', sessionId: 's1' };
-        }
-        throw new Error(`Unexpected session socket ACK event: ${event}`);
-      },
-    });
-    const initialSessionSocketStub = createSessionSocket(
-      'session-socket-initial',
-      !bindLifecycleBeforeConnection,
-    );
-    const replacementSessionSocketStub = createSessionSocket('session-socket-replacement', false);
-    sessionSocketStub = initialSessionSocketStub;
-    if (replaceSocketOnReconnect) {
-      sessionSocketStubFactory = () => (
-        transportCreationCount === 1
-          ? initialSessionSocketStub
-          : replacementSessionSocketStub
-      );
-    }
-    userSocketStub = createApiSessionSocketStub({ id: 'user-socket', connected: false });
-
-    const { ApiSessionClient } = await import('./sessionClient');
-    const activity = bindLifecycleBeforeConnection
-      ? (await import('@/session/runtimeActivity/createSessionRuntimeActivity')).createSessionRuntimeActivity('not_applicable')
-      : null;
-    const fixture = createPlainSessionFixture({
-      id: 's1',
-      pendingCount: 1,
-      pendingBlockedCount: 0,
-      pendingVersion: 1,
-    });
-    const client = new ApiSessionClient('tok', {
-      ...fixture,
-      metadata: { ...fixture.metadata, machineId: 'machine-1' },
-    }, activity ? { executionRunContributionHandle: activity.executionRunsContributionHandle } : undefined);
-
-    if (activity) {
-      await activity.bindPublisher(client.getRuntimeActivitySnapshotPublisher());
-      expect(fetchFeatures).not.toHaveBeenCalled();
-      connectionReady.resolve();
-    } else {
-      await expect.poll(() => fetchFeatures).toHaveBeenCalledTimes(1);
-      await client.getRuntimeActivitySnapshotPublisher().publish({ state: 'idle', activeCount: 0 });
-    }
-    await expect.poll(() => fetchFeatures).toHaveBeenCalledTimes(1);
-    if (recoverFeatures) {
-      await expect.poll(() => (
-        (client as unknown as {
-          sessionSyncPendingInputServerContract: { mode?: unknown } | null;
-        }).sessionSyncPendingInputServerContract?.mode
-      )).toBe('indeterminate');
-    }
-    featuresResponse.resolve(new Response(currentFeaturesResponseBody, { status: 200 }));
-    const recoveryMaterialization = recoverFeatures
-      ? client.materializeNextPendingMessageSafely({ reconcileWhenEmpty: 'force' })
-      : null;
-    await expect.poll(() => sessionSocketStub?.emitWithAck.mock.calls.map((call) => call[0]), {
-      timeout: 5_000,
-    }).toContain('session-runtime-activity-snapshot');
-    await runtimeActivityRequest.promise;
-    const beforePublisherAck = recoverFeatures
-      ? null
-      : await client.materializeNextPendingMessageSafely({ reconcileWhenEmpty: 'force' });
-    const materializationsBeforePublisherAck = pendingMaterializeCount;
-
-    publisherRegistered = true;
-    runtimeActivityAck.resolve();
-    await expect.poll(() => (
-      (client as unknown as {
-        sessionSyncPendingInputServerContract: { mode?: unknown } | null;
-      }).sessionSyncPendingInputServerContract?.mode
-    )).toBe('session_sync_v2_pending_input_v1');
-    if (activity) {
-      const axiosBoundary = (await import('axios')).default;
-      vi.mocked(axiosBoundary.get).mockResolvedValue({ status: 200, data: {} });
-      fetchFeatures.mockImplementation(async () => new Response(currentFeaturesResponseBody, { status: 200 }));
-      expect(disconnectSessionTransport).not.toBeNull();
-      disconnectSessionTransport?.();
-      await expect.poll(() => activitySnapshotCount, { timeout: 10_000 }).toBe(2);
-      await expect.poll(() => (
-        (client as unknown as {
-          sessionSyncPendingInputServerContract: { sessionConnectionEpoch?: number } | null;
-        }).sessionSyncPendingInputServerContract?.sessionConnectionEpoch
-      ), { timeout: 10_000 }).toBe(2);
-      expect((client as unknown as { sessionMutationOutbox: {
-        readRuntimeActivitySnapshotTail(): unknown;
-      } }).sessionMutationOutbox.readRuntimeActivitySnapshotTail()).toMatchObject({
-        custody: null,
-        settlement: { result: 'unchanged', committedRevision: 1 },
-      });
-      expect(await readPersistedOutboxMutationCount('s1')).toBe(0);
-    }
-    await expect(recoveryMaterialization ?? client.materializeNextPendingMessageSafely({ reconcileWhenEmpty: 'force' }))
-      .resolves.toEqual({ type: 'no_pending' });
-
-    await activity?.dispose();
-    await client.close();
-    if (!recoverFeatures) expect(beforePublisherAck).toMatchObject({ type: 'retryable_transport' });
-    expect(materializationsBeforePublisherAck).toBe(0);
-    expect(pendingMaterializeCount).toBe(1);
-    expect(transportCreationCount).toBe(activity ? 2 : 1);
   });
 
   it('does not queue a terminal session turn mutation when no turn is active', async () => {

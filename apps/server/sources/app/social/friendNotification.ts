@@ -1,7 +1,6 @@
 import { RelationshipStatus, type RelationshipStatus as RelationshipStatusType, type TransactionClient } from "@/storage/prisma";
 import { feedPost } from "@/app/feed/feedPost";
 import { Context } from "@/context";
-import { afterTx } from "@/storage/inTx";
 
 /**
  * Check if a notification should be sent based on the last notification time and relationship status.

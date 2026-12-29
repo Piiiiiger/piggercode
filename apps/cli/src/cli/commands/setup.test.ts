@@ -22,6 +22,25 @@ type SpawnedCommand = readonly string[];
 const spawned: SpawnedCommand[] = [];
 const spawnedEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
 let installedServices: readonly import('@/daemon/service/cli').DaemonServiceListEntry[] = [];
+const defaultService = {
+  serverId: 'default',
+  name: 'PiggerCode',
+  installed: true,
+  targetMode: 'default-following',
+  platform: 'linux',
+  path: '/tmp/piggercode-daemon.default.service',
+  label: 'piggercode-daemon.default',
+} as import('@/daemon/service/cli').DaemonServiceListEntry;
+const relaysOwnService = {
+  ...defaultService,
+  serverId: 'studio',
+  targetMode: 'pinned',
+  path: '/tmp/piggercode-daemon.studio.service',
+  label: 'piggercode-daemon.studio',
+} as import('@/daemon/service/cli').DaemonServiceListEntry;
+let daemonStatus: 'running' | 'starting' | 'not-running' = 'running';
+/** What the running service answers about the relay, one after the other; the last answer stays. */
+let relayConnections: (import('@/daemon/relayConnection').RelayConnection | null)[] = [];
 let exitCodeByCommand = new Map<string, number>();
 let activeProfile: { serverUrl: string } | null = null;
 let readiness: {
@@ -32,6 +51,7 @@ let readiness: {
 let interactive = true;
 let relayInstallResultUrl: string | null = null;
 let tailscaleStatus: import('@piggercode/cli-common/tailscale').TailscaleStatusSnapshot | null = null;
+let tmuxAvailable = true;
 let installedAgentIds = new Set<string>();
 const installInvocations: string[] = [];
 const installFailures = new Set<string>();
@@ -50,6 +70,7 @@ vi.mock('@/utils/spawnHappyCLI', () => ({
       activeProfile = { serverUrl: relayInstallResultUrl };
     }
     const code = exitCodeByCommand.get(args.join(' ')) ?? 0;
+    if (args.join(' ') === 'service install --yes' && code === 0) installedServices = [defaultService];
     const handlers = new Map<string, (value: number) => void>();
     queueMicrotask(() => handlers.get('exit')?.(code));
     return {
@@ -104,6 +125,10 @@ vi.mock('@/integrations/tailscale/tailscaleStatus', () => ({
   readTailscaleStatusSnapshot: async () => tailscaleStatus,
 }));
 
+vi.mock('@/integrations/tmux', () => ({
+  isTmuxAvailable: async () => tmuxAvailable,
+}));
+
 vi.mock('@/daemon/ownership/daemonServiceInventory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/daemon/ownership/daemonServiceInventory')>();
   return {
@@ -112,15 +137,22 @@ vi.mock('@/daemon/ownership/daemonServiceInventory', async (importOriginal) => {
   };
 });
 
+vi.mock('@/daemon/controlClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/daemon/controlClient')>()),
+  inspectDaemonRunningStateAndCleanupStaleState: async () => ({ status: daemonStatus }),
+  readDaemonRelayConnection: async () => (relayConnections.length > 1 ? relayConnections.shift() : relayConnections[0]) ?? null,
+}));
+
 vi.mock('@/terminal/prompts/promptInput', () => ({
   isInteractiveTerminal: () => interactive,
   promptInput: async () => promptInputAnswers.shift() ?? '',
 }));
 
 vi.mock('@/terminal/prompts/promptMultipleChoice', () => ({
-  promptMultipleChoice: async (prompt: string) => {
+  // Enter without an answer takes what setup offers first.
+  promptMultipleChoice: async (prompt: string, _options: unknown, config: Readonly<{ defaultId: string }>) => {
     multipleChoicePrompts.push(prompt);
-    return multipleChoiceAnswers.shift() ?? 'cloud';
+    return multipleChoiceAnswers.shift() ?? config.defaultId;
   },
   promptMultipleSelection: async (_message: string, options: readonly Readonly<{ id: string; description?: string }>[]) => {
     multipleSelectionPromptCount += 1;
@@ -165,10 +197,13 @@ beforeEach(() => {
   interactive = true;
   relayInstallResultUrl = null;
   tailscaleStatus = null;
+  tmuxAvailable = true;
   installedAgentIds = new Set(['claude']);
   installInvocations.length = 0;
   installFailures.clear();
   installedServices = [];
+  daemonStatus = 'running';
+  relayConnections = [{ connected: true, problem: null }];
   previousExitCode = process.exitCode;
   process.exitCode = undefined;
   output = captureConsoleText();
@@ -180,28 +215,28 @@ afterEach(() => {
 });
 
 describe('piggercode setup — choosing a relay', () => {
-  it('explains the three device-connection choices before selecting one', async () => {
+  it('offers the built-in relay first where this computer names one', async () => {
     await handleSetupCliCommand(context([]));
 
     const prompt = multipleChoicePrompts.join('\n');
-    expect(prompt).toContain('How would you like to connect your devices?');
     expect(prompt).toContain('https://relay.example.test');
-    expect(prompt).toContain('PiggerCode app or your administrator');
-    expect(prompt).toContain('additional server');
-    expect(prompt).toContain('reachable network route');
+    expect(prompt).toContain('(recommended)');
+    expect(commandsRun().some((command) => command.startsWith('relay host install --use'))).toBe(false);
   });
 
-  it('does not recommend the built-in relay when this machine names none', async () => {
+  it('offers only relays that exist: without a built-in one, Enter hosts the relay here', async () => {
     vi.stubEnv('PIGGERCODE_BUILTIN_RELAY_URL', '');
     vi.resetModules();
     try {
       const { handleSetupCliCommand: handleSetupWithoutBuiltinRelay } = await import('./setup');
       await handleSetupWithoutBuiltinRelay(context([]));
 
-      const prompt = multipleChoicePrompts.join('\n');
-      expect(prompt).toContain('Not set on this machine');
-      expect(prompt).not.toContain('(recommended)');
-      expect(prompt).not.toContain('relay.invalid');
+      expect(multipleChoicePrompts.join('\n')).not.toMatch(/recommended|PIGGERCODE_BUILTIN_RELAY_URL|relay\.invalid/);
+      expect(commandsRun()[0]).toBe('relay host install --use');
+
+      await handleSetupWithoutBuiltinRelay(context(['--help']));
+      expect(output.text()).toContain('--this-computer');
+      expect(output.text()).not.toContain('--cloud');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -212,25 +247,25 @@ describe('piggercode setup — choosing a relay', () => {
 
     await handleSetupCliCommand(context(['--cloud']));
 
-    expect(commandsRun()[0]).toBe('server use cloud');
-    expect(commandsRun()[1]).toMatch(/^auth login/);
+    expect(commandsRun()).toEqual(['server use cloud', 'service install --yes', expect.stringMatching(/^auth login/)]);
     expect(process.exitCode).toBeUndefined();
   });
 
   it('does not touch relay selection on a machine that has none', async () => {
     await handleSetupCliCommand(context(['--cloud']));
 
-    expect(commandsRun().filter((command) => command.startsWith('server '))).toEqual([]);
-    expect(commandsRun()[0]).toMatch(/^auth login/);
+    expect(commandsRun()).toEqual(['service install --yes', expect.stringMatching(/^auth login/)]);
   });
 
   it('adds and activates a relay the user already runs', async () => {
     await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
 
-    expect(commandsRun()[0]).toBe('server add --server-url https://relay.example.com --name relay.example.com --use');
-    expect(commandsRun()[1]).toMatch(/^auth login/);
-    expect(spawnedEnvs[0]?.PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP).toBe('1');
-    expect(spawnedEnvs[1]?.PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP).toBeUndefined();
+    expect(commandsRun()).toEqual([
+      'server add --server-url https://relay.example.com --name relay.example.com --use',
+      'service install --yes',
+      expect.stringMatching(/^auth login/),
+    ]);
+    expect(spawnedEnvs.map((env) => env?.PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP)).toEqual(['1', undefined, undefined]);
   });
 
   it('installs a relay on this computer and lets the install own relay selection', async () => {
@@ -238,10 +273,114 @@ describe('piggercode setup — choosing a relay', () => {
 
     await handleSetupCliCommand(context(['--this-computer']));
 
-    expect(commandsRun()[0]).toBe('relay host install');
-    expect(commandsRun().filter((command) => command.startsWith('server add'))).toEqual([]);
-    expect(commandsRun()[1]).toMatch(/^auth login/);
+    expect(commandsRun()).toEqual(['relay host install --use', 'service install --yes', expect.stringMatching(/^auth login/)]);
     expect(spawnedEnvs[0]?.PIGGERCODE_DEFER_SERVER_SELECTION_FOLLOW_UP).toBe('1');
+  });
+});
+
+describe('piggercode setup — the background service', () => {
+  it('leaves the service of this relay as it is', async () => {
+    installedServices = [defaultService];
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(commandsRun()).not.toContain('service install --yes');
+    expect(commandsRun().at(-1)).toMatch(/^auth login/);
+  });
+
+  it('signs in all the same when the service cannot be installed, and does not call the computer connected', async () => {
+    exitCodeByCommand.set('service install --yes', 1);
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(output.text()).toContain('piggercode daemon start');
+    expect(output.text()).not.toContain('Computer connected');
+    expect(commandsRun().at(-1)).toMatch(/^auth login/);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it.each([
+    { status: 'not-running', said: 'its background service is not running' },
+    { status: 'starting', said: 'its background service is still starting' },
+  ] as const)('does not call the computer connected while its daemon is $status, whichever service the relay has', async ({ status, said }) => {
+    installedServices = [relaysOwnService];
+    daemonStatus = status;
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(output.text()).not.toContain('Computer connected');
+    expect(output.text()).toContain(said);
+    expect(output.text()).toContain('piggercode service status');
+  });
+
+  it('says why the service is not connected, whatever this shell can reach', async () => {
+    relayConnections = [{ connected: false, problem: null }, { connected: false, problem: 'unable to get local issuer certificate' }];
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(output.text()).not.toContain('Computer connected');
+    expect(output.text()).toContain('its background service is not connected to the relay: unable to get local issuer certificate');
+    expect(output.text()).toContain('piggercode status');
+  });
+
+  it('waits for the service to reach the relay before it calls the computer connected', async () => {
+    relayConnections = [{ connected: false, problem: null }, { connected: false, problem: null }, { connected: true, problem: null }];
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(output.text()).toContain('Computer connected');
+    expect(output.text()).not.toContain('not connected');
+  });
+
+  it('claims no connection the service does not confirm', async () => {
+    relayConnections = [null];
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com']));
+
+    expect(output.text()).not.toContain('Computer connected');
+    expect(output.text()).not.toContain('not connected');
+    expect(output.text()).toContain('its background service is running');
+  });
+
+  it.each([
+    { run: 'a person', args: [] },
+    { run: '--yes', args: ['--yes'] },
+  ])('starts the service again when setup runs again on a computer that is signed in ($run)', async ({ args }) => {
+    activeProfile = { serverUrl: 'https://relay.example.com' };
+    readiness = { authenticated: true, machineRegistered: true, credentialState: 'valid' };
+    installedServices = [defaultService];
+    exitCodeByCommand.set('auth login --wait-timeout 300 --no-daemon-start', 1);
+
+    await handleSetupCliCommand(context(args));
+
+    expect(commandsRun()).toEqual(['auth login --wait-timeout 300 --no-daemon-start']);
+    expect(output.text()).not.toContain('Computer connected');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    { run: 'a person', args: [] },
+    { run: '--yes', args: ['--yes'] },
+  ])('installs a service that is still missing when setup runs again on a computer that is signed in ($run)', async ({ args }) => {
+    activeProfile = { serverUrl: 'https://relay.example.com' };
+    readiness = { authenticated: true, machineRegistered: true, credentialState: 'valid' };
+
+    await handleSetupCliCommand(context(args));
+
+    expect(commandsRun()[0]).toBe('service install --yes');
+    expect(process.exitCode).toBeUndefined();
+  });
+});
+
+describe('piggercode setup — what the first session still needs', () => {
+  it('points to the accounts, and to tmux where it is missing', async () => {
+    await handleSetupCliCommand(context(['--cloud']));
+    expect(output.text()).toContain('Settings → Accounts & usage');
+    expect(output.text()).not.toContain('tmux');
+
+    tmuxAvailable = false;
+    await handleSetupCliCommand(context(['--cloud']));
+    expect(output.text()).toContain('tmux');
   });
 });
 
@@ -249,6 +388,8 @@ describe('piggercode setup — readiness', () => {
   it('re-enters the idempotent auth owner so a fully configured machine can reconcile its service', async () => {
     activeProfile = { serverUrl: 'https://api.happier.dev' };
     readiness = { authenticated: true, machineRegistered: true, credentialState: 'valid' };
+
+    installedServices = [defaultService];
 
     await handleSetupCliCommand(context([]));
 
@@ -259,12 +400,13 @@ describe('piggercode setup — readiness', () => {
   it('keeps configured re-entry incomplete when service reconciliation still fails', async () => {
     activeProfile = { serverUrl: 'https://api.happier.dev' };
     readiness = { authenticated: true, machineRegistered: true, credentialState: 'valid' };
+    installedServices = [defaultService];
     exitCodeByCommand.set('auth login --wait-timeout 300 --no-daemon-start', 1);
 
     await handleSetupCliCommand(context([]));
 
     expect(commandsRun()).toEqual(['auth login --wait-timeout 300 --no-daemon-start']);
-    expect(output.text()).not.toContain('Ready to start a coding session');
+    expect(output.text()).not.toContain('Start your first session');
     expect(process.exitCode).toBe(1);
   });
 
@@ -286,8 +428,7 @@ describe('piggercode setup — readiness', () => {
     await handleSetupCliCommand(context([]));
 
     expect(output.text()).not.toContain('already set up');
-    expect(commandsRun()).toHaveLength(1);
-    expect(commandsRun()[0]).toMatch(/^auth login/);
+    expect(commandsRun()).toEqual(['service install --yes', expect.stringMatching(/^auth login/)]);
   });
 
   it('keeps an unavailable relay and stored credentials without starting another sign-in', async () => {
@@ -298,13 +439,14 @@ describe('piggercode setup — readiness', () => {
 
     expect(commandsRun()).toEqual([]);
     expect(output.text()).toContain('temporarily-unavailable.example.com');
-    expect(output.text()).toContain('piggercode setup --cloud');
+    expect(output.text()).toContain('piggercode setup --relay');
     expect(process.exitCode).toBe(1);
   });
 
   it('repairs a loopback profile with valid credentials without claiming browser or Tailscale work', async () => {
     activeProfile = { serverUrl: 'http://127.0.0.1:52753' };
     readiness = { authenticated: true, machineRegistered: false, credentialState: 'valid' };
+    installedServices = [defaultService];
 
     await handleSetupCliCommand(context([]));
 
@@ -332,7 +474,6 @@ describe('piggercode setup — readiness', () => {
 
     expect(multipleSelectionPromptCount).toBe(0);
     expect(output.text()).toContain('piggercode claude');
-    expect(output.text()).toContain('Agent installation and sign-in are separate');
   });
 
   it('preserves install diagnostics and marks setup incomplete when a selected agent fails', async () => {
@@ -410,7 +551,7 @@ describe('piggercode setup — handing the terminal back', () => {
   it('bounds the sign-in wait so setup cannot own the terminal forever', async () => {
     await handleSetupCliCommand(context(['--cloud']));
 
-    expect(commandsRun()[0]).toMatch(/^auth login .*--wait-timeout \d+/);
+    expect(commandsRun().at(-1)).toMatch(/^auth login .*--wait-timeout \d+/);
   });
 
   it('reports a failed step as a failure and runs nothing after it', async () => {
@@ -428,8 +569,8 @@ describe('piggercode setup — handing the terminal back', () => {
 
     await handleSetupCliCommand(context(['--cloud']));
 
-    expect(commandsRun()).toEqual(['auth login --wait-timeout 300 --no-daemon-start']);
-    expect(output.text()).not.toContain('Ready to start a coding session');
+    expect(commandsRun()).toEqual(['service install --yes', 'auth login --wait-timeout 300 --no-daemon-start']);
+    expect(output.text()).not.toContain('Start your first session');
     expect(process.exitCode).toBe(1);
   });
 });
@@ -440,7 +581,7 @@ describe('piggercode setup — unattended runs (--yes)', () => {
 
     await handleSetupCliCommand(context(['--cloud', '--yes']));
 
-    expect(commandsRun()).toEqual(['server use cloud']);
+    expect(commandsRun()).toEqual(['server use cloud', 'service install --yes']);
     expect(output.text()).toContain('piggercode auth login');
     // Setup did not finish, and the installer reads a zero exit as "you're ready".
     expect(process.exitCode).toBe(1);
@@ -454,8 +595,23 @@ describe('piggercode setup — unattended runs (--yes)', () => {
 
     expect(commandsRun()).toEqual([
       'server add --server-url https://relay.example.com --name relay.example.com --use',
+      'service install --yes',
     ]);
     expect(process.exitCode).toBe(1);
+  });
+
+  it('finishes on a computer whose sign-in the relay still accepts, because nobody has to approve anything', async () => {
+    readiness = { authenticated: true, machineRegistered: false, credentialState: 'valid' };
+
+    await handleSetupCliCommand(context(['--relay', 'https://relay.example.com', '--yes']));
+
+    expect(commandsRun()).toEqual([
+      'server add --server-url https://relay.example.com --name relay.example.com --use',
+      'service install --yes',
+      expect.stringMatching(/^auth login/),
+    ]);
+    expect(output.text()).toContain('Computer connected');
+    expect(process.exitCode).toBeUndefined();
   });
 
   it('installs a relay on this computer and still stops before signing in', async () => {
@@ -463,7 +619,7 @@ describe('piggercode setup — unattended runs (--yes)', () => {
 
     await handleSetupCliCommand(context(['--this-computer', '--yes']));
 
-    expect(commandsRun()).toEqual(['relay host install']);
+    expect(commandsRun()).toEqual(['relay host install --use', 'service install --yes']);
     expect(process.exitCode).toBe(1);
   });
 
@@ -494,7 +650,7 @@ describe('piggercode setup — unattended runs (--yes)', () => {
     await handleSetupCliCommand(context(['--yes']));
 
     expect(commandsRun()).toEqual([]);
-    expect(output.text()).toContain('--cloud');
+    expect(output.text()).toContain('--this-computer');
     expect(process.exitCode).toBe(1);
   });
 
@@ -503,7 +659,7 @@ describe('piggercode setup — unattended runs (--yes)', () => {
 
     await handleSetupCliCommand(context(['--cloud', '--yes']));
 
-    expect(commandsRun()).toEqual([]);
+    expect(commandsRun()).toEqual(['service install --yes']);
     expect(output.text()).toContain('piggercode auth login');
     expect(process.exitCode).toBe(1);
   });

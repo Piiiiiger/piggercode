@@ -7,6 +7,7 @@ import {
 export type AcpSdkContractDisposition =
   | 'integrated'
   | 'supported_not_advertised'
+  | 'ignored'
   | 'scheduled_owner';
 
 export const ACP_SDK_SESSION_UPDATE_DISPOSITION = {
@@ -15,9 +16,9 @@ export const ACP_SDK_SESSION_UPDATE_DISPOSITION = {
   agent_thought_chunk: 'integrated',
   tool_call: 'integrated',
   tool_call_update: 'integrated',
-  plan: 'integrated',
-  plan_update: 'integrated',
-  plan_removed: 'integrated',
+  plan: 'ignored',
+  plan_update: 'ignored',
+  plan_removed: 'ignored',
   available_commands_update: 'integrated',
   current_mode_update: 'integrated',
   config_option_update: 'integrated',
@@ -74,8 +75,8 @@ export const ACP_SDK_AGENT_METHOD_DISPOSITION = {
   'session/prompt': 'integrated',
   'session/cancel': 'integrated',
   'mcp/message': 'supported_not_advertised',
-  'session/list': 'integrated',
-  'session/delete': 'integrated',
+  'session/list': 'supported_not_advertised',
+  'session/delete': 'supported_not_advertised',
   'session/fork': 'integrated',
   'session/resume': 'supported_not_advertised',
   'session/close': 'integrated',

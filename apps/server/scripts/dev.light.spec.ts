@@ -35,7 +35,6 @@ function runDevLightScript(params: Readonly<{
     binDir: string;
     tmpDir: string;
     lightDataDir: string;
-    migrateMode?: 'always' | 'auto' | 'skip';
 }>) {
     return spawnSync('sh', ['-c', `
             set -eu
@@ -51,7 +50,6 @@ function runDevLightScript(params: Readonly<{
             HAPPY_SERVER_LIGHT_FILES_DIR="${join(params.lightDataDir, 'files')}" \
             PIGGERCODE_SERVER_LIGHT_DB_DIR="${join(params.lightDataDir, 'db')}" \
             HAPPY_SERVER_LIGHT_DB_DIR="${join(params.lightDataDir, 'db')}" \
-            PIGGERCODE_STACK_MIGRATE_MODE="${params.migrateMode ?? ''}" \
             node --import tsx "${getScriptPath()}"
         `], {
         env: {
@@ -87,13 +85,11 @@ describe('dev.light.ts', () => {
         const result = runDevLightScript({ binDir, tmpDir, lightDataDir });
 
         expect(result.status).toBe(0);
-        expect(result.stdout).toContain('{"happierStackTransition":"migration_started"}');
-        expect(result.stdout).toContain('{"happierStackTransition":"migration_completed"}');
         const lines = await readLogLines(logPath);
         expect(lines).toEqual(['YARN -s migrate:deploy', 'YARN -s start:light']);
     });
 
-    it('does not let a previous local run authorize skipping migrations', async () => {
+    it('migrates again on every start', async () => {
         const lightDataDir = join(tmpDir, 'server-light-repeat');
 
         const first = runDevLightScript({ binDir, tmpDir, lightDataDir });
@@ -105,14 +101,5 @@ describe('dev.light.ts', () => {
 
         const lines = await readLogLines(logPath);
         expect(lines).toEqual(['YARN -s migrate:deploy', 'YARN -s start:light']);
-    }, 60_000);
-
-    it('skips light migrate only when the Stack planner explicitly admits skip', async () => {
-        const lightDataDir = join(tmpDir, 'server-light-explicit-skip');
-        const result = runDevLightScript({ binDir, tmpDir, lightDataDir, migrateMode: 'skip' });
-
-        expect(result.status).toBe(0);
-        const lines = await readLogLines(logPath);
-        expect(lines).toEqual(['YARN -s start:light']);
     }, 60_000);
 });

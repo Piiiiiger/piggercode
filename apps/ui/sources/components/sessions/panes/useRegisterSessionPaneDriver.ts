@@ -7,8 +7,6 @@ import { SessionDetailsPanel } from './SessionDetailsPanel';
 import { SessionActionRail } from './SessionActionRail';
 import { resolveSessionPaneScopeId } from './sessionPaneScopeId';
 
-type SessionPaneScopedProps = Readonly<{ sessionId: string; scopeId: string }>;
-
 export function useRegisterSessionPaneDriver(sessionId: string): string {
     const scopeId = React.useMemo(() => resolveSessionPaneScopeId(sessionId), [sessionId]);
     const paneCtx = useOptionalAppPaneContext();

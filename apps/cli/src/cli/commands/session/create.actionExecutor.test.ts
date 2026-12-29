@@ -363,7 +363,7 @@ describe('piggercode session create (action executor)', () => {
     }
   });
 
-  it('defaults the spawn path from the stack-invoked cwd when --path is omitted', async () => {
+  it('defaults the spawn path to the folder the command runs in when --path is omitted', async () => {
     execute.mockResolvedValueOnce({
       ok: true,
       result: {
@@ -374,8 +374,7 @@ describe('piggercode session create (action executor)', () => {
       },
     });
 
-    const previous = process.env.PIGGERCODE_STACK_INVOKED_CWD;
-    process.env.PIGGERCODE_STACK_INVOKED_CWD = '/tmp/hstack-invoked-cwd';
+    vi.stubEnv('PWD', undefined);
 
     const { handleSessionCommand } = await import('./handleSessionCommand');
 
@@ -395,17 +394,13 @@ describe('piggercode session create (action executor)', () => {
       expect(execute).toHaveBeenLastCalledWith(
         'session.spawn_new',
         expect.objectContaining({
-          path: '/tmp/hstack-invoked-cwd',
+          path: process.cwd(),
         }),
         { surface: 'cli', defaultSessionId: null, actionRequestId: expect.any(String) },
       );
     } finally {
       output.restore();
-      if (previous === undefined) {
-        delete process.env.PIGGERCODE_STACK_INVOKED_CWD;
-      } else {
-        process.env.PIGGERCODE_STACK_INVOKED_CWD = previous;
-      }
+      vi.unstubAllEnvs();
     }
   });
 

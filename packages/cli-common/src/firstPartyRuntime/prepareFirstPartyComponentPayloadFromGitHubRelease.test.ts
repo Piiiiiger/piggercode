@@ -86,6 +86,25 @@ describe('prepareFirstPartyComponentPayloadFromGitHubRelease', () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('No GitHub token was configured');
   });
+
+  it.each([
+    { status: 403, githubToken: '', limit: true },
+    { status: 429, githubToken: '', limit: true },
+    { status: 403, githubToken: 'made-up', limit: false },
+  ])('explains a refusal ($status, token "$githubToken") as the hourly limit only without a token', async ({ status, githubToken, limit }) => {
+    fetchGitHubReleaseByTagMock.mockRejectedValue(Object.assign(new Error('refused'), { status }));
+
+    const error = await prepareFirstPartyComponentPayloadFromGitHubRelease({
+      componentId: 'happier-server',
+      channel: 'stable',
+      os: 'linux',
+      arch: 'x64',
+      artifactSource: { kind: 'github-release', githubRepo: 'someone/fork', githubToken },
+    }).then(() => null, (cause: unknown) => cause as Error);
+
+    expect(/an hour/u.test(error!.message)).toBe(limit);
+    expect(/release access/u.test(error!.message)).toBe(!limit);
+  });
 });
 
 describe('optional runtime release pinning', () => {

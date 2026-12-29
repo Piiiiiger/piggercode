@@ -1,0 +1,50 @@
+name: Installation
+
+# The first steps of the README with the published packages, on computers that never saw PiggerCode. By hand, after a
+# release of the command line or the relay.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.computer }}
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 20
+    env:
+      # Many runners share one address, and GitHub answers few requests without a token.
+      GITHUB_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [ubuntu-latest, macos-15, macos-15-intel]
+    steps:
+      # Nobody is logged in on a Linux runner, so it has no services of a user yet.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: tmux
+        run: ${{ runner.os == 'macOS' && 'brew install tmux' || 'sudo apt-get install -y tmux' }}
+      - name: The command line
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh
+          echo "$HOME/.piggercode/bin" >> "$GITHUB_PATH"
+      - name: The relay and the background service
+        # Setup ends at the sign-in, which needs a person. The next step looks at what it installed.
+        run: piggercode setup --this-computer --yes || true
+      - name: What runs now
+        run: |
+          curl -fsS http://127.0.0.1:3005/ | grep '<title>'
+          piggercode relay host status --json | tee relay.json | jq -e '.data.healthy'
+          # Before the first sign-in the service runs and waits, so only the system knows about it.
+          piggercode service status --json | tee service.json |
+            jq -e '.installed and (.system.output | test("Active: active|state = running"))'
+      - if: always()
+        run: |
+          piggercode status || true
+          cat relay.json service.json || true
+          tail -n 40 ~/.piggercode/self-host/logs/* || true

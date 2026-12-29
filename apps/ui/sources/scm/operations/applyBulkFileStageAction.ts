@@ -8,8 +8,7 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import { isAtomicCommitStrategy, type ScmCommitStrategy } from '@/scm/settings/commitStrategy';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 
 function normalizePaths(paths: readonly string[]): string[] {
@@ -30,7 +29,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
     scmWriteEnabled: boolean;
     commitStrategy: ScmCommitStrategy;
     stage: boolean;
-    surface: 'file' | 'files';
     refreshAll?: () => Promise<void>;
     shouldContinue?: () => boolean;
 }>): Promise<void> {
@@ -44,7 +42,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
         scmWriteEnabled,
         commitStrategy,
         stage,
-        surface,
         refreshAll,
     } = input;
 
@@ -65,8 +62,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
             detail: stage
                 ? t('files.sourceControlOperationsLog.details.filesSelected', { count: paths.length })
                 : t('files.sourceControlOperationsLog.details.filesRemoved', { count: paths.length }),
-            surface,
-            tracking,
         });
         return;
     }
@@ -79,13 +74,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
         commitStrategy,
     });
     if (!preflight.allowed) {
-        trackBlockedScmOperation({
-            operation: stage ? 'stage' : 'unstage',
-            reason: 'preflight',
-            message: preflight.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), preflight.message);
         return;
     }
@@ -119,10 +107,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
                     operation: stage ? 'stage' : 'unstage',
                     status: 'failed',
                     detail: errorMessage,
-                    rawError: response.error,
-                    errorCode: response.errorCode,
-                    surface,
-                    tracking,
                 });
                 Modal.alert(t('common.error'), errorMessage);
                 return;
@@ -134,8 +118,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
                 operation: stage ? 'stage' : 'unstage',
                 status: 'success',
                 detail: t('files.sourceControlOperationsLog.details.files', { count: paths.length }),
-                surface,
-                tracking,
             });
             await scmStatusSync.invalidateFromMutationAndAwait(sessionId);
             if (refreshAll) {
@@ -145,13 +127,6 @@ export async function applyBulkFileStageAction(input: Readonly<{
     });
 
     if (!lockResult.started) {
-        trackBlockedScmOperation({
-            operation: stage ? 'stage' : 'unstage',
-            reason: 'lock',
-            message: lockResult.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), lockResult.message);
     }
 }

@@ -1,4 +1,3 @@
-import type { ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { TranslationKey, TranslationKeyNoParams } from '@/text';
 import type { Href } from 'expo-router';
 import type { ConnectedServiceId } from '@piggercode/protocol';
@@ -23,9 +22,6 @@ import { AGY_CORE } from '@/agents/providers/agy/core';
 export type { AgentId };
 
 export type PermissionModeGroupId = 'claude' | 'codexLike';
-export type PermissionPromptProtocol = 'claude' | 'codexDecision';
-
-export type MachineLoginKey = string;
 
 export type AgentCoreConfig = Readonly<{
     id: AgentId;
@@ -83,23 +79,8 @@ export type AgentCoreConfig = Readonly<{
          * Example: `command -v <detectKey>`.
          */
         detectKey: string;
-        /**
-         * Profile-level machine-login identifier used when `profile.authMode=machineLogin`.
-         * Resolved against `profile.requiresMachineLoginTargetKey` when the profile is saved.
-         */
-        machineLoginKey: MachineLoginKey;
-        /**
-         * Optional UX metadata for "CLI not detected" banners.
-         */
-        installBanner: Readonly<{
-            /**
-             * When "command", show `newSession.cliBanners.installCommand` with `installCommand`.
-             * When "ifAvailable", show `newSession.cliBanners.installCliIfAvailable` with the CLI name.
-             */
-            installKind: 'command' | 'ifAvailable';
-            installCommand?: string;
-            guideUrl?: string;
-        }>;
+        /** The provider's own guide to installing its CLI, linked on the agent's settings page. */
+        installGuideUrl?: string;
         /**
          * Canonical agent id passed to daemon RPCs (spawn/resume).
          * Keep this stable; do not use aliases here.
@@ -108,7 +89,6 @@ export type AgentCoreConfig = Readonly<{
     }>;
     permissions: Readonly<{
         modeGroup: PermissionModeGroupId;
-        promptProtocol: PermissionPromptProtocol;
     }>;
     sessionModes: Readonly<{
         /**
@@ -153,38 +133,6 @@ export type AgentCoreConfig = Readonly<{
          */
         uiVendorResumeIdLabelKey: TranslationKey | null;
         uiVendorResumeIdCopiedKey: TranslationKey | null;
-        /**
-         * Whether this agent can be resumed from UI in principle.
-         * (May still be gated by experiments in higher-level helpers.)
-         */
-        supportsVendorResume: boolean;
-        /**
-         * When true, vendor-resume support is considered experimental and must be enabled explicitly
-         * by callers (e.g. via feature flags / experiments).
-         */
-        experimental: boolean;
-    }>;
-    localControl?: Readonly<{
-        /**
-         * When true, this agent supports a terminal-driven "local control" mode
-         * that can be mirrored in the UI and switched to/from remote mode.
-         */
-        supported: boolean;
-        /**
-         * `exclusive`: local terminal owns the turn and remote input should switch or queue.
-         * `shared`: local terminal is only an attached client; remote UI remains writable.
-         */
-        topology?: 'exclusive' | 'shared';
-        /**
-         * Attachment mechanism used by terminal attach flows.
-         */
-        attachStrategy?: 'tmux' | 'provider_attach' | 'unsupported';
-    }>;
-    toolRendering: Readonly<{
-        /**
-         * When true, unknown tools should be hidden/minimal to avoid noisy internal tools.
-         */
-        hideUnknownToolsByDefault: boolean;
     }>;
     tools: Readonly<{
         delivery: AgentToolsDelivery;
@@ -197,10 +145,6 @@ export type AgentCoreConfig = Readonly<{
          * Kept here as a string so it remains Node-safe (tests can import it).
          */
         agentPickerIconName: string;
-        /**
-         * Optional font size scale used for CLI glyph renderers (dingbat-based).
-         */
-        cliGlyphScale: number;
         /**
          * Optional font size scale used for profile compatibility glyph renderers.
          */

@@ -10,14 +10,6 @@ export type SessionUserMessageDeliveryIntentV1 =
   | 'explicit_immediate'
   | 'interrupt';
 
-const SESSION_USER_MESSAGE_DELIVERY_INTENTS = new Set<SessionUserMessageDeliveryIntentV1>([
-  'default',
-  'explicit_pending',
-  'explicit_immediate',
-  'interrupt',
-]);
-
-export const SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY = 'happierDeliveryIntentV1';
 export const SESSION_TOOL_ANSWER_DELIVERY_KIND = 'tool-answer-delivery.v1';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -28,26 +20,6 @@ export function isSessionToolAnswerDeliveryMeta(meta: unknown): boolean {
   if (!isRecord(meta)) return false;
   const happier = meta.happier;
   return isRecord(happier) && happier.kind === SESSION_TOOL_ANSWER_DELIVERY_KIND;
-}
-
-export function readSessionUserMessageDeliveryIntentMeta(
-  meta: unknown,
-): SessionUserMessageDeliveryIntentV1 | null {
-  if (!isRecord(meta)) return null;
-  const value = meta[SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY];
-  return typeof value === 'string' && SESSION_USER_MESSAGE_DELIVERY_INTENTS.has(value as SessionUserMessageDeliveryIntentV1)
-    ? value as SessionUserMessageDeliveryIntentV1
-    : null;
-}
-
-export function withSessionUserMessageDeliveryIntentMeta(
-  meta: Record<string, unknown> | null | undefined,
-  intent: SessionUserMessageDeliveryIntentV1,
-): Record<string, unknown> & { happierDeliveryIntentV1: SessionUserMessageDeliveryIntentV1 } {
-  return {
-    ...(meta ?? {}),
-    [SESSION_USER_MESSAGE_DELIVERY_INTENT_META_KEY]: intent,
-  };
 }
 
 /**

@@ -30,7 +30,7 @@ describe('handleUpdateAccountSocketUpdate settingsV2 (plain)', () => {
         await handleUpdateAccountSocketUpdate({
             accountUpdate: {
                 settingsV2: {
-                    content: { t: 'plain', v: { analyticsOptOut: true, secrets: [secret] } },
+                    content: { t: 'plain', v: { useMachinePickerSearch: true, secrets: [secret] } },
                     version: 5,
                 },
             },
@@ -49,7 +49,7 @@ describe('handleUpdateAccountSocketUpdate settingsV2 (plain)', () => {
 
         expect(applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 secrets: [secret],
                 serverSelectionGroups: [{ id: 'grp-dev', name: 'Dev', serverIds: ['server-a'], presentation: 'grouped' }],
                 serverSelectionActiveTargetKind: 'group',

@@ -73,7 +73,7 @@ function connectLaptop(initial: Readonly<{
         if (call.method === RPC_METHODS.DAEMON_FOLDER_SHARE_LIST) return { shares: laptop.shares };
         if (call.method === RPC_METHODS.DAEMON_FOLDER_SHARE_ADD) {
             if (initial.refuseAdd) return { ok: false, errorCode: 'server_refused', ...initial.refuseAdd };
-            const picked = String(call.payload.folder).replace('/home/pigger/', '');
+            const picked = String(call.payload.folder).replace('/home/alex/', '');
             const folder = initial.links?.[picked] ?? picked;
             // As the computer reads a place (trimmed, no trailing slashes or `~/`); one from before places
             // ignores it: it shares under ~/local and moves nothing.
@@ -103,7 +103,7 @@ async function renderGroup(options: Readonly<{ isOnline?: boolean; targets?: Rea
             machineId="machine-laptop"
             isOnline={options.isOnline ?? true}
             serverId="relay-a"
-            homeDir="/home/pigger"
+            homeDir="/home/alex"
             targets={options.targets ?? [SERVER]}
         />,
     );
@@ -142,7 +142,7 @@ describe('MachineSharedFoldersGroup', () => {
 
     it('shares a folder the user picks where the user places it on the other machine, its own name by default', async () => {
         const laptop = connectLaptop();
-        pickFolderMock.mockResolvedValue('/home/pigger/code');
+        pickFolderMock.mockResolvedValue('/home/alex/code');
         promptMock.mockResolvedValue('~/code');
         const group = await renderGroup();
         expect(group.add()?.props.disabled).toBe(false);
@@ -150,7 +150,7 @@ describe('MachineSharedFoldersGroup', () => {
 
         await group.press('machine-shared-folders-add');
 
-        expect(pickFolderMock).toHaveBeenCalledWith(expect.objectContaining({ machineId: 'machine-laptop', initialPath: '/home/pigger' }));
+        expect(pickFolderMock).toHaveBeenCalledWith(expect.objectContaining({ machineId: 'machine-laptop', initialPath: '/home/alex' }));
         expect(promptMock).toHaveBeenCalledWith(
             { key: 'machine.sharedFolders.confirmTitle', params: { folder: '~/code', machine: 'server' } },
             { key: 'machine.sharedFolders.confirmBody', params: { folder: '~/code', machine: 'server' } },
@@ -158,7 +158,7 @@ describe('MachineSharedFoldersGroup', () => {
         );
         expect(machineRpcMock).toHaveBeenCalledWith(expect.objectContaining({
             method: RPC_METHODS.DAEMON_FOLDER_SHARE_ADD,
-            payload: { folder: '/home/pigger/code', serverMachineId: 'machine-server', at: '~/code' },
+            payload: { folder: '/home/alex/code', serverMachineId: 'machine-server', at: '~/code' },
         }));
         expect(laptop.shares).toHaveLength(1);
         expect(group.share('code')?.props.title).toBe('~/code');
@@ -171,7 +171,7 @@ describe('MachineSharedFoldersGroup', () => {
 
         pickFolderMock.mockResolvedValue(null);
         await group.press('machine-shared-folders-add');
-        pickFolderMock.mockResolvedValue('/home/pigger/code');
+        pickFolderMock.mockResolvedValue('/home/alex/code');
         promptMock.mockResolvedValue(null);
         await group.press('machine-shared-folders-add');
 
@@ -183,7 +183,7 @@ describe('MachineSharedFoldersGroup', () => {
         ['in the machine’s words when it gives no reason the app knows', undefined, 'sshfs is not installed there.'],
     ])('says why the folder was not shared, %s', async (_name, failureReason, said) => {
         connectLaptop({ refuseAdd: { error: 'sshfs is not installed there.', failureReason } });
-        pickFolderMock.mockResolvedValue('/home/pigger/code');
+        pickFolderMock.mockResolvedValue('/home/alex/code');
         promptMock.mockResolvedValue('~/code');
         const group = await renderGroup();
 
@@ -243,7 +243,7 @@ describe('MachineSharedFoldersGroup', () => {
     it('says so when a computer too old to place shares puts a new one under ~/local', async () => {
         // Picked through a link: the computer names the folder by what it resolves to.
         connectLaptop({ ignoresPlace: true, links: { 'code-link': 'code' } });
-        pickFolderMock.mockResolvedValue('/home/pigger/code-link');
+        pickFolderMock.mockResolvedValue('/home/alex/code-link');
         promptMock.mockResolvedValue('~/code');
         const group = await renderGroup();
 
@@ -372,7 +372,7 @@ describe('MachineSharedFoldersGroup', () => {
 
     it('asks which machine to share with when there is more than one', async () => {
         connectLaptop();
-        pickFolderMock.mockResolvedValue('/home/pigger/code');
+        pickFolderMock.mockResolvedValue('/home/alex/code');
         promptMock.mockResolvedValue('~/code');
         alertMock.mockImplementation((_title: unknown, _body: unknown, buttons?: Array<{ text: string; onPress?: () => void }>) => {
             buttons?.find((button) => button.text === 'mac')?.onPress?.();
@@ -384,7 +384,7 @@ describe('MachineSharedFoldersGroup', () => {
         expect(alertMock).toHaveBeenCalledWith('machine.sharedFolders.chooseMachineTitle', 'machine.sharedFolders.chooseMachineBody', expect.any(Array));
         expect(machineRpcMock).toHaveBeenCalledWith(expect.objectContaining({
             method: RPC_METHODS.DAEMON_FOLDER_SHARE_ADD,
-            payload: { folder: '/home/pigger/code', serverMachineId: 'machine-mac', at: '~/code' },
+            payload: { folder: '/home/alex/code', serverMachineId: 'machine-mac', at: '~/code' },
         }));
     });
 });

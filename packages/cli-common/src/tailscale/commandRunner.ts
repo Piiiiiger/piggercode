@@ -86,7 +86,7 @@ export type RunTailscaleLoginResult = Readonly<{
   actionUrl: string | null;
 }>;
 
-const TAILSCALE_CLI_ENV_KEYS = ['PIGGERCODE_TAILSCALE_BIN', 'PIGGERCODE_STACK_TAILSCALE_BIN'] as const;
+const TAILSCALE_CLI_ENV_KEY = 'PIGGERCODE_TAILSCALE_BIN';
 const MACOS_TAILSCALE_CLI_PATHS = [
   '/Applications/Tailscale.app/Contents/MacOS/tailscale',
   '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
@@ -143,11 +143,9 @@ export async function resolveTailscaleBin(
 ): Promise<string> {
   const env = sanitizeTailscaleEnv(params.env ?? process.env);
 
-  for (const key of TAILSCALE_CLI_ENV_KEYS) {
-    const explicit = String(env[key] ?? '').trim();
-    if (explicit) {
-      return explicit;
-    }
+  const explicit = String(env[TAILSCALE_CLI_ENV_KEY] ?? '').trim();
+  if (explicit) {
+    return explicit;
   }
 
   const resolvedOnPath = await (deps.resolveCommandOnPath ?? resolveCommandOnPath)('tailscale', env);
@@ -162,7 +160,7 @@ export async function resolveTailscaleBin(
   }
 
   throw new Error(
-    `[tailscale] CLI not found. Install Tailscale, put 'tailscale' on PATH, or set ${TAILSCALE_CLI_ENV_KEYS[0]}.`,
+    `[tailscale] CLI not found. Install Tailscale, put 'tailscale' on PATH, or set ${TAILSCALE_CLI_ENV_KEY}.`,
   );
 }
 

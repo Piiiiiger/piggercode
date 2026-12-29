@@ -1,6 +1,5 @@
 import type { ActionId } from './actionIds.js';
 import {
-  getActionSpec,
   isActionSpecSurfacedOn,
   listActionSpecs,
   type ActionInputFieldHint,
@@ -152,28 +151,6 @@ export function searchSerializedActionSpecsForSurface(params: Readonly<{
     query: params.query,
     limit: params.limit,
   });
-}
-
-export function getActionSpecForCatalogSurface(params: Readonly<{
-  id: ActionId;
-  surface?: keyof ActionSurfaces | null;
-  isActionEnabled?: (id: ActionId) => boolean;
-}>): ActionSpec | null {
-  const spec = getActionSpec(params.id);
-  const isActionEnabled = params.isActionEnabled ?? (() => true);
-  if ((params.surface && !isActionSpecSurfacedOn(spec, params.surface)) || !isActionEnabled(spec.id as ActionId)) {
-    return null;
-  }
-  return spec;
-}
-
-export function getSerializedActionSpecForSurface(params: Readonly<{
-  id: ActionId;
-  surface?: keyof ActionSurfaces | null;
-  isActionEnabled?: (id: ActionId) => boolean;
-}>): SerializedActionSpec | null {
-  const spec = getActionSpecForCatalogSurface(params);
-  return spec ? serializeActionSpec(spec) : null;
 }
 
 export function findActionInputFieldHint(spec: ActionSpec, fieldPath: string): ActionInputFieldHint | null {

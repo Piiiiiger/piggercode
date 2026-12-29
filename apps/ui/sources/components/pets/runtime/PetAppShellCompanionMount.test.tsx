@@ -85,6 +85,7 @@ const sessionsState = vi.hoisted(() => ({
     current: [] as ReturnType<typeof createSessionFixture>[],
 }));
 const usePetCompanionActivityModelMock = vi.hoisted(() => vi.fn());
+const navigateMock = vi.hoisted(() => vi.fn());
 const reducedMotionState = vi.hoisted(() => ({ enabled: false }));
 const applyLocalSettingsSpy = vi.hoisted(() => vi.fn((delta: Partial<LocalSettings>) => {
     settingsState.local = {
@@ -128,6 +129,11 @@ vi.mock('react-native', async () => {
             },
         },
     });
+});
+
+vi.mock('expo-router', async () => {
+    const { createExpoRouterMock } = await import('@/dev/testkit/mocks/router');
+    return createExpoRouterMock({ router: { navigate: navigateMock } }).module;
 });
 
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc', () => ({
@@ -230,6 +236,7 @@ describe('PetAppShellCompanionMount', () => {
         reducedMotionState.enabled = false;
         usePetCompanionActivityModelMock.mockClear();
         applyLocalSettingsSpy.mockClear();
+        navigateMock.mockReset();
         vi.unstubAllGlobals();
     });
 
@@ -246,7 +253,7 @@ describe('PetAppShellCompanionMount', () => {
         expect(sprite?.props['data-pet-state']).toBe('idle');
     });
 
-    it('renders the shared activity bubbles in the ordinary web app shell', async () => {
+    it('shows the shared activity bubbles in the ordinary web app shell and opens the session of a tapped one', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(12_000);
         sessionsState.current = [
@@ -269,7 +276,10 @@ describe('PetAppShellCompanionMount', () => {
 
         expect(screen.findByTestId('pet-app-shell-companion-root')).not.toBeNull();
         expect(screen.findByTestId('desktop-pet-overlay-tray')).not.toBeNull();
-        expect(screen.findByTestId('desktop-pet-overlay-tray-item-web-pet-session')).not.toBeNull();
+        await act(async () => {
+            invokeTestInstanceHandler(screen.findByTestId('desktop-pet-overlay-tray-item-web-pet-session'), 'onPress');
+        });
+        expect(navigateMock.mock.calls.map(([href]) => href)).toEqual(['/session/web-pet-session']);
     });
 
     it('does not render the companion when the user has not enabled pets', async () => {

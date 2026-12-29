@@ -11,7 +11,6 @@ import {
   sanitizeBugReportDaemonDiagnosticsPayload,
   sanitizeBugReportArtifactFileSegment,
   sanitizeBugReportArtifactPath,
-  sanitizeBugReportStackContextPayload,
   sanitizeBugReportUrl,
   trimBugReportTextToMaxBytes,
   type BugReportArtifactPayload,
@@ -21,7 +20,7 @@ import {
 import packageJson from '../../package.json';
 import { configuration } from '@/configuration';
 import { readCredentials, readSettings } from '@/persistence';
-import { collectBugReportMachineDiagnosticsSnapshot, readBugReportLogTail } from '@/diagnostics/bugReportMachineDiagnostics';
+import { readBugReportLogTail } from '@/diagnostics/bugReportMachineDiagnostics';
 import { collectBugReportMachineDiagnosticsSnapshotForBugReport } from '@/diagnostics/bugReportMachineDiagnosticsRecipe';
 import { normalizeBaseUrl, withAbortTimeout } from '@/diagnostics/httpClient';
 import { decodeJwtPayload } from '@/cloud/decodeJwtPayload';
@@ -206,7 +205,6 @@ export async function collectBugReportDiagnosticsArtifacts(
     cliLog: { status: 'skipped', detail: 'not attempted' },
     machineDiagnostics: { status: 'skipped', detail: 'source kind not accepted' },
     daemonLogTails: { status: 'skipped', detail: 'source kind not accepted' },
-    stackLogTails: { status: 'skipped', detail: 'source kind not accepted' },
     serverDiagnostics: { status: 'skipped', detail: 'source kind not accepted' },
     extraAttachments: { status: 'skipped', detail: 'no attachments provided' },
   };
@@ -233,86 +231,38 @@ export async function collectBugReportDiagnosticsArtifacts(
     diagnosticsCollection.cliLog = { status: 'error', detail: formatDiagnosticsCollectionError(error) };
   }
 
-  if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'daemon', 'stack-service')) {
+  if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'daemon')) {
     diagnosticsCollection.machineDiagnostics = { status: 'skipped', detail: 'no diagnostics payload available' };
-    if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'daemon')) {
-      diagnosticsCollection.daemonLogTails = { status: 'skipped', detail: 'no daemon log tail available' };
-    }
-    if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'stack-service')) {
-      diagnosticsCollection.stackLogTails = { status: 'skipped', detail: 'no stack log tail available' };
-    }
+    diagnosticsCollection.daemonLogTails = { status: 'skipped', detail: 'no daemon log tail available' };
     try {
       const machineDiagnostics = await collectBugReportMachineDiagnosticsSnapshotForBugReport();
       diagnosticsCollection.machineDiagnostics = { status: 'collected' };
 
-      if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'daemon')) {
-        const daemonDiagnostics = sanitizeBugReportDaemonDiagnosticsPayload(machineDiagnostics);
-        pushBugReportArtifact(artifacts, {
-          filename: 'daemon-summary.json',
-          sourceKind: 'daemon',
-          contentType: 'application/json',
-          content: JSON.stringify({
-            daemonState: daemonDiagnostics.daemonState,
-            logs: daemonDiagnostics.daemonLogs,
-            runtime: daemonDiagnostics.runtime,
-          }, null, 2),
-        }, limits);
-      }
+      const daemonDiagnostics = sanitizeBugReportDaemonDiagnosticsPayload(machineDiagnostics);
+      pushBugReportArtifact(artifacts, {
+        filename: 'daemon-summary.json',
+        sourceKind: 'daemon',
+        contentType: 'application/json',
+        content: JSON.stringify({
+          daemonState: daemonDiagnostics.daemonState,
+          logs: daemonDiagnostics.daemonLogs,
+          runtime: daemonDiagnostics.runtime,
+        }, null, 2),
+      }, limits);
 
-      if (machineDiagnostics.stackContext && hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'stack-service')) {
-        const stackContext = sanitizeBugReportStackContextPayload(machineDiagnostics.stackContext);
-        pushBugReportArtifact(artifacts, {
-          filename: 'stack-context.json',
-          sourceKind: 'stack-service',
-          contentType: 'application/json',
-          content: JSON.stringify(stackContext, null, 2),
-        }, limits);
-
-        if (machineDiagnostics.stackContext.runtimeState) {
+      const daemonLogPath = machineDiagnostics.daemonState?.daemonLogPath || machineDiagnostics.daemonLogs[0]?.path || null;
+      if (daemonLogPath) {
+        try {
+          const daemonTail = await readBugReportLogTail(daemonLogPath, Math.min(150_000, input.maxArtifactBytes));
           pushBugReportArtifact(artifacts, {
-            filename: 'stack-runtime.json',
-            sourceKind: 'stack-service',
-            contentType: 'application/json',
-            content: machineDiagnostics.stackContext.runtimeState,
-          }, limits);
-        }
-      }
-
-      if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'daemon')) {
-        const daemonLogPath = machineDiagnostics.daemonState?.daemonLogPath || machineDiagnostics.daemonLogs[0]?.path || null;
-        if (daemonLogPath) {
-          try {
-            const daemonTail = await readBugReportLogTail(daemonLogPath, Math.min(150_000, input.maxArtifactBytes));
-            pushBugReportArtifact(artifacts, {
-              filename: 'daemon.log',
-              sourceKind: 'daemon',
-              contentType: 'text/plain',
-              content: daemonTail,
-            }, limits);
-            diagnosticsCollection.daemonLogTails = { status: 'collected' };
-          } catch {
-            // Optional artifact.
-          }
-        }
-      }
-
-      if (hasAcceptedBugReportArtifactKind(input.acceptedKinds, 'stack-service')) {
-        const stackLogPaths = machineDiagnostics.stackContext?.logCandidates ?? [];
-        for (const stackLogPath of stackLogPaths.slice(0, 2)) {
-          let stackTail = '';
-          try {
-            stackTail = await readBugReportLogTail(stackLogPath, Math.min(150_000, input.maxArtifactBytes));
-          } catch {
-            continue;
-          }
-          const sanitizedStackLogName = sanitizeBugReportArtifactPath(stackLogPath) ?? 'stack.log';
-          pushBugReportArtifact(artifacts, {
-            filename: `stack-${sanitizeBugReportArtifactFileSegment(sanitizedStackLogName)}.log`,
-            sourceKind: 'stack-service',
+            filename: 'daemon.log',
+            sourceKind: 'daemon',
             contentType: 'text/plain',
-            content: stackTail,
+            content: daemonTail,
           }, limits);
-          diagnosticsCollection.stackLogTails = { status: 'collected' };
+          diagnosticsCollection.daemonLogTails = { status: 'collected' };
+        } catch {
+          // Optional artifact.
         }
       }
     } catch (error) {

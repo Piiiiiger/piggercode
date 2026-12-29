@@ -11,8 +11,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    // For tests that hang. The first import of a route's module graph can take over 20 s on a busy computer.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     include: ['sources/**/*.test.ts', 'sources/**/*.spec.ts', 'scripts/**/*.test.ts', 'scripts/**/*.spec.ts'],
     exclude: [
       '**/*.dbcontract.spec.ts',

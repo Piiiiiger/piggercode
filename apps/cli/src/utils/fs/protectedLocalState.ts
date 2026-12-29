@@ -5,7 +5,6 @@ import {
   mkdir,
   mkdtemp,
   open,
-  readdir,
   rm,
 } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -13,13 +12,11 @@ import { dirname } from 'node:path';
 import {
   createWindowsProtectedAclBoundary,
   type WindowsProtectedAclBoundary,
-  type WindowsProtectedAclCommandResult,
   type WindowsProtectedAclCommandRunner,
   type WindowsProtectedPathKind,
 } from '@piggercode/cli-common/fs/windowsProtectedAcl';
 
 export type ProtectedLocalStateKind = WindowsProtectedPathKind;
-export type WindowsProtectedLocalStateCommandResult = WindowsProtectedAclCommandResult;
 export type WindowsProtectedLocalStateCommandRunner = WindowsProtectedAclCommandRunner;
 export type WindowsProtectedLocalStateAclBoundary = WindowsProtectedAclBoundary;
 export const createWindowsProtectedLocalStateAclBoundary = createWindowsProtectedAclBoundary;
@@ -234,12 +231,4 @@ export async function readProtectedLocalStateFile(
   } finally {
     await handle.close();
   }
-}
-
-export async function listProtectedLocalStateDirectory(
-  path: string,
-  options: ProtectedLocalStateOptions = {},
-): Promise<readonly string[]> {
-  await assertProtectedPath(path, 'directory', options);
-  return readdir(path);
 }

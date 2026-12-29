@@ -71,6 +71,13 @@ export interface SpawnSessionOptions {
      */
     resume?: string;
     /**
+     * Set only when the daemon opens a session again by itself (`buildSessionReopenOptions`): the conversation it
+     * remembers for that session, or null when it remembers none. The id in the session's metadata at the relay goes
+     * first, and without those metadata nothing is opened. No request from outside carries this field, and it is neither
+     * stored nor handed to the session's process.
+     */
+    rememberedResume?: string | null;
+    /**
      * Legacy compatibility for older boundaries that still send the ACP toggle.
      * Prefer codexBackendMode for new spawn/resume callers.
      */
@@ -254,7 +261,6 @@ export function registerSessionHandlers(
     workingDirectory: string,
     opts?: Readonly<{
         getSessionMetadata?: () => Metadata | null;
-        updateSessionMetadata?: (handler: (metadata: Metadata) => Metadata) => Promise<void> | void;
         updateSessionMetadataWithResult?: <TResult>(handler: (metadata: Metadata) => Readonly<{
             metadata: Metadata;
             result: TResult;
@@ -324,7 +330,6 @@ export function registerSessionHandlers(
     });
     registerSessionControlHandlers(rpcHandlerManager, {
         getSessionMetadata: opts?.getSessionMetadata ?? null,
-        updateSessionMetadata: opts?.updateSessionMetadata ?? null,
         updateSessionMetadataWithResult: opts?.updateSessionMetadataWithResult ?? null,
         sessionRuntimeControls: opts?.sessionRuntimeControls ?? null,
         notifyUsageLimitWaitResumeCancelled: opts?.notifyUsageLimitWaitResumeCancelled ?? null,

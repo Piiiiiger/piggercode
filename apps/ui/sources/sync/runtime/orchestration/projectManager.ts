@@ -293,21 +293,6 @@ class ProjectManager {
     }
 
     /**
-     * Get all projects
-     */
-    getProjects(): Project[] {
-        return Array.from(this.projects.values())
-            .sort((a, b) => b.updatedAt - a.updatedAt); // Most recently updated first
-    }
-
-    /**
-     * Get project by ID
-     */
-    getProject(projectId: string): Project | null {
-        return this.projects.get(projectId) || null;
-    }
-
-    /**
      * Get project for a session
      */
     getProjectForSession(sessionId: string): Project | null {
@@ -351,45 +336,6 @@ class ProjectManager {
     }
 
     /**
-     * Update source-control status for a project (identified by project key)
-     */
-    updateProjectScmStatus(projectKey: ProjectKey, scmStatus: ScmStatus | null): void {
-        const keyString = this.getProjectKeyString(projectKey);
-        const projectId = this.projectKeyToId.get(keyString);
-        
-        if (!projectId) {
-            // No project exists for this key, skip update
-            return;
-        }
-
-        const project = this.projects.get(projectId);
-        if (!project) {
-            return;
-        }
-
-        // Update source-control status and timestamp
-        project.scmStatus = scmStatus;
-        project.lastScmStatusUpdate = Date.now();
-        project.updatedAt = Date.now();
-    }
-
-    /**
-     * Update source-control snapshot for a project (identified by project key)
-     */
-    updateProjectScmSnapshot(projectKey: ProjectKey, scmSnapshot: ScmWorkingSnapshot | null): void {
-        const keyString = this.getProjectKeyString(projectKey);
-        const projectId = this.projectKeyToId.get(keyString);
-        if (!projectId) return;
-
-        const project = this.projects.get(projectId);
-        if (!project) return;
-
-        project.scmSnapshot = scmSnapshot;
-        project.lastScmStatusUpdate = Date.now();
-        project.updatedAt = Date.now();
-    }
-
-    /**
      * Update source-control status for a project (identified by project ID)
      */
     updateProjectScmStatusById(projectId: string, scmStatus: ScmStatus | null): void {
@@ -413,43 +359,6 @@ class ProjectManager {
         project.scmSnapshot = scmSnapshot;
         project.lastScmStatusUpdate = Date.now();
         project.updatedAt = Date.now();
-    }
-
-    /**
-     * Get source-control status for a project
-     */
-    getProjectScmStatus(projectId: string): ScmStatus | null {
-        const project = this.projects.get(projectId);
-        return project?.scmStatus || null;
-    }
-
-    /**
-     * Get source-control snapshot for a project
-     */
-    getProjectScmSnapshot(projectId: string): ScmWorkingSnapshot | null {
-        const project = this.projects.get(projectId);
-        return project?.scmSnapshot || null;
-    }
-
-    /**
-     * Get last source-control snapshot refresh error for a project.
-     */
-    getProjectScmSnapshotError(projectId: string): ProjectScmSnapshotError | null {
-        const project = this.projects.get(projectId);
-        return project?.scmSnapshotError || null;
-    }
-
-    /**
-     * Clear source-control status for a project
-     */
-    clearProjectScmStatus(projectId: string): void {
-        const project = this.projects.get(projectId);
-        if (project) {
-            project.scmStatus = null;
-            project.scmSnapshot = null;
-            project.lastScmStatusUpdate = Date.now();
-            project.updatedAt = Date.now();
-        }
     }
 
     /**
@@ -728,57 +637,7 @@ class ProjectManager {
         this.sessionToProject.clear();
         this.nextProjectId = 1;
     }
-
-    /**
-     * Get statistics about the project system
-     */
-    getStats(): {
-        projectCount: number;
-        sessionCount: number;
-        avgSessionsPerProject: number;
-    } {
-        const projectCount = this.projects.size;
-        const sessionCount = this.sessionToProject.size;
-        const avgSessionsPerProject = projectCount > 0 ? sessionCount / projectCount : 0;
-
-        return {
-            projectCount,
-            sessionCount,
-            avgSessionsPerProject: Math.round(avgSessionsPerProject * 100) / 100
-        };
-    }
 }
 
 // Singleton instance
 export const projectManager = new ProjectManager();
-
-/**
- * Helper function to create a project key
- */
-export function createProjectKey(machineId: string, path: string): ProjectKey {
-    return { machineId, path };
-}
-
-/**
- * Helper function to get project display name
- */
-export function getProjectDisplayName(project: Project): string {
-    // Try to extract folder name from path
-    const pathParts = project.key.path.split('/').filter(Boolean);
-    const folderName = pathParts[pathParts.length - 1];
-    
-    if (folderName) {
-        return folderName;
-    }
-
-    // Fallback to path
-    return project.key.path || 'Unknown Project';
-}
-
-/**
- * Helper function to get project full path display
- */
-export function getProjectFullPath(project: Project): string {
-    const machineName = project.machineMetadata?.displayName || project.machineMetadata?.host || project.key.machineId;
-    return `${machineName}: ${project.key.path}`;
-}

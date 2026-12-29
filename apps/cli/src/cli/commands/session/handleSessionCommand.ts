@@ -12,6 +12,7 @@ import { cmdSessionWait } from './wait';
 import { cmdSessionStop } from './stop';
 import { cmdSessionArchive } from './archive';
 import { cmdSessionUnarchive } from './unarchive';
+import { cmdSessionDecideApproval } from './decideApproval';
 import { cmdSessionSetTitle } from './setTitle';
 import { cmdSessionSetPermissionMode } from './setPermissionMode';
 import { cmdSessionSetModel } from './setModel';
@@ -93,6 +94,8 @@ const SESSION_HELP_BY_COMMAND = {
   'set-model': 'piggercode session set-model <session-id-or-prefix-or-tag> <model-id> [--json]',
   archive: 'piggercode session archive <session-id-or-prefix-or-tag> [--json]',
   unarchive: 'piggercode session unarchive <session-id-or-prefix-or-tag> [--json]',
+  approve: 'piggercode session approve <approval-id> [--json]',
+  reject: 'piggercode session reject <approval-id> [--json]',
   'review start': 'piggercode session review start <session-id-or-prefix-or-tag> --engines <id1,id2> [--instructions <text>] [--json]',
   'plan start': 'piggercode session plan start <session-id-or-prefix-or-tag> --backends <id1,id2> --instructions <text> [--json]',
   'delegate start': 'piggercode session delegate start <session-id-or-prefix-or-tag> --backends <id1,id2> --instructions <text> [--json]',
@@ -235,6 +238,10 @@ export async function handleSessionCommand(
         return;
       case 'unarchive':
         await cmdSessionUnarchive(argv, { readCredentialsFn });
+        return;
+      case 'approve':
+      case 'reject':
+        await cmdSessionDecideApproval(argv, { readCredentialsFn });
         return;
       case 'history':
         await cmdSessionHistory(argv, { readCredentialsFn });

@@ -12,7 +12,6 @@ import { probeAuthenticatedServerAuthPingEndpoint } from '@/sync/api/capabilitie
 import { canonicalizeServerUrl } from '@/sync/domains/server/url/serverUrlCanonical';
 import { runtimeFetch } from '@/utils/system/runtimeFetch';
 
-import { createNotAuthenticatedError } from './authErrors';
 import { buildRetryLaterProbeResultFromResponse } from './retryLaterProbeResult';
 import { readServerReachabilityBackgroundRetryMs, readServerReachabilityProbeTimeoutMs } from './serverReachabilityTuning';
 
@@ -515,12 +514,6 @@ export function reportServerAuthFailed(serverUrl: string, statusCode: 401 | 403)
         statusCode,
         errorMessage: `HTTP ${statusCode}`,
     }, probeReportScope);
-}
-
-export function assertServerReachabilityAuthenticated(serverUrl: string): void {
-    if (peekServerReachabilityState(serverUrl)?.phase === 'auth_failed') {
-        throw createNotAuthenticatedError();
-    }
 }
 
 export async function stopServerReachabilitySupervisors(): Promise<void> {

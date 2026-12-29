@@ -6,29 +6,9 @@ import {
     formatSessionRetentionSummary,
 } from './formatServerRetentionPolicy';
 import {
-    hasFiniteRetentionPolicy,
     normalizeServerRetentionPolicyV2,
     type ServerRetentionPolicy,
 } from './serverRetentionPolicy';
-
-describe('hasFiniteRetentionPolicy', () => {
-    it('treats missing domain entries as non-finite instead of throwing', () => {
-        expect(() => hasFiniteRetentionPolicy({
-            policyVersion: 1,
-            enabled: true,
-            sessions: {
-                mode: 'keep_forever',
-            },
-        } as any)).not.toThrow();
-        expect(hasFiniteRetentionPolicy({
-            policyVersion: 1,
-            enabled: true,
-            sessions: {
-                mode: 'keep_forever',
-            },
-        } as any)).toBe(false);
-    });
-});
 
 describe('formatServerRetentionRows', () => {
     it('treats omitted optional domain policies as keep-forever rows', () => {
@@ -57,7 +37,6 @@ describe('formatServerRetentionRows', () => {
             title: 'futureDomain',
             detail: expect.any(String),
         }]);
-        expect(hasFiniteRetentionPolicy(policy)).toBe(true);
     });
 
     it('distinguishes an incomplete legacy policy from complete keep-forever policy', () => {

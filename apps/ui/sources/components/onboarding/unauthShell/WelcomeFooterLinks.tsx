@@ -5,14 +5,9 @@ import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { Text } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
 import { useActiveServerSnapshot } from '@/hooks/server/useActiveServerSnapshot';
-import { PIGGERCODE_CLOUD_SERVER_URL } from '@/sync/domains/server/serverProfiles';
-import { createServerUrlComparableKey } from '@/sync/domains/server/url/serverUrlCanonical';
 import { derivePresentableRelayHost } from '@/sync/domains/server/url/serverUrlDisplay';
 import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';
-
-
-const PIGGERCODE_CLOUD_COMPARABLE_KEY = createServerUrlComparableKey(PIGGERCODE_CLOUD_SERVER_URL);
 
 export type WelcomeFooterLinksProps = Readonly<{
     variant: 'desktop' | 'mobile';
@@ -21,15 +16,8 @@ export type WelcomeFooterLinksProps = Readonly<{
 }>;
 
 /**
- * Welcome-step-only footer rendered at the bottom of the workflow pane.
- * Two stacked groups (each: label on one line, action on the next line):
- *
- *   Self-hosting?               Need help?
- *   Use your own Relay          Docs · GH · Discord
- *
- * Desktop arranges the two groups side-by-side with space-between. Mobile
- * stacks them centred. The `Docs` action is followed by GitHub and Discord
- * brand icons that link to the public repo and the community Discord.
+ * Welcome-step-only footer rendered at the bottom of the workflow pane: which relay this app uses,
+ * and the way to another one. Desktop aligns it left, mobile centres it.
  */
 export const WelcomeFooterLinks = React.memo(function WelcomeFooterLinks(props: WelcomeFooterLinksProps) {
     const { theme } = useUnistyles();
@@ -43,14 +31,8 @@ export const WelcomeFooterLinks = React.memo(function WelcomeFooterLinks(props: 
     const isMobile = props.variant === 'mobile';
     const relayGroupStyle = isMobile ? styles.groupMobile : styles.groupDesktop;
 
-    // The user has actively chosen a non-cloud relay when the active server's
-    // canonicalised URL doesn't match the Happier Cloud key. While we have no
-    // server URL yet (cold start), default to the cloud framing so the footer
-    // doesn't flicker into the custom layout for a single render.
     const activeServer = useActiveServerSnapshot();
-    const isCustomRelay = activeServer.serverUrl.length > 0
-        && createServerUrlComparableKey(activeServer.serverUrl) !== PIGGERCODE_CLOUD_COMPARABLE_KEY;
-    const customRelayHost = isCustomRelay
+    const relayHost = activeServer.serverUrl
         ? (derivePresentableRelayHost(activeServer.serverUrl) ?? activeServer.serverUrl)
         : null;
 
@@ -80,16 +62,16 @@ export const WelcomeFooterLinks = React.memo(function WelcomeFooterLinks(props: 
             <View style={isMobile ? styles.linksMobile : styles.linksDesktop}>
                 <View style={relayGroupStyle} testID="welcome-footer-relay">
                     <Text style={[styles.label, labelColor]}>
-                        {isCustomRelay ? t('welcome.welcomeFooterRelayActiveLabel') : t('welcome.welcomeFooterRelay')}
+                        {relayHost ? t('welcome.welcomeFooterRelayActiveLabel') : t('welcome.welcomeFooterRelay')}
                     </Text>
                     <Pressable
                         onPress={props.onOpenRelayCustomFlow}
                         accessibilityRole="link"
-                        accessibilityLabel={isCustomRelay ? t('welcome.welcomeFooterRelayEditAccessibility') : undefined}
+                        accessibilityLabel={relayHost ? t('welcome.welcomeFooterRelayEditAccessibility') : undefined}
                         testID="welcome-footer-relay-action"
                     >
                         {({ pressed }) => (
-                            isCustomRelay && customRelayHost ? (
+                            relayHost ? (
                                 <View style={isMobile ? styles.relayHostRowMobile : styles.relayHostRowDesktop}>
                                     <Text
                                         style={[styles.actionBold, actionColor, styles.relayHostText, pressed ? actionPressedStyle : null]}
@@ -97,7 +79,7 @@ export const WelcomeFooterLinks = React.memo(function WelcomeFooterLinks(props: 
                                         ellipsizeMode="tail"
                                         testID="welcome-footer-relay-host"
                                     >
-                                        {customRelayHost}
+                                        {relayHost}
                                     </Text>
                                     <Icon
                                         name="pencil"

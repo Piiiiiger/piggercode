@@ -2,9 +2,7 @@ import * as React from 'react';
 import { useSessionArchivePending } from '@/hooks/session/useSessionArchivePending';
 import { useWindowDimensions } from 'react-native';
 import { useUnistyles } from 'react-native-unistyles';
-import { useRouter } from 'expo-router';
 
-import { useNavigateToSession } from '@/hooks/session/useNavigateToSession';
 
 import { storage, useSessionOrganizationProjection, useSettings } from '@/sync/domains/state/storage';
 import { useSessionAttentionStandingInputs } from '@/hooks/session/useSessionAttentionStandingInputs';
@@ -42,7 +40,6 @@ import { getSessionName } from '@/utils/sessions/sessionUtils';
 import { IconAction, type IconActionProps } from '@/components/ui/buttons/IconAction';
 import { useSessionAccountMenuModel } from '@/components/sessions/actions/SessionHeaderAccountMenu';
 import { Icon } from '@/components/ui/icons/Icon';
-import { emitSessionResumeRequest } from '@/components/sessions/model/sessionResumeRequests';
 
 type SessionHeaderActionMenuProps = Pick<IconActionProps, 'size' | 'hitSlop'> & Readonly<{
   sessionId: string;
@@ -149,8 +146,6 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
   const ground = useSessionBarSkin()?.ground;
   const { width: windowWidth } = useWindowDimensions();
   const accountSubmenuPlacement = windowWidth > 0 && windowWidth < 520 ? 'bottom' : 'auto-horizontal';
-  const router = useRouter();
-  const navigateToSession = useNavigateToSession();
   const settings = useSettings();
   const sessionServerId = usePreferredServerIdForSession(props.sessionId);
   const archivePending = useSessionArchivePending(props.sessionId, sessionServerId);
@@ -328,13 +323,6 @@ function SessionHeaderActionMenuInner(props: SessionHeaderActionMenuProps) {
           fireAndForget(executeSessionAction({
             actionId: SESSION_ACTION_RESUME_ID,
             target: sessionActionTarget,
-            context: {
-              operations: {
-                resumeSession: async (sessionId) => {
-                  await emitSessionResumeRequest(sessionId);
-                },
-              },
-            },
           }), {
             tag: 'SessionHeaderActionMenu.execute.sessionResume',
             onError: () => {

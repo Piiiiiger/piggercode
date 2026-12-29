@@ -221,6 +221,10 @@ describe('startDaemon ownership preflight', () => {
                             pid: 4242,
                             type: 'dev-daemon',
                             command: `${process.execPath} --import tsx ${join(process.cwd(), 'src/index.ts')} daemon start-sync`,
+                            daemonOwnershipEnvironmentVariables: {
+                                PIGGERCODE_HOME_DIR: homeDir,
+                                PIGGERCODE_DAEMON_LIFECYCLE_SCOPE_ID: 'cloud',
+                            },
                         },
                     ],
                 };
@@ -281,6 +285,10 @@ describe('startDaemon ownership preflight', () => {
                     pid: 4242,
                     type: 'dev-daemon',
                     command: `${process.execPath} --import tsx ${join(process.cwd(), 'src/index.ts')} daemon start-sync`,
+                    daemonOwnershipEnvironmentVariables: {
+                        PIGGERCODE_HOME_DIR: homeDir,
+                        PIGGERCODE_DAEMON_LIFECYCLE_SCOPE_ID: 'cloud',
+                    },
                 };
                 return {
                     ...actual,

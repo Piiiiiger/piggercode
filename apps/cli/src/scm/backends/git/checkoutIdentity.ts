@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { runScmCommand } from '../../runtime';
 import { buildScmNonInteractiveEnv } from '../shared/nonInteractiveEnv';
@@ -123,6 +123,36 @@ async function inspectGitCheckoutIdentityFromAdminFiles(cwd: string): Promise<Gi
             worktreePath: cwd,
             registeredWorktreePath,
         };
+    } catch {
+        return null;
+    }
+}
+
+/** The checkout a folder lies in: the nearest folder upwards that has a `.git`. */
+export async function findCheckoutRoot(folder: string): Promise<string | null> {
+    if (await lstat(join(folder, '.git')).then(() => true, () => false)) return folder;
+    const parent = dirname(folder);
+    return parent === folder ? null : await findCheckoutRoot(parent);
+}
+
+/**
+ * The checkout whose repository keeps this linked worktree (where it really is), or null unless both sides say so. The
+ * folder alone can claim any repository: its `.git` is a plain file that may name another one's data. So those data
+ * have to lie among the repository's own worktrees and to name this very folder.
+ */
+export async function findMainCheckoutOfWorktree(worktreePath: string): Promise<string | null> {
+    try {
+        const pointerPath = join(worktreePath, '.git');
+        if (!(await lstat(pointerPath)).isFile()) return null;
+        const gitDirPath = resolveGitAdminPath(worktreePath, (await readFile(pointerPath, 'utf8')).trim());
+        if (!gitDirPath) return null;
+        const commonDirPath = resolve(gitDirPath, (await readFile(join(gitDirPath, 'commondir'), 'utf8')).trim());
+        const registeredPointer = resolve(gitDirPath, (await readFile(join(gitDirPath, 'gitdir'), 'utf8')).trim());
+        const [realGitDir, realCommonDir] = await Promise.all([realpath(gitDirPath), realpath(commonDirPath)]);
+        const keptByRepository = basename(realCommonDir) === '.git' && dirname(realGitDir) === join(realCommonDir, 'worktrees');
+        const namesThisFolder = basename(registeredPointer) === '.git'
+            && await realpath(dirname(registeredPointer)) === await realpath(worktreePath);
+        return keptByRepository && namesThisFolder ? dirname(realCommonDir) : null;
     } catch {
         return null;
     }

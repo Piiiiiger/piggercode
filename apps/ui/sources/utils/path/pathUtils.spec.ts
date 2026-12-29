@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveAbsolutePath, resolvePath } from './pathUtils';
+import { resolveAbsolutePath } from './pathUtils';
 
 describe('pathUtils', () => {
     describe('resolveAbsolutePath', () => {
@@ -129,72 +129,6 @@ describe('pathUtils', () => {
                 const longHome = '/very/long/path/to/users/' + 'b'.repeat(100) + '/steve';
                 expect(resolveAbsolutePath('~/Documents', longHome)).toBe(longHome + '/Documents');
             });
-        });
-    });
-
-    describe('resolvePath (existing function)', () => {
-        it('should return original path when metadata is null', () => {
-            expect(resolvePath('/some/path', null)).toBe('/some/path');
-        });
-
-        it('should resolve path relative to metadata root', () => {
-            const metadata = {
-                path: '/Users/steve/project',
-                host: 'localhost',
-                homeDir: '/Users/steve'
-            };
-            expect(resolvePath('/Users/steve/project/src/file.ts', metadata)).toBe('src/file.ts');
-        });
-
-        it('should return <root> for exact metadata path', () => {
-            const metadata = {
-                path: '/Users/steve/project',
-                host: 'localhost',
-                homeDir: '/Users/steve'
-            };
-            expect(resolvePath('/Users/steve/project', metadata)).toBe('<root>');
-        });
-
-        it('should handle case insensitive matching', () => {
-            const metadata = {
-                path: '/Users/Steve/Project',
-                host: 'localhost',
-                homeDir: '/Users/Steve'
-            };
-            expect(resolvePath('/users/steve/project/src/file.ts', metadata)).toBe('src/file.ts');
-        });
-
-        it('should return original path if not under metadata path', () => {
-            const metadata = {
-                path: '/Users/steve/project',
-                host: 'localhost',
-                homeDir: '/Users/steve'
-            };
-            expect(resolvePath('/usr/local/bin/node', metadata)).toBe('/usr/local/bin/node');
-        });
-
-        it('should not resolve sibling directory paths that start with metadata path', () => {
-            const metadata = {
-                path: '/Users/steve/Develop/slopus/happy',
-                host: 'localhost',
-                homeDir: '/Users/steve'
-            };
-            // This should NOT be resolved as it's a sibling directory, not within the metadata path
-            expect(resolvePath('/Users/steve/Develop/slopus/happy-server/sources/types/index.ts', metadata))
-                .toBe('/Users/steve/Develop/slopus/happy-server/sources/types/index.ts');
-        });
-
-        it('should handle edge case where metadata path is a substring of another path', () => {
-            const metadata = {
-                path: '/home/user/app',
-                host: 'localhost',
-                homeDir: '/home/user'
-            };
-            // These should NOT be resolved
-            expect(resolvePath('/home/user/app-v2/src/main.js', metadata))
-                .toBe('/home/user/app-v2/src/main.js');
-            expect(resolvePath('/home/user/application/config.json', metadata))
-                .toBe('/home/user/application/config.json');
         });
     });
 

@@ -110,7 +110,7 @@ else console.log(JSON.stringify(${JSON.stringify(daemonStatus)}));
     });
     syncBuiltinESMExports();
   }
-  const processEnv: NodeJS.ProcessEnv = { ...process.env, PIGGERCODE_HOME_DIR: join(root, 'home'), PIGGERCODE_STACK_REPO_DIR: root, PATH: '' };
+  const processEnv: NodeJS.ProcessEnv = { ...process.env, PIGGERCODE_HOME_DIR: join(root, 'home'), PIGGERCODE_BOOTSTRAP_REPO_DIR: root, PATH: '' };
   delete processEnv.PIGGERCODE_BOOTSTRAP_CLI_PATH;
   delete processEnv.PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH;
   return {
@@ -123,7 +123,7 @@ else console.log(JSON.stringify(${JSON.stringify(daemonStatus)}));
 }
 
 function useFixtureEnvironment(env: NodeJS.ProcessEnv) {
-  for (const name of ['PIGGERCODE_HOME_DIR', 'PIGGERCODE_STACK_REPO_DIR', 'PIGGERCODE_BOOTSTRAP_CLI_PATH', 'PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', 'PATH']) {
+  for (const name of ['PIGGERCODE_HOME_DIR', 'PIGGERCODE_BOOTSTRAP_REPO_DIR', 'PIGGERCODE_BOOTSTRAP_CLI_PATH', 'PIGGERCODE_BOOTSTRAP_PIGGERCODE_PATH', 'PATH']) {
     vi.stubEnv(name, env[name]);
   }
 }

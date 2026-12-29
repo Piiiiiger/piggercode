@@ -28,10 +28,6 @@ export const PendingDeliveryBlockedReasonSchema = z.enum(PENDING_DELIVERY_BLOCKE
 
 export type PendingDeliveryBlockedReason = z.infer<typeof PendingDeliveryBlockedReasonSchema>;
 
-export function isPendingDeliveryBlockedReason(value: unknown): value is PendingDeliveryBlockedReason {
-  return PendingDeliveryBlockedReasonSchema.safeParse(value).success;
-}
-
 export function normalizePendingDeliveryBlockedReason(value: unknown): PendingDeliveryBlockedReason | null {
   const parsed = PendingDeliveryBlockedReasonSchema.safeParse(value);
   return parsed.success ? parsed.data : null;

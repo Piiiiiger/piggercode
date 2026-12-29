@@ -28,7 +28,7 @@ describe('piggercode machine shared-folders', () => {
       await runSharedFoldersSubcommand(['address', 'server.example.test:2200'], false);
       expect((await readSettings()).sharedFoldersSshAddress).toBe('server.example.test:2200');
 
-      await expect(runSharedFoldersSubcommand(['address', 'pigger@server'], false)).rejects.toThrow(/Not an SSH address/);
+      await expect(runSharedFoldersSubcommand(['address', 'alex@server'], false)).rejects.toThrow(/Not an SSH address/);
       expect((await readSettings()).sharedFoldersSshAddress).toBe('server.example.test:2200');
 
       await runSharedFoldersSubcommand(['address', '--clear'], false);

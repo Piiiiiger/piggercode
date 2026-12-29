@@ -1,8 +1,6 @@
 import type { WorkspaceManifest } from '@piggercode/protocol';
 
 import type { ScmSourceControllerWorkspaceTransferMetadata } from './workspaceTransfer';
-import type { WorkspaceExportBlobProvider } from './workspaceExportStaging/stageWorkspaceEntries';
-import { buildWorkspaceExportArtifactsWithSourcePathBlobProviderFromTransferEntries } from './workspaceExportPackaging/buildWorkspaceExportArtifactsWithSourcePathBlobProviderFromTransferEntries';
 import type { WorkspaceExportTransferEntry } from './workspaceExportPackaging/workspaceExportTransferEntry';
 
 export type ScmSourceControllerWorkspaceExportArtifacts = Readonly<{
@@ -28,26 +26,5 @@ export function createScmSourceControllerWorkspaceExportArtifacts(input: Readonl
     return {
         manifest: cloneScmSourceControllerWorkspaceExportManifest(input.manifest),
         ...(input.sourceControllerMetadata ? { sourceControllerMetadata: input.sourceControllerMetadata } : {}),
-    };
-}
-
-export async function buildScmSourceControllerWorkspaceExportArtifactsWithBlobProviderFromTransferEntries(input: Readonly<{
-    entries: readonly ScmSourceControllerWorkspaceExportTransferEntry[];
-    shouldIgnoreAccessError?: (error: unknown) => boolean;
-}>): Promise<Readonly<{
-    workspaceExportArtifacts: ScmSourceControllerWorkspaceExportArtifacts;
-    blobProvider: WorkspaceExportBlobProvider;
-}>> {
-    const packaged = await buildWorkspaceExportArtifactsWithSourcePathBlobProviderFromTransferEntries({
-        entries: input.entries,
-        shouldIgnoreAccessError: input.shouldIgnoreAccessError,
-    });
-
-    return {
-        workspaceExportArtifacts: createScmSourceControllerWorkspaceExportArtifacts({
-            manifest: packaged.manifest,
-            sourceControllerMetadata: null,
-        }),
-        blobProvider: packaged.blobProvider,
     };
 }

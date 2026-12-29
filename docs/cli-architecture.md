@@ -1,12 +1,12 @@
 # CLI Architecture
 
-This document describes the Happier CLI (`apps/cli`) and its daemon. The CLI is both an interactive tool and a background session manager that keeps machine state in sync with the server.
+This document describes the PiggerCode CLI (`apps/cli`) and its daemon. The CLI is both an interactive tool and a background session manager that keeps machine state in sync with the server.
 
 ## System overview
 
 ```mermaid
 graph TB
-    subgraph "Happier CLI"
+    subgraph "PiggerCode CLI"
         Entry[src/index.ts]
         API[API Client]
         Daemon[Daemon Process]
@@ -14,10 +14,10 @@ graph TB
         Persist[Persistence]
     end
 
-    subgraph "~/.happy"
+    subgraph "~/.piggercode"
         Settings[settings.json]
-        AccessKey[access.key]
-        DaemonState[daemon.state.json]
+        AccessKey["servers/&lt;relay&gt;/access.key"]
+        DaemonState["servers/&lt;relay&gt;/daemon.state.json"]
         Logs[logs/]
     end
 
@@ -42,7 +42,7 @@ graph TB
 - **Entry point:** `src/index.ts` parses subcommands and routes execution.
 - **API client:** `src/api` handles HTTP + Socket.IO, encryption, and RPC.
 - **Daemon:** `src/daemon` runs in the background, spawns sessions, and maintains machine state.
-- **Persistence/config:** `src/persistence.ts` + `src/configuration.ts` manage local state in `~/.happy`.
+- **Persistence/config:** `src/persistence.ts` + `src/configuration.ts` manage local state in `~/.piggercode` (`PIGGERCODE_HOME_DIR` names another folder); what belongs to one relay is in `servers/<relay>`.
 - **Agents:** `src/backends/{claude,codex,agy}` hold what each agent needs for its terminal sessions and its background runs.
 
 ## Direct-session JSONL read progress (development)
@@ -97,7 +97,9 @@ flowchart TD
     Who --> |"Yes: in that window"| Runner["Run the agent's own CLI as the session"]
 ```
 
-`src/index.ts` is the CLI router; `cli/dispatch.ts` hands the subcommand over. Every way to start or reopen a session ends in
+`src/index.ts` is the CLI router; `cli/dispatch.ts` hands the subcommand over. `--help` anywhere behind a command prints a
+page and runs nothing: `cli/helpPage.ts` names the commands with one page for all their subcommands, and the others answer
+for each subcommand themselves. Every way to start or reopen a session ends in
 the daemon, which opens the agent's own CLI in a tmux window (see "Terminal sessions"):
 
 - `piggercode claude`, `codex` and `agy`, and `piggercode` alone (Claude), go through
@@ -133,7 +135,7 @@ uncertain submissions. A refusal clears uncertain launch recovery; transport err
 after dispatch preserve the launch nonce for recovery on the selected machine.
 
 `--auto` is an alias for `--permission-mode auto` and uses the existing permission
-intent parser. Happier's session permission policy takes precedence over the native
+intent parser. PiggerCode's session permission policy takes precedence over the native
 agent's defaults; `--yolo` requests full access. Permission flags retain their
 command-line ordering, with the last flag taking effect.
 
@@ -142,7 +144,7 @@ command-line ordering, with the last flag taking effect.
 The desktop app never asks the user to open a terminal to connect the computer it is running on.
 
 In current development source, the desktop shell registers each release channel's custom URL
-scheme (`happier`, `happier-preview`, or `happier-dev`) through Tauri's deep-link plugin.
+scheme (`piggercode`, `piggercode-preview`, or `piggercode-dev`) through Tauri's deep-link plugin.
 The existing single-instance plugin forwards running-app links on Windows and Linux; macOS
 receives Opened events. The main-window presentation owner handles revealing or recreating the
 window. `installDesktopDeepLinks` subscribes before reading the plugin's startup URL snapshot
@@ -248,7 +250,7 @@ file in the user's own home; any process running as the user can write it and th
 Release verification (minisign-checked checksums in
 `prepareFirstPartyComponentPayloadFromGitHubRelease`) happens at download time and is not re-proved
 on resolve. So the fact `managed` establishes is "this app's install path put it there", not "this
-binary is official Happier".
+binary is official PiggerCode".
 
 That fact is still the right one to act on, because it selects the approval mode rather than
 asserting authenticity:
@@ -281,14 +283,14 @@ a process running as the user could defeat any of them. `happierCli.ts` addition
 an installed managed CLI uses the recoverable update transaction in current development source,
 and an override CLI fails immediately. The prepared target must satisfy the floor before activation.
 
-### One default channel per Happier home
+### One default channel per PiggerCode home
 
-A Happier home has one default `happier` command and one default-following background service, and
+A PiggerCode home has one default `piggercode` command and one default-following background service, and
 both belong to the **default release channel** (`default-cli-release-channel.json`; the service runs
-that channel's `~/.piggercode/bin/happier` shim). Two rules keep a second channel from fighting it:
+that channel's `~/.piggercode/bin/piggercode` shim). Two rules keep a second channel from fighting it:
 
 - **Installing another channel never takes the default.** `installVersionedPayload` keeps the
-  recorded default channel (marker and `happier` shim) whenever that channel's managed CLI is
+  recorded default channel (marker and `piggercode` shim) whenever that channel's managed CLI is
   installed; the installed channel only gets its own shim (`hprev`, `hdev`). It becomes the default
   on a first install into an empty home, or when the user chose it explicitly — the official
   installers' `self __install-payload --channel` passes `selectAsDefaultReleaseChannel`. So a desktop
@@ -312,7 +314,7 @@ active unit is a no-op).
 
 ### One daemon per relay on one machine
 
-A Happier home can run one daemon per relay profile at the same time (`piggercode daemon status --all`
+A PiggerCode home can run one daemon per relay profile at the same time (`piggercode daemon status --all`
 lists them), so this computer can serve sessions from several relays at once. A daemon's lifecycle
 scope is its lifecycle directory — `servers/<PIGGERCODE_DAEMON_LIFECYCLE_SCOPE_ID or active server id>/`,
 holding its `daemon.state.json` and `daemon.state.json.lock` — and only that scope is its to manage:
@@ -360,11 +362,21 @@ holding its `daemon.state.json` and `daemon.state.json.lock` — and only that s
   default (or the migrated current-relay pin when no default exists); its captured settings flow
   into reinstall. Rollback restores each removed service with its own settings. In-place rewrites
   use the same installer-owned preservation logic.
-- **Selecting a relay that has its own pinned service** (`server use` / `server set`, through
-  `runServerSelectionBackgroundServiceFollowUp`): that relay is already served, so the
-  default-following service is not restarted (it would only leave the previous relay) and says
-  so; it goes idle for that relay at its next restart. `--json` reports the same outcome as
-  `data.backgroundService` (`resolveServerSelectionBackgroundServiceOutcome`).
+- **Selecting or signing in to a relay that has its own pinned service** (`server use` / `server set`
+  through `runServerSelectionBackgroundServiceFollowUp`, `auth login` and setup through
+  `reconcileDefaultFollowingBackgroundServicesAfterAuthentication`): that relay is already served, so
+  the default-following service is not restarted (it would only leave the previous relay) and says
+  so; it goes idle for that relay at its next restart. A pinned service that waited for the sign-in
+  goes on by itself. `--json` reports the same outcome as `data.backgroundService`
+  (`resolveServerSelectionBackgroundServiceOutcome`).
+- **An installed definition means the service manager accepted it.** Setup and every other command
+  read from it whether this computer has a background service. When the manager refuses a first
+  installation (`installDaemonService`), this definition is removed again and nothing else, so the
+  next `setup` or `service install` runs in full; a service that was there before stays.
+- **A refused service action fails its caller.** `service install|start|restart` that finds another
+  daemon in charge, and `service start|stop|restart` without an installed service, say why and exit
+  with 1. With `--json` they exit with 0 and the answer carries `ok: false`. `service stop` is not
+  refused for another daemon: it stops its own service and names the one that goes on running.
 - `daemon stop` stops the current scope only; `daemon stop --all` and `auth logout --all` deliberately
   stop every relay's daemon.
 
@@ -415,7 +427,7 @@ target before activation and shares the explicit update's service observation/re
 
 1. **Admission.** The transaction first takes both locks described in step 4 — before it downloads
    anything — so a concurrent update is refused at once and never downloads, and a caller learns
-   the attempt was admitted (`onAdmitted`) before it waits for the download. One update per Happier
+   the attempt was admitted (`onAdmitted`) before it waits for the download. One update per PiggerCode
    home runs at a time; its download is the only one.
 2. **One target version.** The ring's newest release (or `--to <exact version>`, tag
    `cli-v<version>`) is resolved once by the acquisition owner
@@ -448,8 +460,10 @@ target before activation and shares the explicit update's service observation/re
    decide success: their failure rolls back. A user-owned pinned service is restarted too, but a
    failure there is named (stderr for the CLI, a `cli.update.restartServices` progress event for
    the desktop) and the update is kept. `last-update.json` says `pendingReconnect` meanwhile.
-6. **Commit** (drop this transaction's set-aside launchers, prune to current + previous) **or
-   recover:** restore everything captured, restart the previous binary and prove it, and only then
+6. **Commit** (drop this transaction's set-aside launchers, prune to current + previous + every
+   version a running session or a statusline setting still points to; `resolveActiveCliPayloadVersionIds`
+   decides, and the desktop asks the new CLI for it with `self __versions-in-use`; without an answer
+   nothing is pruned) **or recover:** restore everything captured, restart the previous binary and prove it, and only then
    report. Rollback happens only when activation or that local proof failed — never because the
    relay is unreachable: a machine that is offline after a good local restart has updated.
    `rolledBack` means the previous daemon is back and proven (or none was running); a restore that
@@ -606,7 +620,14 @@ user-installed CLI (npm, Homebrew) and the managed CLI — in either direction �
 `installConflict` with `runtimeReplacement: { current, replacement }`, so the existing service-consent prompt names both
 before anything is rewritten; the consented apply rewrites it even where the definition comparator
 treats launchers as equivalent (macOS). `service start` / `restart` refresh a drifted definition
-(new template arguments, a moved node path) but never make that switch: the same
+(new template arguments, a moved node path). The refreshed definition launches what the installed
+one launches (`resolveDaemonServiceRefreshRuntimeTarget`): the managed shim stays the shim, and the
+managed Node with a script stays that Node, with the script of the version recorded as current. The
+lists that call a definition outdated ask the same function, so the version that runs the look does
+not matter; the look at the end of `self update` is still made by the replaced one. (Until 0.3.87 a
+refresh wrote the asking CLI's own Node and script: an update turned the shim that `service install`
+writes into the other form, and the next look reported it.) A refresh never switches between two
+CLIs either: the same
 `describeDaemonServiceRuntimeReplacement` predicate — the launcher crossing the managed install
 layout boundary (`isManagedCliDaemonServiceLauncher`: a managed shim or a payload under a channel's
 install root) either way — leaves the definition as it is and starts what is installed, so the
@@ -614,17 +635,17 @@ desktop's quiet start of a stopped service (D6) runs the CLI the service already
 goes through the install dry-run's consent and the strict install.
 
 **One CLI per computer (plan R12).** That consent is asked at most once per decision: when the
-executor has asked "Let Happier manage it / Keep my own" (prompt `setup.cliChoice`, before any write;
+executor has asked "Let PiggerCode manage it / Keep my own" (prompt `setup.cliChoice`, before any write;
 see [One CLI per computer](binary-runtime.md#one-cli-per-computer-plan-r12)), a recorded **manage**
 answer — **manage** or **own** — is the consent for a dry-run whose only change is
 `runtimeReplacement` (no competing services, nothing to remove, no takeover), and the apply runs
 `--replace-existing` without a second prompt; its failure fails setup rather than being logged and
 skipped (plan R13 b). Account and relay consent stay separate. After **Keep my own**,
-`resolveManagedDaemonServiceShimPath` returns no managed shim for this Happier home, so the kept
+`resolveManagedDaemonServiceShimPath` returns no managed shim for this PiggerCode home, so the kept
 CLI's `service install` targets that CLI itself, and a service that ran the managed shim is reported
 as the `runtimeReplacement` toward it and switched by that install — never by a start/restart
 refresh. Settings ›
-This computer › Command line names the answer ("Managed by Happier" / "Your own — path"), shows the
+This computer › Command line names the answer ("Managed by PiggerCode" / "Your own — path"), shows the
 old copy's removal command after **manage**, and its change action reruns the same setup run with
 `reconsiderCli: true`.
 
@@ -653,7 +674,7 @@ proved a mode, and absent from CLIs that predate the field; neither may be read 
 `default-following`. "A service is installed" and "a service this app may repoint on its own" are
 different facts, and only `targetMode` separates them.
 
-In current development source, status attributes an installed service to this Happier home only
+In current development source, status attributes an installed service to this PiggerCode home only
 when its definition declares the same home. A default label, systemd unit or scheduled-task name
 is global to the OS user and ring; finding that name alone does not establish ownership. Foreign
 or unknown homes report no installed service or autostart mode here, and targeted lifecycle
@@ -695,7 +716,7 @@ on-demand.
 Desktop settings carries **one** login-start switch (R16 b). **Stay connected in the background** is the
 *installed service* (`useDesktopBackgroundServiceAutostart.ts`), and it changes what this computer does
 when nobody is signed in at it. Its subtitle says so plainly, because turning it off trades away the
-capability Happier exists for: with it off, phone and browser cannot reach this computer once the app
+capability PiggerCode exists for: with it off, phone and browser cannot reach this computer once the app
 quits. The desktop app's own login item is no longer a separate setting: it **follows** this one
 (`src-tauri/src/autostart.rs`, the only writer) — on `at-login` the app starts at login in menu-bar mode
 (`--menu-bar`: tray and, when enabled for the signed-in account, the desktop pet overlay; no main window), on `on-demand` it has no login item, and while the mode
@@ -760,8 +781,8 @@ call `app.exit` twice for one Quit and the second exit would find the handoff al
 
 | Gesture | Platforms | Reaches the handoff |
 | --- | --- | --- |
-| Tray → **Quit Happier** | macOS, Windows, Linux | Yes |
-| App menu → **Quit Happier** / Cmd+Q | macOS | Yes |
+| Tray → **Quit PiggerCode** | macOS, Windows, Linux | Yes |
+| App menu → **Quit PiggerCode** / Cmd+Q | macOS | Yes |
 | Window close / Alt+F4 / titlebar X | all | No quit at all — the main window hides; the tray brings it back |
 | Dock → Quit, OS logout, OS shutdown, force quit | macOS | **No** |
 | Taskbar → Close window, session end | Windows | **No** |
@@ -775,7 +796,7 @@ web UI like the tray (below), since macOS translates none of them. What macOS wr
 Exit Full Screen, Emoji & Symbols) follows the Mac's language, among those of `CFBundleLocalizations`
 (`src-tauri/Info.plist`). Windows and Linux get no
 app menu from tauri at all, which is why the tray is not optional there: it is both their only Quit
-and their only way to reopen a window that close merely hid. The tray itself is only the Happier
+and their only way to reopen a window that close merely hid. The tray itself is only the PiggerCode
 mark, with no title and no status colour: a template image on macOS, and on Windows and Linux the
 full-colour mark on a light tray or a white silhouette on a dark one (Windows reads the taskbar's
 system mode, Linux the settings portal's `color-scheme`, unknown meaning dark); clicking it on any
@@ -787,12 +808,12 @@ platform opens its menu, built by one native builder (`src-tauri/src/tray/model.
   rows, in the same words, as the connection popover and Settings › This computer: Connected /
   Offline / Needs attention, a status dot — a text mark on Linux, whose AppIndicator menus draw no item
   images — and long names shortened in the middle). A desktop-managed service's submenu offers Open in
-  Happier, Start or Restart, and Stop (confirmed natively: complete session visibility is not proven); a
+  PiggerCode, Start or Restart, and Stop (confirmed natively: complete session visibility is not proven); a
   service the user set up is shown read-only. Restart is the existing stop then the existing start;
   a pushed app-relay row's optional `activeSessionCount` adds the localized `labels.sessions`
   template (`Sessions: {count}`), including zero; absent/null makes no session-count claim;
-- Open Happier (⌘O), the Updates item when there is one, Settings… (⌘,), the **Start at login** check
-  item (the same login-start setting, through `daemon.service.autostart.set.v1`), then **Quit Happier**
+- Open PiggerCode (⌘O), the Updates item when there is one, Settings… (⌘,), the **Start at login** check
+  item (the same login-start setting, through `daemon.service.autostart.set.v1`), then **Quit PiggerCode**
   (⌘Q) and **Stop background services and quit**.
   Tray Quit, service mutations and the login toggle are disabled while a native service action runs.
 
@@ -810,7 +831,7 @@ last-refresh timestamp as pointer-triggered native reads. Native owns that admis
 embedded UI must not duplicate it. The web UI answers through its existing inspection owner
 (`desktopSetupCoordinator.refreshOnTrayPointer`), where an already-running inspection provides
 the result. A row's
-**Open in Happier** picks that relay through `selectRelayDirectly`, registering it through the
+**Open in PiggerCode** picks that relay through `selectRelayDirectly`, registering it through the
 profile owner (`upsertServerProfile`) first when the app has not saved it. The rows themselves have one owner: bootstrap's
 `listThisComputerServiceRows` puts them in the `daemon.service.status.v1` result (`serviceRows`: relay,
 state against that relay's own account, desktop-managed or user-owned, allowed actions); the web UI
@@ -824,8 +845,8 @@ through the same path as macOS reopen; the login item firing again (`--menu-bar`
 service the desktop installs (default-following or pinned) names the app in its launchd plist
 (`AssociatedBundleIdentifiers`, from `PIGGERCODE_DAEMON_SERVICE_BUNDLE_ID`, which bootstrap passes on
 every desktop `service install`, the CLI reads only on install and keeps on every rewrite, and a
-terminal install never sets) so macOS Login Items shows Happier; it does not change `managedBy`.
-**Open Happier** rebuilds the main window
+terminal install never sets) so macOS Login Items shows PiggerCode; it does not change `managedBy`.
+**Open PiggerCode** rebuilds the main window
 from its `tauri.conf.json` entry (`"create": false`: the app creates it at start unless launched with
 `--menu-bar`) and restores the regular activation policy. Destroying the last window raises an
 implicit exit request, which menu-bar mode holds; only an explicit Quit ends the tray process, and it
@@ -833,8 +854,8 @@ follows the one login-start setting (D11-1): **on**, it leaves every service run
 tray come back at the next login; **off**, it stops every desktop-managed service first, through the
 same confirmed path as **Stop background services and quit**, and a stop that fails keeps the tray
 alive with the failure shown so it can be retried; **unknown**, it leaves every service as it is. Once
-the setting is known the item says which it will do (*Quit Happier (keep background services
-running)* / *Quit Happier and stop background services*); unknown, it is the plain *Quit Happier*.
+the setting is known the item says which it will do (*Quit PiggerCode (keep background services
+running)* / *Quit PiggerCode and stop background services*); unknown, it is the plain *Quit PiggerCode*.
 
 The gestures marked **No** terminate the process without an `ExitRequested`, so the background service
 is left exactly where it was — the same safe direction as a crash, and the reason the handoff never
@@ -887,7 +908,7 @@ background service per relay (`piggercode daemon service list --json` / `daemon 
 
 - **Inspection.** The ambient `daemon.service.status.v1` read reports, beside the default-following
   service's facts, `pinnedServices: { complete, coexistence, services[], unreadable[] }`: each pinned service of
-  this Happier home and ring, with `managedBy`. Each service is read through the same
+  this PiggerCode home and ring, with `managedBy`. Each service is read through the same
   `daemon status --json` owner, scoped to that service by `PIGGERCODE_ACTIVE_SERVER_ID`,
   `PIGGERCODE_SERVER_URL`, `PIGGERCODE_DAEMON_SERVICE_TARGET_MODE=pinned` and
   `PIGGERCODE_DAEMON_SERVICE_INSTANCE_ID`.
@@ -1095,8 +1116,7 @@ graph LR
         E2[PIGGERCODE_SERVER_URL]
         E3[PIGGERCODE_WEBAPP_URL]
         E4[PIGGERCODE_VARIANT]
-        E5[PIGGERCODE_EXPERIMENTAL]
-        E6[PIGGERCODE_DISABLE_CAFFEINATE]
+        E5[PIGGERCODE_DISABLE_CAFFEINATE]
     end
 
     E1 -.-> settings & access & daemon & logs
@@ -1132,7 +1152,7 @@ bounded stderr diagnostics without including stdout.
 
 Configuration lives in `src/configuration.ts`:
 - `PIGGERCODE_SERVER_URL` and `PIGGERCODE_WEBAPP_URL` override defaults.
-- `PIGGERCODE_VARIANT`, `PIGGERCODE_EXPERIMENTAL`, `PIGGERCODE_DISABLE_CAFFEINATE` control behavior.
+- `PIGGERCODE_VARIANT` and `PIGGERCODE_DISABLE_CAFFEINATE` control behavior.
 - `PIGGERCODE_REPLAY_MAX_SEED_CHARS` (default 120000) and
   `PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT` (default 500 messages) bound how much of an earlier
   voice session a voice run that goes on from it is given
@@ -1281,7 +1301,10 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   Linux with agy installed and the namespace working, the real home's login joins the list as an
   ordinary login: `agy-accounts/<next free name>` becomes a link to the real home, its stored reading
   moves to that name, and the empty marker `agy-accounts/.home-adopted` is written (also when the real
-  home has no login). Nothing is moved, so a session already running on the real home keeps its files.
+  home has no login but others are listed). On a machine without any login nothing is written: agy asks
+  for the sign-in in its first session, on the real home, and that login joins at the next start. If a
+  login is added in the app first, the marker is written then. Nothing is moved, so a session already
+  running on the real home keeps its files.
   From then on the real home's own login (`default`) is never listed, read, chosen or fallen back to:
   every session runs in the namespace on a listed login (binding the real home's own files over
   themselves for the joined login), and removing that login removes its link only, so it stays
@@ -1330,17 +1353,20 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   `~/.gemini/antigravity-cli/antigravity-oauth-token` and its `.config/antigravity` folder over the real
   `~/.config/antigravity`, then `setpriv` drops the capabilities; `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` (with
   `DBUS_SESSION_BUS_ADDRESS` unset) tells agy to read and write that token file directly without probing or sharing a
-  desktop D-Bus keyring. Transient `agent_state: "authenticating"` during startup `TrySilentAuth` / OAuth token refresh
+  desktop D-Bus keyring. `CLOUD_CODE_URL`, `AGY_LLM_GATEWAY_URL` and `AGY_ADC_AUTH` are left out: they send the login's
+  token elsewhere or put another identity in its place (`agyAccountNamespace.ts`). Transient `agent_state: "authenticating"` during startup `TrySilentAuth` / OAuth token refresh
   is given a 10 s grace window (`AGY_SILENT_AUTH_GRACE_MS`, because agy's `AuthModel` renders its sign-in menu on
   the initial frame before `TrySilentAuth` completes), so silent token refresh never falsely blacklists a signed-in
-  login as `needs_sign_in`. `HOME`, the environment and the working
+  login as `needs_sign_in`. `HOME`, the rest of the environment and the working
   folder stay, so the conversations (one store, the real one), settings, tools and `ssh`/`git` are the
   default login's; `sudo` cannot work inside (shown in the app as `sudoUnavailable`). Where the default
   login never signed in, an empty token file is created as the mount point (agy reads it as "not signed
   in"; nothing is written to it). A machine whose kernel or tools cannot run the namespace, and a login
   folder without a token, leave that login out of the choice with a reason (`namespace_unavailable`,
   `login_incomplete`, answered with the launch choice and logged); they are never silently replaced by
-  another login. A usage report carries the login (`accountId`), the runner (`runnerKey`) and which agy
+  another login. Adding a login on such a machine is refused before Google's sign-in (`namespace_unavailable`). Only
+  a working namespace is remembered: after a refusal the machine is asked again, so lifting the limit needs no restart
+  of the daemon. A usage report carries the login (`accountId`), the runner (`runnerKey`) and which agy
   process of it reported (`childEpoch`): the daemon files it under that login and drops a report from a
   process older than the newest one of that runner. The session metadata `agyAccountId` names the login
   the current agy runs on and is written once agy showed its first state.
@@ -1368,7 +1394,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   are read again after that reset (plus 30 s) with the same backoff, and the first to recover decides: the
   session's own login recovering clears the banner (and the runner types the continuation once if the turn
   was cut off and nothing was typed since, after closing agy's quota menu with Escape: the menu takes what is typed,
-  and its first answer can be buying a larger plan), another one gives a switch request. A session whose login
+  and its first answer can be buying a larger plan), another one gives a switch request. What the continuation says, or
+  that there is none, is the account's setting (`usageLimitContinuation`, below). A session whose login
   left the list (removed, or the real home's own login after the real home joined the logins; a folder
   that cannot be read just now does not count) is moved the same way, to the best login known without
   reading any (reason `removed`, no continuation), and stays where it is while there is none.
@@ -1404,9 +1431,16 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   rollbacks execute a symmetric 2-phase `prepare_switch` -> `commit_switch` handshake so the daemon's
   `sessionRegistry`, `runtimeTargetBindings`, and `connectedServiceMaterializationIdentityV1` always match
   the active pane child. A rollback never targets a profile cooling down after a failed start (the target that
-  just failed included); with none left the session fails as `no_usable_account`. When a turn is refused because the
+  just failed included); with none left the session fails as `no_usable_account`. While the relay does not say which
+  accounts there are, or whether this machine may use them (it is being restarted, the network is gone), nothing is
+  decided about a running session (`accounts_unreadable`): it keeps its account and any switch the user asked for, and
+  asks again with its next signals. A start has no account to keep: it goes on without the list it could not read.
+  When a turn is refused because the
   account ran out, the account's quota is read at once instead of at its next regular read, and the CLI started on the next
-  account, or the same one once its quota is back, is told to go on where it left off. Codex tells of a refusal in the
+  account, or the same one once its quota is back, is told to go on where it left off: with the standard sentence, the
+  account's own one, or not at all when it chose to go on by hand (`AccountSettings.usageLimitRecoverySettingsV1`,
+  `resumePromptMode`; the daemon decides, `usageLimitContinuation`, and leaves the field out of its decision; the runner is
+  then done with that limit, also while the dialog that told of it stays open). Codex tells of a refusal in the
   conversation's own rollout file (`codexTurnRefusals.ts`): the record that ends a turn keeps its error, with one code
   whatever the screen says, and when it was. Those from before the runner last saw another conversation in the terminal are
   the history of one opened there (`/resume`); a later one counts, also in a conversation begun there (`/new`) that the
@@ -1449,6 +1483,23 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   environment brings its own credential or endpoint (`environmentSelectsAuth`), so a subscription token is not sent to
   a custom gateway. When the broker refuses, the probe fails with the launch's reason, which the app shows above its
   built-in model list.
+- **An account's login goes only to its own provider.** What the computer is set to never decides which login a session,
+  a background run or a look-up uses, nor where that login goes: not the daemon's environment, not
+  `~/.claude/settings.json`, not `~/.codex/config.toml`. One function per agent takes out of the environment what would,
+  for every way its program is started: `isolateClaudeRuntimeAuthEnv` (the lists in `claudeAuthEnvKeys.ts`: any other
+  login, among them a named profile and a federated identity; another address or cloud, and with it that provider's model
+  names) and `isolateCodexRuntimeAuthEnv` (`CODEX_LOGIN_ENV_KEYS`). The copy of the settings that an account's folder gets
+  is cleaned in the same way (`sanitizeClaudeAccountSettingsJson`, `dropCodexLoginRoutes`) each time the folder is
+  prepared, also for a session that finds its conversation there already and for a folder with private settings. An
+  Anthropic API key may go to another address, but only to one its start names (a profile or `--env`): an account that
+  holds the key of a relay needs `ANTHROPIC_BASE_URL` there. Network proxies stay. Not covered: a role of the user's
+  own (`~/.codex/agents/*.toml`) that names another provider.
+- **What an account's folder keeps.** Its settings come from the user's own folder at every start, so what is changed in
+  Claude's settings inside a session is gone at the next one; a folder PiggerCode manages is never the source. An API-key
+  account of either agent has a folder like a subscription: Codex finds the key in its `auth.json`; Claude's `.claude.json`
+  keeps folder trust, allowed tools and history, loses only the fields of a sign-in (`oauthAccount`, `primaryApiKey`), and
+  is written so that Claude asks neither about the key nor through its first-run pages. Removing an account leaves its
+  folder on the computer.
 - **Native token ownership (Codex).** A Codex CLI with an account home refreshes its login itself.
   While such a client runs (any live runtime target, including one reattached after a daemon
   restart), or a launch holds the login (`holdNativeCredentialLaunch`, from before the preflight until
@@ -1544,7 +1595,7 @@ graph LR
     S_Out & M_Out --> Server
 ```
 
-`ApiSessionClient` (`src/api/apiSession.ts`) connects to Socket.IO as a **session-scoped** client:
+`ApiSessionClient` (`src/api/session/sessionClient.ts`) connects to Socket.IO as a **session-scoped** client:
 - Receives `update` events and decrypts message content.
 - Emits `message`, `update-metadata`, `update-state`, `session-alive`, and `usage-report`.
 
@@ -1675,9 +1726,6 @@ is what such a session needs until it ends:
   Opening the pane neither authenticates nor rebinds the session.
 - **Reopen.** A chat that has stopped, or that the app moves with 「切换到终端」, opens as its agent's terminal on the same
   conversation. The window it ran in is let go of first (above).
-- **What the app shows of it.** The app projects live local control through `sessionLocalControl.ts`: persisted agent state is
-  not evidence of a current attachment after the runner becomes inactive or terminal serviceability reports
-  retirement/unavailability.
 
 These paths can go once no computer has such a chat running; the readers of what such chats stored stay as long as their
 transcripts do.
@@ -1736,7 +1784,9 @@ flowchart TD
 ```
 
 1. `startDaemon()` validates the running version and acquires a lock file.
-2. It authenticates and registers the machine with the server.
+2. It authenticates and registers the machine with the server. `relayConnection.ts` keeps whether the service is
+   connected and why the last attempt failed. The control server's `/ping` answers it, and `piggercode setup` and
+   `piggercode status` go by that answer: a shell can have other proxies and certificates than the service.
 3. It starts a local **control server** for IPC.
 4. It keeps a map of tracked child sessions and updates daemon state on the server.
 
@@ -1780,13 +1830,22 @@ one before daemon reattachment; the webhook does not copy volatile turn state.
 The marker format and restart-admission rules are unchanged.
 
 Development startup recovery uses `daemonProcessScopeIdentity.ts` to keep runners
-within their owning Happier home and daemon lifecycle. Markerless recovery requires
+within their owning PiggerCode home and daemon lifecycle. Markerless recovery requires
 recorded home and lifecycle identity; older runners without an explicit lifecycle
 identity require the recorded active-server identity and a matching server URL.
 An explicit lifecycle identity survives endpoint changes. Existing local markers
 can supply ownership evidence when process inventory is incomplete, but cannot
 override recorded foreign-home or foreign-scope facts. The child-environment
 builder publishes the resolved home even when the daemon inherited no home override.
+
+`piggercode doctor clean` ends whatever PiggerCode runs on the computer, for leftovers no other command finds: the service
+and every session it started. Only the list of running programs leads to them, so `findServiceAndSessionProcesses` in
+`daemon/doctor.ts` takes a program only when it is certain that it executes an entry of PiggerCode: other projects have a
+`dist/index.mjs` too, so the folder around the file decides, and an editor or a search only names it. What stays uncertain
+is left alone. The command shows the processes and asks first (`--yes` skips the question; without a terminal it refuses).
+`endProcesses` signals a pid only while it still belongs to the process that was found, by its process-instance
+fingerprint, and waits as long as stopping a session may take before it kills. Nothing else in the CLI recommends the
+command.
 
 ### Usage-limit reset continuation (development)
 
@@ -1910,12 +1969,18 @@ diff helpers).
 **Terminal sessions (「终端」).** A session runs as its agent's own terminal app, not a chat: plain `claude`, `codex` or `agy`
 in a tmux window. (Up to CLI 0.3.83 the daemon started a chat unless the request said `nativeTerminal`, so clients still say
 it, on the machine RPC and to the runner as `--native-terminal`; it is accepted and ignored.) The runner
-(`terminal/nativeTerminal/runNativeTerminal.ts`, with each provider's launch in `backends/<provider>/nativeTerminal/`) adds no
-system prompt, MCP server or hooks, and only Claude's renderer as a setting (below). It takes the text
+(`terminal/nativeTerminal/runNativeTerminal.ts`, with each provider's launch in `backends/<provider>/nativeTerminal/`) gives
+whatever it adds as the CLI's own flags: Claude's renderer, the new-session screen's choices and the account's subagent limit
+(below), the status line, and what audits and shared folders need. It takes the text
 typed in the new-session screen (or given by `session create --prompt`, an agent's action or an automation) out of
 `PIGGERCODE_DAEMON_PENDING_FIRST_INPUT` and passes it as the CLI's first prompt after `--` (a reopened Codex conversation gets it
 another way, below); with nothing typed the CLI opens without one. `claude` gets
 `--session-id <id>`, or `--resume <id>` once the conversation has a transcript; `codex` gets nothing, or `resume <thread id>`.
+The transcript is looked for with the session's folder first and then with every other folder of the same config directory
+(`backends/claude/utils/findClaudeTranscript.ts`, also behind the daemon's check before a start and behind account
+switches), because that is where Claude itself looks: it moves the transcript when the conversation goes to work in a
+worktree, and a conversation opened from another folder stays with that folder (Claude Code 2.1.358). Up to CLI 0.3.87 only
+the session's folder counted, and such a conversation opened blank.
 Since CLI 0.3.30 `codex` also always gets `--no-alt-screen` (new and reopened): the conversation is written into the
 terminal instead of codex 0.167's own alternate screen, so it is the tmux pane's history, scrolled and selected like
 Claude's; `resume` replays it there and a resize rewrites it at the new width. (It came with a Codex terminal that showed
@@ -1959,6 +2024,18 @@ reads its login or may ask something, and sets its title only after that. A suba
 and while the title shows a thread that has no file yet, the conversation is unknown, so nothing goes on with the last one.
 (Before, the title's *name* was looked up among the threads of the session's folder. A long name or folder name, which
 Codex cuts, or a session in a subfolder of a repository never matched: no title, and a blank conversation on reopening.)
+Claude keeps a record of what each of its processes shows, `<config dir>/sessions/<pid>.json`, which the runner reads every
+second (`claudeSessionStatusFollower.ts`). Besides what Claude does it names the conversation and the folder Claude works in;
+`/clear` and `/resume` change the first, a worktree the second. `claudeConversationFollower.ts` records the conversation as
+`claudeSessionId` and reads the title from its transcript, wherever that lies now. A write the relay rejects is tried again
+at the next look and, when the CLI ends, up to twice more; what Claude no longer shows is not written. Only a conversation
+changed in the last second before the CLI ends is missed. (Up to CLI 0.3.87 the id was written at the start only: reopening
+the session, or moving it to another account, went back to the conversation from before `/clear`.)
+Claude keeps a conversation in a file only from its first message on. So after a `/clear` there may be none, and the session
+is opened with a new conversation; one that had begun and whose file is gone is refused, so that nobody gets an empty one
+in its place (`hasClaudeConversationBegun.ts`). It has begun when its file is in the user's or the account's folder, or when
+it has a title. The title in the metadata stays after a switch until the new conversation has one; whose it is,
+`providerSessionInfoV1.sessionId` says.
 Titles come from the CLI: Claude's own title in the transcript (`readClaudeTitleRecord`), Codex's name of the thread in
 `session_index.jsonl`, through `applyProviderSessionInfoUpdate` with the `follow` title policy (the session title follows the
 CLI's until the session is renamed). Codex names a thread in a helper that reads config.toml without the command line's
@@ -1969,6 +2046,16 @@ Codex asks once whether to trust a folder and keeps the answer in its home's con
 anew from the user's own at every start, so an answer given in a session is added to the user's own once Codex shows its
 main screen (`codexFolderTrust.ts`): only one about the session's folder or its repository, never over a decision that is
 there, and not where the account's config is not made from the user's.
+The account's subagent limit (`sessionSubagentLimit`; terminals obey it in versions after CLI 0.3.87, before that only chats
+did) is a number in the `env` of Claude's one `--settings` flag (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`) and
+`-c agents.max_concurrent_threads_per_session=<n>` for Codex. 0 turns subagents off: Claude ignores a 0 there, so it gets
+`permissions.deny: ["Agent"]` and `disableWorkflows` (neither when Ultracode was chosen for the session), and Codex
+`-c agents.enabled=false -c features.multi_agent_v2=false`, because the first alone leaves the tools of its newer way. Claude
+does not count Ultracode sessions and workflow agents, and a limit that the user's own `config.toml` gives `multi_agent_v2`
+stays above the account's (Claude Code 2.1.358, codex 0.180.0). It is read for every CLI the runner starts: before a start
+or reopening the service looks for newer account settings (`accountSettingsVersionHint`, from the app and from the command
+line, which sends 0 when it has read none), and a CLI replaced for another account waits for a change the session was
+told of (`ApiSessionClient.whenAccountSettingsSynced`).
 What a reopened Codex conversation is to go on with is not given to `codex resume` but entered into the terminal once the
 main screen is there with an empty input box: codex 0.180.0 now and then keeps a prompt from its command line back and sends
 it at some later time (it hears about its login while it reads the account's usage, which it does first in a conversation
@@ -1986,10 +2073,9 @@ conversation the terminal writes is the one reopened. Since app 0.3.29 the app h
 builders (`sync/domains/session/{spawn/spawnSessionPayload,resume/resumeSessionPayload}.ts`) always send `nativeTerminal`, and
 the app (`machineSpawnNewSession` / `resumeSession`) and the command line refuse a machine whose daemon does not publish
 `daemonNativeTerminalSessionsSupported` ("Update the PiggerCode CLI on this machine…"), since that daemon would start a chat.
-**Antigravity terminals.** Google's Antigravity CLI (`agy`, agent id `agy`) has terminal sessions, and only read-only execution
-runs (auditors) use it without a terminal (`docs/agents-catalog.md`): it takes no other delegated work. The
-runner (`backends/agy/nativeTerminal/agyNativeTerminal.ts`) starts `agy` with
-`--model=<id>` when one was chosen, the permission choice as agy's execution mode (「默认」 passes none, so the user's own
+**Antigravity terminals.** Google's Antigravity CLI (`agy`, agent id `agy`) has terminal sessions. Without a terminal it is
+used only for [runs that only look](#runs-that-only-look) (model reviews, the first map of a project); it takes no other
+delegated work. The runner (`backends/agy/nativeTerminal/agyNativeTerminal.ts`) starts `agy` with `--model=<id>` when one was chosen, the permission choice as agy's execution mode (「默认」 passes none, so the user's own
 `agentMode` decides; read-only `--mode=plan`; safe-yolo `--mode=auto`, which agy turns into its default mode where `auto`
 is unavailable; yolo `--dangerously-skip-permissions`), `--conversation=<id>` to reopen, and the typed text as
 `--prompt-interactive=<text>`, also on a reopened conversation (the `=` keeps text that starts with a dash a value; agy
@@ -2029,7 +2115,11 @@ window the size of the device that attached, redrew, typed or clicked last, draw
 larger than the window shows blank space around it (`fill-character ' '` on the agent's window, CLI 0.3.36; tmux's
 default is rows of `·`). Since app 0.3.97 a view whose size changed while its attach was on the way sends the new one as
 soon as it is attached (before, the client kept the first: the icons beside the terminal come a moment after it, so a
-session opened for the first time was drawn about five columns too wide). Since app 0.3.41 a view also takes the window
+session opened for the first time was drawn about five columns too wide). What is typed while the attach is on the way
+waits in the daemon and is handed over in one piece once the attach draws (`readsOnceItDraws` in
+`daemon/terminalPty/terminalPtySessionManager.ts`; versions after CLI 0.3.87). Before, it went to the PTY, which still
+treats keys as a plain terminal does: Enter arrived as a line feed, for the agents a new line instead of "send", and
+Ctrl+C ended the attach. Since app 0.3.41 a view also takes the window
 back when it comes into use without input: when
 it starts reading an attach that already ran, when its app comes to the front or its window gets focus
 (`subscribeToRuntimeActiveChange` with window focus), and when its screen is shown again over another one (the
@@ -2041,7 +2131,7 @@ viewer id, or an older CLI, still shares one. A view that lacks the start of an 
 kept output is only the last 64,000 characters; one that fell behind the daemon's buffer, a `gap`; a second pane of
 the same terminal) has the screen drawn again in place (`daemon.terminal.repaint`, `useMachineTerminalSession`): the
 daemon sends the window-change signal to the attach's process group as a real resize would (a same-size resize sends
-none), tmux redraws the whole window and sends its terminal modes again (mouse, bracketed paste, cursor; not the
+none; where a helper process owns the terminal, that one sends it), tmux redraws the whole window and sends its terminal modes again (mouse, bracketed paste, cursor; not the
 alternate screen, which a fresh view does without), and the reading view clears and reads on from the cursor the daemon
 answers (a second pane clears nothing: the redraw reaches it through the kept output). A redraw that does not get through
 (no answer in time, or the connection dropped) says nothing about the machine: the view connects again and asks for it
@@ -2196,7 +2286,57 @@ session whose transcript the app applies live is left to the transcript, which c
 
 A chat of an older version may have recorded its agent's own account directory in `nativeAgentEnvironmentV1` (non-secret). `resolveSessionRuntimeSnapshot` restores it before spawn environment validation when the session is reopened, with explicit incoming overrides taking precedence. `sessionNativeEnvironment` owns the allowlist also consumed by durable respawn descriptors; arbitrary shell variables and credentials are never copied into metadata.
 
-Before resuming a provider conversation under another Happier session id, daemon spawn admission checks matching tracked provider targets and resume ids through the existing process-presence classifier. A live or unverified sibling runner blocks the new launch; a positively absent runner does not. This prevents an old entry from starting another runner after a terminal restart creates a replacement entry.
+### One conversation, one running session
+
+A conversation runs in one session at a time: two CLIs would write one transcript. Nor may anything take its file away
+under an agent. `findConversationHolder` is the one owner of the question which running session holds a conversation. It
+asks the relay what each running session of the same agent shows now (`readShownConversation`): the metadata follow
+`/clear`, `/resume` and `/new`, what the daemon remembers from the start does not. The daemon asks it before a start that
+resumes a conversation, before the agent's own copy of one is deleted, moved to the trash or brought back, and before a
+linked conversation is taken over:
+
+| A running session | Start | Delete, trash, bring back | Take over |
+| --- | --- | --- | --- |
+| shows the conversation | refused (`session_open_elsewhere`) | refused | stops that session if the user says so |
+| started with it, and its record cannot be read | refused (`session_open_elsewhere`) | refused | refused |
+| may show it: its record cannot be read now | refused, to be tried again (`session_state_unknown`) | refused | refused |
+| may show it: the relay has no such session any more | goes on, with a warning in the log | refused | refused |
+
+So the remembered conversation is enough to refuse something, never enough to stop a session for it; only for a session that
+has named no conversation yet does it count as the one shown. A process that cannot be told to have ended counts as running.
+One whose session was deleted for good at the relay is seen in no app: `piggercode daemon list` shows it and
+`piggercode daemon stop-session <id>` ends it.
+
+A refused change to the agent's copy has the error code `internal_error`. The app takes `provider_unavailable` and
+`invalid_request` for "this agent keeps no copy" and would go on to delete the session at the relay.
+
+### Sessions the daemon opens again
+
+After a crash, for another account, or for a restart on a newer CLI the daemon opens a session again by itself. It then
+takes the conversation the relay names, not the one it remembers from the start (`buildSessionReopenOptions`,
+`SpawnSessionOptions.rememberedResume`; the remembered one counts only while the relay names none). While the relay cannot be
+read nothing is opened, and a crashed session is tried again later. The first prompt and what else belongs to one start only
+are not repeated.
+
+That a runner has ended the daemon learns from its exit report or, when it was killed, by looking at its process once a
+minute. A process that has ended but that its parent has not collected counts as ended (`isProcessRunning` in
+`daemon/processRunState.ts`): tmux 3.3 now and then never collects one.
+
+`piggercode daemon restart-session-runners` moves running sessions to the installed CLI, since a runner keeps the version it
+started with. A session is restarted only when it is idle, that is when all of these say so:
+
+- the daemon: no turn under way, nothing else that keeps it busy (`resolveSessionRunnerActivityDisabledReason`), asked again
+  right before the stop;
+- the relay: the last turn is over and no background run works (`isSessionIdleAtRelay`). It knows a turn that began while no
+  daemon ran. When it cannot be read the session counts as busy.
+
+Then the runner is stopped, and once its process is gone the session is opened again. Text typed but not sent is lost, and
+so is a round of an audit that runs while the agent itself is idle; the audit is marked as interrupted. `--dry-run` only says
+what would happen, `--on-update on` (off by default) does it whenever the daemon starts on a newer CLI.
+
+Limits: a turn a crashed runner left open, or one that ended while no daemon ran, counts as under way until the next turn of
+that session ends; a restart within the second after `/clear` may still open the conversation before it. Up to CLI 0.3.87
+the command refused every session: it asked for a start mode that no session has any more.
 
 ### Machine state
 
@@ -2269,6 +2409,21 @@ shell command on that machine for any client of the account (the app uses it, fo
 environment variables); its working directory goes through the machine's filesystem access policy
 (`PIGGERCODE_MACHINE_RPC_WORKING_DIRECTORY`, the whole OS user when unset).
 
+### Actions that wait for an approval
+
+**Settings → Actions** can make an action wait for an approval, separately for the buttons of the app, agents, MCP
+clients and the command line. Nothing waits by default. A button in the app asks with a dialog. A call from anywhere
+else stores an encrypted request in the account (artifact kind `approval_request.v1`) and does not run:
+
+- The app's inbox lists the request and shows the action with its input. It does not run it.
+- `piggercode session approve <approval-id>` and `session reject <approval-id>` answer it. The approved action runs in
+  that process, on that computer, with the input the request stored.
+- A caller that needs the result at once, such as `session list`, waits for the answer without printing anything; the id is
+  in the inbox. The others return `approval requested: <approval-id>`.
+- An agent is told that the user decides, not which command approves. The command itself is not refused in an agent's
+  shell. Turning **Answer approval request** off for the command line under **Settings → Actions** refuses it there for
+  everyone.
+
 ### Computers that run no agents
 
 Agents (Codex, Claude Code) run on the account's servers. A computer connected through the desktop
@@ -2329,10 +2484,6 @@ through the relay like any machine RPC (account-scoped, encrypted); the target's
   that allowance. A machine that is offline or predates the method fails with a message saying so.
 - **Audit.** The target writes each run (directory, command length, exit code; not the command text)
   to its daemon log file.
-- **In the transcript.** The app shows `mcp__piggercode__machine_command_run` as a remote command
-  (the machine's name, the command, its output and a non-zero exit code) instead of a generic MCP call:
-  `components/tools/catalog/providers/machineCommand.tsx` and `MachineCommandView`, which reads the
-  machine's reply with `MachineCommandRunResponseSchema` from either provider's MCP result shape.
 - **Results that arrive after the turn (Codex).** Codex calls MCP tools from scripts that hand control
   back to the model after a while, so the model can end its turn before a slow command (or one waiting
   on approval) returns. The app-server runtime keeps the MCP calls still running when it closes the turn
@@ -2530,7 +2681,7 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   `sharedFoldersPromptBlocks.ts` tells native terminal sessions where each mounted folder lives,
   how to find later mounts (`findmnt`, source `piggercode:<label>:<folder>`, the folder URI-encoded),
   and to run repository scans and builds on the owning computer over `ssh <computer>`.
-  Read-only runs retain their backend-specific tool restrictions.
+  A background run that only looks has no way to that computer ([Runs that only look](#runs-that-only-look)).
 - **Pickers offer them first; the explorer marks them.** The server lists the folders mounted on it
   among its file-browser roots (`DAEMON_FILESYSTEM_LIST_ROOTS`, after its own; `sharedFolderRoots.ts`:
   its shared mounts, named by where they are, `~/code`, and whose they are — the root's
@@ -2675,6 +2826,94 @@ record contains operation context only; it excludes request contents and server
 error payloads. It does not distinguish transport from local preparation failures
 and does not imply a replay guarantee.
 
+## Background runs
+
+A background run is an agent at work without a terminal: a model review, the first map of a project and its updates, a
+commit message, `piggercode session run start`. What they share is in `src/agent/executionRuns/`, what each agent needs
+in `src/backends/<agent>/executionRuns/`.
+
+### Account and program of a run
+
+A run can use another account than the session that starts it. `createExecutionRunBackend` makes its environment: this
+process's, without the variables of the session's account, and with those of the run's. That is the agent's whole
+environment, and its program is looked for in it as well. Nothing further down lays this process's environment under it
+again, which would bring back the session's login or address. A Codex run also loses the variables by which Codex knows the
+thread it was started from.
+
+- An Antigravity run on a login of its own gets a short list of allowed variables. `PIGGERCODE_AGY_PATH` is not among them,
+  so its program is looked for in this process's environment.
+- `PATH` is the user's. PiggerCode puts nothing before it, and nothing from the folder that the run works in.
+- One-off tasks inside a session (a commit message) have no account of their own and use the session's.
+
+### Runs that only look
+
+A run with the permission mode `read_only`, `plan` or `no_tools` (their other spellings are in
+`policy/permissionModeForExecutionRunPolicy.ts`) changes nothing. What the user allows an agent in their own sessions does
+not count in it; what they forbid does. Nobody is asked: what a run may not do is refused, and it goes on. An agent that
+cannot be held to this does not start. (Checked with Claude Code 2.1.358, Codex 0.180.0, agy 1.6.4 and git 2.39.5 on Linux.)
+
+- **Claude Code** gets a fixed list of tools (`--tools`): reading, searching, skills, the web and commands. It has no
+  editing tools, no tools of MCP servers and no subagents. Rules make it ask PiggerCode about every command, also one that
+  the user always allows or that would run in Claude's own sandbox. They are given twice, as `--settings` and as
+  `--managed-settings`, because no plugin of the user's can answer a question that comes from the second. PiggerCode lets
+  through only the git commands that show something (`policy/readOnlyGitCommand.ts`), each in a form in which git writes
+  nothing: `git status` and `git diff` as typed update the index, and in a partial clone they fetch.
+- **Codex** runs over `codex app-server` alone, whatever `PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT` or the account's Codex
+  setting says, because these limits do not exist over ACP and MCP. Each thread, new or reopened, gets a permission profile
+  (`appServer/readOnlyThread.ts`): commands run in Codex's read-only sandbox, without network, and cannot read Codex's
+  login file. That last rule also keeps the commands a user always allows (`rules/*.rules`) inside the sandbox. The
+  profile has a new name each time, because Codex mixes profiles of the same name, and the run goes on only when Codex
+  names it in its answer. MCP servers are switched off by name (`config/read`), apps and plugins as a whole.
+- **Antigravity** goes by what the user allows when it runs over ACP, and starts the hooks and MCP servers of its
+  workspace without a question. So each start has a folder of its own beside the run's working folder, deleted when the run
+  ends (`agyReadOnlyStart.ts`), with
+  - settings made from the user's: sandbox on, only the project may be read. The user's `deny` rules stay, and their `ask`
+    rules become `deny`, from all three places where agy looks for them (its settings, `~/.gemini/config/config.json` and
+    the default project in `~/.gemini/config/projects/`). agy takes a relative `read_file(…)` rule from its workspace, so
+    it is also written out for the project and its checkout. Wildcards and `~` have no effect in agy's file rules;
+  - a shared folder (`--gemini-dir`) with the user's rule texts and skills, but none of their hooks, MCP servers, plugins
+    and permissions. `--app-data-dir` leaves the login and the conversations where they are, and an empty
+    `config/.migrated` keeps agy from taking over the hooks and MCP servers of its older versions;
+  - an agent definition that has only `read_file`, `run_command` and `search_web`.
+
+  The project is not in agy's workspace; the first prompt says where it is. Once agy has opened the session, PiggerCode
+  checks that agy uses these folders and sets its default mode, or the run ends before that prompt.
+
+`no_tools` takes away the rest: Claude Code gets an empty list of tools; Codex gets no execution environment
+(`environments: []` in every turn), no web search and no goals, and keeps functions of its own that read and run nothing
+(the time, a question to the user, a subagent with the same limits). Antigravity always has tools, so it refuses, and
+cannot write commit messages.
+
+What this means for a run:
+
+- In a [shared folder](#shared-folders) no agent searches or uses git: over the network that takes minutes. Claude Code
+  and Antigravity have no commands there, Codex is told not to. None of them can use `ssh` to search on the folder's own
+  computer. They read the files that the task names, and what those import.
+- Antigravity also has no commands on a Linux without user namespaces, and it has no tool that lists or searches.
+- What the user has set up to run by itself still runs as in a session: hooks and plugins of Claude Code, hooks of Codex,
+  filter programs of git (such as Git LFS). With Claude Code's own sandbox switched on, Claude Code leaves two empty files
+  in the project's `.git` when it starts, as it does in a session. Antigravity's runs load none of the user's hooks.
+- A `Read` rule of the user's for Claude Code does not cover what git shows of a file; that too is as in a session.
+
+### Folders nobody has trusted yet
+
+In a terminal every agent asks before it runs what a folder brings along (hooks, key helpers, MCP servers) and before it
+follows the folder's own settings, which could also send the login elsewhere. Without a terminal Claude Code asks nobody
+and does all that. So a background run, and the look-up of commands for the new-session page, let in what belongs to the
+folder only when the user has said in a session of any agent on this computer that they trust it
+(`agent/permissions/isFolderTrusted.ts`). Otherwise Claude Code starts with `--setting-sources user`.
+
+- One yes is enough, because the question is about what the folder holds, whoever asks it. Which folders a yes covers is
+  each agent's own rule: in Claude Code the folder, all that lies in it, and the linked worktrees of a repository; in Codex
+  the folder, its Git checkout or its repository, where an answer about the folder itself goes first; in Antigravity
+  exactly that folder. Only the real path counts, not a link to it.
+- PiggerCode reads the answers in the agents' own files (`claudeFolderTrust.ts`, also in the folders of accounts,
+  `codexFolderTrust.ts`, `agyFolderTrust.ts`) and keeps none itself.
+- In a folder that is not trusted a run does not know the project's `CLAUDE.md`, skills and commands, and `/` on the
+  new-session page lists only the user's own commands. Opening a session there and answering the question changes that.
+- Codex's app server runs nothing of a folder that Codex does not trust, and Antigravity's runs never load anything of
+  the project, so neither needs this.
+
 ## Terminal status panel and shared-folder terminal execution
 
 `apps/cli/src/terminal/statusline` owns the built-in terminal status panel for Claude Code, Codex, and Antigravity CLI (`agy`).
@@ -2709,9 +2948,11 @@ above the replaceable provider child process in `runNativeTerminalSession.ts`:
   shell commands (this fork supports Linux and macOS only). What the Claude and agy hooks last delivered lives in one
   host-owned file (`launchWiring.promptHookStateFilePath`) that survives account switches; a host bound to a session
   whose metadata already records an audit mode starts it at `on`, so a reopened conversation still gets the OFF notice.
-- **Bounded per-round read-only execution, SSHFS scan protection, and lease release.** Each audit round runs
+- **Read-only rounds and lease release.** Each audit round runs
   through `createExecutionRunBackend` + `runEphemeralExecutionRunTextPrompt` +
-  `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'` (using `getAgentModelConfig(agentId).staticModels` as cold model fallback when dynamic discovery is absent, and ignoring the `'default'` sentinel in `agy` execution runs). When `isSharedFolderReadOnlyExecutionRun` detects a `fuse.sshfs` workspace on a read-only/plan run, `createExecutionRunBackend` prepends `resolveReadOnlyExecutionRunSharedFoldersPrompt` to the first prompt, disables `Bash,Grep,Glob` via `--disallowedTools` on Claude, materializes a fail-closed `.agents/hooks.json` `PreToolUse` guard in `agy`'s `isolatedCwd` (`backends/agy/executionRuns/executionRunBackendFactory.ts`: agy's grouped `{ matcher, hooks: [{ type: 'command', command }] }` shape, reading `toolCall.name` and answering a top-level `decision`, so `read_file`/`list_dir` are allowed while `run_command`/`grep_search`/`find_by_name` and anything unparseable are denied before execution; agy also blocks a tool when the hook exits non-zero). agy ignores a `hooks.json` shape it does not recognise and reports no loaded hooks, so before any agy process has the shared folder in its workspace (a new session or a resumed one), a startup probe (an agy process started without `--add-dir`, with the run's model, isolated cwd and `hooks.json`) reads a local probe file while the guard records its decisions in a log beside it: the run goes on only if the guard approved that call, otherwise it fails as unavailable; a run disposed before its probe starts no agy process. With agy 1.5.23 a `deny` from this guard also stops a call that a project's own `.agents/hooks.json` in the added folder allows (agy merges the hooks of every workspace folder). `codex` local-scan avoidance stays prompt-governed (`GIT_OPTIONAL_LOCKS=0` on remote Codex SSH git reads). Each round replays
+  `prepareExecutionRunConnectedServices` with `permissionMode: 'read-only'` ([Runs that only look](#runs-that-only-look)),
+  using `getAgentModelConfig(agentId).staticModels` as cold model fallback when dynamic discovery is absent, and ignoring
+  the `'default'` sentinel in `agy` execution runs. Each round replays
   the full current ledger and latest primary delta, tearing down subprocess trees
   and releasing connected-service leases in `finally` so `awaiting_primary`
   holds zero child processes or account locks. Auditors are routed by model vendor (`resolveAuditModelVendor` in

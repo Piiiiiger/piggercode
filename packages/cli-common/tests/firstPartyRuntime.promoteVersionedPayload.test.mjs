@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import {
 async function createStagedPayload(rootDir, versionId, contents) {
   const stagedPayloadPath = join(rootDir, `stage-${versionId}`);
   await mkdir(stagedPayloadPath, { recursive: true });
-  await writeFile(join(stagedPayloadPath, 'happier'), contents, 'utf8');
+  await writeFile(join(stagedPayloadPath, 'piggercode'), contents, 'utf8');
   await mkdir(join(stagedPayloadPath, 'package-dist'), { recursive: true });
   await writeFile(join(stagedPayloadPath, 'package-dist', 'index.mjs'), `export default ${JSON.stringify(versionId)};\n`, 'utf8');
   return stagedPayloadPath;
@@ -53,13 +53,13 @@ test('promoteVersionedPayload updates current payload and preserves previous pay
       processEnv: env,
     });
     assert.equal(await readFile(paths.binaryPath, 'utf8'), 'second-version');
-    assert.equal(await readFile(join(paths.previousPath, 'happier'), 'utf8'), 'first-version');
+    assert.equal(await readFile(join(paths.previousPath, 'piggercode'), 'utf8'), 'first-version');
   } finally {
     await rm(homeDir, { recursive: true, force: true });
   }
 });
 
-test('promoteVersionedPayload fails closed without leaving a partial version directory', async () => {
+test('promoteVersionedPayload keeps the installed version when the staged payload cannot be taken over', async () => {
   const homeDir = await mkdtemp(join(tmpdir(), 'happier-first-party-runtime-atomic-'));
   const env = { ...process.env, PIGGERCODE_HOME_DIR: homeDir };
 
@@ -72,18 +72,15 @@ test('promoteVersionedPayload fails closed without leaving a partial version dir
       stagedPayloadPath: firstStage,
     });
 
-    const secondStage = await createStagedPayload(homeDir, '2.0.0', 'second-version');
-    await chmod(join(secondStage, 'package-dist', 'index.mjs'), 0);
-
     await assert.rejects(
       () =>
         promoteVersionedPayload({
           componentId: 'happier-cli',
           processEnv: env,
           versionId: '2.0.0',
-          stagedPayloadPath: secondStage,
+          stagedPayloadPath: join(homeDir, 'stage-that-is-gone'),
         }),
-      /eacces|permission/i,
+      { code: 'ENOENT' },
     );
 
     const paths = resolveInstalledFirstPartyComponentPaths({

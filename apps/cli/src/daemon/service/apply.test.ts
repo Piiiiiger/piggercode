@@ -198,6 +198,20 @@ describe('runDaemonServiceCommands', () => {
     );
   });
 
+  it('tells a user without a systemd session how to get one', async () => {
+    const { runDaemonServiceCommands } = await import('./apply');
+
+    spawnSyncMock.mockReturnValue({
+      status: 1,
+      stdout: Buffer.from(''),
+      stderr: Buffer.from('Failed to connect to bus: No such file or directory'),
+    });
+
+    expect(() => runDaemonServiceCommands([
+      { cmd: 'systemctl', args: ['--user', 'daemon-reload'] },
+    ], { failureMode: 'strict' })).toThrow(/no systemd session here\. Log in as this user directly/);
+  });
+
   it('bounds background service command execution time', async () => {
     const { runDaemonServiceCommands } = await import('./apply');
 

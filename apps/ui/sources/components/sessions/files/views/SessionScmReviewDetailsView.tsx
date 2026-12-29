@@ -6,11 +6,10 @@ import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { useAppPaneScope } from '@/components/appShell/panes/hooks/useAppPaneScope';
 import { Text } from '@/components/ui/text/Text';
 import { ReviewDraftSummary } from '@/components/sessions/reviews/comments/ReviewDraftSummary';
-import { useReviewComposerHandoff } from '@/components/sessions/reviews/comments/useReviewComposerHandoff';
 import { ChangedFilesReview } from '@/components/sessions/files/content/ChangedFilesReview';
 import { ChangedFilesViewModeMenu } from '@/components/sessions/files/ChangedFilesViewModeMenu';
 import { useChangedFilesData } from '@/hooks/session/files/useChangedFilesData';
-import { useProjectForSession, useProjectSessions, useSessionMessages, useSessionProjectScmCommitSelectionPatches, useSessionProjectScmCommitSelectionPaths, useSessionProjectScmOperationLog, useSessionProjectScmSnapshot, useSessionProjectScmSnapshotError, useSessionProjectScmTouchedPaths, useSessionRealtimeScmTranscriptConsumer, useSessionWorkspacePath, useSetting, useWorkspaceReviewCommentsDrafts } from '@/sync/domains/state/storage';
+import { useProjectForSession, useProjectSessions, useSessionProjectScmCommitSelectionPatches, useSessionProjectScmCommitSelectionPaths, useSessionProjectScmOperationLog, useSessionProjectScmSnapshot, useSessionProjectScmSnapshotError, useSessionProjectScmTouchedPaths, useSessionRealtimeScmTranscriptConsumer, useSessionWorkspacePath, useSetting, useWorkspaceReviewCommentsDrafts } from '@/sync/domains/state/storage';
 import { scmStatusSync } from '@/scm/scmStatusSync';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { ScmChangeDiscardButton } from '@/components/sessions/sourceControl/changes/ScmChangeDiscardButton';
@@ -95,7 +94,6 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
     const { theme } = useUnistyles();
     const pane = useAppPaneScope(props.scopeId);
     const openDetailsTab = pane.openDetailsTab;
-    const goToComposer = useReviewComposerHandoff(props.scopeId);
     const setDetailsTabState = pane.setDetailsTabState;
     const reviewTabKey = 'scmReview:working';
     const persistedReviewTabState = pane.scopeState?.details?.tabState?.[reviewTabKey] as any as
@@ -324,7 +322,6 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
                     commitStrategy={scmCommitStrategy}
                     file={file}
                     selectedForCommit={selectedForCommit}
-                    surface="files"
                 />
             );
         };
@@ -347,7 +344,6 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
                 scmWriteEnabled={scmWriteEnabled}
                 commitStrategy={scmCommitStrategy}
                 file={file}
-                surface="files"
                 onAfterDiscard={refreshAfterMutation}
             />
         );
@@ -403,11 +399,7 @@ export const SessionScmReviewDetailsView = React.memo((props: SessionScmReviewDe
 
     return (
         <View style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-            <ReviewDraftSummary
-                enabled={reviewCommentsEnabled}
-                drafts={reviewCommentDrafts}
-                onGoToComposer={goToComposer}
-            />
+            <ReviewDraftSummary sessionId={props.sessionId} />
             <ChangedFilesReview
                 toolbarLeading={reviewViewMenu}
                 theme={theme}

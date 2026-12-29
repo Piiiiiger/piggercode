@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { serializeSessionModeActionOptions } from '@/sync/ops/actions/sessionModeActionSupport';
-
 import type { Metadata } from '../state/storageTypes';
 import { computeSessionModePickerControl, resolveRequestedSessionModeIdForMetadata, supportsSessionModeOverrides } from './sessionModeControl';
 

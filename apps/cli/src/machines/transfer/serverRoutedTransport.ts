@@ -32,7 +32,6 @@ import { createTransferPayloadFileSink, type TransferPayloadFileResult } from '.
 
 // Default is intentionally large enough to cover deferred source-export on large workspaces.
 const TRANSFER_TIMEOUT_HARD_MAX_MS = 30 * 60_000;
-const TRANSFER_OPEN_PAYLOAD_HARD_MAX_BYTES = 64 * 1024;
 // Open payloads are small metadata envelopes. Cap nesting depth to prevent stack overflows and
 // pathological CPU work when serializing or validating JSON-like payloads.
 const TRANSFER_OPEN_PAYLOAD_HARD_MAX_DEPTH = 64;
@@ -51,8 +50,6 @@ const TRANSFER_MANIFEST_HASH_HARD_MAX_CHARS = 128;
 // Request-side open envelopes must include a manifestHash field (protocol shape), but the
 // requester does not know the payload's real manifest hash yet. Use a stable, valid sentinel.
 const TRANSFER_OPEN_MANIFEST_HASH_SENTINEL = `sha256:${'0'.repeat(64)}`;
-const TRANSFER_OPEN_RETRY_INITIAL_DELAY_MS = 200;
-const TRANSFER_OPEN_RETRY_MAX_DELAY_MS = 2000;
 
 export type MachineTransferChannel = Readonly<{
   onEnvelope: (listener: (payload: MachineTransferReceiveEnvelope) => void) => () => void;

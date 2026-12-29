@@ -54,7 +54,7 @@ describe('session organization display write ops', () => {
         mocks.randomUUID.mockReset();
         mocks.randomUUID.mockReturnValue('11111111-2222-4333-8444-555555555555');
         const { getStorage } = await import('@/sync/domains/state/storageStore');
-        getStorage().getState().clearSessionOrganizationForServer('server-a');
+        getStorage().setState(getStorage().getInitialState(), true);
     });
 
     it('sends encrypted display envelopes for e2ee folder, tag, and label writes', async () => {

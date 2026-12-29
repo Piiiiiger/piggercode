@@ -179,7 +179,6 @@ vi.mock('@/scm/registry/scmUiBackendRegistry', () => ({
         getPluginForSnapshot: () => ({
             displayName: 'Git',
             commitActionConfig: () => ({ label: 'Commit' }),
-            remoteActionConfig: () => ({ fetch: true, pull: true, push: true }),
             inferRemoteTarget: () => ({ remote: 'origin', branch: 'main' }),
             mapCapabilitiesToUiPolicy: () => ({ supportedDiffAreas: ['pending'] }),
         }),

@@ -3,8 +3,8 @@ import { Easing } from 'react-native';
 import { motionTokens } from './motionTokens';
 
 /**
- * Shared timings for step/page transitions used by both `StoryDeck` and the
- * wizard step body. Centralized so the same polish lands in every paged surface.
+ * Shared timings for step/page transitions, used by the wizard step body.
+ * Centralized so the same polish lands in every paged surface.
  */
 export const stepTransitionTokens = {
     durationMs: {
@@ -17,5 +17,3 @@ export const stepTransitionTokens = {
     fromOpacity: 0,
     toOpacity: 1,
 } as const;
-
-export type StepTransitionTokens = typeof stepTransitionTokens;

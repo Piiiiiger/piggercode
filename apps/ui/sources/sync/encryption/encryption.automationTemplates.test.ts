@@ -16,21 +16,6 @@ function sealLegacySecretBoxJson(payload: unknown, key: Uint8Array): string {
 }
 
 describe('Encryption automation templates', () => {
-    it('encryptAutomationTemplateRaw ciphertext is decryptable across legacy and dataKey modes', async () => {
-        const recoverySecret = new Uint8Array(32).fill(3);
-        const legacyEncryption = await Encryption.create(recoverySecret);
-        const dataKeyEncryption = await Encryption.createFromContentKeyPair({
-            publicKey: legacyEncryption.contentDataKey,
-            machineKey: legacyEncryption.getContentPrivateKey(),
-        });
-
-        const payload = { directory: '/tmp/project', prompt: 'Run template' };
-        const ciphertext = await legacyEncryption.encryptAutomationTemplateRaw(payload);
-
-        const decrypted = await dataKeyEncryption.decryptAutomationTemplateRaw(ciphertext);
-        expect(decrypted).toEqual(payload);
-    });
-
     it('legacy mode can still decrypt pre-protocol templates sealed with the recovery secret', async () => {
         const recoverySecret = new Uint8Array(32).fill(4);
         const legacyEncryption = await Encryption.create(recoverySecret);

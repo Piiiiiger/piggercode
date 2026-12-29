@@ -40,12 +40,6 @@ export const RAW_HTML_BLOCK_PLACEHOLDER_PREFIX = '[[PIGGERCODE_RAW_HTML_BLOCK:';
 /** Sentinel terminator. Safe because the payload is URI-encoded (no literal `]]`). */
 export const RAW_HTML_PLACEHOLDER_SUFFIX = ']]';
 
-/**
- * The common sentinel namespace prefix. Used as the re-encode guard: a run that
- * already starts with this is copied verbatim so encoding is idempotent.
- */
-export const RAW_HTML_PLACEHOLDER_NAMESPACE = '[[PIGGERCODE_';
-
 /** The "risky" placeholder kinds this pre-pass produces. */
 export type RiskyMarkdownPlaceholderKind = 'inline' | 'block';
 

@@ -6,7 +6,6 @@ import * as actionSettingsTargets from './actionSettingsTargets';
 
 type ActionSettingsApprovalControlValue = 'off' | 'ask_first' | 'allowed';
 type ActionSettingsBooleanControlValue = 'off' | 'on';
-type ActionSettingsTargetControlKind = 'approval' | 'switch' | 'unavailable';
 type ActionSettingsTargetControlState =
     | Readonly<{ kind: 'approval'; value: ActionSettingsApprovalControlValue; approvalSurface: keyof ActionSurfaces }>
     | Readonly<{ kind: 'switch'; value: ActionSettingsBooleanControlValue }>
@@ -80,31 +79,18 @@ describe('resolveActionSettingsTargetControlState', () => {
         });
     });
 
-    it('resolves opt-in placements to simple off and on states', () => {
+    it('offers voice only as on or off', () => {
         const resolveControlState = expectResolveControlStateExport();
-        const enabledSettings = actionSettingsTargets.setActionTargetSelected({
+        const settings = actionSettingsTargets.setActionTargetSelected({
             settings: DEFAULT_ACTIONS_SETTINGS_V1,
             actionId: 'review.start',
-            targetId: 'agent_input_chips',
-            selected: true,
+            targetId: 'voice_tool',
+            selected: false,
         });
+        const state = (of: ActionsSettingsV1) => resolveControlState({ settings: of, actionId: 'review.start', targetId: 'voice_tool' });
 
-        expect(resolveControlState({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'agent_input_chips',
-        })).toEqual({
-            kind: 'switch',
-            value: 'off',
-        });
-        expect(resolveControlState({
-            settings: enabledSettings,
-            actionId: 'review.start',
-            targetId: 'agent_input_chips',
-        })).toEqual({
-            kind: 'switch',
-            value: 'on',
-        });
+        expect(state(DEFAULT_ACTIONS_SETTINGS_V1)).toEqual({ kind: 'switch', value: 'on' });
+        expect(state(settings)).toEqual({ kind: 'switch', value: 'off' });
     });
 
     it('does not expose approval controls for approval actions', () => {
@@ -191,27 +177,4 @@ describe('resolveActionSettingsTargetControlState', () => {
         expect(next.actions['review.start']).toBeUndefined();
     });
 
-    it('applies simple off without clearing unrelated approval surfaces', () => {
-        const applyControlState = expectApplyControlStateExport();
-        const settings = actionSettingsTargets.setActionTargetApprovalRequired({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'mcp',
-            approvalRequired: true,
-        });
-
-        const next = applyControlState({
-            settings,
-            actionId: 'review.start',
-            targetId: 'agent_input_chips',
-            value: 'off',
-        });
-
-        expect(next.actions['review.start']).toEqual({
-            enabledPlacements: [],
-            disabledSurfaces: [],
-            disabledPlacements: [],
-            approvalRequiredSurfaces: ['mcp'],
-        });
-    });
 });

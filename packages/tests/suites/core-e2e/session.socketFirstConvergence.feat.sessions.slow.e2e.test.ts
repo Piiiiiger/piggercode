@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 
+import { SESSION_RUNTIME_ACTIVITY_CLOSE_EVENT } from '@piggercode/protocol';
+
 import { createTestAuth } from '../../src/testkit/auth';
 import { fetchChanges, fetchCursor, type AccountChangeRow } from '../../src/testkit/changes';
 import { envFlag } from '../../src/testkit/env';
@@ -10,6 +12,7 @@ import { writeTestManifestForServer } from '../../src/testkit/manifestForServer'
 import { enqueuePendingQueueV2 } from '../../src/testkit/pendingQueueV2';
 import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
 import { createRunDirs } from '../../src/testkit/runDir';
+import { createMachineBoundSessionScopedSocketCollector } from '../../src/testkit/sessionSocketBinding';
 import { createSession, fetchSessionV2, fetchSessionsV2, type SessionV2ListRow } from '../../src/testkit/sessions';
 import { addFriend, fetchAccountId, setUsername } from '../../src/testkit/socialFriends';
 import { createUserScopedSocketCollector, type CapturedEvent } from '../../src/testkit/socketClient';
@@ -406,15 +409,19 @@ describe('core e2e: socket-first session convergence contract', () => {
     }
   }, 180_000);
 
-  it('acknowledges socket session-end to the sender while broadcasting durable inactive state to other sockets', async () => {
-    const testDir = run.testDir('session-socket-first-session-end-ack');
+  it('acknowledges the end to the connection of the session itself and tells the other sockets', async () => {
+    const testDir = run.testDir('session-socket-first-session-end');
     const saveArtifactsOnSuccess = envFlag(['PIGGERCODE_E2E_SAVE_ARTIFACTS', 'HAPPY_E2E_SAVE_ARTIFACTS'], false);
     const startedAt = new Date().toISOString();
 
     server = await startServerLight({ testDir });
     const auth = await createTestAuth(server.baseUrl);
     const { sessionId } = await createSession(server.baseUrl, auth.token);
-    const sender = createUserScopedSocketCollector(server.baseUrl, auth.token);
+    const { socket: sessionSocket } = await createMachineBoundSessionScopedSocketCollector({
+      baseUrl: server.baseUrl,
+      token: auth.token,
+      sessionId,
+    });
     const observer = createUserScopedSocketCollector(server.baseUrl, auth.token);
 
     writeTestManifestForServer({
@@ -422,7 +429,7 @@ describe('core e2e: socket-first session convergence contract', () => {
       server,
       startedAt,
       runId: run.runId,
-      testName: 'session-socket-first-session-end-ack',
+      testName: 'session-socket-first-session-end',
       sessionIds: [sessionId],
       env: {
         CI: process.env.CI,
@@ -431,48 +438,44 @@ describe('core e2e: socket-first session convergence contract', () => {
     });
 
     const artifacts = new FailureArtifacts();
-    artifacts.json('sender.events.json', () => sender.getEvents());
+    artifacts.json('session-socket.events.json', () => sessionSocket.getEvents());
     artifacts.json('observer.events.json', () => observer.getEvents());
     artifacts.json('session.v2.json', async () => await fetchSessionV2(server!.baseUrl, auth.token, sessionId));
 
     let passed = false;
     try {
-      sender.connect();
+      sessionSocket.connect();
       observer.connect();
-      await waitFor(() => sender.isConnected() && observer.isConnected(), { timeoutMs: 20_000 });
+      await waitFor(() => sessionSocket.isConnected() && observer.isConnected(), { timeoutMs: 20_000 });
 
-      const senderStart = sender.getEvents().length;
+      sessionSocket.emit('session-alive', { sid: sessionId, time: Date.now(), thinking: false });
+      await waitFor(
+        async () => (await fetchSessionV2(server!.baseUrl, auth.token, sessionId)).active === true,
+        { timeoutMs: 20_000, context: 'the session is active' },
+      );
+
       const observerStart = observer.getEvents().length;
-      const observedAt = Date.now();
-      const ack = await sender.emitWithAck<{
-        ok?: unknown;
-        applied?: unknown;
-        active?: unknown;
-        activeAt?: unknown;
-      }>('session-end', { sid: sessionId, time: observedAt }, 20_000);
-
-      expect(ack.ok).toBe(true);
-      expect(ack.applied).toBe(true);
-      expect(ack.active).toBe(false);
-      expect(ack.activeAt).toBe(observedAt);
+      const ack = await sessionSocket.emitWithAck<{ status?: unknown; sessionId?: unknown }>(
+        SESSION_RUNTIME_ACTIVITY_CLOSE_EVENT,
+        { sessionId },
+        20_000,
+      );
+      expect(ack).toEqual({ status: 'closed', sessionId });
 
       let observerUpdate: Record<string, unknown> | null = null;
       await waitFor(() => {
         observerUpdate = findUpdateSessionAfter({ events: observer.getEvents(), sessionId, afterIndex: observerStart });
-        return observerUpdate?.active === false && observerUpdate?.activeAt === observedAt;
+        return observerUpdate?.active === false;
       }, { timeoutMs: 20_000 });
-
-      const senderEcho = findUpdateSessionAfter({ events: sender.getEvents(), sessionId, afterIndex: senderStart });
-      expect(senderEcho).toBeNull();
 
       const session = await fetchSessionV2(server.baseUrl, auth.token, sessionId);
       expect(session.active).toBe(false);
-      expect(session.activeAt).toBe(observedAt);
+      expect(observerUpdate).toMatchObject({ activeAt: session.activeAt });
 
       passed = true;
     } finally {
       await artifacts.dumpAll(testDir, { onlyIf: saveArtifactsOnSuccess || !passed });
-      sender.close();
+      sessionSocket.close();
       observer.close();
       await server.stop();
       server = null;

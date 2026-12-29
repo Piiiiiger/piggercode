@@ -32,19 +32,24 @@ function escapeSystemdExecArg(value: string): string {
   return `"${escaped}"`;
 }
 
-function systemdEnvLines(env: Record<string, string> | undefined): string[] {
-  const entries = Object.entries(env ?? {}).filter(([k]) => String(k ?? '').trim());
+function systemdEnvEntries(env: Readonly<Record<string, string>> | undefined): ReadonlyArray<readonly [name: string, value: string]> {
   const envKeyPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
-  const lines: string[] = [];
-  for (const [kRaw, vRaw] of entries) {
+  const entries: Array<readonly [string, string]> = [];
+  for (const [kRaw, vRaw] of Object.entries(env ?? {})) {
     const k = String(kRaw ?? '').trim();
     if (!k) continue;
     if (!envKeyPattern.test(k)) {
       throw new Error(`Invalid systemd environment variable name: ${k}`);
     }
-    lines.push(`Environment=${k}=${escapeSystemdEnvValue(String(vRaw ?? ''))}`);
+    entries.push([k, String(vRaw ?? '')]);
   }
-  return lines;
+  return entries;
+}
+
+/** The file an `EnvironmentFile=` names. Its quoting is the one every systemd version and a shell read back alike. */
+export function renderSystemdEnvironmentFile(env: Readonly<Record<string, string>>): string {
+  const lines = systemdEnvEntries(env).map(([name, value]) => `${name}="${value.replace(/[\\"`$]/g, '\\$&')}"`);
+  return `# Written together with the service that reads it.\n${lines.join('\n')}\n`;
 }
 
 export function renderSystemdServiceUnit(params: Readonly<{
@@ -52,6 +57,7 @@ export function renderSystemdServiceUnit(params: Readonly<{
   execStart: string | readonly string[];
   workingDirectory?: string;
   env?: Record<string, string>;
+  environmentFile?: string;
   restart?: string;
   killMode?: 'control-group' | 'mixed' | 'process' | 'none';
   managedOomPreference?: 'none' | 'avoid' | 'omit';
@@ -88,7 +94,11 @@ export function renderSystemdServiceUnit(params: Readonly<{
     throw new Error('execStart is required');
   }
 
-  const envLines = systemdEnvLines(params.env);
+  const environmentFile = assertSingleLineSystemdField('environmentFile', String(params.environmentFile ?? '').trim());
+  const envLines = [
+    ...(environmentFile ? [`EnvironmentFile=${environmentFile.replaceAll('%', '%%')}`] : []),
+    ...systemdEnvEntries(params.env).map(([name, value]) => `Environment=${name}=${escapeSystemdEnvValue(value)}`),
+  ];
   const workDirLine = workDir ? `WorkingDirectory=${workDir}\n` : '';
   const userLine = runAsUser ? `User=${runAsUser}\n` : '';
   const killModeLine = killMode ? `KillMode=${killMode}\n` : '';

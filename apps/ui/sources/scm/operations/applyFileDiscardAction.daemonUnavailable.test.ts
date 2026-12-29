@@ -59,7 +59,6 @@ describe('applyFileDiscardAction (daemon unavailable)', () => {
       snapshot: null,
       scmWriteEnabled: true,
       commitStrategy: 'git_staging',
-      surface: 'file',
     } as any);
 
     expect(modalConfirm).toHaveBeenCalled();
@@ -87,7 +86,6 @@ describe('applyFileDiscardAction (daemon unavailable)', () => {
       snapshot: null,
       scmWriteEnabled: true,
       commitStrategy: 'git_staging',
-      surface: 'file',
     } as any);
 
     expect(modalAlert).toHaveBeenCalled();

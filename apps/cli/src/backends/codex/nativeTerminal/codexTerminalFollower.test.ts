@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { stripTerminalControlSequences } from '@/integrations/terminalHost/controlCapture';
 import type { NativeTerminalActivity } from '@/terminal/nativeTerminal/nativeTerminalActivityReporter';
 import { fakeServerSession } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 import type { OwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
@@ -593,6 +592,18 @@ describe('followCodexTerminal: what a reopened conversation goes on with', () =>
     for (const { terminal } of terminals) Object.assign(terminal, { screen: CODEX_START_SCREEN, title: titleOf(FIRST) });
     await aMoment();
     expect(terminals.map(({ typed }) => typed)).toEqual([[], [], [], []]);
+  });
+
+  it('does not enter it into a turn that began between two readings of one look', async () => {
+    // The title spins already. The screen still has the user's draft at the first readings, and their turn at the next.
+    const { terminal, typed, looked } = await follow({
+      initialThreadId: FIRST, promptToEnter, isPromptFromUser: true, title: `⠙ ${titleOf(FIRST)}`,
+      firstScreens: [DRAFT_SCREEN, DRAFT_SCREEN], screen: CODEX_ANSWERING_SCREEN,
+    });
+    await looked();
+    expect(typed).toEqual([]);
+    Object.assign(terminal, { screen: CODEX_START_SCREEN, title: titleOf(FIRST) });
+    await vi.waitFor(() => expect(typed).toEqual([promptToEnter]));
   });
 
   it('keeps what the user asked for with the new session until the input box is free', async () => {

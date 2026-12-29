@@ -13,11 +13,7 @@ import type { Session } from '@/sync/domains/state/storageTypes';
 import {
     normalizeOptionalNumber,
     normalizeSessionAuthoringConnectedServices,
-    normalizeOptionalRecord,
     normalizeOptionalString,
-    normalizeRequiredString,
-    normalizeTerminalFromSessionMetadata,
-    normalizeTranscriptStorage,
     resolveCanonicalCodexBackendMode,
     resolveMetadataModelOverride,
 } from './sessionAuthoringNormalization';
@@ -54,14 +50,9 @@ export function deriveSessionAuthoringSnapshot(params: Readonly<{
     const mcpSelection = readSessionMcpSelectionV1FromMetadata(metadata);
 
     return {
-        directory: normalizeRequiredString(
-            normalizeOptionalString(metadata?.path)
-            ?? normalizeOptionalString(metadata?.homeDir)
-            ?? '/',
-        ),
+        directory: normalizeOptionalString(metadata?.path) ?? normalizeOptionalString(metadata?.homeDir) ?? '',
         agentId: backendTarget && isBuiltInAgentTarget(backendTarget) ? backendTarget.agentId : null,
         backendTarget,
-        transcriptStorage: normalizeTranscriptStorage((metadata as Record<string, unknown> | null)?.transcriptStorage),
         profileId: normalizeOptionalString(metadata?.profileId),
         permissionMode: permissionOverride?.permissionMode ?? metadataPermissionMode,
         permissionModeUpdatedAt: permissionOverride?.permissionModeUpdatedAt ?? metadataPermissionModeUpdatedAt,
@@ -76,7 +67,6 @@ export function deriveSessionAuthoringSnapshot(params: Readonly<{
                 : null,
         ),
         connectedServicesUpdatedAt: normalizeOptionalNumber(metadata?.connectedServicesUpdatedAt),
-        terminal: normalizeTerminalFromSessionMetadata(params.session),
         codexBackendMode,
         existingSessionId: params.session.id,
         sessionEncryptionMode: params.session.encryptionMode === 'plain' ? 'plain' : 'e2ee',

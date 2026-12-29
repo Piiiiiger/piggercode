@@ -97,7 +97,7 @@ describe('restartStaleSessionRunnersAfterDaemonStart', () => {
       resolveCurrentIdentity: () => currentIdentity(),
       trackedSessions: () => [trackedSession()],
       requestRestart: signal.requestRestart,
-      readServerRuntimeActivity: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 1 }),
+      readSessionAtRelay: async () => ({ runtimeActivityState: 'active', runtimeActivityActiveCount: 1 }),
       logDebug: logs.logDebug,
       logWarn: logs.logWarn,
     });
@@ -162,15 +162,17 @@ describe('restartStaleSessionRunnersAfterDaemonStart', () => {
     const freshQueue = createConnectedServiceSwitchDeferralQueue({ timeoutMs: 60_000, disableDeferral: false });
     const signal = createSignalBoundary();
     const logs = createLogSink();
+    const trackedSessions = () => [trackedSession({ activeTurnId: 'turn-7', reattachedFromDiskMarker: true })];
 
     const outcome = await restartStaleSessionRunnersAfterDaemonStart({
       readSettings: async () => ({ restartSessionRunnersOnUpdate: true }),
       isShuttingDown: () => false,
       resolveCurrentIdentity: () => currentIdentity(),
-      trackedSessions: () => [trackedSession({ activeTurnId: 'turn-7', reattachedFromDiskMarker: true })],
+      trackedSessions,
       requestRestart: signal.requestRestart,
       resolveActivityDisabledReason: (sessionId) => resolveSessionRunnerActivityDisabledReason(sessionId, {
-        isTurnInProgress: (id) => freshQueue.isTurnInFlight(id),
+        isTurnInFlight: (id) => freshQueue.isTurnInFlight(id),
+        trackedSessions,
       }),
       logDebug: logs.logDebug,
       logWarn: logs.logWarn,

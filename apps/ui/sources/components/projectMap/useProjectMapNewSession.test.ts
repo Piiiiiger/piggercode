@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createExpoRouterMock, createModalModuleMock, renderHook, standardCleanup } from '@/dev/testkit';
-import { clearTempData, peekTempData } from '@/utils/sessions/tempDataStore';
+import { peekTempData } from '@/utils/sessions/tempDataStore';
 
 const boundary = vi.hoisted(() => ({
     settings: {} as Record<string, unknown>,
@@ -37,7 +37,6 @@ const opened = () => {
 describe('useProjectMapNewSession', () => {
     beforeEach(() => {
         standardCleanup();
-        clearTempData();
         router.spies.push.mockClear();
         modal.spies.alert.mockClear();
         boundary.profiles = [

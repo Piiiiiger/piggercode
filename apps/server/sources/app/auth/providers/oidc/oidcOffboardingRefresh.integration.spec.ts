@@ -8,7 +8,6 @@ import * as privacyKit from "privacy-kit";
 
 import { db } from "@/storage/db";
 import { connectRoutes } from "@/app/api/routes/connect/connectRoutes";
-import { auth } from "@/app/auth/auth";
 import { enforceLoginEligibility } from "@/app/auth/enforceLoginEligibility";
 import { createAppCloseTracker } from "@/app/api/testkit/appLifecycle";
 import { applyEnvValues } from "@/testkit/env";

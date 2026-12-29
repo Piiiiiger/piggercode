@@ -259,10 +259,3 @@ export async function evaluateDaemonStartupServiceConflict(params: Readonly<{
 
   return { kind: 'installed-background-service-conflict', services };
 }
-
-export function hasInstalledBackgroundServiceConflictForCurrentInstallation(params: Readonly<{
-  services: readonly DaemonServiceListEntry[];
-  runtime: DaemonServiceCliRuntime;
-}>): boolean {
-  return params.services.some((service) => happierHomeDirsMatch(resolveInstalledServiceHomeDir(service), params.runtime.happierHomeDir));
-}

@@ -58,13 +58,6 @@ export function resolveClaudeCodeMacOsKeychainServiceName(params: Readonly<{
   return `${DEFAULT_CLAUDE_CODE_KEYCHAIN_SERVICE}-${suffix}`;
 }
 
-export function isClaudeCodeMacOsGlobalKeychainService(params: Readonly<{
-  claudeConfigDir: string;
-  homeDir?: string | null | undefined;
-}>): boolean {
-  return resolveClaudeCodeMacOsKeychainServiceName(params) === DEFAULT_CLAUDE_CODE_KEYCHAIN_SERVICE;
-}
-
 function buildKeychainCommandError(stderr: string, status: number | null): Error {
   const detail = stderr.trim();
   return new Error(

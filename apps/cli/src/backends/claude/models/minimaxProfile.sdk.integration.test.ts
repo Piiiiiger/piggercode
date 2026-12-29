@@ -1,12 +1,14 @@
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdtemp, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { getBuiltInBackendProfile } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
 import { buildClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
+import { createEnvKeyScope } from '@/testkit/env/envScope';
 
 // Exercise the installed Agent SDK and its real provider process, intercepting only HTTP.
 // No production API key or remote inference is involved.
@@ -53,14 +55,15 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
       res.end();
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const home = await mkdtemp(join(tmpdir(), 'piggercode-minimax-sdk-'));
+    // The SDK itself, in this process, writes its debug file below this folder.
+    const envScope = createEnvKeyScope(['CLAUDE_CONFIG_DIR']);
+    envScope.patch({ CLAUDE_CONFIG_DIR: home });
     let session: ReturnType<typeof query> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-      const artifacts = join(process.cwd(), '.project', 'minimax-sdk-tests');
-      await mkdir(artifacts, { recursive: true });
-      const home = await mkdtemp(join(artifacts, 'run-'));
       const baseEnv = { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: home,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
         [`${prefix}_AUTH_TOKEN`]: 'fixture-key', [`${prefix}_BASE_URL`]: `http://127.0.0.1:${address.port}/anthropic`,
@@ -117,8 +120,11 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
     } finally {
       clearTimeout(timeout);
       session?.close();
+      envScope.restore();
       server.closeAllConnections();
       await new Promise<void>(resolve => server.close(() => resolve()));
+      // The provider process may still write its last files after it was told to end.
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }, 60_000);
 });

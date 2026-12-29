@@ -1,115 +1,59 @@
-import { afterAll, describe, expect, it } from 'vitest';
-import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { EphemeralTaskRunResponseSchema } from '@piggercode/protocol';
 import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { hasCommand, skipWithout } from '@/testkit/machineNeeds';
+
+import { startClaudeDaemon } from '../../src/testkit/daemon/claudeDaemon';
+import { startServerLight } from '../../src/testkit/process/serverLight';
 import { createRunDirs } from '../../src/testkit/runDir';
-import { startServerLight, type StartedServer } from '../../src/testkit/process/serverLight';
-import { createTestAuth } from '../../src/testkit/auth';
+import { callLegacyEncryptedSessionRpc } from '../../src/testkit/sessionRpc';
 import { createUserScopedSocketCollector } from '../../src/testkit/socketClient';
-import { startTestDaemon, type StartedDaemon } from '../../src/testkit/daemon/daemon';
-import { daemonControlPostJson } from '../../src/testkit/daemon/controlServerClient';
 import { waitFor } from '../../src/testkit/timing';
-import { seedCliAuthForServer } from '../../src/testkit/cliAuth';
-import { fakeClaudeFixturePath } from '../../src/testkit/fakeClaude';
-import { callLegacyEncryptedSessionRpc as callSessionRpc } from '../../src/testkit/sessionRpc';
-
-function runGit(cwd: string, args: string[]): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-}
 
 const run = createRunDirs({ runLabel: 'core' });
 
-describe('core e2e: ephemeral task scm.commit_message', () => {
-  let server: StartedServer | null = null;
-  let daemon: StartedDaemon | null = null;
+describe.skipIf(skipWithout({ tmux: hasCommand('tmux') }))('core e2e: a commit message written by the agent', () => {
+  const cleanups: Array<() => unknown> = [];
 
-  afterAll(async () => {
-    await daemon?.stop().catch(() => {});
-    await server?.stop();
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) {
+      await Promise.resolve(cleanup()).catch(() => {});
+    }
   }, 60_000);
 
-  it('generates a deterministic commit message via fake Claude', async () => {
-    const testDir = run.testDir(`ephemeral-task-commit-message-${randomUUID()}`);
-    server = await startServerLight({ testDir });
-    const serverBaseUrl = server.baseUrl;
-    const auth = await createTestAuth(serverBaseUrl);
+  it('gives the app the message for the changed files of the session', async () => {
+    const testDir = run.testDir('commit-message');
+    const repository = join(testDir, 'workspace');
+    await mkdir(repository);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, stdio: 'ignore' });
+    await writeFile(join(repository, 'README.md'), '# commit message e2e\n');
+    git('init');
+    git('config', 'user.name', 'Test User');
+    git('config', 'user.email', 'test@example.com');
+    git('add', 'README.md');
+    git('commit', '-m', 'initial commit');
+    await writeFile(join(repository, 'README.md'), '# commit message e2e\n\npending line\n');
 
-    const daemonHomeDir = resolve(join(testDir, 'daemon-home'));
-    const workspaceDir = resolve(join(testDir, 'workspace'));
-    await mkdir(daemonHomeDir, { recursive: true });
-    await mkdir(workspaceDir, { recursive: true });
-
-    // Minimal git repo with a pending change (gives the task something to summarize).
-    await writeFile(join(workspaceDir, 'README.md'), '# commit message e2e\n', 'utf8');
-    runGit(workspaceDir, ['init']);
-    runGit(workspaceDir, ['config', 'user.name', 'Test User']);
-    runGit(workspaceDir, ['config', 'user.email', 'test@example.com']);
-    runGit(workspaceDir, ['add', 'README.md']);
-    runGit(workspaceDir, ['commit', '-m', 'initial commit']);
-    await writeFile(join(workspaceDir, 'README.md'), '# commit message e2e\n\npending line\n', 'utf8');
-
-    const secret = Uint8Array.from(randomBytes(32));
-    await seedCliAuthForServer({ cliHome: daemonHomeDir, serverUrl: serverBaseUrl, token: auth.token, secret });
-
-    const fakeClaudePath = fakeClaudeFixturePath();
-    const fakeClaudeLog = resolve(join(testDir, 'fake-claude.jsonl'));
-
-    daemon = await startTestDaemon({
+    const relay = await startServerLight({ testDir, dbProvider: 'sqlite' });
+    cleanups.push(relay.stop);
+    const claude = await startClaudeDaemon({
       testDir,
-      happyHomeDir: daemonHomeDir,
-      env: {
-        ...process.env,
-        CI: '1',
-        PIGGERCODE_VARIANT: 'dev',
-        PIGGERCODE_DISABLE_CAFFEINATE: '1',
-        PIGGERCODE_HOME_DIR: daemonHomeDir,
-        PIGGERCODE_SERVER_URL: serverBaseUrl,
-        PIGGERCODE_WEBAPP_URL: serverBaseUrl,
-        PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-        PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeClaudeLog,
-      },
+      relayUrl: relay.baseUrl,
+      env: { PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'commit-message-json' },
     });
-    const controlToken = (daemon.state as any)?.controlToken as string | undefined;
-
-    const ui = createUserScopedSocketCollector(serverBaseUrl, auth.token);
+    cleanups.push(claude.stop);
+    const ui = createUserScopedSocketCollector(relay.baseUrl, claude.token);
+    cleanups.push(() => ui.close());
     ui.connect();
-    await waitFor(() => ui.isConnected(), { timeoutMs: 20_000 });
+    await waitFor(() => ui.isConnected(), { timeoutMs: 20_000, context: 'the app is connected' });
+    const sessionId = await claude.startSession({ directory: repository });
 
-    const spawnRes = await daemonControlPostJson<{ success: boolean; sessionId?: string }>({
-      port: daemon.state.httpPort,
-      path: '/spawn-session',
-      controlToken,
-      body: {
-        directory: workspaceDir,
-        terminal: { mode: 'plain' },
-        environmentVariables: {
-          PIGGERCODE_HOME_DIR: daemonHomeDir,
-          PIGGERCODE_SERVER_URL: serverBaseUrl,
-          PIGGERCODE_WEBAPP_URL: serverBaseUrl,
-          PIGGERCODE_VARIANT: 'dev',
-          PIGGERCODE_DISABLE_CAFFEINATE: '1',
-          PIGGERCODE_CLAUDE_PATH: fakeClaudePath,
-          PIGGERCODE_E2E_FAKE_CLAUDE_LOG: fakeClaudeLog,
-          PIGGERCODE_E2E_FAKE_CLAUDE_SCENARIO: 'commit-message-json',
-        },
-      },
-    });
-    expect(spawnRes.status).toBe(200);
-    expect(spawnRes.data.success).toBe(true);
-    const sessionId = spawnRes.data.sessionId;
-    expect(typeof sessionId).toBe('string');
-    if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('Missing sessionId from daemon spawn-session');
-
-    const res = await callSessionRpc({
+    await expect(callLegacyEncryptedSessionRpc({
       ui,
       sessionId,
       method: SESSION_RPC_METHODS.EPHEMERAL_TASK_RUN,
@@ -119,12 +63,9 @@ describe('core e2e: ephemeral task scm.commit_message', () => {
         input: { backendId: 'claude', scope: { kind: 'paths', include: ['README.md'] } },
         permissionMode: 'read_only',
       },
-      secret,
+      secret: claude.secret,
       schema: EphemeralTaskRunResponseSchema,
       timeoutMs: 40_000,
-    });
-
-    expect(res.ok).toBe(true);
-    expect((res as any).result?.message).toBe('feat: ephemeral commit message');
+    })).resolves.toMatchObject({ ok: true, result: { message: 'feat: ephemeral commit message' } });
   }, 240_000);
 });

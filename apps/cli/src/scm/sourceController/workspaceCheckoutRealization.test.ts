@@ -4,12 +4,9 @@ import {
     createScmSourceControllerWorkspaceCheckoutCreationRequestFromRealization,
     createScmSourceControllerWorkspaceCheckoutMaterializationRequestFromRealization,
     createScmSourceControllerWorkspaceCheckoutRealizationRequest,
-    createScmSourceControllerWorkspaceCheckoutRealizationResult,
     resolveScmSourceControllerWorkspaceCheckoutRealizationBaseRef,
     resolveScmSourceControllerWorkspaceCheckoutRealizationDisplayName,
     resolveScmSourceControllerWorkspaceCheckoutRealizationKind,
-    resolveScmSourceControllerWorkspaceCheckoutRealizationResultKind,
-    resolveScmSourceControllerWorkspaceCheckoutRealizationResultTargetPath,
     resolveScmSourceControllerWorkspaceCheckoutRealizationSourcePath,
     resolveScmSourceControllerWorkspaceCheckoutRealizationTargetPath,
 } from './workspaceCheckoutRealization';
@@ -72,13 +69,4 @@ describe('workspaceCheckoutRealization', () => {
         });
     });
 
-    it('resolves realization results through the shared source-controller helpers', () => {
-        const result = createScmSourceControllerWorkspaceCheckoutRealizationResult({
-            kind: 'git_worktree',
-            targetPath: '/repo/.worktrees/feature-auth',
-        });
-
-        expect(resolveScmSourceControllerWorkspaceCheckoutRealizationResultKind(result)).toBe('git_worktree');
-        expect(resolveScmSourceControllerWorkspaceCheckoutRealizationResultTargetPath(result)).toBe('/repo/.worktrees/feature-auth');
-    });
 });

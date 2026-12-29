@@ -18,6 +18,7 @@ import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandler
 import { SpawnDaemonSessionRequestSchema, type SpawnDaemonSessionRequest } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { updateSessionMetadataWithRetry } from '@/session/metadata/updateSessionMetadataWithRetry';
 import { fetchSessionById } from '@/session/transport/http/sessionsHttp';
+import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
 import { summarizeSessionRecord, type SessionSummary } from '@/cli/output/session/sessionSummary';
 import { delay } from '@/utils/time';
 import { abandonSpawnedSessionBestEffort, awaitSpawnedSessionId, readSpawnSessionNonceResolution, type SpawnSessionNonceResolver } from './awaitSpawnedSessionId';
@@ -258,6 +259,8 @@ export async function createSpawnedSession(
     ...(exactMachineId ? { machineId: exactMachineId } : {}),
     // Every session is its agent's terminal. A service from before that was so opens one only when told to.
     nativeTerminal: true,
+    // Has the service look for newer account settings before the start, as it does for the app; 0 when none were read here.
+    accountSettingsVersionHint: getActiveAccountSettingsSnapshot()?.settingsVersion ?? 0,
     backendTarget: params.backendTarget,
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
     ...(typeof params.permissionModeUpdatedAt === 'number' && Number.isFinite(params.permissionModeUpdatedAt)

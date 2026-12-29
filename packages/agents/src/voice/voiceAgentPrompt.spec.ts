@@ -2,9 +2,22 @@ import { describe, expect, it } from 'vitest';
 
 import { listVoiceActionBlockSpecs, listVoiceToolActionSpecs } from '@piggercode/protocol';
 
-import { buildElevenLabsVoiceAgentPrompt, buildLocalVoiceAgentSystemPrompt } from './voiceAgentPrompt.js';
+import {
+  buildElevenLabsVoiceAgentPrompt,
+  buildLocalVoiceAgentSystemPrompt,
+  isActionInLocalVoiceAgentPrompt,
+} from './voiceAgentPrompt.js';
 
 describe('voiceAgentPrompt', () => {
+  it('knows which actions a local voice conversation is told about', () => {
+    // Named only in the checklist, not among the available actions.
+    expect(isActionInLocalVoiceAgentPrompt('machines.list')).toBe(true);
+    // Has the voice surface, but its words are part of the prompt whether it is on or off.
+    expect(isActionInLocalVoiceAgentPrompt('action.spec.search')).toBe(false);
+    // Has no voice surface.
+    expect(isActionInLocalVoiceAgentPrompt('session.stop')).toBe(false);
+  });
+
   it('prioritizes discovery and hot-path tools in the ElevenLabs prompt instead of inlining the full catalog', () => {
     const prompt = buildElevenLabsVoiceAgentPrompt({
       initialConversationContextPlaceholder: '{{initialConversationContext}}',

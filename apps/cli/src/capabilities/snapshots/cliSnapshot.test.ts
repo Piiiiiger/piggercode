@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { detectCliSnapshotOnDaemonPath } from './cliSnapshot';
 import { resolveProviderCliManagedCommandPath } from '@/runtime/managedTools/providerCliResolution';
 import { applyEnvValues, restoreEnvValues, snapshotEnvValues } from '@/testkit/env/envSnapshot';
-import { resolveSystemJavaScriptRuntimeBinary, writeExecutableShimSync } from '@/testkit/fs/executableShim';
+import { writeExecutableShimSync } from '@/testkit/fs/executableShim';
 import { createTempDirSync, removeTempDirSync } from '@/testkit/fs/tempDir';
 
 const SCOPED_ENV_KEYS = [
@@ -149,7 +149,7 @@ describe('detectCliSnapshotOnDaemonPath', () => {
     }
 
     setEnv('PIGGERCODE_CLAUDE_PATH', claudePath);
-    setEnv('PIGGERCODE_JS_RUNTIME_PATH', resolveSystemJavaScriptRuntimeBinary(envBaseline.PATH));
+    setEnv('PIGGERCODE_JS_RUNTIME_PATH', process.execPath);
 
     const snapshot = await detectCliSnapshotOnDaemonPath({});
     expect(snapshot.clis.claude.available).toBe(true);
@@ -312,7 +312,7 @@ describe('detectCliSnapshotOnDaemonPath', () => {
 
       setEnv('PATH', '');
       setEnv('PIGGERCODE_CODEX_PATH', codexPath);
-      const runtimeBinary = resolveSystemJavaScriptRuntimeBinary(envBaseline.PATH);
+      const runtimeBinary = process.execPath;
       setEnv('PIGGERCODE_JS_RUNTIME_PATH', runtimeBinary);
 
       const snapshot = await detectCliSnapshotOnDaemonPath({ includeLoginStatus: true, bypassCache: true });

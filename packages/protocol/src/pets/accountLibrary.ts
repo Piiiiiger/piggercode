@@ -4,7 +4,7 @@ import {
   appendCanonicalPetSpritesheetMediaTypeIssueV1,
   PetCanonicalSpritesheetMediaTypeV1Schema,
 } from './assetFormats.js';
-import { PET_PACKAGE_FORMAT_CODEX_ATLAS_V1, PET_SYNC_SUPPORTED_MEDIA_TYPES_V1 } from './constants.js';
+import { PET_PACKAGE_FORMAT_CODEX_ATLAS_V1 } from './constants.js';
 import { PetPackageManifestV1Schema } from './manifest.js';
 
 export const PetAssetMediaTypeV1Schema = PetCanonicalSpritesheetMediaTypeV1Schema;

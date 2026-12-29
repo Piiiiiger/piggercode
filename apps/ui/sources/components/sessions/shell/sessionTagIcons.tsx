@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Icon } from '@/components/ui/icons/Icon';
 
 export function TagIcon(props: Readonly<{ size: number; color: string }>) {

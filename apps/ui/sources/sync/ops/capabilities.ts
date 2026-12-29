@@ -5,10 +5,8 @@
 import { isPlainObject } from './_shared';
 import { RPC_METHODS, isRpcMethodNotFoundResult } from '@piggercode/protocol/rpc';
 import {
-    parseCapabilitiesDescribeResponse,
     parseCapabilitiesDetectResponse,
     parseCapabilitiesInvokeResponse,
-    type CapabilitiesDescribeResponse,
     type CapabilitiesDetectRequest,
     type CapabilitiesDetectResponse,
     type CapabilitiesInvokeRequest,
@@ -24,31 +22,6 @@ export type {
     CapabilitiesInvokeRequest,
     CapabilitiesInvokeResponse,
 } from '../api/capabilities/capabilitiesProtocol';
-
-export type MachineCapabilitiesDescribeResult =
-    | { supported: true; response: CapabilitiesDescribeResponse }
-    | { supported: false; reason: 'not-supported' | 'error' };
-
-export async function machineCapabilitiesDescribe(
-    machineId: string,
-    options?: { serverId?: string | null },
-): Promise<MachineCapabilitiesDescribeResult> {
-    try {
-        const result = await machineRpcWithServerScope<unknown, {}>({
-            machineId,
-            method: RPC_METHODS.CAPABILITIES_DESCRIBE,
-            payload: {},
-            serverId: options?.serverId,
-        });
-        if (isRpcMethodNotFoundResult(result)) return { supported: false, reason: 'not-supported' };
-        if (isPlainObject(result) && typeof result.error === 'string') return { supported: false, reason: 'error' };
-        const parsed = parseCapabilitiesDescribeResponse(result);
-        if (!parsed) return { supported: false, reason: 'error' };
-        return { supported: true, response: parsed };
-    } catch {
-        return { supported: false, reason: 'error' };
-    }
-}
 
 export type MachineCapabilitiesDetectResult =
     | { supported: true; response: CapabilitiesDetectResponse }

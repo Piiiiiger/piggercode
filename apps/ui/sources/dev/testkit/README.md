@@ -11,6 +11,7 @@ Canonical UI-local testing surface for `apps/ui`.
 - `harness/`: repeated screen and feature harnesses
 - `persistence/`: canonical reset/setup for browser persistence singletons
 - `cleanup/`: shared cleanup registration used by render and hook helpers
+- `setup/`: conditions a test asks for by importing the file first; `setup/configuredRelay` gives the app a relay address, which it does not have by default
 
 ## Migration Rules
 

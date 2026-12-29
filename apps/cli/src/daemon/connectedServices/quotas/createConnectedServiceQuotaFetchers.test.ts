@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ConnectedServiceCredentialRecordV1, ConnectedServiceQuotaSnapshotV1 } from '@piggercode/protocol';
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 
-import { createConnectedServiceQuotaFetchers } from './createConnectedServiceQuotaFetchers';
+import { createConnectedServiceAccountFetchers } from './createConnectedServiceQuotaFetchers';
 
-describe('createConnectedServiceQuotaFetchers', () => {
+describe('createConnectedServiceAccountFetchers', () => {
   it('builds fetchers from provider descriptors and forwards generic host params unchanged', () => {
     const env = {
       PIGGERCODE_CONNECTED_SERVICES_QUOTAS_STALE_AFTER_MS: '45000',
@@ -44,7 +43,7 @@ describe('createConnectedServiceQuotaFetchers', () => {
       },
     ];
 
-    const fetchers = createConnectedServiceQuotaFetchers(env, descriptors);
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers(env, descriptors);
 
     expect(fetchers).toEqual([firstFetcher, secondFetcher]);
     expect(loaded).toHaveLength(2);
@@ -64,7 +63,7 @@ describe('createConnectedServiceQuotaFetchers', () => {
     }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({});
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({});
     const openAiFetcher = fetchers.find((fetcher) => fetcher.serviceId === 'openai-codex');
     expect(openAiFetcher).toBeTruthy();
 
@@ -92,7 +91,7 @@ describe('createConnectedServiceQuotaFetchers', () => {
   });
 
   it('assigns provider-specific quota polling cadence without shared coordinator provider branching', () => {
-    const fetchers = createConnectedServiceQuotaFetchers({});
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({});
     const openAiFetcher = fetchers.find((fetcher) => fetcher.serviceId === 'openai-codex') as
       | { pollPolicy?: { minPollIntervalMs?: number } }
       | undefined;
@@ -128,7 +127,7 @@ describe('createConnectedServiceQuotaFetchers', () => {
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({
       PIGGERCODE_CONNECTED_SERVICES_QUOTAS_USER_AGENT: 'codex-specific-agent/1.0',
     });
     const openAiFetcher = fetchers.find((fetcher) => fetcher.serviceId === 'openai-codex');

@@ -160,7 +160,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         markSessionTranscriptDeferred: vi.fn(),
         markSessionTranscriptStale: vi.fn(),
         assumeUsers: vi.fn(async () => {}),
-        applyTodoSocketUpdates: vi.fn(async () => {}),
         invalidateMachines: vi.fn(),
         invalidateSessions: vi.fn(),
         invalidateArtifacts: vi.fn(),
@@ -168,7 +167,6 @@ function buildBaseParams(overrides: Partial<Omit<HandleUpdateContainerParams, 'u
         invalidateFriendRequests: vi.fn(),
         invalidateFeed: vi.fn(),
         invalidateAutomations: vi.fn(),
-        invalidateTodos: vi.fn(),
         log: { log: vi.fn() },
         ...overrides,
     };

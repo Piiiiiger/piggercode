@@ -7,15 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const descriptor: ConnectedServiceStateSharingDescriptor = {
   providerId: 'claude',
-  providerSupportStatus: 'supported',
-  config: { supported: true, modes: ['linked', 'copied', 'isolated'], entries: [] },
+  config: { entries: [] },
   state: {
     supported: true,
-    modes: ['shared', 'isolated'],
-    entries: [{ path: 'projects', mode: 'linked' }],
+    entries: ['projects'],
     symlinkUnavailableDegradePolicy: 'block_continuity',
   },
-  authIsolation: { mode: 'materialized_home', secretEntries: [] },
 };
 
 function createRenameError(code: string): NodeJS.ErrnoException {
@@ -32,12 +29,11 @@ async function applyDescriptor(params: Readonly<{
   const { applyConnectedServiceStateSharingDescriptor } = await import('./applyConnectedServiceStateSharingDescriptor');
   await applyConnectedServiceStateSharingDescriptor({
     descriptor,
-    nativeSourceContext: { sourceRoot: params.sourceRoot, sourceEnv: {} },
-    target: { targetMaterializedRoot: params.targetRoot, targetMaterializedEnv: {} },
+    sourceRoot: params.sourceRoot,
+    targetRoot: params.targetRoot,
     configMode: 'isolated',
     requestedStateMode: 'shared',
     effectiveStateMode: 'shared',
-    cwd: params.root,
   });
 }
 
@@ -95,10 +91,10 @@ describe('applyConnectedServiceStateSharingDescriptor destination races', () => 
       });
       const { applyConnectedServiceStateSharingDescriptor: apply } = await import('./applyConnectedServiceStateSharingDescriptor');
       const input = {
-        descriptor: { ...descriptor, config: { ...descriptor.config, entries: [{ path: 'settings.json', mode: 'linked' as const }] } },
-        nativeSourceContext: { sourceRoot, sourceEnv: {} },
-        target: { targetMaterializedRoot: targetRoot, targetMaterializedEnv: {} },
-        configMode: 'linked', requestedStateMode: 'isolated', effectiveStateMode: 'isolated', cwd: root,
+        descriptor: { ...descriptor, config: { ...descriptor.config, entries: [{ path: 'settings.json', mode: 'linked_or_copied' as const }] } },
+        sourceRoot,
+        targetRoot,
+        configMode: 'linked', requestedStateMode: 'isolated', effectiveStateMode: 'isolated',
       } as const;
       const first = await apply(input);
       const privateBackups = (await readdir(targetRoot)).filter(name => name.startsWith('settings.json.local-'));

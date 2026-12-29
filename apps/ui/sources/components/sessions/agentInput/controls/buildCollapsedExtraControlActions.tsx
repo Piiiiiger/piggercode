@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 import type { ActionListItem } from '@/components/ui/lists/ActionListSection';
 
 import {

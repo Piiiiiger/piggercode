@@ -4,10 +4,6 @@ export type KeyboardAvoidanceClampInput = Readonly<{
     max: number;
 }>;
 
-export type ComposerTranslateInput = Readonly<{
-    keyboardHeight: number;
-}>;
-
 export type ComposerBottomOffsetInput = Readonly<{
     keyboardHeight: number;
     safeAreaBottom: number;
@@ -38,24 +34,12 @@ function normalizeNonNegativeNumber(value: number | null | undefined): number {
     return Math.max(0, Math.abs(value));
 }
 
-export function normalizeKeyboardEventHeight(height: number): number {
-    return normalizeNonNegativeNumber(height);
-}
-
-export function normalizeReanimatedKeyboardHeight(height: number): number {
-    return normalizeNonNegativeNumber(height);
-}
-
 export function clampKeyboardAvoidanceValue({ value, min = 0, max }: KeyboardAvoidanceClampInput): number {
     const normalizedMax = normalizeNonNegativeNumber(max);
     const effectiveMin = Math.min(normalizeNonNegativeNumber(min), normalizedMax);
     const normalizedValue = typeof value === 'number' && Number.isFinite(value) ? value : effectiveMin;
 
     return Math.min(Math.max(normalizedValue, effectiveMin), normalizedMax);
-}
-
-export function resolveComposerTranslateY({ keyboardHeight }: ComposerTranslateInput): number {
-    return -normalizeNonNegativeNumber(keyboardHeight);
 }
 
 export function resolveComposerBottomOffset({ keyboardHeight, safeAreaBottom }: ComposerBottomOffsetInput): number {

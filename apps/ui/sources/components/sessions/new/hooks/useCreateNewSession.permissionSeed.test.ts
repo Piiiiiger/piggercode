@@ -1,15 +1,11 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import renderer, { act } from 'react-test-renderer';
-import { buildNewSessionAuthoringDraft } from '@/components/sessions/authoring/draft/sessionAuthoringDraftAdapters';
+import { act } from 'react-test-renderer';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { Settings } from '@/sync/domains/settings/settings';
-import type { NewSessionAutomationDraft } from '@/sync/domains/automations/automationDraft';
 import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
-import { normalizeSessionAuthoringConnectedServices } from '@/sync/domains/sessionAuthoring/sessionAuthoringNormalization';
 import {
     buildBackendTargetKey,
-    type SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import { AIBackendProfileSchema } from '@/sync/domains/profiles/profileCompatibility';
 import { renderScreen } from '@/dev/testkit';
@@ -29,9 +25,6 @@ type SpawnPayloadCapture = {
     connectedServicesUpdatedAt?: number;
     mcpSelection?: unknown;
     resume?: string;
-    transcriptStorage?: 'persisted' | 'direct';
-    windowsRemoteSessionLaunchMode?: 'hidden' | 'windows_terminal' | 'console';
-    windowsTerminalWindowName?: string;
     pendingFirstInput?: {
         text: string;
         localId: string;
@@ -39,61 +32,8 @@ type SpawnPayloadCapture = {
     };
 } | null;
 
-type AutomationCreateCapture = {
-    name: string;
-    enabled: boolean;
-    schedule: { kind: string; everyMs?: number };
-    targetType: 'new_session' | 'existing_session';
-    templateCiphertext: string;
-    assignments?: Array<{ machineId: string; enabled?: boolean; priority?: number }>;
-} | null;
-
-function buildAutomationAuthoringDraft(params: Readonly<{
-    prompt: string;
-    modelMode: ModelMode;
-    permissionMode: PermissionMode;
-    automation: NewSessionAutomationDraft;
-    connectedServices?: unknown;
-    mcpSelection?: SessionMcpSelectionV1 | null;
-    transcriptStorage?: 'persisted' | 'direct' | null;
-    checkoutCreationDraft?: {
-        kind: 'git_worktree';
-        displayName: string;
-        baseRef: string | null;
-    } | null;
-    acpSessionModeId?: string | null;
-}>){
-    return buildNewSessionAuthoringDraft({
-        directory: '/tmp',
-        checkoutCreationDraft: params.checkoutCreationDraft ?? null,
-        prompt: params.prompt,
-        displayText: params.prompt,
-        agentId: 'codex',
-        backendTarget: null,
-        transcriptStorage: params.transcriptStorage ?? null,
-        profileId: null,
-        environmentVariables: null,
-        resumeSessionId: null,
-        permissionMode: params.permissionMode,
-        permissionModeUpdatedAt: null,
-        modelId: params.modelMode === 'default' ? null : params.modelMode,
-        modelUpdatedAt: null,
-        mcpSelection: params.mcpSelection ?? null,
-        connectedServices: normalizeSessionAuthoringConnectedServices(params.connectedServices ?? null),
-        terminal: null,
-        windowsRemoteSessionLaunchMode: null,
-        windowsRemoteSessionConsole: null,
-        codexBackendMode: null,
-        acpSessionModeId: params.acpSessionModeId ?? null,
-        sessionConfigOptionOverrides: null,
-        automation: params.automation,
-    });
-}
-
 async function setupUseCreateNewSessionHarness() {
     const captured: { value: SpawnPayloadCapture } = { value: null };
-    const buildSpawnEnvironmentVariablesCapture: { value: Record<string, unknown> | null } = { value: null };
-    const automationCaptured: { value: AutomationCreateCapture } = { value: null };
     const sessions: Record<string, { id: string }> = {};
     const encryptRawSpy = vi.fn(async (value: unknown) => {
         return `cipher:${Buffer.from(JSON.stringify(value)).toString('base64')}`;
@@ -108,20 +48,12 @@ async function setupUseCreateNewSessionHarness() {
     const ensureSessionVisibleForMessageRouteSpy = vi.fn(async (sessionId: string) => {
         sessions[sessionId] = { id: sessionId };
     });
-    const refreshAutomationsSpy = vi.fn(async () => {});
     const applySettingsSpy = vi.fn((..._args: unknown[]) => {});
-    const updateAutomationSpy = vi.fn(async () => {});
     const updateSessionDraftSpy = vi.fn();
     const markSessionOptimisticThinkingSpy = vi.fn();
     const upsertPendingMessageSpy = vi.fn();
     const saveSessionDraftsSpy = vi.fn();
-    const getMachineCapabilitiesSnapshotSpy = vi.fn(() => ({ supported: true, response: { protocolVersion: 1, results: {} } }));
-    const prefetchMachineCapabilitiesSpy = vi.fn(async () => {});
-    const captureExceptionIfEnabledSpy = vi.fn();
     const syncSendMessageSpy = vi.fn<(...args: unknown[]) => Promise<void>>(async (..._args: unknown[]) => {});
-    const sessionGoalSetSpy = vi.fn(async (_sessionId: string, _request: unknown, _opts?: unknown) => ({ ok: true as const }));
-    const sessionGoalClearSpy = vi.fn(async (_sessionId: string, _opts?: unknown) => ({ ok: true as const }));
-    const actionExecuteSpy = vi.fn(async (_actionId: unknown, _input: unknown, _ctx?: unknown) => ({ ok: true as const }));
     const followUpSpawnedSessionWithServerScopeSpy = vi.fn(async (params: {
         sessionId: string;
         targetServerId?: string | null;
@@ -188,7 +120,6 @@ async function setupUseCreateNewSessionHarness() {
                 settings: {},
                 machines: { m1: { id: 'm1' } },
                 sessions,
-                updateSessionPermissionMode: vi.fn(),
                 updateSessionModelMode: vi.fn(),
                 updateSessionDraft: updateSessionDraftSpy,
                 markSessionOptimisticThinking: markSessionOptimisticThinkingSpy,
@@ -201,22 +132,14 @@ async function setupUseCreateNewSessionHarness() {
     vi.doMock('@/sync/sync', () => ({
         sync: {
             applySettings: vi.fn(),
-            createAutomation: vi.fn(async (input: AutomationCreateCapture) => {
-                automationCaptured.value = input;
-                return { id: 'auto_1', ...input };
-            }),
-            updateAutomation: updateAutomationSpy,
             getCredentials: vi.fn(() => ({ token: 't' })),
             encryption: {
                 encryptRaw: encryptRawSpy,
-                encryptAutomationTemplateRaw: encryptRawSpy,
             },
             decryptSecretValue: vi.fn(),
-            refreshAutomations: refreshAutomationsSpy,
             refreshSessions: refreshSessionsSpy,
             ensureSessionVisibleForMessageRoute: ensureSessionVisibleForMessageRouteSpy,
             refreshMachines: refreshMachinesSpy,
-            sendMessage: syncSendMessageSpy,
             acquireUserRequestLease: () => () => {},
         },
     }));
@@ -255,7 +178,6 @@ async function setupUseCreateNewSessionHarness() {
         loadSessionPermissionModeUpdatedAts: () => ({}),
         loadSessionReviewCommentsDrafts: () => ({}),
         loadSettings: () => ({ settings: {}, version: null }),
-        loadThemePreference: () => 'adaptive',
         saveChangesCursor: vi.fn(),
         saveAppInstallId: vi.fn(),
         saveLastChangesCursorByAccountId: vi.fn(),
@@ -263,8 +185,6 @@ async function setupUseCreateNewSessionHarness() {
         saveNewSessionDraft: vi.fn(),
         loadLocalSettings: () => ({}),
         saveLocalSettings: vi.fn(),
-        loadPurchases: () => ({}),
-        savePurchases: vi.fn(),
         savePendingSettings: vi.fn(),
         saveProfile: vi.fn(),
         saveSessionActionDrafts: vi.fn(),
@@ -305,18 +225,11 @@ async function setupUseCreateNewSessionHarness() {
     vi.doMock('@/sync/domains/features/featureLocalPolicy', () => ({
         resolveLocalFeaturePolicyEnabled: vi.fn((featureId: string, settings: { featureToggles?: Record<string, boolean> }) => settings.featureToggles?.[featureId] === true),
     }));
-    vi.doMock('@/utils/system/sentry', () => ({
-        captureExceptionIfEnabled: captureExceptionIfEnabledSpy,
-    }));
     vi.doMock('@/sync/runtime/orchestration/connectionManager', () => ({
         switchConnectionToActiveServer: switchConnectionToActiveServerSpy,
     }));
     vi.doMock('@/sync/domains/settings/terminalSettings', () => ({
         resolveTerminalSpawnOptions: vi.fn(() => null),
-    }));
-    vi.doMock('@/hooks/server/useMachineCapabilitiesCache', () => ({
-        getMachineCapabilitiesSnapshot: getMachineCapabilitiesSnapshotSpy,
-        prefetchMachineCapabilities: prefetchMachineCapabilitiesSpy,
     }));
     vi.doMock('@/agents/catalog/catalog', () => ({
         AGENT_IDS: ['codex', 'claude'],
@@ -327,20 +240,7 @@ async function setupUseCreateNewSessionHarness() {
 
             return { model: { supportsSelection: true, nonAcpApplyScope: 'spawn_only' } };
         }),
-        buildSpawnEnvironmentVariablesFromUiState: vi.fn((opts: { environmentVariables?: Record<string, string> }) => {
-            buildSpawnEnvironmentVariablesCapture.value = opts as Record<string, unknown>;
-            return opts.environmentVariables;
-        }),
         buildSpawnSessionExtrasFromUiState: vi.fn(() => ({})),
-        getAgentResumeExperimentsFromSettings: vi.fn(() => ({})),
-        getNewSessionPreflightIssues: vi.fn(() => []),
-        buildResumeCapabilityOptionsFromUiState: vi.fn(() => ({})),
-    }));
-    vi.doMock('@/agents/runtime/resumeCapabilities', () => ({
-        canAgentResume: vi.fn(() => false),
-    }));
-    vi.doMock('@/components/sessions/new/modules/formatResumeSupportDetailCode', () => ({
-        formatResumeSupportDetailCode: vi.fn(() => ''),
     }));
     vi.doMock('@/sync/ops', () => ({
         machineSpawnNewSession: (...args: unknown[]) => machineSpawnNewSessionSpy(...args),
@@ -357,24 +257,13 @@ async function setupUseCreateNewSessionHarness() {
         );
         return {
             ...actual,
-            followUpSpawnedSessionWithServerScope: followUpSpawnedSessionWithServerScopeSpy,
         };
     });
-    vi.doMock('@/sync/ops/actions/defaultActionExecutor', () => ({
-        createDefaultActionExecutor: vi.fn(() => ({
-            execute: (actionId: unknown, input: unknown, ctx?: unknown) => actionExecuteSpy(actionId, input, ctx),
-        })),
-    }));
-    vi.doMock('@/sync/runtime/orchestration/serverScopedRpc/resolveServerIdForSessionIdFromLocalCache', () => ({
-        resolveServerIdForSessionIdFromLocalCache: vi.fn(() => 'server-a'),
-    }));
 
     const { useCreateNewSession } = await import('./useCreateNewSession');
     return {
         useCreateNewSession,
         captured,
-        buildSpawnEnvironmentVariablesCapture,
-        automationCaptured,
         sessions,
         encryptRawSpy,
         modalAlertSpy,
@@ -385,20 +274,12 @@ async function setupUseCreateNewSessionHarness() {
         refreshMachinesSpy,
         refreshSessionsSpy,
         ensureSessionVisibleForMessageRouteSpy,
-        refreshAutomationsSpy,
-        updateAutomationSpy,
         updateSessionDraftSpy,
         markSessionOptimisticThinkingSpy,
         upsertPendingMessageSpy,
         saveSessionDraftsSpy,
         materializeNewSessionCheckoutSpy,
-        getMachineCapabilitiesSnapshotSpy,
-        prefetchMachineCapabilitiesSpy,
-        captureExceptionIfEnabledSpy,
         syncSendMessageSpy,
-        sessionGoalSetSpy,
-        sessionGoalClearSpy,
-        actionExecuteSpy,
         followUpSpawnedSessionWithServerScopeSpy,
         machineSpawnNewSessionSpy,
     };
@@ -435,7 +316,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -452,7 +332,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -474,8 +353,8 @@ describe('useCreateNewSession permission seeding', () => {
         expect((captured.value?.permissionModeUpdatedAt ?? 0)).toBeGreaterThan(0);
     });
 
-    it('passes resumeSessionId through without pre-spawn capability probing', async () => {
-        const { useCreateNewSession, captured, prefetchMachineCapabilitiesSpy } = await setupUseCreateNewSessionHarness();
+    it('passes resumeSessionId through', async () => {
+        const { useCreateNewSession, captured } = await setupUseCreateNewSessionHarness();
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
@@ -496,7 +375,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -513,7 +391,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -529,7 +406,6 @@ describe('useCreateNewSession permission seeding', () => {
         });
 
         expect(captured.value?.resume).toBe('sess_old');
-        expect(prefetchMachineCapabilitiesSpy).toHaveBeenCalledTimes(0);
     });
 
     it('hands the first prompt to the daemon, which types it into the terminal, with no chat echo', async () => {
@@ -569,7 +445,6 @@ describe('useCreateNewSession permission seeding', () => {
                     daemonState: { startedWithCliVersion: '0.2.10' },
                 },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -586,7 +461,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -645,7 +519,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -662,7 +535,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -728,7 +600,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -752,7 +623,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -801,7 +671,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -824,7 +693,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: null,
                 allowedTargetServerIds: ['server-a'],
             });
@@ -847,70 +715,10 @@ describe('useCreateNewSession permission seeding', () => {
         });
     });
 
-    it('passes transcriptStorage through to machineSpawnNewSession when requested', async () => {
-        const { useCreateNewSession, captured } = await setupUseCreateNewSessionHarness();
-
-        let handleCreateSession: null | (() => Promise<void>) = null;
-        const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
-
-        function Test() {
-            const hook = useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-                router: { push: vi.fn(), replace: vi.fn() },
-                selectedMachineId: 'm1',
-                selectedPath: '/tmp',
-                selectedMachine: { metadata: {} },
-                setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
-                settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
-                recentMachinePaths: [],
-                agentType: 'claude',
-                permissionMode: 'default' as PermissionMode,
-                modelMode: 'default' as ModelMode,
-                promptStore: createNewSessionPromptStore(''),
-                transcriptStorage: 'direct',
-                resumeSessionId: '',
-                agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
-                targetServerId: null,
-                allowedTargetServerIds: ['server-a'],
-            } as any);
-
-            handleCreateSession = hook.handleCreateSession as () => Promise<void>;
-            return React.createElement('View');
-        }
-
-        await renderScreen(React.createElement(Test));
-
-        await act(async () => {
-            await handleCreateSession?.();
-        });
-
-        expect(captured.value?.transcriptStorage).toBe('direct');
-    });
-
     it('routes spawn to the target server without switching global active server', async () => {
         const {
             useCreateNewSession,
-            getMachineCapabilitiesSnapshotSpy,
             captured,
-            buildSpawnEnvironmentVariablesCapture,
         } = await setupUseCreateNewSessionHarness();
 
         let handleCreateSession: null | (() => Promise<void>) = null;
@@ -932,7 +740,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -949,7 +756,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -965,12 +771,6 @@ describe('useCreateNewSession permission seeding', () => {
         });
 
         expect(captured.value?.serverId).toBe('server-b');
-        expect(getMachineCapabilitiesSnapshotSpy).toHaveBeenCalledWith('m1', 'server-b');
-        expect(buildSpawnEnvironmentVariablesCapture.value).toMatchObject({
-            newSessionOptions: {
-                targetServerId: 'server-b',
-            },
-        });
     });
 
     it('falls back to active server when targetServerId is outside the allowed target server IDs', async () => {
@@ -999,7 +799,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -1016,7 +815,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-c',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1049,7 +847,6 @@ describe('useCreateNewSession permission seeding', () => {
         const routerReplace = vi.fn();
         const settings = {
             experiments: false,
-            sessionReplayEnabled: false,
         } as unknown as Settings;
         const machineEnvPresence: UseMachineEnvPresenceResult = {
             isPreviewEnvSupported: false,
@@ -1068,7 +865,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: true,
                 selectedProfileId: 'profile-test',
@@ -1106,7 +902,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: null,
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1141,7 +936,6 @@ describe('useCreateNewSession permission seeding', () => {
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = {
             experiments: false,
-            sessionReplayEnabled: false,
         } as unknown as Settings;
         const machineEnvPresence: UseMachineEnvPresenceResult = {
             isPreviewEnvSupported: false,
@@ -1160,7 +954,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: true,
                 selectedProfileId: 'profile-test',
@@ -1199,7 +992,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: null,
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1243,7 +1035,6 @@ describe('useCreateNewSession permission seeding', () => {
                     daemonState: { startedWithCliVersion: '0.3.18' },
                 },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings: { experiments: false } as unknown as Settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -1260,7 +1051,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1312,7 +1102,6 @@ describe('useCreateNewSession permission seeding', () => {
         const routerReplace = vi.fn();
         const settings = {
             experiments: false,
-            sessionReplayEnabled: false,
         } as unknown as Settings;
         const machineEnvPresence: UseMachineEnvPresenceResult = {
             isPreviewEnvSupported: false,
@@ -1331,7 +1120,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedPath: '/tmp',
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
                 settings,
                 useProfiles: false,
                 selectedProfileId: null,
@@ -1348,7 +1136,6 @@ describe('useCreateNewSession permission seeding', () => {
                 secretBindingsByProfileId: {},
                 selectedSecretIdByProfileIdByEnvVarName: {},
                 sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
                 targetServerId: null,
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1365,77 +1152,5 @@ describe('useCreateNewSession permission seeding', () => {
 
         expect(syncSendMessageSpy).toHaveBeenCalledTimes(0);
         expect(routerReplace).toHaveBeenCalledWith('/session/sess_new?serverId=server-a', expect.anything());
-    });
-
-    it('passes the per-session Windows launch-mode override into machineSpawnNewSession', async () => {
-        const {
-            useCreateNewSession,
-            captured,
-            machineSpawnNewSessionSpy,
-        } = await setupUseCreateNewSessionHarness();
-
-        machineSpawnNewSessionSpy.mockImplementationOnce(async (...args: unknown[]) => {
-            captured.value = args[0] as SpawnPayloadCapture;
-            return { type: 'success', sessionId: 'sess_new' };
-        });
-
-        let handleCreateSession: null | ((opts?: any) => Promise<void>) = null;
-        const settings = {
-            experiments: false,
-            sessionWindowsRemoteSessionLaunchMode: 'hidden',
-            sessionWindowsTerminalWindowName: 'happier-qa',
-        } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
-
-        function Test() {
-            const hook = useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-                router: { push: vi.fn(), replace: vi.fn() },
-                selectedMachineId: 'm1',
-                selectedPath: '/tmp',
-                selectedMachine: { metadata: { platform: 'win32', windowsRemoteSessionLaunchMode: 'console' } },
-                setIsCreating: vi.fn(),
-                setIsResumeSupportChecking: vi.fn(),
-                settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
-                recentMachinePaths: [],
-                agentType: 'codex',
-                permissionMode: 'acceptEdits' as unknown as PermissionMode,
-                modelMode: 'default' as ModelMode,
-                promptStore: createNewSessionPromptStore(''),
-                resumeSessionId: '',
-                agentNewSessionOptions: null,
-                windowsRemoteSessionLaunchModeOverride: 'windows_terminal',
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                selectedMachineCapabilities: null,
-                targetServerId: null,
-                allowedTargetServerIds: ['server-a'],
-            });
-
-            handleCreateSession = hook.handleCreateSession as any;
-            return React.createElement('View');
-        }
-
-        await renderScreen(React.createElement(Test));
-
-        await act(async () => {
-            await handleCreateSession?.({ initialMessage: 'skip' });
-        });
-
-        expect(captured.value?.windowsRemoteSessionLaunchMode).toBe('windows_terminal');
-        expect(captured.value?.windowsTerminalWindowName).toBe('happier-qa');
     });
 });

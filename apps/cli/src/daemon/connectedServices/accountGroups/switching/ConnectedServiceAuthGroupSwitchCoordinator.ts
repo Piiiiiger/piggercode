@@ -1,9 +1,7 @@
 import {
-  hasConnectedServiceAuthGroupCandidateEvidenceForSwitchReason,
   selectConnectedServiceAuthGroupCandidate,
   resolveConnectedServiceAuthGroupQuotaResetCandidates,
   type ConnectedServiceAuthGroupCandidateDecisionTrace,
-  type ConnectedServiceAuthGroupMember,
   type ConnectedServiceAuthGroupMemberRuntimeState,
   type ConnectedServiceAuthGroupPolicyV1,
 } from '../selection/selectConnectedServiceAuthGroupCandidate';
@@ -13,8 +11,6 @@ import {
   readConnectedServiceAuthGenerationApplyFailure,
   type ConnectedServiceAuthGenerationApplyFailure,
 } from '../../runtimeAuth/connectedServiceAuthGenerationApplyFailure';
-import type { AcceptedConnectedServiceAccountVerificationByServiceId } from '../../accountTransitions/acceptedConnectedServiceAccountVerification';
-import { evaluatePredictiveSoftSwitchSessionApplyPolicy } from './predictiveSoftSwitchPolicy';
 import type { AutomaticQuotaResetContext, ConnectedServiceGroupQuotaProbeResult, ConnectedServiceQuotaRecoveryCreditConsumeResult } from '../../quotas/ConnectedServiceQuotasCoordinator';
 import { logger } from '@/ui/logger';
 import type { ConnectedServiceQuotaRecoveryCreditConsumeReceiptV1 } from '@piggercode/protocol';

@@ -15,7 +15,6 @@ import { ItemListStatic } from '@/components/ui/lists/ItemList';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { Item } from '@/components/ui/lists/Item';
 import { useMachine } from '@/sync/domains/state/storage';
-import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { useScrollEdgeFades } from '@/components/ui/scroll/useScrollEdgeFades';
 import { ScrollEdgeFades } from '@/components/ui/scroll/ScrollEdgeFades';
@@ -185,12 +184,6 @@ export function SecretRequirementModal(props: SecretRequirementModalProps) {
         if (!machine) return props.machineId;
         return machine.metadata?.displayName || machine.metadata?.host || machine.id;
     }, [machine, props.machineId]);
-
-    const machineNameColor = React.useMemo(() => {
-        if (!props.machineId) return theme.colors.text.secondary;
-        if (!machine) return theme.colors.text.secondary;
-        return isMachineOnline(machine) ? theme.colors.status.connected : theme.colors.status.disconnected;
-    }, [machine, props.machineId, theme.colors.status.connected, theme.colors.status.disconnected, theme.colors.text.secondary]);
 
     const allowedSources = React.useMemo(() => {
         const sources: Array<'machine' | 'saved' | 'once'> = [];

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { useUnistyles } from 'react-native-unistyles';
 
 import { Item } from '@/components/ui/lists/Item';

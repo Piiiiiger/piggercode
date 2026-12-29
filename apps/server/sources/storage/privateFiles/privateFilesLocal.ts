@@ -22,10 +22,6 @@ export function resolveLocalPrivateFilesDir(env: NodeJS.ProcessEnv = process.env
     return join(resolveLightDataDir(env), "private-files");
 }
 
-export function createLocalPrivateFilesBackendFromEnv(env: NodeJS.ProcessEnv = process.env): PrivateFilesBackend {
-    return createLocalPrivateFilesBackend({ rootDir: resolveLocalPrivateFilesDir(env) });
-}
-
 type ResolvedPrivateFilePath = Readonly<{
     root: string;
     path: string;

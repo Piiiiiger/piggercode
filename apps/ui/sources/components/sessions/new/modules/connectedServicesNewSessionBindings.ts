@@ -6,7 +6,6 @@ import {
   buildConnectedServiceProfileOptionsByServiceId as buildCoreConnectedServiceProfileOptionsByServiceId,
   buildConnectedServicesBindingsPayload,
   isConnectedServiceProfileOptionSelectable,
-  isConnectedServiceProfileStatusSelectable,
   resolveAgentSupportedConnectedServiceIds,
   resolveConnectedServiceAccountGroupViableProfileId,
   type ConnectedServiceSessionProjection,
@@ -22,14 +21,12 @@ import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServic
 import {
   CONNECTED_SERVICES_BINDINGS_KEY,
   parseConnectedServicesBindingsByServiceIdFromAgentOptionState,
-  type ConnectedServicesServiceBinding,
 } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 
 export {
   buildConnectedServiceAccountGroupOptionsByServiceId,
   buildConnectedServicesBindingsPayload,
   isConnectedServiceProfileOptionSelectable,
-  isConnectedServiceProfileStatusSelectable,
   resolveAgentSupportedConnectedServiceIds,
   resolveConnectedServiceAccountGroupViableProfileId,
 };
@@ -90,16 +87,7 @@ export function buildConnectedServiceProfileOptionsByServiceId(
   return out;
 }
 
-export type NewSessionConnectedServicesBindingsResolution = Readonly<{
-  supportedConnectedServiceIds: ReadonlyArray<ConnectedServiceId>;
-  connectedServiceProfileOptionsByServiceId: ConnectedServicesProfileOptionsByServiceId;
-  connectedServiceAccountGroupOptionsByServiceId: ConnectedServicesAccountGroupOptionsByServiceId;
-  connectedServicesBindingsByServiceId: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>;
-  connectedServicesBindingsPayload: ConnectedServiceBindingsV1 | null;
-  accountGroupsFeatureEnabled: boolean;
-  accountGroupSwitchingEnabled: boolean;
-}>;
-
+/** The accounts a new session of this agent starts with: those its draft names, else the agent's own default. */
 export function resolveNewSessionConnectedServicesBindingsForAgent(params: Readonly<{
   agentId: string;
   agentCore: NewSessionConnectedServicesAgentCore;
@@ -113,8 +101,7 @@ export function resolveNewSessionConnectedServicesBindingsForAgent(params: Reado
   };
   connectedServicesFeatureEnabled: boolean;
   accountGroupsFeatureEnabled: boolean;
-  connectedServicesBindingsByServiceIdOverride?: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>> | null;
-}>): NewSessionConnectedServicesBindingsResolution {
+}>): ConnectedServiceBindingsV1 | null {
   const supportedConnectedServiceIds = resolveAgentSupportedConnectedServiceIds({
     connectedServicesFeatureEnabled: params.connectedServicesFeatureEnabled,
     agentCore: params.agentCore,
@@ -141,31 +128,17 @@ export function resolveNewSessionConnectedServicesBindingsForAgent(params: Reado
     params.settings,
   );
   const normalizedAgentId = params.agentId.trim();
-  const connectedServicesBindingsByServiceId = params.connectedServicesBindingsByServiceIdOverride
-    ?? (
-      hasExplicitConnectedServicesBindings || !normalizedAgentId
-        ? explicitConnectedServicesBindingsByServiceId
-        : connectedServicesDefaultAuthSettings.bindingsByAgentId[normalizedAgentId]?.bindingsByServiceId
-          ?? explicitConnectedServicesBindingsByServiceId
-    );
-  const accountGroupSwitchingEnabled = Boolean(params.agentCore.connectedServices?.sessionAuthSwitch);
-  const connectedServicesBindingsPayload = buildConnectedServicesBindingsPayload({
+  const connectedServicesBindingsByServiceId = hasExplicitConnectedServicesBindings || !normalizedAgentId
+    ? explicitConnectedServicesBindingsByServiceId
+    : connectedServicesDefaultAuthSettings.bindingsByAgentId[normalizedAgentId]?.bindingsByServiceId
+      ?? explicitConnectedServicesBindingsByServiceId;
+  return buildConnectedServicesBindingsPayload({
     supportedConnectedServiceIds,
     connectedServiceProfileOptionsByServiceId,
     accountGroupsFeatureEnabled: params.accountGroupsFeatureEnabled,
-    accountGroupSwitchingEnabled,
+    accountGroupSwitchingEnabled: Boolean(params.agentCore.connectedServices?.sessionAuthSwitch),
     connectedServiceAccountGroupOptionsByServiceId,
     connectedServicesBindingsByServiceId,
     defaultProfileByServiceId: params.settings.connectedServicesDefaultProfileByServiceId,
   });
-
-  return {
-    supportedConnectedServiceIds,
-    connectedServiceProfileOptionsByServiceId,
-    connectedServiceAccountGroupOptionsByServiceId,
-    connectedServicesBindingsByServiceId,
-    connectedServicesBindingsPayload,
-    accountGroupsFeatureEnabled: params.accountGroupsFeatureEnabled,
-    accountGroupSwitchingEnabled,
-  };
 }

@@ -19,7 +19,6 @@ afterEach(() => {
 });
 
 async function renderProviderLimitsScreen() {
-    sessionSettingsEntryState.options.featureEnabled = (featureId) => featureId === 'sessions.usageLimitRecovery';
     const mod = await import('@/app/(app)/settings/session/provider-limits');
     const ProviderLimitsSettingsScreen = mod.default;
     return await renderSettingsView(React.createElement(ProviderLimitsSettingsScreen));

@@ -72,7 +72,6 @@ vi.mock('@/sync/domains/state/storage', async (importOriginal) => {
             useSessionListViewData: () => sourceData.activeData as SessionListViewItem[],
             useSessionListViewDataByServerId: () => ({}),
             useOpenApprovalSessionIds: () => [],
-            useSessionFolderAssignmentsBySessionKey: () => ({}),
             useSetting: (key: string) => {
                 if (key === 'hideInactiveSessions') return sourceData.hideInactiveSessions;
                 if (key === 'sessionListAttentionPromotionModeV1') return sourceData.sessionListAttentionPromotionMode;
@@ -117,10 +116,6 @@ vi.mock('@/auth/storage/tokenStorage', () => ({
 }));
 
 vi.mock('@/sync/ops/sessionOrganization', () => ({
-    fetchAndApplySessionFolderAssignments: vi.fn(async () => undefined),
-}));
-
-vi.mock('@/sync/ops/sessionFolders', () => ({
     fetchAndApplySessionFolderAssignments: vi.fn(async () => undefined),
 }));
 

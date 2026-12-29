@@ -1,7 +1,7 @@
 ---
 name: happier-testing
 description: Author, change, review, delete, or audit Happier tests through observable contracts, canonical testkits, risk-selected validation, and safe subsystem cleanup. Use for behavior-changing TDD and for test-infrastructure or test-pruning work.
-metadata: {"openclaw":{"homepage":"https://github.com/happier-dev/happier"}}
+metadata: {"openclaw":{"homepage":"https://github.com/Piiiiiger/piggercode"}}
 ---
 
 # Happier Testing And TDD
@@ -88,7 +88,6 @@ Canonical top-level lanes:
 - `yarn test:e2e:core:fast`
 - `yarn test:e2e:core:slow`
 - `yarn test:e2e:ui`
-- `yarn test:providers`
 - `yarn test:db-contract:docker`
 
 CLI lane rule:
@@ -141,7 +140,7 @@ CLI lane rule:
 
 Host-test green alone is not shippable for user-visible behavior; this skill owns the lane-level live-validation rules.
 
-- Treat live gates (managed-stack browser QA, argent device QA) as ship gates for UI-visible changes; write or extend host tests from what the live loop taught, afterwards.
+- Treat live gates (browser QA against a running relay and daemon, device QA) as ship gates for UI-visible changes; write or extend host tests from what the live loop taught, afterwards.
 - For daemon/session/provider/API behavior that depends on real process, transport, authentication, persistence, or provider semantics, run the named composed CLI/API/daemon recipe when the authorized environment is available. Corridor tests do not replace this gate.
 - If a defect family escapes host tests twice, stop adding host tests and switch to live-in-the-loop: fix → load and identify the updated build/bundle/module actually consumed → replay the exact failing recipe → verify live, closing each defect with a live PASS against that observed basis in the same session.
 - Reuse an applicable successful full-suite result; release use alone does not require running it twice. Repeat the affected lane when investigating nondeterminism, shared-state leakage, order dependence, or when an explicit release protocol requires independent execution. Two passes are evidence, not proof of determinism.

@@ -21,7 +21,6 @@ describe('settingsDefaults provider plugin default guards', () => {
                         },
                     }),
                     uiSections: [],
-                    buildOutgoingMessageMetaExtras: () => ({}),
                 },
             ],
         }));

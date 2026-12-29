@@ -1,27 +1,23 @@
 import { deriveKey } from "@/encryption/deriveKey";
 import {
     AES256Encryption,
-    BoxEncryption,
     SecretBoxEncryption,
     Encryptor,
     Decryptor,
     DEFAULT_AES_BATCH_CONCURRENCY_LIMIT,
     normalizeAesBatchConcurrencyLimit,
 } from "./encryptor";
-import { encodeHex } from "@/encryption/hex";
 import { mapCryptoBatchWithYield } from "./cryptoBatchYield";
 import { EncryptionCache } from "./encryptionCache";
 import { SessionEncryption } from "./sessionEncryption";
 import { MachineEncryption } from "./machineEncryption";
 import { encodeBase64, decodeBase64 } from "@/encryption/base64";
 import sodium, { type LibsodiumKeyPair } from '@/encryption/libsodium.lib';
-import { decryptBox, encryptBox } from "@/encryption/libsodium";
 import { randomUUID } from '@/platform/randomUUID';
 import { getRandomBytes } from '@/platform/cryptoRandom';
 import {
     openAccountScopedBlobCiphertext,
     openEncryptedDataKeyEnvelopeV1,
-    sealAccountScopedBlobCiphertext,
     sealEncryptedDataKeyEnvelopeV1,
 } from '@piggercode/protocol';
 import { syncPerformanceTelemetry } from '../runtime/syncPerformanceTelemetry';
@@ -128,11 +124,8 @@ export class Encryption {
         // Derive content data key keypair
         const contentKeyPair = sodium.crypto_box_seed_keypair(contentDataKey);
 
-        // Derive anonymous ID
-        const anonID = encodeHex((await deriveKey(masterSecret, 'Happy Coder', ['analytics', 'id']))).slice(0, 16).toLowerCase();
-
         // Create encryption
-        return new Encryption(anonID, masterSecret, contentKeyPair);
+        return new Encryption(masterSecret, contentKeyPair);
     }
 
     static async createFromContentKeyPair(params: { publicKey: Uint8Array; machineKey: Uint8Array }) {
@@ -140,13 +133,12 @@ export class Encryption {
         // Using machineKey as the legacy secret keeps legacy fallback deterministic while
         // ensuring content-key based encryption/decryption works.
         const fallbackKey = params.machineKey;
-        const anonID = encodeHex((await deriveKey(fallbackKey, 'Happy Coder', ['analytics', 'id']))).slice(0, 16).toLowerCase();
         const contentKeyPair: LibsodiumKeyPair = { publicKey: params.publicKey, privateKey: params.machineKey };
-        return new Encryption(anonID, fallbackKey, contentKeyPair, true);
+        return new Encryption(fallbackKey, contentKeyPair, true);
     }
 
     static createWithoutKeyMaterial(): Encryption {
-        return new Encryption(null, null, null);
+        return new Encryption(null, null);
     }
 
     hasEncryptionMaterial(): boolean {
@@ -168,7 +160,6 @@ export class Encryption {
     // We always seal them with secretbox using the master secret (legacy) or machine key (dataKey).
     private readonly automationTemplateEncryption: (Encryptor & Decryptor) | null;
     private readonly contentKeyPair: LibsodiumKeyPair | null;
-    readonly anonID: string | null;
     get contentDataKey(): Uint8Array {
         return this.requireContentKeyPair().publicKey;
     }
@@ -195,12 +186,10 @@ export class Encryption {
     private readonly useDataKeyFallback: boolean;
 
     private constructor(
-        anonID: string | null,
         masterSecret: Uint8Array | null,
         contentKeyPair: LibsodiumKeyPair | null,
         useDataKeyFallback = false
     ) {
-        this.anonID = anonID;
         this.contentKeyPair = contentKeyPair;
         this.fallbackSecret = masterSecret;
         this.useDataKeyFallback = useDataKeyFallback;
@@ -446,10 +435,6 @@ export class Encryption {
         this.cache.clearSessionCache(sessionId);
     }
 
-    clearSessionCache(sessionId: string): void {
-        this.cache.clearSession(sessionId);
-    }
-
     //
     // Machine operations
     //
@@ -531,22 +516,6 @@ export class Encryption {
         } catch (error) {
             return null;
         }
-    }
-
-    async encryptAutomationTemplateRaw(data: any): Promise<string> {
-        return syncPerformanceTelemetry.measureAsync(
-            'sync.encryption.account.encryptAutomationTemplateRaw',
-            { items: 1 },
-            async () => {
-                const machineKey = this.getContentPrivateKey();
-                return sealAccountScopedBlobCiphertext({
-                    kind: 'automation_template_payload',
-                    material: { type: 'dataKey', machineKey },
-                    payload: data,
-                    randomBytes: getRandomBytes,
-                });
-            },
-        );
     }
 
     async decryptAutomationTemplateRaw(encrypted: string): Promise<any | null> {

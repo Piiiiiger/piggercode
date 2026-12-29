@@ -8,10 +8,8 @@ export type FeedDomain = {
   feedItems: FeedItem[];
   feedHead: string | null;
   feedTail: string | null;
-  feedHasMore: boolean;
   feedLoaded: boolean;
   applyFeedItems: (items: FeedItem[]) => void;
-  clearFeed: () => void;
 };
 
 export function createFeedDomain<S extends FeedDomain & { friendsLoaded: boolean }>({
@@ -24,7 +22,6 @@ export function createFeedDomain<S extends FeedDomain & { friendsLoaded: boolean
     feedItems: [],
     feedHead: null,
     feedTail: null,
-    feedHasMore: false,
     feedLoaded: false,
     applyFeedItems: (items) =>
       set((state) => {
@@ -82,15 +79,5 @@ export function createFeedDomain<S extends FeedDomain & { friendsLoaded: boolean
           feedLoaded: true, // Mark as loaded after first fetch
         };
       }),
-    clearFeed: () =>
-      set((state) => ({
-        ...state,
-        feedItems: [],
-        feedHead: null,
-        feedTail: null,
-        feedHasMore: false,
-        feedLoaded: false, // Reset loading flag
-        friendsLoaded: false, // Reset loading flag
-      })),
   };
 }

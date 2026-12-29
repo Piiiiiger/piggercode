@@ -15,7 +15,6 @@ function createLifecycleStub(overrides: Partial<SessionTurnLifecycle>): SessionT
     cancelTurn: vi.fn(),
     endSession: vi.fn(),
     markRollbackEligible: vi.fn(),
-    markRolledBack: vi.fn(),
     touchActiveTurn: vi.fn(),
     hasActiveTurn: vi.fn(() => false),
     ...overrides,

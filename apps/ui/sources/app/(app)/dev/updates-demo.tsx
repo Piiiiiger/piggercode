@@ -155,8 +155,6 @@ export default function UpdatesDemoScreen() {
             checkNow: noop,
             checking: false,
             skipAppVersion: null,
-            openWhatsNew: noop,
-            whatsNewUnread: false,
         };
     }, [state]);
 

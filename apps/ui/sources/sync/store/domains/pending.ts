@@ -13,13 +13,10 @@ export type SessionPending = {
 
 export type PendingDomain = {
     sessionPending: Record<string, SessionPending>;
-    applyPendingLoaded: (sessionId: string) => void;
     applyPendingSnapshot: (sessionId: string, snapshot: Readonly<{
         messages: PendingMessage[];
         discarded: DiscardedPendingMessage[];
     }>) => void;
-    applyPendingMessages: (sessionId: string, messages: PendingMessage[]) => void;
-    applyDiscardedPendingMessages: (sessionId: string, messages: DiscardedPendingMessage[]) => void;
     pruneServerPendingMessages: (sessionId: string) => void;
     upsertPendingMessage: (sessionId: string, message: PendingMessage) => void;
     removePendingMessage: (sessionId: string, pendingId: string) => void;
@@ -261,34 +258,9 @@ export function createPendingDomain<S extends PendingDomain & PendingDomainDepen
 }): PendingDomain {
     return {
         sessionPending: {},
-        applyPendingLoaded: (sessionId: string) => set((state) => {
-            const existing = state.sessionPending[sessionId];
-            if (existing?.isLoaded === true) return state;
-            return {
-                ...state,
-                sessionPending: {
-                    ...state.sessionPending,
-                    [sessionId]: {
-                        messages: existing?.messages ?? [],
-                        discarded: existing?.discarded ?? [],
-                        isLoaded: true
-                    }
-                }
-            };
-        }),
         applyPendingSnapshot: (sessionId, snapshot) => set((state) => replacePendingBucket(state, sessionId, {
             ...snapshot,
             isLoaded: true,
-        })),
-        applyPendingMessages: (sessionId, messages) => set((state) => replacePendingBucket(state, sessionId, {
-            messages,
-            discarded: state.sessionPending[sessionId]?.discarded ?? [],
-            isLoaded: true,
-        })),
-        applyDiscardedPendingMessages: (sessionId, discarded) => set((state) => replacePendingBucket(state, sessionId, {
-            messages: state.sessionPending[sessionId]?.messages ?? [],
-            discarded,
-            isLoaded: state.sessionPending[sessionId]?.isLoaded ?? false,
         })),
         pruneServerPendingMessages: (sessionId: string) => set((state) => {
             const existing = state.sessionPending[sessionId];

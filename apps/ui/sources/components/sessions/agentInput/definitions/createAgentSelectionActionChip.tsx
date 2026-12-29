@@ -26,7 +26,6 @@ export function createAgentSelectionActionChip(params: Readonly<{
     chipStyle: (pressed: boolean) => any;
     textStyle: any;
     onPress: () => void;
-    onIntent?: () => void;
 }>): React.ReactNode {
     const testID = 'agent-input-agent-chip';
     const iconScale = params.agentId ? getAgentPickerIconScale(params.agentId) : 1;
@@ -36,9 +35,6 @@ export function createAgentSelectionActionChip(params: Readonly<{
             key="agent"
             testID={testID}
             onPress={params.onPress}
-            onHoverIn={params.onIntent}
-            onPressIn={params.onIntent}
-            onFocus={params.onIntent}
             hitSlop={{ top: 5, bottom: 10, left: 0, right: 0 }}
             style={(state) => params.chipStyle(state.pressed)}
         >

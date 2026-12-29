@@ -2,11 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { RPC_ERROR_CODES, RPC_METHODS } from '@piggercode/protocol/rpc';
 import type { FeaturesResponse } from '@piggercode/protocol';
 
-type GetDirectoryTreeRpcResponse =
-    | Readonly<{ success: true; tree: unknown }>
-    | Readonly<{ success: false; error: string; errorCode?: string }>
-    | null;
-
 let enforcePolicyConsultedBeforeMachineRpc = false;
 let policyConsulted = false;
 
@@ -208,34 +203,6 @@ describe('sessionFileSystem policy choke point', () => {
         expect(machineRPCSpy).toHaveBeenCalledWith('m1', RPC_METHODS.DELETE_PATH, {
             path: '~/repo/tmp/a.txt',
             recursive: true,
-        });
-        expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
-    });
-
-    it('sessionGetDirectoryTree consults shared transfer policy before direct machine rpc', async () => {
-        const { sessionGetDirectoryTree } = await import('./sessionFileSystem');
-
-        resetPolicyFlags();
-        enforcePolicyConsultedBeforeMachineRpc = true;
-
-        setActiveSessionMachineState();
-
-        machineRPCSpy.mockClear();
-        sessionRpcWithServerScopeSpy.mockClear();
-        getReadyServerFeaturesSpy.mockClear();
-
-        const response: GetDirectoryTreeRpcResponse = {
-            success: true,
-            tree: { name: 'repo', children: [] },
-        };
-        machineRPCSpy.mockResolvedValueOnce(response);
-
-        const res = await sessionGetDirectoryTree('s1', 'src', 3);
-        expect(res).toEqual(response);
-        expect(getReadyServerFeaturesSpy).toHaveBeenCalledTimes(1);
-        expect(machineRPCSpy).toHaveBeenCalledWith('m1', RPC_METHODS.GET_DIRECTORY_TREE, {
-            path: '~/repo/src',
-            maxDepth: 3,
         });
         expect(sessionRpcWithServerScopeSpy).not.toHaveBeenCalled();
     });

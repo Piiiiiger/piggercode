@@ -210,23 +210,6 @@ describe('messages domain: transcript renderable aggregates', () => {
         expect(streamed.hasUnreadMessages === true).toBe(groundTruth.hasUnreadMessages === true);
     });
 
-    it('mutates message revisions in place instead of copying the record per apply', async () => {
-        const { domain, get } = await createHarness();
-
-        domain.applyMessages('s1', [agentTextMessage('a1', 2_100, 'hel')]);
-        const revisions = get().sessionMessages.s1.messageRevisionsById;
-        const firstStoredId = get().sessionMessages.s1.messageIdsOldestFirst[0];
-        expect(revisions[firstStoredId]).toBe(1);
-
-        domain.applyMessages('s1', [agentTextMessage('a2', 2_200, 'lo')]);
-        const storedIds = get().sessionMessages.s1.messageIdsOldestFirst;
-        expect(get().sessionMessages.s1.messageRevisionsById).toBe(revisions);
-        expect(revisions[firstStoredId]).toBe(1);
-        for (const storedId of storedIds) {
-            expect(revisions[storedId]).toBeGreaterThanOrEqual(1);
-        }
-    });
-
     it('keeps the Session identity stable when usage and todos did not change', async () => {
         const { domain, get } = await createHarness();
 

@@ -11,8 +11,7 @@ import { evaluateScmOperationPreflight } from '@/scm/core/operationPolicy';
 import { isAtomicCommitStrategy, type ScmCommitStrategy } from '@/scm/settings/commitStrategy';
 import { getScmUserFacingError } from '@/scm/operations/userFacingErrors';
 import { withSessionProjectScmOperationLock } from '@/scm/operations/withOperationLock';
-import { reportSessionScmOperation, trackBlockedScmOperation } from '@/scm/operations/reporting';
-import { tracking } from '@/track';
+import { reportSessionScmOperation } from '@/scm/operations/reporting';
 import { tryShowDaemonUnavailableAlertForScmOperationFailure } from '@/scm/operations/scmDaemonUnavailableAlert';
 
 export async function applyFileStageAction(input: Readonly<{
@@ -23,7 +22,6 @@ export async function applyFileStageAction(input: Readonly<{
     scmWriteEnabled: boolean;
     commitStrategy: ScmCommitStrategy;
     stage: boolean;
-    surface: 'file' | 'files';
     refreshAll?: () => Promise<void>;
     shouldContinue?: () => boolean;
 }>): Promise<void> {
@@ -35,7 +33,6 @@ export async function applyFileStageAction(input: Readonly<{
         scmWriteEnabled,
         commitStrategy,
         stage,
-        surface,
         refreshAll,
     } = input;
 
@@ -50,8 +47,6 @@ export async function applyFileStageAction(input: Readonly<{
                 status: 'success',
                 path: filePath,
                 detail: t('files.sourceControlOperationsLog.details.fileRemoved', { path: filePath }),
-                surface,
-                tracking,
             });
             return;
         }
@@ -65,8 +60,6 @@ export async function applyFileStageAction(input: Readonly<{
             status: 'success',
             path: filePath,
             detail: t('files.sourceControlOperationsLog.details.fileSelected', { path: filePath }),
-            surface,
-            tracking,
         });
         return;
     }
@@ -79,13 +72,6 @@ export async function applyFileStageAction(input: Readonly<{
         commitStrategy,
     });
     if (!preflight.allowed) {
-        trackBlockedScmOperation({
-            operation: stage ? 'stage' : 'unstage',
-            reason: 'preflight',
-            message: preflight.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), preflight.message);
         return;
     }
@@ -120,10 +106,6 @@ export async function applyFileStageAction(input: Readonly<{
                     status: 'failed',
                     path: filePath,
                     detail: errorMessage,
-                    rawError: response.error,
-                    errorCode: response.errorCode,
-                    surface,
-                    tracking,
                 });
                 Modal.alert(t('common.error'), errorMessage);
                 return;
@@ -136,8 +118,6 @@ export async function applyFileStageAction(input: Readonly<{
                 status: 'success',
                 path: filePath,
                 detail: filePath,
-                surface,
-                tracking,
             });
             await scmStatusSync.invalidateFromMutationAndAwait(sessionId);
             if (refreshAll) {
@@ -147,13 +127,6 @@ export async function applyFileStageAction(input: Readonly<{
     });
 
     if (!lockResult.started) {
-        trackBlockedScmOperation({
-            operation: stage ? 'stage' : 'unstage',
-            reason: 'lock',
-            message: lockResult.message,
-            surface,
-            tracking,
-        });
         Modal.alert(t('common.error'), lockResult.message);
     }
 }

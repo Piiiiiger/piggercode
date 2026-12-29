@@ -6,6 +6,7 @@ import { requireCatalogEntry } from '@/backends/catalog';
 import { DEFAULT_CATALOG_AGENT_ID } from '@/backends/types';
 import { applyDaemonAutostartEnvForInvocation } from '@/daemon/ensureDaemon';
 import { applyEphemeralServerSelectionFromPrefixArgs } from '@/server/serverSelection';
+import { resolveHelpCommandArgs, resolveHelpPageArgs } from './helpPage';
 import packageJson from '../../package.json';
 import { fail } from '@piggercode/cli-common/output';
 
@@ -14,11 +15,11 @@ export async function dispatchCli(params: Readonly<{
   terminalRuntime: TerminalRuntimeFlags | null;
   rawArgv: string[];
 }>): Promise<void> {
-  let args = [...params.args];
   const { terminalRuntime, rawArgv } = params;
+  let args = params.args[0] === 'help' ? resolveHelpCommandArgs(params.args.slice(1)) : [...params.args];
 
   // Handle top-level version requests before backend resolution/auth flows.
-  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
+  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v' || args[0] === 'version')) {
     console.log(packageJson.version);
     return;
   }
@@ -39,6 +40,8 @@ export async function dispatchCli(params: Readonly<{
     process.exit(1);
     return;
   }
+
+  args = resolveHelpPageArgs(args) ?? args;
 
   // Check if first argument is a subcommand
   const subcommand = args[0];

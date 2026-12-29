@@ -1,16 +1,10 @@
 import {
-  ConnectedServiceQuotaSnapshotV1Schema,
-  type ConnectedServiceId,
-  type ConnectedServiceProfileId,
   type ConnectedServiceQuotaMeterV1,
-  type ConnectedServiceQuotaSnapshotV1,
 } from '@piggercode/protocol';
 
-import { mapCodexRateLimitResetCreditsToQuotaRecoveryCredits } from '../quota/codexQuotaRecoveryCredits';
 import { unwrapCodexRateLimitSnapshot } from '../appServer/rateLimitSnapshot';
 import { parseProviderTimestampMs } from '@/daemon/connectedServices/quotas/normalization';
 
-export const CODEX_RATE_LIMIT_SNAPSHOT_STALE_AFTER_MS = 5 * 60 * 1000;
 const RESET_AT_PLAUSIBILITY_FLOOR_TOLERANCE_MS = 24 * 60 * 60_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -26,26 +20,6 @@ function formatProviderLimitLabel(providerLimitId: string | null): string | null
   const words = providerLimitId.split(/[-_.:\s]+/).filter(Boolean);
   if (words.length === 0) return providerLimitId;
   return words.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join(' ');
-}
-
-function readCodexSnapshotAccount(rawSnapshot: unknown, unwrappedSnapshot: unknown): Record<string, unknown> {
-  const rawRecord = isRecord(rawSnapshot) ? rawSnapshot : {};
-  const unwrappedRecord = isRecord(unwrappedSnapshot) ? unwrappedSnapshot : {};
-  const account =
-    (isRecord(unwrappedRecord.account) ? unwrappedRecord.account : null)
-    ?? (isRecord(rawRecord.account) ? rawRecord.account : null)
-    ?? {};
-  return account;
-}
-
-function readCodexSnapshotActiveAccountId(account: Record<string, unknown>): string | null {
-  return readString(
-    account.id
-      ?? account.accountId
-      ?? account.account_id
-      ?? account.chatgptAccountId
-      ?? account.chatgpt_account_id,
-  );
 }
 
 function readFiniteNumber(value: unknown): number | null {
@@ -233,45 +207,5 @@ export function mapCodexRateLimitPayloadToQuotaMeters(
       buildMeter('primary', raw.primary ?? raw.primary_window ?? raw.primaryWindow, nowMs, allowance, primary),
       buildMeter('secondary', raw.secondary ?? raw.secondary_window ?? raw.secondaryWindow, nowMs, allowance, secondary),
     ].filter((meter): meter is ConnectedServiceQuotaMeterV1 => meter !== null);
-  });
-}
-
-export function mapCodexRateLimitSnapshotToQuotaSnapshot(params: Readonly<{
-  serviceId: ConnectedServiceId;
-  profileId: ConnectedServiceProfileId;
-  activeAccountId?: string | null;
-  accountLabel?: string | null;
-  fetchedAt: number;
-  staleAfterMs?: number;
-  rawSnapshot: unknown;
-  rawResetCredits?: unknown;
-}>): ConnectedServiceQuotaSnapshotV1 {
-  const unwrappedSnapshot = unwrapCodexRateLimitSnapshot(params.rawSnapshot);
-  const rawRoot = isRecord(params.rawSnapshot) ? params.rawSnapshot : {};
-  const raw = isRecord(unwrappedSnapshot) ? unwrappedSnapshot : {};
-  const account = readCodexSnapshotAccount(params.rawSnapshot, unwrappedSnapshot);
-  const relativeResetReferenceMs = Math.max(0, Math.trunc(params.fetchedAt));
-  const resetCredits = mapCodexRateLimitResetCreditsToQuotaRecoveryCredits(
-    params.rawResetCredits ?? rawRoot.rate_limit_reset_credits ?? raw.rate_limit_reset_credits,
-  );
-  const meters = mapCodexRateLimitPayloadToQuotaMeters(params.rawSnapshot, relativeResetReferenceMs);
-  const activeAccountId = readString(params.activeAccountId) ?? readCodexSnapshotActiveAccountId(account);
-
-  return ConnectedServiceQuotaSnapshotV1Schema.parse({
-    v: 1,
-    serviceId: params.serviceId,
-    profileId: params.profileId,
-    fetchedAt: Math.max(0, Math.trunc(params.fetchedAt)),
-    staleAfterMs: params.staleAfterMs ?? CODEX_RATE_LIMIT_SNAPSHOT_STALE_AFTER_MS,
-    providerId: 'codex',
-    ...(activeAccountId ? { activeAccountId } : {}),
-    fetchedAtMs: Math.max(0, Math.trunc(params.fetchedAt)),
-    staleAtMs: Math.max(0, Math.trunc(params.fetchedAt)) + (params.staleAfterMs ?? CODEX_RATE_LIMIT_SNAPSHOT_STALE_AFTER_MS),
-    source: 'in_band_provider_snapshot',
-    confidence: meters.length > 0 ? 'exact' : 'unknown',
-    planLabel: readString(raw.planType ?? raw.plan_type ?? rawRoot.planType ?? rawRoot.plan_type),
-    accountLabel: readString(account.email ?? raw.email ?? rawRoot.email ?? raw.accountLabel ?? raw.account_label ?? params.accountLabel),
-    ...(resetCredits ? { recoveryCredits: resetCredits } : {}),
-    meters,
   });
 }

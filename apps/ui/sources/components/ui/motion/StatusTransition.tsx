@@ -23,9 +23,8 @@ import { reanimatedMotionTokens } from './reanimatedMotionTokens';
  * makes the moment readable in a list where several agents may finish at once.
  *
  * The component knows nothing about statuses, glyphs or tone. It takes rendered children and a key
- * that says "this is a different mark now". That is deliberate: the glyph table has exactly one
- * owner (`AgentActivityStatusSlot`), and a transition primitive that knew glyph names would be a
- * second one.
+ * that says "this is a different mark now". That is deliberate: which glyph a status has is the
+ * caller's knowledge.
  */
 
 const EXIT_FADE_MS = 110;

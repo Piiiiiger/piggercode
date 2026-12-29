@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
     appendSegment,
     hasTrailingSeparator,
-    inferProjectTitleFromPath,
     isAtRoot,
     isBrowsePathLikeInput,
     preferredSeparatorFor,
@@ -225,31 +224,6 @@ describe('browseSegments', () => {
                 // join semantics (treats `~/Doc` as a complete dir name).
                 expect(appendSegment('~/Doc', 'Documents', 'unix')).toBe('~/Doc/Documents');
             });
-        });
-    });
-
-    describe('inferProjectTitleFromPath', () => {
-        it('returns the last non-empty Unix segment', () => {
-            expect(inferProjectTitleFromPath('/Users/leeroy/Documents/lantern')).toBe('lantern');
-            expect(inferProjectTitleFromPath('/Users/leeroy/Documents/lantern/')).toBe('lantern');
-        });
-
-        it('returns the last non-empty Windows segment', () => {
-            expect(inferProjectTitleFromPath('C:\\Users\\leeroy\\projects\\lantern')).toBe('lantern');
-            expect(inferProjectTitleFromPath('C:\\Users\\leeroy\\projects\\lantern\\')).toBe('lantern');
-        });
-
-        it('returns empty string for empty input', () => {
-            expect(inferProjectTitleFromPath('')).toBe('');
-        });
-
-        it('returns empty string for root-only inputs', () => {
-            expect(inferProjectTitleFromPath('/')).toBe('');
-            expect(inferProjectTitleFromPath('C:\\')).toBe('');
-        });
-
-        it('returns the input itself when there is no separator', () => {
-            expect(inferProjectTitleFromPath('lantern')).toBe('lantern');
         });
     });
 

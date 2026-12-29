@@ -286,10 +286,6 @@ export function registerPublicShareReadRoutes(app: Fastify): void {
             ? messageAccessTokenHeader[0]
             : messageAccessTokenHeader;
 
-        // Optional auth: never call `app.authenticate()` here because it sends a reply on failure,
-        // which can cause "Reply was already sent" issues for public routes.
-        const userId = await getOptionalAuthenticatedUserId(request);
-
         const accessResult = await inTx(async (tx) => {
             const publicShare = await tx.publicSessionShare.findUnique({
                 where: { tokenHash },

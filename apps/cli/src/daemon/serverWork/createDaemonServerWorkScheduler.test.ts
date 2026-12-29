@@ -1,5 +1,3 @@
-import type { ManagedConnectionState } from '@piggercode/connection-supervisor';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Logger = {
@@ -50,20 +48,10 @@ type SchedulerModule = {
 	    maxTrackedKeys?: number;
 	    now?: () => number;
 	  }>) => DaemonServerWorkScheduler;
-  createDaemonServerWorkGateFromSupervisor?: (supervisor: Readonly<{ getState: () => ManagedConnectionState }>) => () => Readonly<
-    { status: 'open' } | { status: 'deferred'; reason: string }
-  >;
 };
 
 type BudgetModule = {
   createDaemonServerWorkBudget?: (params: Readonly<{ maxConcurrentWrites: number }>) => DaemonServerWorkBudget;
-};
-
-type ShutdownModule = {
-  createDaemonServerWorkShutdownFlush?: (params: Readonly<{
-    scheduler: Pick<DaemonServerWorkScheduler, 'flushAll'>;
-    timeoutMs?: number;
-  }>) => () => Promise<void>;
 };
 
 type Deferred<T> = {
@@ -97,45 +85,22 @@ async function loadBudgetModule(): Promise<BudgetModule> {
   }
 }
 
-async function loadShutdownModule(): Promise<ShutdownModule> {
-  try {
-    const path = './createDaemonServerWorkShutdownFlush';
-    return (await import(path)) as unknown as ShutdownModule;
-  } catch {
-    return {};
-  }
-}
-
-function buildState(phase: ManagedConnectionState['phase']): ManagedConnectionState {
-  return {
-    phase,
-    reason: phase === 'auth_failed' ? 'auth_invalid' : phase === 'offline' ? 'server_unreachable' : null,
-    attempt: 0,
-    nextRetryAt: null,
-    lastConnectedAt: null,
-    lastDisconnectedAt: null,
-    lastErrorMessage: null,
-  };
-}
-
 describe('createDaemonServerWorkScheduler', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('defers work while the supervisor is offline or auth-failed', async () => {
+  it('defers work while its gate is closed and names the reason the gate gives', async () => {
     const [schedulerMod, budgetMod] = await Promise.all([loadSchedulerModule(), loadBudgetModule()]);
 
     expect(schedulerMod.createDaemonServerWorkScheduler).toEqual(expect.any(Function));
-    expect(schedulerMod.createDaemonServerWorkGateFromSupervisor).toEqual(expect.any(Function));
     expect(budgetMod.createDaemonServerWorkBudget).toEqual(expect.any(Function));
 
-    let state = buildState('offline');
-    const gate = schedulerMod.createDaemonServerWorkGateFromSupervisor!({ getState: () => state });
+    let closedBecause = 'offline';
     const scheduler = schedulerMod.createDaemonServerWorkScheduler!({
       budget: budgetMod.createDaemonServerWorkBudget!({ maxConcurrentWrites: 1 }),
-      gate,
+      gate: () => ({ status: 'deferred', reason: closedBecause }),
       now: () => 1000,
     });
     const run = vi.fn(async () => {});
@@ -152,7 +117,7 @@ describe('createDaemonServerWorkScheduler', () => {
     ).resolves.toMatchObject({ status: 'deferred', reason: 'offline' });
     expect(run).not.toHaveBeenCalled();
 
-    state = buildState('auth_failed');
+    closedBecause = 'auth_failed';
 
     await expect(
       scheduler.enqueue({
@@ -373,23 +338,5 @@ describe('createDaemonServerWorkScheduler', () => {
 
     barrier.resolve(undefined);
     await expect(pending).resolves.toMatchObject({ status: 'written' });
-  });
-});
-
-describe('createDaemonServerWorkShutdownFlush', () => {
-  it('calls scheduler.flushAll with the daemon shutdown timeout', async () => {
-    const mod = await loadShutdownModule();
-
-    expect(mod.createDaemonServerWorkShutdownFlush).toEqual(expect.any(Function));
-
-    const flushAll = vi.fn(async () => ({ timedOut: false }));
-    const beforeShutdown = mod.createDaemonServerWorkShutdownFlush!({
-      scheduler: { flushAll },
-      timeoutMs: 2000,
-    });
-
-    await beforeShutdown();
-
-    expect(flushAll).toHaveBeenCalledWith(2000);
   });
 });

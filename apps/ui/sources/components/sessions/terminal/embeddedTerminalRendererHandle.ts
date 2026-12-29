@@ -7,6 +7,7 @@ export type EmbeddedTerminalRendererHandle = Readonly<{
     clear: () => void;
     /** A new stream: screen and modes as fresh as a new view's. */
     reset: () => void;
+    focus: () => void;
     /** Pastes what this device's clipboard holds, unchanged and as one paste. */
     pasteFromClipboard: () => Promise<TerminalPasteOutcome>;
 }>;

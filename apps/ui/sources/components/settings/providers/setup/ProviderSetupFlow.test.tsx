@@ -3,16 +3,21 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createModalModuleMock, renderScreen } from '@/dev/testkit';
+import { createExpoRouterMock } from '@/dev/testkit/mocks/router';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const tauriDesktopState = vi.hoisted(() => ({ value: true }));
 const capabilitiesState = vi.hoisted(() => ({
-    invoke: vi.fn(async () => ({
-        supported: true as const,
-        response: { ok: true as const, result: null },
+    invoke: vi.fn(async (): Promise<unknown> => ({
+        supported: true,
+        response: { ok: true, result: null },
     })),
 }));
+const INSTALL_REFUSED = { supported: true, response: { ok: false, error: { message: 'boom' } } };
+
+const routerPush = vi.fn();
+vi.mock('expo-router', () => createExpoRouterMock({ router: { push: routerPush } }).module);
 
 vi.mock('react-native', async () => {
     const { createReactNativeWebMock } = await import('@/dev/testkit/mocks/reactNative');
@@ -88,14 +93,6 @@ vi.mock('../ProviderCliInstallItem', () => ({
     ProviderCliInstallItem: (props: Record<string, unknown>) => React.createElement('ProviderCliInstallItem', props),
 }));
 
-vi.mock('../authentication/ProviderAuthenticationCard', () => ({
-    ProviderAuthenticationCard: (props: Record<string, unknown>) => React.createElement('ProviderAuthenticationCard', props),
-}));
-
-vi.mock('../authentication/ProviderAuthenticationTerminalPane', () => ({
-    ProviderAuthenticationTerminalPane: (props: Record<string, unknown>) => React.createElement('ProviderAuthenticationTerminalPane', props),
-}));
-
 vi.mock('@/components/settings/server/hooks/usePrimaryMachineFromActiveSelection', () => ({
     usePrimaryMachineFromActiveSelection: () => 'machine-1',
 }));
@@ -118,49 +115,23 @@ vi.mock('@/sync/domains/server/serverProfiles', () => ({
     listServerProfiles: () => [],
 }));
 
-const cliRefresh = vi.fn();
+const useCLIDetectionMock = vi.fn((..._args: unknown[]) => ({
+    available: { codex: false, claude: false },
+    resolvedPath: { codex: null, claude: null },
+    resolvedCommand: { codex: null, claude: null },
+    resolutionSource: { codex: null, claude: null },
+    tmux: null,
+    isDetecting: false,
+    timestamp: 1,
+    refresh: vi.fn(),
+}));
 
 vi.mock('@/hooks/auth/useCLIDetection', () => ({
-    useCLIDetection: () => ({
-        available: { codex: false, claude: false },
-        login: { codex: null, claude: null },
-        authStatus: { codex: null, claude: null },
-        resolvedPath: { codex: null, claude: null },
-        resolvedCommand: { codex: null, claude: null },
-        resolutionSource: { codex: null, claude: null },
-        tmux: null,
-        isDetecting: false,
-        timestamp: 1,
-        refresh: cliRefresh,
-    }),
+    useCLIDetection: (...args: unknown[]) => useCLIDetectionMock(...args),
 }));
 
 vi.mock('@/hooks/machine/useCapabilityInstallability', () => ({
     useCapabilityInstallability: () => null,
-}));
-
-vi.mock('../authentication/useProviderAuthenticationState', () => ({
-    useProviderAuthenticationState: () => ({
-        authStatus: null,
-        cliAvailable: false,
-        machineId: 'machine-1',
-        machineHomeDir: null,
-        canCheckNow: false,
-        supportsLoginTerminal: false,
-        canLaunchAuth: false,
-        authLaunches: [],
-        primaryLaunchSurface: null,
-        deviceCodeLaunchSurface: null,
-        showActions: false,
-        loginActionKind: 'login',
-        docsUrl: null,
-        support: 'unsupported',
-        statusHelpText: null,
-    }),
-}));
-
-vi.mock('@/agents/providers/registry/providerLocalAuthRegistry', () => ({
-    getProviderLocalAuthPlugin: () => null,
 }));
 
 describe('ProviderSetupFlow', () => {
@@ -168,54 +139,69 @@ describe('ProviderSetupFlow', () => {
         tauriDesktopState.value = true;
         modalMock.spies.confirm.mockClear();
         capabilitiesState.invoke.mockClear();
+        routerPush.mockClear();
+        useCLIDetectionMock.mockClear();
     });
 
     afterEach(() => {
         tauriDesktopState.value = true;
     });
 
-    it('starts the queue from the providers that remain selected', async () => {
+    async function renderSetup() {
         const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
-        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+        return renderScreen(React.createElement(ProviderSetupFlow, {
             providerIds: ['codex', 'claude'],
         }));
+    }
+
+    it('installs only the agents that remain selected and then leads to the accounts', async () => {
+        const screen = await renderSetup();
 
         await screen.pressByTestIdAsync('provider-setup-option-codex');
         await screen.pressByTestIdAsync('provider-setup-start-card');
 
-        expect(screen.findByTestId('provider-setup-active-claude')).toBeTruthy();
-        expect(screen.findAllByTestId('provider-setup-active-codex')).toHaveLength(0);
-    });
-
-    it('batch installs the selected providers with a single confirmation', async () => {
-        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
-        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
-            providerIds: ['codex', 'claude'],
-        }));
-
-        await screen.pressByTestIdAsync('provider-setup-start-card');
-
         expect(modalMock.spies.confirm).toHaveBeenCalledTimes(1);
-        expect(capabilitiesState.invoke).toHaveBeenCalledTimes(2);
+        expect(capabilitiesState.invoke.mock.calls.map((call: unknown[]) => (call[1] as { id: string }).id)).toEqual(['cli.claude']);
+
+        const finished = screen.findByTestId('provider-setup-complete-card');
+        expect(finished?.props.title).toBe('settingsProviders.setup.installedTitle');
+        finished?.props.primaryAction.onPress();
+        expect(routerPush).toHaveBeenCalledWith('/settings/connected-services');
     });
 
-    it('keeps provider install setup controls available on browser web', async () => {
+    it('never reports success while an install has failed, and installs a failed agent again on tap', async () => {
+        capabilitiesState.invoke
+            .mockResolvedValueOnce(INSTALL_REFUSED)
+            .mockResolvedValueOnce(INSTALL_REFUSED);
+        const screen = await renderSetup();
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+        expect(screen.findByTestId('provider-setup-complete-card')?.props.title).toBe('settingsProviders.setup.failedTitle');
+
+        await screen.pressByTestIdAsync('provider-setup-option-codex');
+        expect(screen.findByTestId('provider-setup-complete-card')?.props.title).toBe('settingsProviders.setup.failedTitle');
+
+        await screen.pressByTestIdAsync('provider-setup-option-claude');
+        expect(screen.findByTestId('provider-setup-complete-card')?.props.title).toBe('settingsProviders.setup.installedTitle');
+        expect(capabilitiesState.invoke).toHaveBeenCalledTimes(4);
+    });
+
+    it('asks the machine for no CLI login', async () => {
+        const screen = await renderSetup();
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+
+        for (const [, options] of useCLIDetectionMock.mock.calls) {
+            expect(Object.keys(options as object)).not.toContain('includeLoginStatus');
+        }
+    });
+
+    it('offers the same set-up in the browser', async () => {
         tauriDesktopState.value = false;
-
-        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
-        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
-            providerIds: ['codex', 'claude'],
-        }));
-
-        expect(screen.findByTestId('settings.providers.setup.desktopOnlyNotice')).toBeNull();
-        expect(screen.findByTestId('provider-setup-start-card')).toBeTruthy();
-        expect(screen.findByTestId('provider-setup-option-codex')).toBeTruthy();
+        const screen = await renderSetup();
 
         await screen.pressByTestIdAsync('provider-setup-start-card');
 
-        expect(screen.findByTestId('provider-setup-active-codex')).toBeTruthy();
-        expect(screen.findByType('ProviderAuthenticationCard').props.showActions).toBe(false);
-        expect(screen.findAllByType('ProviderAuthenticationTerminalPane')).toHaveLength(0);
+        expect(capabilitiesState.invoke).toHaveBeenCalledTimes(2);
+        expect(screen.findByTestId('provider-setup-complete-card')?.props.title).toBe('settingsProviders.setup.installedTitle');
     });
-
 });

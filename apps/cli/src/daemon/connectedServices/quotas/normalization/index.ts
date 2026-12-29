@@ -4,7 +4,6 @@ export {
   parseRetryAfterHeader,
   type ProviderResetTiming,
 } from './parseRetryAfterHeader';
-export { parseProviderResetAt } from './parseProviderResetAt';
 export {
   classifyProviderLimitEvidence,
   type ProviderLimitCategory,

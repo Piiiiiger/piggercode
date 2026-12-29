@@ -17,7 +17,6 @@ export function normalizeSessionPathForProjectGrouping(pathInput: unknown, homeD
     if (!path) return '';
 
     const homeDirRaw = normalizeNonEmptyString(homeDirInput);
-    const homeDir = homeDirRaw ? normalizePathForProjectGrouping(homeDirRaw) : null;
     const expanded = resolveAbsolutePath(path, homeDirRaw ?? undefined);
 
     return normalizePathForProjectGrouping(expanded);

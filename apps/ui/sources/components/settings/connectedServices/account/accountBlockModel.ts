@@ -1,9 +1,6 @@
-import type { UnistylesThemes } from 'react-native-unistyles';
 import type { ConnectedServiceQuotaMeterV1 } from '@piggercode/protocol';
 
 import type { MeterTone } from '@/components/ui/lists/MeterBar';
-import type { StatusPillVariant } from '@/components/ui/status/StatusPill';
-import type { AccountHealth } from '@/sync/domains/connectedServices/deriveAccountHealth';
 import {
     buildConnectedServiceQuotaGaugeMeterRows,
     selectComparableConnectedServiceQuotaMeters,
@@ -12,9 +9,6 @@ import {
 } from '@/sync/domains/connectedServices/connectedServiceQuotaGauge';
 import { deriveAccountCapacityPct } from '@/sync/domains/connectedServices/deriveAccountCapacityPct';
 import { resolveQuotaTone } from '@/sync/domains/connectedServices/resolveQuotaTone';
-import { resolveQuotaToneColor } from '@/sync/domains/connectedServices/resolveQuotaToneColor';
-
-type Theme = UnistylesThemes[keyof UnistylesThemes];
 
 /**
  * Pure presentation model for `AccountBlock`. Keeps the tone/health mapping in a
@@ -62,29 +56,6 @@ export function resolveAccountUsageRows(
         remaining: row.remainingPct === null ? null : clamp01(row.remainingPct / 100),
         detailLabel: row.detailRightLabel,
     }));
-}
-
-/** Map derived account health onto the canonical status variant vocabulary. */
-export function resolveAccountHealthVariant(health: AccountHealth): StatusPillVariant {
-    if (health === 'error') return 'danger';
-    if (health === 'attention') return 'warning';
-    return 'success';
-}
-
-/**
- * Map derived account health onto the `MeterTone` vocabulary so the health dot
- * color resolves through the SAME `resolveQuotaToneColor` owner the meter bars
- * use (the dot and the bars can never disagree).
- */
-export function resolveAccountHealthTone(health: AccountHealth): MeterTone {
-    if (health === 'error') return 'danger';
-    if (health === 'attention') return 'warning';
-    return 'success';
-}
-
-/** Resolve the themed dot color for an account's derived health. */
-export function resolveAccountHealthDotColor(theme: Theme, health: AccountHealth): string {
-    return resolveQuotaToneColor(theme, resolveAccountHealthTone(health));
 }
 
 /** One concentric capacity-ring: `ratio` is the remaining-capacity fraction it fills. */

@@ -1,4 +1,5 @@
 import { isPidAliveBySignal } from './processRunState';
+import type { RelayConnection } from './relayConnection';
 
 export type DaemonControlLivenessProbeResult =
   | 'running'
@@ -6,21 +7,41 @@ export type DaemonControlLivenessProbeResult =
   | 'unauthorized'
   | 'unreachable';
 
-async function pingAuthenticatedControl(input: Readonly<{
+type AuthenticatedControlAddress = Readonly<{
   httpPort: number;
   controlToken: string;
   timeoutMs: number;
-}>): Promise<DaemonControlLivenessProbeResult> {
+}>;
+
+async function postPing(input: AuthenticatedControlAddress): Promise<Response> {
+  return await fetch(`http://127.0.0.1:${input.httpPort}/ping`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-happier-daemon-token': input.controlToken,
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(input.timeoutMs),
+  });
+}
+
+/** What the running service says about its connection to the relay; null when it does not say. */
+export async function askDaemonForRelayConnection(input: AuthenticatedControlAddress): Promise<RelayConnection | null> {
   try {
-    const response = await fetch(`http://127.0.0.1:${input.httpPort}/ping`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-happier-daemon-token': input.controlToken,
-      },
-      body: '{}',
-      signal: AbortSignal.timeout(input.timeoutMs),
-    });
+    const response = await postPing(input);
+    const relay = response.ok
+      ? (await response.json() as Readonly<{ relay?: Readonly<{ connected?: unknown; problem?: unknown }> }> | null)?.relay
+      : null;
+    if (typeof relay?.connected !== 'boolean') return null;
+    return { connected: relay.connected, problem: typeof relay.problem === 'string' ? relay.problem : null };
+  } catch {
+    return null;
+  }
+}
+
+async function pingAuthenticatedControl(input: AuthenticatedControlAddress): Promise<DaemonControlLivenessProbeResult> {
+  try {
+    const response = await postPing(input);
     if (response.status === 401 || response.status === 403) return 'unauthorized';
     if (!response.ok) return 'unreachable';
     const payload = await response.json() as unknown;

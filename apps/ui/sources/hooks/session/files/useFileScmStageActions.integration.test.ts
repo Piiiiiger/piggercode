@@ -85,12 +85,6 @@ vi.mock('@/sync/ops/sessionMachineTarget', () => ({
     shouldFallbackToSessionRpc: () => true,
 }));
 
-vi.mock('@/track', () => ({
-    tracking: {
-        capture: trackingCapture,
-    },
-}));
-
 vi.mock('@/sync/runtime/orchestration/serverScopedRpc/resolvePreferredServerIdForSessionId', () => ({
     resolvePreferredServerIdForSessionId,
 }));

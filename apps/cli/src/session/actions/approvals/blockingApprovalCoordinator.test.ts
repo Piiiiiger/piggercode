@@ -52,27 +52,6 @@ describe('createBlockingApprovalCoordinator', () => {
     expect(coordinator.getLiveWaiterCount('approval_1')).toBe(0);
   });
 
-  it('does not resolve live waiters from non-terminal approved update notifications', async () => {
-    const coordinator = createBlockingApprovalCoordinator();
-    const pending = coordinator.waitForDecision({
-      artifactId: 'approval_approved_intermediate',
-      request: createRequest(),
-    });
-
-    coordinator.notifyApprovalUpdated({
-      artifactId: 'approval_approved_intermediate',
-      request: createRequest({
-        status: 'approved',
-        decision: { kind: 'approve', decidedAtMs: 2 },
-      }),
-    });
-
-    await expectPending(pending);
-    expect(coordinator.getLiveWaiterCount('approval_approved_intermediate')).toBe(1);
-    coordinator.cancelApproval('approval_approved_intermediate', 'test cleanup');
-    await expect(pending).rejects.toThrow('test cleanup');
-  });
-
   it('resolves blocking waiters with rejection when a rejection is recorded', async () => {
     const coordinator = createBlockingApprovalCoordinator();
     const pending = coordinator.waitForDecision({

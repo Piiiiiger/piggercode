@@ -102,7 +102,6 @@ installAgentInputCommonModuleMocks({
                 if (key === 'agentInputEnterToSendNative') return settingState.nativeEnterToSend;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
-                if (key === 'sessionPermissionModeApplyTiming') return 'immediate';
                 return null;
             },
             useSettings: () => ({
@@ -111,13 +110,11 @@ installAgentInputCommonModuleMocks({
                 agentInputEnterToSendNative: settingState.nativeEnterToSend,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
-                sessionPermissionModeApplyTiming: 'immediate',
             }),
             useSessionMessages: () => ({ messages: [], isLoaded: true }),
             useSessionTranscriptIds: () => ({ ids: [], isLoaded: true }),
             useSessionMessagesById: () => ({}),
             useSessionMessagesVersion: () => 0,
-            useSessionMessagesReducerState: () => null,
         });
     },
 });
@@ -171,12 +168,7 @@ vi.mock('@/agents/catalog/catalog', () => ({
     AGENT_IDS: ['codex', 'claude'],
     DEFAULT_AGENT_ID: 'codex',
     resolveAgentIdFromFlavor: () => null,
-    getAgentCore: () => ({ displayNameKey: 'agents.codex', toolRendering: { hideUnknownToolsByDefault: false } }),
-    getAgentBehavior: (agentId: string) => ({
-        sessionUsage: {
-            contextUsageBadge: agentId === 'codex' ? 'reportedOnly' : 'derived',
-        },
-    }),
+    getAgentCore: () => ({ displayNameKey: 'agents.codex' }),
 }));
 
 vi.mock('@/sync/domains/models/modelOptions', () => ({
@@ -227,11 +219,6 @@ vi.mock('@/components/ui/forms/Switch', () => ({
 vi.mock('@/components/ui/theme/haptics', () => ({
     hapticsLight: () => {},
     hapticsError: () => {},
-}));
-
-vi.mock('@/components/ui/feedback/Shaker', () => ({
-    Shaker: (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, props.children),
 }));
 
 vi.mock('@/components/ui/status/StatusDot', () => ({
@@ -321,7 +308,6 @@ describe('AgentInput (enter to send on native)', () => {
     });
 
     it('registers composer focus shortcuts through the central keyboard provider', async () => {
-        const onAbort = vi.fn();
         const { AgentInput } = await import('./AgentInput');
         await renderScreen(
             <AgentInput
@@ -334,15 +320,12 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={true}
-                onAbort={onAbort}
             />,
         );
 
         const registeredHandlers = keyboardShortcutState.useHandlers.mock.calls.at(-1)?.[0] as Record<string, () => void>;
 
         expect(registeredHandlers['composer.focus']).toEqual(expect.any(Function));
-        expect(registeredHandlers['composer.abortConfirm']).toEqual(expect.any(Function));
 
         await act(async () => {
             registeredHandlers['composer.focus']();
@@ -385,7 +368,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => mocks.activeSuggestions}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -420,7 +402,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => mocks.activeSuggestions}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -451,7 +432,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => mocks.activeSuggestions}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -485,7 +465,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => mocks.activeSuggestions}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
         const screen = await renderScreen(render(''));
@@ -519,7 +498,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
         const newSessionScreen = await renderScreen(
@@ -532,7 +510,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -553,7 +530,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -584,7 +560,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -624,7 +599,6 @@ describe('AgentInput (enter to send on native)', () => {
                 autocompleteSuggestions={async () => []}
                 isSendDisabled={false}
                 disabled={false}
-                showAbortButton={false}
             />
         );
 
@@ -641,7 +615,5 @@ describe('AgentInput (enter to send on native)', () => {
         });
 
         expect(mocks.onSend).toHaveBeenCalledTimes(2);
-        expect(mocks.onSend).toHaveBeenNthCalledWith(1, { forceImmediate: true });
-        expect(mocks.onSend).toHaveBeenNthCalledWith(2, { forceImmediate: true });
     });
 });

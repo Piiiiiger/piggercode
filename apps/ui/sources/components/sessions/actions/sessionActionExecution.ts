@@ -19,6 +19,7 @@ import {
     stopSessionAndMaybeArchive,
     stopSessionAndWaitUntilEnded,
 } from '@/components/sessions/sessionStopArchiveFlow';
+import { reopenSessionAsTerminal } from '@/components/sessions/nativeTerminal/openSessionAsTerminal';
 
 import {
     SESSION_ACTION_ARCHIVE_ID,
@@ -75,10 +76,6 @@ function resolveDeleteSession(context: SessionActionExecutionContext | undefined
 
 function resolveLoadSessionForDelete(context: SessionActionExecutionContext | undefined) {
     return context?.operations?.loadSessionForDelete ?? loadSessionForDelete;
-}
-
-function resolveResumeSession(context: SessionActionExecutionContext | undefined) {
-    return context?.operations?.resumeSession;
 }
 
 function resolveSetManualReadState(context: SessionActionExecutionContext | undefined) {
@@ -253,12 +250,10 @@ export async function executeSessionAction(params: Readonly<{
             );
             return;
         }
-        case SESSION_ACTION_RESUME_ID: {
-            const resumeSession = resolveResumeSession(params.context);
-            if (!resumeSession) throwUnsupportedSingleTargetAction();
-            await resumeSession(params.target.sessionId);
+        case SESSION_ACTION_RESUME_ID:
+            // Shows itself what keeps the session from opening.
+            await reopenSessionAsTerminal({ sessionId: params.target.sessionId, serverId: params.target.serverId });
             return;
-        }
         case SESSION_ACTION_STOP_ID:
             await runStopArchiveFlow({ target: params.target, context: params.context, archiveAfterStop: 'never' });
             return;

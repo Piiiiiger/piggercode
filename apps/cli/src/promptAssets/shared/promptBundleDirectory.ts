@@ -102,10 +102,6 @@ function orderPromptBundleEntries(
   return [...preferred, ...remaining];
 }
 
-export function collectPromptBundleDirectoryEntries(rootDirectory: string): PromptBundleEntryV1[] {
-  return collectPromptBundleEntryMetadata(rootDirectory, configuration.promptTransferJsonMaxBytes).map((item) => item.entry);
-}
-
 export function buildPromptBundleBodyFromDirectory(params: Readonly<{
   rootDirectory: string;
   preferredFirstPath?: string | null;

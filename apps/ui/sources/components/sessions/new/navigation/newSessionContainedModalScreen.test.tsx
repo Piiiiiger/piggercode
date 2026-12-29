@@ -45,20 +45,6 @@ describe('newSessionContainedModalScreen helpers', () => {
         navigationMock.isFocused = true;
     });
 
-    it('creates containedModal screen options on iOS', async () => {
-        const { createNewSessionContainedModalScreenOptions } = await import('./newSessionContainedModalScreen');
-
-        const options = createNewSessionContainedModalScreenOptions({
-            title: 'directSessions.browseTitle',
-            headerBackTitle: 'common.cancel',
-        });
-
-        expect(options.presentation).toBe('containedModal');
-        expect(options.headerShown).toBe(true);
-        expect(options.title).toBe('directSessions.browseTitle');
-        expect(options.headerBackTitle).toBe('common.cancel');
-    });
-
     it('scopes children with the shared popover and modal providers', async () => {
         const { NewSessionScreenPortalScope } = await import('./newSessionContainedModalScreen');
 

@@ -19,17 +19,6 @@ import type {
     SystemTaskBridgeListenerSet,
 } from './types';
 
-type MutableSystemTaskRunState = {
-    taskId: string;
-    status: SystemTaskRunState['status'];
-    currentStepId: string | null;
-    latestMessage: string | null;
-    awaitingInput: boolean;
-    cancelRequested: boolean;
-    events: SystemTaskEvent[];
-    result: SystemTaskResult | null;
-};
-
 type TaskRecord = {
     state: SystemTaskRunState;
     listeners: Set<() => void>;
@@ -297,5 +286,3 @@ export function createSystemTaskRunner(options: Readonly<{
         },
     };
 }
-
-export const createSystemTasksRunner = createSystemTaskRunner;

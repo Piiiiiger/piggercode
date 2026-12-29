@@ -1,13 +1,12 @@
 import React from 'react';
-import { View, Text, ScrollView, Dimensions, Platform, PixelRatio } from 'react-native';
+import { Dimensions, Platform, PixelRatio } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
-import { Typography } from '@/constants/Typography';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import Constants from 'expo-constants';
-import { useIsTablet, getDeviceType, calculateDeviceDimensions, useHeaderHeight } from '@/utils/platform/responsive';
+import { getDeviceType, calculateDeviceDimensions, useHeaderHeight } from '@/utils/platform/responsive';
 import { layout } from '@/components/ui/layout/layout';
 import { isRunningOnMac } from '@/utils/platform/platform';
 
@@ -16,7 +15,6 @@ export default function DeviceInfo() {
     const { width, height } = Dimensions.get('window');
     const screenDimensions = Dimensions.get('screen');
     const pixelDensity = PixelRatio.get();
-    const isTablet = useIsTablet();
     const deviceType = getDeviceType();
     const headerHeight = useHeaderHeight();
     const isRunningOnMacCatalyst = isRunningOnMac();

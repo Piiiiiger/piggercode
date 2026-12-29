@@ -1,4 +1,5 @@
 import { stripInheritedConnectedServiceEnvironment } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import { PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR } from '@/daemon/spawn/spawnExplicitEnvKeysMarker';
 import type { BackendIsolationBundle, BackendIsolationRequest } from './types';
 
 function readDefinedProcessEnv(): Record<string, string> {
@@ -12,7 +13,8 @@ function readDefinedProcessEnv(): Record<string, string> {
 }
 
 export function resolveBackendIsolationBundle(_request: BackendIsolationRequest): BackendIsolationBundle {
-  return {
-    env: stripInheritedConnectedServiceEnvironment(readDefinedProcessEnv()),
-  };
+  const env = stripInheritedConnectedServiceEnvironment(readDefinedProcessEnv());
+  // It lists what the start of this very process named; the run names nothing of it.
+  delete env[PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR];
+  return { env };
 }

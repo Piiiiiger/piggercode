@@ -16,7 +16,7 @@ import { selectMostRecentWarmCacheSessionIds } from './warmCacheAdapters';
 
 /**
  * The same predicate the rest of this corridor uses (`state/persistence.ts`,
- * `warmCacheEncryptionKey.ts`, `utils/system/sentry.ts`): React Native defines `window` but never
+ * `warmCacheEncryptionKey.ts`): React Native defines `window` but never
  * `document`, so a DOM document is what actually separates the browser and Tauri desktop bundles
  * from a native build. Evaluated per call rather than once at import, so nothing here depends on
  * when this module happens to be first imported.
@@ -41,9 +41,9 @@ const LEGACY_SESSION_LIST_PINNED_IDS_WARM_CACHE_PREFIX = 'session-list-pinned-id
  * `default` one.
  *
  * The instance is separate for two reasons that both bite: an existing plaintext MMKV file cannot
- * be reopened with an encryption key, and `default` is shared with `state/persistence.ts` and
- * Sentry, so it is not this module's to re-key. A new id lets the cache repopulate on the next
- * refresh, which costs one cold boot and nothing else, because every byte here is derived state.
+ * be reopened with an encryption key, and `default` is shared with `state/persistence.ts`, so it is
+ * not this module's to re-key. A new id lets the cache repopulate on the next refresh, which costs
+ * one cold boot and nothing else, because every byte here is derived state.
  */
 export const WARM_CACHE_STORAGE_ID = 'warm-cache-v2';
 

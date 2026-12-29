@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet } from 'react-native-unistyles';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';

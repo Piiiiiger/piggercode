@@ -49,9 +49,8 @@ export function resolveIsolation(
   return {
     ...baseBundle,
     env: normalizedEnv,
-    // Store the isolated empty cwd in `settingsPath` so `agy acp` never uses the real workspace as cwd,
-    // keeping `agy --continue` inside the real workspace 100% clean during and after runs (U0.2 / I5).
-    settingsPath: isolatedCwd,
+    // agy files a conversation under the folder it works in: in the project's, `agy --continue` would take up a run's.
+    workingDirectory: isolatedCwd,
     cleanup: async () => {
       try {
         await rm(root, { recursive: true, force: true });

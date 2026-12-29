@@ -1,12 +1,6 @@
 import type { TerminalSpawnOptions } from '@/sync/domains/settings/terminalSettings';
 import type { PermissionMode } from '@/sync/domains/permissions/permissionTypes';
 import { buildCodexAgentRuntimeDescriptor, type CodexBackendMode } from '@piggercode/agents';
-import {
-    isVersionSupported,
-    MINIMUM_CLI_BACKEND_TARGET_SPAWN_VERSION,
-    MINIMUM_CLI_SPAWN_PENDING_FIRST_INPUT_VERSION,
-    MINIMUM_CLI_SOURCE_CONTEXT_SPAWN_VERSION,
-} from '@/utils/system/versionUtils';
 import type {
     AcpConfigOptionOverridesV1,
     AgentRuntimeDescriptorV1,
@@ -14,10 +8,8 @@ import type {
     BackendTargetRefV1,
     SessionAuditMode,
     SessionMcpSelectionV1,
-    SessionSpawnSourceContextV1,
     PendingFirstInputV1,
     TerminalAccountAssignmentV1,
-    WindowsRemoteSessionLaunchMode,
 } from '@piggercode/protocol';
 
 import { buildCodexBackendTransportFields, type CodexBackendTransportFields } from '../codexBackendTransport';
@@ -28,7 +20,6 @@ export interface SpawnSessionOptions {
     machineId: string;
     serverId?: string | null;
     directory: string;
-    transcriptStorage?: 'persisted' | 'direct';
     approvedNewDirectoryCreation?: boolean;
     backendTarget: BackendTargetRefV1;
     // Session-scoped profile identity (non-secret). Empty string means "no profile".
@@ -74,12 +65,6 @@ export interface SpawnSessionOptions {
     agentRuntimeDescriptorV1?: AgentRuntimeDescriptorV1;
     terminal?: TerminalSpawnOptions | null;
     /**
-     * Windows-only: how a daemon-spawned remote session should be hosted locally.
-     */
-    windowsRemoteSessionLaunchMode?: WindowsRemoteSessionLaunchMode;
-    windowsRemoteSessionConsole?: 'hidden' | 'visible';
-    windowsTerminalWindowName?: string;
-    /**
      * Optional: per-session bindings to Happier Connected Services profiles.
      *
      * This payload must NOT include secrets. The daemon uses it to fetch sealed credentials from the cloud
@@ -91,21 +76,6 @@ export interface SpawnSessionOptions {
     terminalAccountAssignmentV1?: TerminalAccountAssignmentV1;
     mcpSelection?: SessionMcpSelectionV1;
     /**
-     * "Create this Session as a continuation of that one", with bounded Replay
-     * through the recorded cutoff.
-     *
-     * Carried on both predecessor creation ingresses: the strict
-     * `session.spawn_new` Action input and this machine-RPC payload, whose
-     * daemon side (`SpawnDaemonSessionRequestCompatSchema`) declares the field
-     * and routes it through the canonical Replay-seeded creator.
-     *
-     * That compat schema is a plain `z.object`, so a daemon predating the field
-     * would strip it silently rather than reject. It is therefore sent only to
-     * daemons positively known to support the field; `machineSpawnNewSession`
-     * fails unknown and older versions closed before custody or RPC submission.
-     */
-    sourceContext?: SessionSpawnSourceContextV1;
-    /**
      * Internal daemon freshness barrier. Callers should normally omit this and let
      * `machineSpawnNewSession` capture a freshly flushed account-settings version.
      */
@@ -115,7 +85,6 @@ export interface SpawnSessionOptions {
 export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
     type: 'spawn-in-directory'
     directory: string
-    transcriptStorage?: 'persisted' | 'direct'
     approvedNewDirectoryCreation?: boolean
     backendTarget: BackendTargetRefV1
     profileId?: string
@@ -139,20 +108,11 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
      * `daemonNativeTerminalSessionsSupported` receive a spawn at all (`machineSpawnNewSession`).
      */
     nativeTerminal: true
-    windowsRemoteSessionLaunchMode?: WindowsRemoteSessionLaunchMode
-    windowsRemoteSessionConsole?: 'hidden' | 'visible'
-    windowsTerminalWindowName?: string
     connectedServices?: unknown
     connectedServicesUpdatedAt?: number
     agyAccountAssignmentV1?: AgyAccountAssignmentV1
     terminalAccountAssignmentV1?: TerminalAccountAssignmentV1
     mcpSelection?: SessionMcpSelectionV1
-    /**
-     * Typed source recipe for a Replay-seeded child. Required semantics on the
-     * daemon: it resolves the seed before creating the child and creates no
-     * child on failure. Deliberately absent from the legacy params shape.
-     */
-    sourceContext?: SessionSpawnSourceContextV1
     /**
      * Internal daemon freshness barrier captured immediately before the RPC.
      */
@@ -162,7 +122,6 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
 export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): SpawnHappySessionRpcParams {
     const {
         directory,
-        transcriptStorage,
         approvedNewDirectoryCreation = false,
         backendTarget,
         environmentVariables,
@@ -182,15 +141,11 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         codexBackendMode,
         agentRuntimeDescriptorV1,
         terminal,
-        windowsRemoteSessionLaunchMode,
-        windowsRemoteSessionConsole,
-        windowsTerminalWindowName,
         connectedServices,
         connectedServicesUpdatedAt,
         agyAccountAssignmentV1,
         terminalAccountAssignmentV1,
         mcpSelection,
-        sourceContext,
         accountSettingsVersionHint,
     } = options;
 
@@ -207,7 +162,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         type: 'spawn-in-directory',
         nativeTerminal: true,
         directory,
-        transcriptStorage,
         approvedNewDirectoryCreation,
         backendTarget,
         profileId,
@@ -254,7 +208,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
         ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
         ...(mcpSelection ? { mcpSelection } : {}),
-        ...(sourceContext ? { sourceContext } : {}),
         ...(typeof accountSettingsVersionHint === 'number' && Number.isInteger(accountSettingsVersionHint) && accountSettingsVersionHint >= 0
             ? { accountSettingsVersionHint }
             : {}),
@@ -262,18 +215,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
 
     if (terminal) {
         params.terminal = terminal;
-    }
-    if (
-        windowsRemoteSessionLaunchMode === 'hidden'
-        || windowsRemoteSessionLaunchMode === 'windows_terminal'
-        || windowsRemoteSessionLaunchMode === 'console'
-    ) {
-        params.windowsRemoteSessionLaunchMode = windowsRemoteSessionLaunchMode;
-    } else if (windowsRemoteSessionConsole === 'hidden' || windowsRemoteSessionConsole === 'visible') {
-        params.windowsRemoteSessionLaunchMode = windowsRemoteSessionConsole === 'visible' ? 'console' : 'hidden';
-    }
-    if (typeof windowsTerminalWindowName === 'string' && windowsTerminalWindowName.trim().length > 0) {
-        params.windowsTerminalWindowName = windowsTerminalWindowName.trim();
     }
 
     return params;

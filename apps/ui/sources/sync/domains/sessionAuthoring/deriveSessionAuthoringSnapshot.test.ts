@@ -39,10 +39,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
                         },
                     },
                     connectedServicesUpdatedAt: 40,
-                    terminal: {
-                        mode: 'tmux',
-                        tmux: { target: 'happy-dev' },
-                    },
                 },
                 permissionMode: 'acceptEdits',
                 permissionModeUpdatedAt: 123,
@@ -56,7 +52,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
             directory: '/tmp/project',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            transcriptStorage: null,
             profileId: 'profile-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -77,7 +72,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
                 },
             },
             connectedServicesUpdatedAt: 40,
-            terminal: { mode: 'tmux', tmux: { sessionName: 'happy-dev' } },
             codexBackendMode: 'acp',
             existingSessionId: 'session-1',
             sessionEncryptionMode: 'e2ee',
@@ -113,6 +107,23 @@ describe('deriveSessionAuthoringSnapshot', () => {
         expect(snapshot.sessionEncryptionMode).toBe('plain');
         expect(snapshot.sessionEncryptionKeyBase64).toBeNull();
         expect(snapshot.sessionEncryptionVariant).toBeNull();
+    });
+
+    it('names no folder for a session that recorded none', () => {
+        const snapshot = deriveSessionAuthoringSnapshot({
+            session: {
+                id: 'session-without-folder',
+                encryptionMode: 'plain',
+                metadata: { path: '', host: 'qa-host', agent: 'claude' },
+                permissionMode: 'default',
+                permissionModeUpdatedAt: null,
+                modelMode: 'default',
+                modelModeUpdatedAt: null,
+            },
+            sessionDekBase64: null,
+        });
+
+        expect(snapshot.directory).toBe('');
     });
 
     it('normalizes legacy codex backend aliases from session metadata', () => {

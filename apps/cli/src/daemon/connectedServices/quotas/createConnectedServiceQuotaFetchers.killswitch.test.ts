@@ -9,7 +9,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 
-import { createConnectedServiceQuotaFetchers } from './createConnectedServiceQuotaFetchers';
+import { createConnectedServiceAccountFetchers } from './createConnectedServiceQuotaFetchers';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -53,12 +53,12 @@ function buildClaudeRecord(now: number) {
   });
 }
 
-describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
+describe('createConnectedServiceAccountFetchers — kill-switch env', () => {
   it('skips the Codex private endpoint and returns quota_unknown when kill-switch env is set', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({
       PIGGERCODE_CONNECTED_SERVICES_DISABLE_CODEX_QUOTA_ENDPOINT: '1',
     });
     const codexFetcher = fetchers.find((f) => f.serviceId === 'openai-codex');
@@ -84,7 +84,7 @@ describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
     }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({});
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({});
     const codexFetcher = fetchers.find((f) => f.serviceId === 'openai-codex');
     const now = 1_000_000;
     await codexFetcher!.fetch({
@@ -107,7 +107,7 @@ describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
     }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({
       PIGGERCODE_CONNECTED_SERVICES_DISABLE_CODEX_QUOTA_ENDPOINT: '1',
       PIGGERCODE_CONNECTED_SERVICES_OPENAI_CODEX_USAGE_URL: customUrl,
     });
@@ -127,7 +127,7 @@ describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({
       PIGGERCODE_CONNECTED_SERVICES_DISABLE_CLAUDE_SUBSCRIPTION_QUOTA_ENDPOINT: '1',
     });
     const claudeFetcher = fetchers.find((f) => f.serviceId === 'claude-subscription');
@@ -153,7 +153,7 @@ describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
     }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({});
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({});
     const claudeFetcher = fetchers.find((f) => f.serviceId === 'claude-subscription');
     const now = 1_000_000;
     await claudeFetcher!.fetch({
@@ -173,7 +173,7 @@ describe('createConnectedServiceQuotaFetchers — kill-switch env', () => {
     }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    const fetchers = createConnectedServiceQuotaFetchers({
+    const { quotaFetchers: fetchers } = createConnectedServiceAccountFetchers({
       PIGGERCODE_CONNECTED_SERVICES_DISABLE_CLAUDE_SUBSCRIPTION_QUOTA_ENDPOINT: '1',
       PIGGERCODE_CONNECTED_SERVICES_CLAUDE_SUBSCRIPTION_USAGE_URL: customUrl,
     });

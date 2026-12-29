@@ -240,7 +240,7 @@ process.exit(0);
     const prevPnpmBin = process.env.PIGGERCODE_PNPM_BIN;
     process.env.PATH = `${binDir}${delimiter}${prevPath ?? ''}`;
     process.env.PIGGERCODE_TEST_CLI_SNAPSHOT_COUNT_FILE = countFile;
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir, pathLookup: prevPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir });
     try {
       const { detectCliSnapshotOnDaemonPath } = await import('./cliSnapshot');
 
@@ -303,7 +303,7 @@ process.exit(0);
 
     process.env.PATH = `${binDir}${delimiter}${prevPath ?? ''}`;
     process.env.PIGGERCODE_TEST_CLI_SNAPSHOT_COUNT_FILE = countFile;
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir, pathLookup: prevPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir });
 
     try {
       const { detectCliSnapshotOnDaemonPath } = await import('./cliSnapshot');
@@ -375,7 +375,7 @@ process.exit(0);
     process.env.PATH = `${binDir}${delimiter}${prevPath ?? ''}`;
     process.env.PIGGERCODE_TEST_CLI_SNAPSHOT_COUNT_FILE = countFile;
     process.env.PIGGERCODE_HOME_DIR = '/tmp/happier-home-1';
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir, pathLookup: prevPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir });
 
     try {
       const { detectCliSnapshotOnDaemonPath } = await import('./cliSnapshot');
@@ -439,7 +439,7 @@ process.exit(0);
 
     process.env.PATH = `${binDir}${delimiter}${prevPath ?? ''}`;
     process.env.PIGGERCODE_TEST_CLI_SNAPSHOT_COUNT_FILE = countFile;
-    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir, pathLookup: prevPath });
+    process.env.PIGGERCODE_PNPM_BIN = await writePnpmNodeBridge({ dir: fixture.dir });
 
     try {
       const { detectCliSnapshotOnDaemonPath } = await import('./cliSnapshot');

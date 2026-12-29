@@ -8,15 +8,15 @@ import { openAccountScopedBlobCiphertext, sealAccountScopedBlobCiphertext } from
 
 function createBaseMockSettings(): Record<string, unknown> {
     return {
-        analyticsOptOut: false,
+        useMachinePickerSearch: false,
         commandPaletteEnabled: false,
         keyboardShortcutsV2Enabled: false,
         keyboardSingleKeyShortcutsEnabled: false,
         keyboardShortcutOverridesV1: {},
         keyboardShortcutDisabledCommandIdsV1: [],
-        claudeLocalPermissionBridgeEnabled: true,
+        claudeCodeIncludeInNativeHistory: true,
         terminalConnectLegacySecretExportEnabled: false,
-        crashReportsOptOut: false,
+        hideInactiveSessions: false,
         experiments: true,
         sessionListDensity: 'comfortable',
         notificationsSettingsV1: {
@@ -41,20 +41,11 @@ function createBaseMockSettings(): Record<string, unknown> {
                 readyIncludeMessageText: true,
             },
         ],
-        sessionHandoffDefaultsV1: {
-            v: 1,
-            workspaceTransferEnabled: true,
-            conflictPolicy: 'create_sibling_copy',
-            includeIgnoredMode: 'exclude',
-            ignoredIncludeGlobs: [],
-            directTargetMode: 'keep_direct',
-        },
         preferredLanguage: null,
     };
 }
 
 const mocks = vi.hoisted(() => {
-    const callSequence: string[] = [];
     const settingsParse = vi.fn((value: unknown) => {
         const record =
             value && typeof value === 'object' && !Array.isArray(value)
@@ -71,25 +62,6 @@ const mocks = vi.hoisted(() => {
         loadPendingSettings: vi.fn(() => ({})),
         loadPendingAccountSettings: vi.fn(() => ({})),
         loadAccountSettings: vi.fn(() => ({ settings: createBaseMockSettings(), version: 1 })),
-        callSequence,
-        tracking: {
-            capture: vi.fn((..._args: unknown[]) => {
-                callSequence.push('capture');
-            }),
-            identify: vi.fn((..._args: unknown[]) => {
-                callSequence.push('identify');
-            }),
-            flush: vi.fn((..._args: unknown[]) => {
-                callSequence.push('flush');
-                return Promise.resolve();
-            }),
-            optOut: vi.fn((..._args: unknown[]) => {
-                callSequence.push('optOut');
-            }),
-            optIn: vi.fn((..._args: unknown[]) => {
-                callSequence.push('optIn');
-            }),
-        },
         applySettingsFn: vi.fn((base: Record<string, unknown>, delta: Record<string, unknown>) => ({
             ...base,
             ...delta,
@@ -107,11 +79,6 @@ const mocks = vi.hoisted(() => {
         },
     };
 });
-
-vi.mock('@/track', () => ({
-    tracking: mocks.tracking,
-    getTrackingAnonymousUserId: () => 'anon-user',
-}));
 
 vi.mock('@/utils/errors/errors', () => ({
     HappyError: class HappyError extends Error {
@@ -153,9 +120,7 @@ vi.mock('@/sync/domains/state/persistence', async (importOriginal) => ({
     loadPendingSettings: mocks.loadPendingSettings,
     loadSettings: () => ({ settings: createBaseMockSettings(), version: 9 }),
     loadLocalSettings: () => ({}),
-    loadPurchases: () => ({}),
     loadProfile: () => ({}),
-    loadThemePreference: () => 'adaptive',
     loadLocalPetSourcesBySourceKey: () => ({}),
     loadSessionDrafts: () => ({}),
     loadSessionReviewCommentsDrafts: () => ({}),
@@ -173,7 +138,6 @@ vi.mock('@/sync/domains/state/persistence', async (importOriginal) => ({
     loadAppInstallId: () => null,
     saveSettings: vi.fn(),
     saveLocalSettings: vi.fn(),
-    savePurchases: vi.fn(),
     saveProfile: vi.fn(),
     saveLocalPetSourcesBySourceKey: vi.fn(),
     saveSessionDrafts: vi.fn(),
@@ -205,7 +169,6 @@ vi.mock('@/sync/encryption/secretSettings', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/sync/encryption/secretSettings')>();
     return {
         ...actual,
-        unsealSecretsDeep: (value: unknown) => value,
     };
 });
 
@@ -239,12 +202,6 @@ describe('syncSettings local-only server-selection settings', () => {
         mocks.loadPendingAccountSettings.mockReturnValue({});
         mocks.loadAccountSettings.mockReset();
         mocks.loadAccountSettings.mockReturnValue({ settings: createBaseMockSettings(), version: 1 });
-        mocks.callSequence.length = 0;
-        mocks.tracking.capture.mockClear();
-        mocks.tracking.identify.mockClear();
-        mocks.tracking.flush.mockClear();
-        mocks.tracking.optOut.mockClear();
-        mocks.tracking.optIn.mockClear();
         mocks.applySettingsFn.mockClear();
         mocks.settingsParse.mockClear();
         mocks.storageState.settings = createBaseMockSettings();
@@ -292,7 +249,7 @@ describe('syncSettings local-only server-selection settings', () => {
         expect(encryptionStub.encryptRaw).not.toHaveBeenCalled();
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 serverSelectionGroups: undefined,
                 serverSelectionActiveTargetKind: undefined,
                 serverSelectionActiveTargetId: undefined,
@@ -306,7 +263,7 @@ describe('syncSettings local-only server-selection settings', () => {
         const ciphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: true, claudeLocalPermissionBridgeEnabled: false },
+            payload: { useMachinePickerSearch: true, claudeCodeIncludeInNativeHistory: false },
             randomBytes: () => new Uint8Array(24).fill(1),
         });
         mocks.serverFetch
@@ -334,8 +291,8 @@ describe('syncSettings local-only server-selection settings', () => {
         expect(encryptionStub.decryptRaw).not.toHaveBeenCalled();
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
-                claudeLocalPermissionBridgeEnabled: false,
+                useMachinePickerSearch: true,
+                claudeCodeIncludeInNativeHistory: false,
                 serverSelectionGroups: undefined,
                 serverSelectionActiveTargetKind: undefined,
                 serverSelectionActiveTargetId: undefined,
@@ -347,7 +304,7 @@ describe('syncSettings local-only server-selection settings', () => {
 
     it('preserves local server-selection settings when applying fetched settings', async () => {
         mocks.storageState.settings = {
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
             serverSelectionGroups: [{ id: 'grp-dev', name: 'Dev', serverIds: ['server-a', 'server-b'], presentation: 'grouped' }],
             serverSelectionActiveTargetKind: 'group',
             serverSelectionActiveTargetId: 'grp-dev',
@@ -357,7 +314,7 @@ describe('syncSettings local-only server-selection settings', () => {
         const ciphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: true },
+            payload: { useMachinePickerSearch: true },
             randomBytes: () => new Uint8Array(24).fill(2),
         });
         mocks.serverFetch
@@ -383,7 +340,7 @@ describe('syncSettings local-only server-selection settings', () => {
 
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 serverSelectionGroups: [{ id: 'grp-dev', name: 'Dev', serverIds: ['server-a', 'server-b'], presentation: 'grouped' }],
                 serverSelectionActiveTargetKind: 'group',
                 serverSelectionActiveTargetId: 'grp-dev',
@@ -395,12 +352,12 @@ describe('syncSettings local-only server-selection settings', () => {
 
     it('preserves pending local deltas when applying fetched server settings', async () => {
         mocks.loadPendingSettings.mockReturnValueOnce({
-            sessionReplayEnabled: true,
+            wrapLinesInDiffs: true,
         } as any);
 
         mocks.storageState.settings = {
-            analyticsOptOut: false,
-            sessionReplayEnabled: false,
+            useMachinePickerSearch: false,
+            wrapLinesInDiffs: false,
             terminalConnectLegacySecretExportEnabled: false,
         };
 
@@ -428,8 +385,8 @@ describe('syncSettings local-only server-selection settings', () => {
 
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: false,
-                sessionReplayEnabled: true,
+                useMachinePickerSearch: false,
+                wrapLinesInDiffs: true,
                 terminalConnectLegacySecretExportEnabled: false,
             }),
             12,
@@ -440,12 +397,12 @@ describe('syncSettings local-only server-selection settings', () => {
         const settingsScope = { serverId: 'server-b', accountId: 'account-b' };
         mocks.storageState.settingsScope = settingsScope;
         mocks.loadPendingAccountSettings.mockReturnValueOnce({
-            sessionReplayEnabled: true,
+            wrapLinesInDiffs: true,
         } as any);
 
         mocks.storageState.settings = {
-            analyticsOptOut: false,
-            sessionReplayEnabled: false,
+            useMachinePickerSearch: false,
+            wrapLinesInDiffs: false,
             terminalConnectLegacySecretExportEnabled: false,
         };
 
@@ -475,8 +432,8 @@ describe('syncSettings local-only server-selection settings', () => {
         expect(mocks.storageState.applySettingsForScope).toHaveBeenCalledWith(
             settingsScope,
             expect.objectContaining({
-                analyticsOptOut: false,
-                sessionReplayEnabled: true,
+                useMachinePickerSearch: false,
+                wrapLinesInDiffs: true,
                 terminalConnectLegacySecretExportEnabled: false,
             }),
             4,
@@ -491,7 +448,7 @@ describe('syncSettings local-only server-selection settings', () => {
         mocks.storageState.settingsScope = activeScope;
         mocks.loadAccountSettings.mockReturnValue({
             settings: {
-                analyticsOptOut: false,
+                useMachinePickerSearch: false,
                 terminalConnectLegacySecretExportEnabled: false,
             },
             version: 1,
@@ -522,7 +479,7 @@ describe('syncSettings local-only server-selection settings', () => {
             credentials,
             encryption: encryptionStub,
             settingsScope: capturedScope,
-            pendingSettings: { analyticsOptOut: true },
+            pendingSettings: { useMachinePickerSearch: true },
             clearPendingSettings,
         });
 
@@ -538,8 +495,8 @@ describe('syncSettings local-only server-selection settings', () => {
 
     it('does not sync server-selection settings keys to account settings payload', async () => {
         mocks.storageState.settings = {
-            analyticsOptOut: false,
-            featureToggles: { 'zen.navigation': false },
+            useMachinePickerSearch: false,
+            featureToggles: { 'files.reviewComments': false },
             serverSelectionGroups: [{ id: 'grp-dev', name: 'Dev', serverIds: ['server-a', 'server-b'], presentation: 'grouped' }],
             serverSelectionActiveTargetKind: 'group',
             serverSelectionActiveTargetId: 'grp-dev',
@@ -572,7 +529,7 @@ describe('syncSettings local-only server-selection settings', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { featureToggles: { 'zen.navigation': true } },
+            pendingSettings: { featureToggles: { 'files.reviewComments': true } },
             clearPendingSettings,
         });
 
@@ -591,12 +548,12 @@ describe('syncSettings local-only server-selection settings', () => {
         expect(record.serverSelectionActiveTargetKind).toBeUndefined();
         expect(record.serverSelectionActiveTargetId).toBeUndefined();
         expect(record.terminalConnectLegacySecretExportEnabled).toBeUndefined();
-        expect(record.featureToggles).toEqual({ 'zen.navigation': true });
+        expect(record.featureToggles).toEqual({ 'files.reviewComments': true });
     });
 
     it('keeps local empty server-selection state when fetched server settings include legacy selection keys', async () => {
         mocks.storageState.settings = {
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
             serverSelectionGroups: [],
             serverSelectionActiveTargetKind: null,
             serverSelectionActiveTargetId: null,
@@ -616,7 +573,7 @@ describe('syncSettings local-only server-selection settings', () => {
                 }),
             );
         (encryptionStub.decryptRaw as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             serverSelectionGroups: [{ id: 'legacy', name: 'Legacy', serverIds: ['server-a'] }],
             serverSelectionActiveTargetKind: 'group',
             serverSelectionActiveTargetId: 'legacy',
@@ -631,7 +588,7 @@ describe('syncSettings local-only server-selection settings', () => {
 
         expect(mocks.storageState.applySettings).toHaveBeenCalledWith(
             expect.objectContaining({
-                analyticsOptOut: true,
+                useMachinePickerSearch: true,
                 serverSelectionGroups: [],
                 serverSelectionActiveTargetKind: null,
                 serverSelectionActiveTargetId: null,
@@ -679,11 +636,11 @@ describe('syncSettings local-only server-selection settings', () => {
         const serverCiphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: false },
+            payload: { useMachinePickerSearch: false },
             randomBytes: () => new Uint8Array(24).fill(3),
         });
         mocks.loadPendingSettings.mockReturnValueOnce({
-            analyticsOptOut: true,
+            useMachinePickerSearch: true,
             sessionListDensity: 'detailed',
         } as any);
         mocks.serverFetch
@@ -710,7 +667,7 @@ describe('syncSettings local-only server-selection settings', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: true },
+            pendingSettings: { useMachinePickerSearch: true },
             clearPendingSettings,
         });
 
@@ -721,11 +678,11 @@ describe('syncSettings local-only server-selection settings', () => {
         const serverCiphertext = sealAccountScopedBlobCiphertext({
             kind: 'account_settings',
             material: { type: 'dataKey', machineKey: TEST_MACHINE_KEY },
-            payload: { analyticsOptOut: false },
+            payload: { useMachinePickerSearch: false },
             randomBytes: () => new Uint8Array(24).fill(4),
         });
         mocks.loadPendingSettings.mockReturnValueOnce({
-            analyticsOptOut: false,
+            useMachinePickerSearch: false,
         } as Partial<ReturnType<typeof createBaseMockSettings>>);
         mocks.serverFetch
             .mockResolvedValueOnce(
@@ -751,11 +708,11 @@ describe('syncSettings local-only server-selection settings', () => {
         await syncSettings({
             credentials,
             encryption: encryptionStub,
-            pendingSettings: { analyticsOptOut: true },
+            pendingSettings: { useMachinePickerSearch: true },
             clearPendingSettings,
         });
 
-        expect(clearPendingSettings).toHaveBeenCalledWith({ analyticsOptOut: false });
+        expect(clearPendingSettings).toHaveBeenCalledWith({ useMachinePickerSearch: false });
     });
 
     it('clears only matching local-only pending keys', async () => {
@@ -842,68 +799,17 @@ describe('applySettingsLocalDelta server-selection local-only keys', () => {
         expect(schedulePendingSettingsFlush).not.toHaveBeenCalled();
     });
 
-    it('captures tracked account and derived setting changes before opting out of analytics', () => {
-        const setPendingSettings = vi.fn();
-        const schedulePendingSettingsFlush = vi.fn();
-
-        applySettingsLocalDelta({
-            delta: {
-                analyticsOptOut: true,
-                sessionListDensity: 'narrow',
-            },
-            settingsSecretsKey: null,
-            getPendingSettings: () => ({}),
-            setPendingSettings,
-            schedulePendingSettingsFlush,
-            source: 'ui',
-        });
-
-        expect(mocks.tracking.capture).toHaveBeenCalledWith(
-            'setting_changed',
-            expect.objectContaining({
-                setting_key: 'analyticsOptOut',
-                scope: 'account_setting',
-                identity_scope: 'person',
-                source: 'ui',
-                prev_value: false,
-                next_value: true,
-            }),
-        );
-        expect(mocks.tracking.capture).toHaveBeenCalledWith(
-            'setting_changed',
-            expect.objectContaining({
-                setting_key: 'compact_session_view_minimal',
-                scope: 'derived',
-                identity_scope: 'person',
-                source: 'ui',
-                prev_value: false,
-                next_value: true,
-            }),
-        );
-        expect(mocks.tracking.identify).toHaveBeenCalledWith('anon-user', {
-            acct_setting__analyticsOptOut: true,
-        });
-        expect(mocks.callSequence.indexOf('capture')).toBeGreaterThanOrEqual(0);
-        expect(mocks.callSequence.indexOf('identify')).toBeGreaterThanOrEqual(0);
-        expect(mocks.callSequence.indexOf('flush')).toBeGreaterThanOrEqual(0);
-        const finalOptOutIndex = mocks.callSequence.lastIndexOf('optOut');
-        expect(finalOptOutIndex).toBeGreaterThanOrEqual(0);
-        expect(mocks.callSequence.indexOf('capture')).toBeLessThan(finalOptOutIndex);
-        expect(mocks.callSequence.indexOf('identify')).toBeLessThan(finalOptOutIndex);
-        expect(mocks.callSequence.indexOf('flush')).toBeLessThan(finalOptOutIndex);
-    });
-
     it('skips equal rebuilt object deltas without scheduling pending sync', () => {
         mocks.storageState.settings = {
             ...createBaseMockSettings(),
-            featureToggles: { 'zen.navigation': true },
+            featureToggles: { 'files.reviewComments': true },
         };
         const setPendingSettings = vi.fn();
         const schedulePendingSettingsFlush = vi.fn();
 
         applySettingsLocalDelta({
             delta: {
-                featureToggles: { 'zen.navigation': true },
+                featureToggles: { 'files.reviewComments': true },
             } as Partial<Settings>,
             settingsSecretsKey: null,
             getPendingSettings: () => ({}),
@@ -942,14 +848,14 @@ describe('applySettingsLocalDelta server-selection local-only keys', () => {
     it('still schedules pending sync for a real nested object change', () => {
         mocks.storageState.settings = {
             ...createBaseMockSettings(),
-            featureToggles: { 'zen.navigation': false },
+            featureToggles: { 'files.reviewComments': false },
         };
         const setPendingSettings = vi.fn();
         const schedulePendingSettingsFlush = vi.fn();
 
         applySettingsLocalDelta({
             delta: {
-                featureToggles: { 'zen.navigation': true },
+                featureToggles: { 'files.reviewComments': true },
             } as Partial<Settings>,
             settingsSecretsKey: null,
             getPendingSettings: () => ({}),
@@ -957,7 +863,7 @@ describe('applySettingsLocalDelta server-selection local-only keys', () => {
             schedulePendingSettingsFlush,
         });
 
-        expect(setPendingSettings).toHaveBeenCalledWith({ featureToggles: { 'zen.navigation': true } });
+        expect(setPendingSettings).toHaveBeenCalledWith({ featureToggles: { 'files.reviewComments': true } });
         expect(schedulePendingSettingsFlush).toHaveBeenCalledTimes(1);
     });
 

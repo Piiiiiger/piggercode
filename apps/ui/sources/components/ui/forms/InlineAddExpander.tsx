@@ -1,6 +1,6 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
-import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { View } from 'react-native';
+import { StyleSheet } from 'react-native-unistyles';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Item } from '@/components/ui/lists/Item';
@@ -49,7 +49,6 @@ export function InlineAddExpander({
     autoFocusRef,
     expandedContainerStyle,
 }: InlineAddExpanderProps) {
-    const { theme } = useUnistyles();
     const styles = stylesheet;
 
     React.useEffect(() => {

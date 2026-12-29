@@ -1,34 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { Command } from './types';
 import { buildCommandPaletteCommands } from './buildCommandPaletteCommands';
-
-const createSessionActionDraftSpy = vi.fn();
-let mockedState: any = null;
-vi.mock('@/sync/domains/state/storage', async () => {
-    const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
-    return createStorageModuleStub({
-    storage: {
-    getState: () => mockedState,
-  },
-});
-});
-
-function commandTitles(cmds: readonly Command[]): string[] {
-  return cmds.map((c) => c.title);
-}
 
 describe('buildCommandPaletteCommands', () => {
   it('delegates the new-session command to the caller-owned ordinary-entry callback', async () => {
     const push = vi.fn();
     const openNewSession = vi.fn();
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const commands = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: { memorySearchEnabled: false },
       nav: {
         push,
@@ -36,8 +17,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     await commands.find((command) => command.id === 'new-session')?.action();
@@ -48,12 +27,10 @@ describe('buildCommandPaletteCommands', () => {
 
   it('includes a memory search navigation command when enabled', async () => {
     const pushes: string[] = [];
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: { memorySearchEnabled: true },
       nav: {
         push: (path) => pushes.push(path),
@@ -61,8 +38,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     const cmd = cmds.find((c) => c.id === 'memory-search');
@@ -72,12 +47,10 @@ describe('buildCommandPaletteCommands', () => {
   });
 
   it('uses registry-derived shortcut labels and omits stale display-only labels', async () => {
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: { memorySearchEnabled: false },
       shortcutLabels: {
         'commandPalette.open': 'Cmd+K',
@@ -89,8 +62,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     expect(cmds.find((command) => command.id === 'new-session')?.shortcut).toBe('Cmd+Shift+N');
@@ -99,12 +70,10 @@ describe('buildCommandPaletteCommands', () => {
   });
 
   it('omits the memory search navigation command when disabled', async () => {
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: { memorySearchEnabled: false },
       nav: {
         push: () => {},
@@ -112,8 +81,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     expect(cmds.some((c) => c.id === 'memory-search')).toBe(false);
@@ -121,12 +88,10 @@ describe('buildCommandPaletteCommands', () => {
 
   it('navigates to the terminal QR scanner from the connect terminal command', async () => {
     const pushes: string[] = [];
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: { memorySearchEnabled: false },
       nav: {
         push: (path) => pushes.push(path),
@@ -134,8 +99,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     const cmd = cmds.find((c) => c.id === 'connect');
@@ -150,12 +113,10 @@ describe('buildCommandPaletteCommands', () => {
     const tuck = vi.fn();
     const resetPosition = vi.fn();
     const refreshCodexPets = vi.fn();
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: {
         memorySearchEnabled: false,
         petsCompanionEnabled: true,
@@ -173,8 +134,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     expect(cmds.map((command) => command.id)).toEqual(expect.arrayContaining([
@@ -200,12 +159,10 @@ describe('buildCommandPaletteCommands', () => {
   });
 
   it('omits surface pet controls when only the settings chooser is available', async () => {
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: {
         memorySearchEnabled: false,
         petsCompanionEnabled: true,
@@ -222,8 +179,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     expect(cmds.some((command) => command.id === 'ui.pet.choose')).toBe(true);
@@ -235,12 +190,10 @@ describe('buildCommandPaletteCommands', () => {
   });
 
   it('omits pet commands when the companion feature is disabled', async () => {
-    mockedState = { createSessionActionDraft: createSessionActionDraftSpy, settings: {} };
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      activeSessionId: null,
       features: {
         memorySearchEnabled: false,
         petsCompanionEnabled: false,
@@ -258,8 +211,6 @@ describe('buildCommandPaletteCommands', () => {
         navigateToSession: () => {},
       },
       auth: { logout: async () => {} },
-      actions: { execute: async () => ({ ok: true, result: {} }) },
-      alert: async () => {},
     });
 
     expect(cmds.some((command) => command.id.startsWith('pet-'))).toBe(false);

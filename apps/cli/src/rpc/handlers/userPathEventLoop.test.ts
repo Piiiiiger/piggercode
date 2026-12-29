@@ -66,7 +66,8 @@ describe('daemon RPC handlers and user paths', () => {
       defaultDirectory: workspace,
       accessPolicy: { kind: 'restrictedRoots', roots: [workspace] },
     });
-    expect(result).toEqual({ valid: true, resolvedPath: join(workspace, 'src', 'missing', 'new.txt') });
+    const path = join(workspace, 'src', 'missing', 'new.txt');
+    expect(result).toEqual({ valid: true, resolvedPath: path, realPath: path });
     expect(userPathCalls()).toEqual([]);
   });
 
