@@ -68,6 +68,20 @@ describe('providers: process tree termination', () => {
     await expect(terminateProcessTreeByPid(child.pid!, { graceMs: 200, pollMs: 20 })).resolves.toBeUndefined();
   });
 
+  it.skipIf(process.platform !== 'linux')('counts a program as ended although its parent has not collected it', async () => {
+    const parent = spawnDetachedTestProcess('sh', ['-c', 'true & echo $!; exec sleep 30'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    try {
+      const endedPid = Number.parseInt(await waitForStdoutLine(parent, 10_000), 10);
+      expect(Number.isFinite(endedPid)).toBe(true);
+      await expect.poll(() => isProcessAlive(endedPid), { timeout: 2_000 }).toBe(false);
+      expect(isProcessAlive(parent.pid!)).toBe(true);
+    } finally {
+      await terminateProcessTreeByPid(parent.pid!, { graceMs: 200, pollMs: 20 });
+    }
+  });
+
   it('kills tracked additional pids even when the root process already exited', async () => {
     if (process.platform === 'win32') {
       return;

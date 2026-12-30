@@ -1,18 +1,11 @@
 import { spawnSync } from 'node:child_process';
 
+import { isProcessAlive } from '../../../scripts/processTree.mjs';
+
+export { isProcessAlive };
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error: any) {
-    if (error?.code === 'ESRCH') return false;
-    return true;
-  }
 }
 
 function tryKillPid(pid: number, signal: NodeJS.Signals): boolean {

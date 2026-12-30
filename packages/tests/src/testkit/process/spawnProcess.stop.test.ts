@@ -4,17 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { isProcessAlive } from './processTree';
 import { spawnLoggedProcess } from './spawnProcess';
-
-function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 async function waitForText(path: string, timeoutMs = 3_000): Promise<string> {
   const startedAt = Date.now();

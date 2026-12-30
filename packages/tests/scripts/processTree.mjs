@@ -1,14 +1,29 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * On Linux an ended program stays in the process table, where signals still reach it, until its parent collects it.
+ * tmux built with utempter now and then misses the end of a pane's program and keeps it there until another one ends.
+ */
+function isEndedButNotCollected(pid) {
+  if (process.platform !== 'linux') return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z');
+  } catch {
+    return false;
+  }
 }
 
 export function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
+    return !isEndedButNotCollected(pid);
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH') {
       return false;
