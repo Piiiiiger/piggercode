@@ -11,16 +11,17 @@ type PreviewEnvValue = Readonly<
 >;
 
 /**
- * Which of the named variables this computer has, never what is in them. Only apps up to 0.4.6 ask, before they start a
- * launch profile: without an answer they would start one although a setting that it needs is missing here. Remove it
- * when a new command line no longer has to work with those apps.
+ * Which of the named variables this computer has, never what is in them. An empty one counts as missing: a profile's
+ * fallback stands in for both. Only apps up to 0.4.6 ask, before they start a launch profile: without an answer they
+ * would start one although a setting that it needs is missing here. Remove it when a new command line no longer has to
+ * work with those apps.
  */
 export function registerPreviewEnvHandler(rpcHandlerManager: RpcHandlerRegistrar): void {
     rpcHandlerManager.registerHandler(RPC_METHODS.PREVIEW_ENV, async (data: PreviewEnvRequest) => {
         const names = Array.isArray(data?.keys) ? data.keys.filter((key): key is string => typeof key === 'string') : [];
-        const ofTheProfile = sanitizeEnvVarRecord(data?.extraEnv);
+        const variables = new Map(Object.entries({ ...process.env, ...sanitizeEnvVarRecord(data?.extraEnv) }));
         const values = Object.fromEntries(names.map((name): [string, PreviewEnvValue] => {
-            const isSet = typeof process.env[name] === 'string' || typeof ofTheProfile[name] === 'string';
+            const isSet = Boolean(variables.get(name));
             return [name, isSet
                 ? { isSet, value: '***', display: 'redacted' }
                 : { isSet, value: null, display: 'unset' }];

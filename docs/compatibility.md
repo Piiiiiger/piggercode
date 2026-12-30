@@ -415,7 +415,8 @@ in words. The key and the address of a service belong into a
   automations keep starting sessions with the profile's variables. A profile chosen in a stored draft is dropped.
 - **`preview-env`** is answered for older apps only, and only with which variables are set on the computer: `***` stands
   where a value was (`previewEnv.ts`). An older app asks before it starts a profile, so a required key can still come from
-  the computer's own environment, and a required setting that is missing there still stops the start.
+  the computer's own environment, and a required setting that is missing there still stops the start. A variable that is
+  set to nothing counts as missing now.
 - **Sessions keep the `profileId` they were recorded with**, and nothing reads it. A profile's own choice of the
   PiggerCode instructions for the agent (`codingPromptBehaviorV1`) no longer applies; the account's does.
 - **`allowProfileOverride`** in the rules for sessions that agents start is ignored, and the other rules still apply. It is
