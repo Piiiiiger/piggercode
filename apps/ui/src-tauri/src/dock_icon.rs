@@ -9,8 +9,8 @@
 //! Finder, Launchpad and the Dock before launch still show the bundled
 //! `icons/icon.icns`; only the running app's Dock tile changes.
 
-/// The mark in the macOS icon grid (824 of 1024, with the system icon shadow) on a transparent
-/// canvas, so it sits the same size as every bundled icon; `scripts/generateDesktopIcons.mjs`.
+/// The mark (`icons/source/mark.svg`) in the macOS icon grid (824 of 1024) on a transparent canvas,
+/// so it sits the same size as every bundled icon.
 #[cfg(target_os = "macos")]
 const DOCK_ICON_PNG: &[u8] = include_bytes!("../icons/dock/dock-icon.png");
 

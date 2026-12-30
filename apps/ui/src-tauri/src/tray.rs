@@ -41,9 +41,8 @@ const TRAY_ICON_ID: &str = "main";
 /// The tray shows only the PiggerCode mark; status lives in the menu it opens, so the icon never
 /// grows a title. macOS gets a template image the menu bar tints for light and dark bars
 /// (tray-icon draws it 18pt tall; 36px is its @2x). Windows and Linux get 32px images picked by the
-/// tray's own theme: the full-colour mark on a light tray, a white silhouette on a dark one, where
-/// the dark bag would vanish. All are rendered from `icons/AppIcon.icon/Assets/*.svg` by
-/// `node scripts/generateDesktopIcons.mjs`.
+/// tray's own theme: the full-colour mark on a light tray, the white one on a dark tray. All are
+/// drawn from `icons/source/*.svg`.
 #[cfg(target_os = "macos")]
 const TRAY_ICON: Image<'static> = tauri::include_image!("./icons/tray/tray-template.png");
 #[cfg(all(desktop, not(target_os = "macos")))]
