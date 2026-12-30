@@ -27,6 +27,7 @@ function createRpcHandlerManager(): { handlers: Map<string, Handler>; registerHa
 }
 
 const directTransferStores: TransferSessionStore[] = [];
+const fileSystemRegistrations: Array<ReturnType<typeof registerFileSystemHandlers>> = [];
 
 function createTrackedTransferSessionStore(deps: ConstructorParameters<typeof TransferSessionStore>[0]): TransferSessionStore {
   const store = new TransferSessionStore(deps);
@@ -35,10 +36,9 @@ function createTrackedTransferSessionStore(deps: ConstructorParameters<typeof Tr
 }
 
 afterEach(async () => {
-  const stores = directTransferStores.splice(0);
-  await Promise.all(stores.map(async (store) => {
-    await store.dispose();
-  }));
+  // An upload a test leaves unfinished keeps its file open; Node ends the run when such a handle is collected.
+  await Promise.all([...directTransferStores.splice(0), ...fileSystemRegistrations.splice(0)]
+    .map(async (owner) => await owner.dispose()));
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -68,7 +68,7 @@ describe('file transfers (upload)', () => {
   it('uploads a file in chunks and creates parent directories', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'happier-files-upload-'));
     const mgr = createRpcHandlerManager();
-    registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace);
+    fileSystemRegistrations.push(registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace));
 
     const init = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT);
     const chunk = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK);
@@ -106,7 +106,7 @@ describe('file transfers (upload)', () => {
     writeFileSync(join(workspace, 'file.txt'), 'old\n', 'utf8');
 
     const mgr = createRpcHandlerManager();
-    registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace);
+    fileSystemRegistrations.push(registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace));
 
     const init = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT);
     const chunk = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK);
@@ -143,7 +143,7 @@ describe('file transfers (upload)', () => {
     writeFileSync(join(workspace, 'existingdir', 'nested', 'keep.txt'), 'important\n', 'utf8');
 
     const mgr = createRpcHandlerManager();
-    registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace);
+    fileSystemRegistrations.push(registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace));
 
     const init = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT);
     const chunk = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK);
@@ -233,7 +233,7 @@ describe('file transfers (upload)', () => {
   it('rejects malformed base64 chunks instead of silently decoding corrupted bytes', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'happier-files-upload-'));
     const mgr = createRpcHandlerManager();
-    registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace);
+    fileSystemRegistrations.push(registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace));
 
     const init = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT);
     const chunk = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_CHUNK);
@@ -346,7 +346,7 @@ describe('file transfers (upload)', () => {
 
     const workspace = mkdtempSync(join(tmpdir(), 'happier-files-upload-'));
     const mgr = createRpcHandlerManager();
-    registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace);
+    fileSystemRegistrations.push(registerFileSystemHandlers(mgr as unknown as RpcHandlerManager, workspace));
 
     const init = mgr.handlers.get(RPC_METHODS.DAEMON_BULK_TRANSFER_UPLOAD_INIT);
     if (!init) throw new Error('expected upload init handler');
