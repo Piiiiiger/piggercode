@@ -408,13 +408,14 @@ in words. The key and the address of a service belong into a
   as the account stores its data, and older apps and CLIs keep using them. The app carries them along where it writes the
   whole document, which is when it switches the account's encryption, and it still sends a change to them that was waiting
   on the device when the app was updated (`retiredLaunchProfileSettings.ts`). Someone who wants them gone deletes the
-  profiles and keys in an older app before updating.
+  profiles and keys in an older app before updating. Only how the wizard showed its list of profiles (`profiles` in
+  `newSessionWizardSectionPresentationV1`) is dropped when that setting is written again.
 - **A start that names a profile** (`profileId` in `session.spawn_new`, in an automation or in a request waiting for
   approval) runs without it. Environment variables sent or stored beside it are used as before, so an older app and its
   automations keep starting sessions with the profile's variables. A profile chosen in a stored draft is dropped.
-- **`preview-env`** has no handler: with it an older app asked the computer whether a profile's variables are set there.
-  A profile whose required key comes from the computer's own environment counts as incomplete now: the older app asks for
-  the key and starts nothing, and never starts the session on something else.
+- **`preview-env`** is answered for older apps only, and only with which variables are set on the computer: `***` stands
+  where a value was (`previewEnv.ts`). An older app asks before it starts a profile, so a required key can still come from
+  the computer's own environment, and a required setting that is missing there still stops the start.
 - **Sessions keep the `profileId` they were recorded with**, and nothing reads it. A profile's own choice of the
   PiggerCode instructions for the agent (`codingPromptBehaviorV1`) no longer applies; the account's does.
 - **`allowProfileOverride`** in the rules for sessions that agents start is ignored, and the other rules still apply. It is

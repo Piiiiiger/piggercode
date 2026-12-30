@@ -118,6 +118,8 @@ export const RPC_METHODS = {
    */
   SESSION_AGENT_TRANSITION_BRIEF_PREVIEW: 'session.agentTransition.briefPreview',
   BASH: 'bash',
+  /** Asked by apps up to 0.4.6 only: which variables are set on the computer. */
+  PREVIEW_ENV: 'preview-env',
   READ_FILE: 'readFile',
   WRITE_FILE: 'writeFile',
   CREATE_DIRECTORY: 'createDirectory',

@@ -19,6 +19,7 @@ export { SPAWN_SESSION_ERROR_CODES } from '@piggercode/protocol';
 export type { SpawnSessionErrorCode, SpawnSessionErrorDetail } from '@piggercode/protocol';
 export { resolveCanonicalCodexBackendMode } from './codexBackendMode';
 import { registerCapabilitiesHandlers } from './capabilities';
+import { registerPreviewEnvHandler } from './previewEnv';
 import { registerBashHandler } from './bash';
 import { TransferSessionStore } from '@/transfers/core/transferSessionStore';
 import { resolveSessionRpcTransferMaxBytes } from '@/transfers/policy/sessionRpcTransferPolicy';
@@ -286,6 +287,7 @@ export function registerSessionHandlers(
     registerBashHandler(rpcHandlerManager, effectiveWorkingDirectory, { accessPolicy });
     // Checklist-based machine capability registry (replaces legacy detect-cli / detect-capabilities / dep-status).
     registerCapabilitiesHandlers(rpcHandlerManager);
+    registerPreviewEnvHandler(rpcHandlerManager);
     registerSessionTransferRpcHandlers(rpcHandlerManager, {
         workingDirectory: effectiveWorkingDirectory,
         accessPolicy,
