@@ -260,4 +260,11 @@ describe('parseSessionCreateSpawnOptions', () => {
     expect(() => parseSessionCreateSpawnOptions(options)).toThrow(`Invalid ${flag}:`);
     expect(SESSION_CREATE_USAGE).not.toContain(flag);
   });
+
+  it('takes a text as it is, also when it begins like a refused option', () => {
+    const text = '--profile=work stopped working, why?';
+
+    expect(parseSessionCreateSpawnOptions(['--prompt', text, '--title', '--launch-profile=work']).start.input)
+      .toMatchObject({ initialMessage: text, title: '--launch-profile=work' });
+  });
 });

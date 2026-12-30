@@ -138,9 +138,13 @@ function parseEnvironmentVariables(argv: readonly string[]): Record<string, stri
   return environmentVariables;
 }
 
+/** What follows one of these is a text and no option, however it begins. */
+const TEXT_FLAGS = ['--message', '--prompt', '--title', '--tag'];
+
 /** Which of the refused options were given, as `--option value` or as `--option=value`. */
 function givenFlags(argv: readonly string[], refused: readonly string[]): string[] {
-  return refused.filter((flag) => argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`)));
+  const options = argv.filter((_, index) => !TEXT_FLAGS.includes(argv[index - 1] ?? ''));
+  return refused.filter((flag) => options.some((arg) => arg === flag || arg.startsWith(`${flag}=`)));
 }
 
 /** What a chat session could be told and an agent's own terminal cannot. */
