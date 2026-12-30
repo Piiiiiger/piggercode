@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import Fastify from 'fastify';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { applyEnvValues, restoreEnv, snapshotEnv } from "../testkit/env";
 import { enableServeUi } from './enableServeUi';
@@ -14,6 +14,16 @@ async function withTempDir(prefix: string, run: (dir: string) => Promise<void>) 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Writes a file the way a release package does: every file in it has the same time. */
+async function installFile(dir: string, name: string, content: string) {
+  // A file system's clock moves in steps of some milliseconds; a replaced file has to get a later time.
+  await new Promise((done) => setTimeout(done, 20));
+  const path = join(dir, name);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content, 'utf-8');
+  await utimes(path, 0, 0);
 }
 
 async function withApp(run: (app: ReturnType<typeof Fastify>) => Promise<void>) {
@@ -204,6 +214,106 @@ describe('enableServeUi (mountRoot)', () => {
         expect(res.statusCode).toBe(200);
         expect(res.headers['content-encoding']).toBeUndefined();
         expect(res.body).toBe('console.log("original");\n');
+      });
+    });
+  });
+
+  it('serves the web app manifest, which a browser needs to install the page as an app', async () => {
+    await withTempDir('happier-ui-root-manifest-', async (dir) => {
+      await installFile(dir, 'index.html', '<!doctype html><html><body>ok</body></html>\n');
+      await installFile(dir, 'manifest.webmanifest', JSON.stringify({ name: 'PiggerCode' }));
+
+      await withApp(async (app) => {
+        enableServeUi(app, { dir, prefix: '/', mountRoot: true, required: false });
+        await app.ready();
+
+        const res = await app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['content-type']).toMatch(/application\/manifest\+json/i);
+        expect(res.json()).toEqual({ name: 'PiggerCode' });
+      });
+    });
+  });
+
+  it('lets browsers keep a file only when its name changes with its content', async () => {
+    const hash = '747f118b5ce67188f7e83483d54d158c';
+    const kept = [`_expo/static/js/web/index-${hash}.js`, `assets/images/logo.${hash}.png`, `assets/images/logo.${hash}@2x.png`];
+    const askedAgain = ['favicon.ico', 'icons/icon-192.png', 'manifest.webmanifest', 'canvaskit.wasm', 'monaco/vs/loader.js', 'assets/plain.png'];
+
+    await withTempDir('happier-ui-root-cache-', async (dir) => {
+      await installFile(dir, 'index.html', '<!doctype html><html><body>ok</body></html>\n');
+      for (const name of [...kept, ...askedAgain]) await installFile(dir, name, name);
+
+      await withApp(async (app) => {
+        enableServeUi(app, { dir, prefix: '/', mountRoot: true, required: false });
+        await app.ready();
+        const cacheControlOf = async (name: string) => {
+          const res = await app.inject({ method: 'GET', url: `/${name}` });
+          expect(res.body, name).toBe(name);
+          return res.headers['cache-control'];
+        };
+
+        for (const name of kept) expect(await cacheControlOf(name), name).toBe('public, max-age=31536000, immutable');
+        for (const name of askedAgain) expect(await cacheControlOf(name), name).toBe('no-cache');
+      });
+    });
+  });
+
+  it('answers a repeated request with 304 until the file is replaced, even by one of the same size and time', async () => {
+    await withTempDir('happier-ui-root-etag-', async (dir) => {
+      await installFile(dir, 'index.html', '<!doctype html><html><body>ok</body></html>\n');
+      await installFile(dir, 'pierre-diff-worker.js', 'version 1');
+
+      await withApp(async (app) => {
+        enableServeUi(app, { dir, prefix: '/', mountRoot: true, required: false });
+        await app.ready();
+        const request = async (etag?: string) => await app.inject({
+          method: 'GET',
+          url: '/pierre-diff-worker.js',
+          headers: etag ? { 'if-none-match': `"another", ${etag}` } : {},
+        });
+
+        const first = await request();
+        expect(first.body).toBe('version 1');
+        const repeated = await request(String(first.headers.etag));
+        expect(repeated.statusCode).toBe(304);
+        expect(repeated.body).toBe('');
+        expect(repeated.headers).toMatchObject({ etag: first.headers.etag, 'cache-control': 'no-cache', vary: 'Accept-Encoding' });
+
+        await installFile(dir, 'pierre-diff-worker.js', 'version 2');
+        const replaced = await request(String(first.headers.etag));
+        expect(replaced.statusCode).toBe(200);
+        expect(replaced.body).toBe('version 2');
+        expect(replaced.headers.etag).not.toBe(first.headers.etag);
+      });
+    });
+  });
+
+  it('goes by the compressed file it sends, not by the original that was replaced before it', async () => {
+    await withTempDir('happier-ui-root-etag-br-', async (dir) => {
+      await installFile(dir, 'index.html', '<!doctype html><html><body>ok</body></html>\n');
+      await installFile(dir, 'canvaskit.wasm', 'original 1');
+      await installFile(dir, 'canvaskit.wasm.br', 'brotli 1');
+
+      await withApp(async (app) => {
+        enableServeUi(app, { dir, prefix: '/', mountRoot: true, required: false });
+        await app.ready();
+        const request = async (headers: Record<string, string>) =>
+          await app.inject({ method: 'GET', url: '/canvaskit.wasm', headers: { 'accept-encoding': 'br', ...headers } });
+
+        await installFile(dir, 'canvaskit.wasm', 'original 2');
+        const between = await request({});
+        expect(between.body).toBe('brotli 1');
+        expect((await request({ 'if-none-match': String(between.headers.etag) })).statusCode).toBe(304);
+
+        await installFile(dir, 'canvaskit.wasm.br', 'brotli 2');
+        const after = await request({ 'if-none-match': String(between.headers.etag) });
+        expect(after.statusCode).toBe(200);
+        expect(after.body).toBe('brotli 2');
+
+        const uncompressed = await request({ 'accept-encoding': 'identity' });
+        expect(uncompressed.body).toBe('original 2');
+        expect(uncompressed.headers.etag).not.toBe(after.headers.etag);
       });
     });
   });

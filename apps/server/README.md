@@ -379,3 +379,7 @@ Notes:
 
 - If `PIGGERCODE_SERVER_UI_PREFIX=/`, the server serves the UI at `/` and uses an SPA fallback for unknown `GET` routes (it does **not** fallback for API paths like `/v1/*` or `/files/*`).
 - If `PIGGERCODE_SERVER_UI_PREFIX=/ui`, the UI is served under `/ui` and the server keeps its default `/` route.
+  A browser can install the page as an app only at `/`, which is the start address in its manifest.
+- A browser keeps a file for a year when its name contains a hash of the content (`index-<hash>.js`), and asks again for
+  every other one, which costs a `304` as long as nobody has replaced the file. A browser that got such a file from a
+  relay up to 0.3.96 keeps it until its cache is cleared.

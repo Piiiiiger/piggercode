@@ -8,6 +8,7 @@ import { isServerApiPathname } from "./serverApiPath";
 
 type AnyFastifyInstance = FastifyInstance<any, any, any, any, any>;
 type UiEncoding = 'br' | 'gzip';
+type UiFile = Readonly<{ path: string; encoding: UiEncoding | null; size: number; ctimeMs: number }>;
 
 function isWithinRoot(root: string, candidate: string): boolean {
     const rel = relative(root, candidate);
@@ -45,7 +46,7 @@ async function statFile(path: string) {
 async function selectPrecompressedSidecar(
     candidate: string,
     request: FastifyRequest,
-): Promise<{ path: string; encoding: UiEncoding; size: number } | null> {
+): Promise<UiFile | null> {
     const accepted = parseAcceptedEncodings(request.headers['accept-encoding']);
     const candidates = [
         { encoding: 'br' as const, quality: acceptedQuality(accepted, 'br'), path: `${candidate}.br`, preference: 0 },
@@ -56,62 +57,38 @@ async function selectPrecompressedSidecar(
     for (const entry of candidates) {
         const info = await statFile(entry.path);
         if (info) {
-            return { path: entry.path, encoding: entry.encoding, size: info.size };
+            return { path: entry.path, encoding: entry.encoding, size: info.size, ctimeMs: info.ctimeMs };
         }
     }
     return null;
 }
 
-function setUiFileHeaders(reply: any, ext: string): void {
-    if (ext === '.html') {
-        reply.header('content-type', 'text/html; charset=utf-8');
-        reply.header('cache-control', 'no-cache');
-    } else if (ext === '.js') {
-        reply.header('content-type', 'text/javascript; charset=utf-8');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.css') {
-        reply.header('content-type', 'text/css; charset=utf-8');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.json') {
-        reply.header('content-type', 'application/json; charset=utf-8');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.map') {
-        reply.header('content-type', 'application/json; charset=utf-8');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.svg') {
-        reply.header('content-type', 'image/svg+xml');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.ico') {
-        reply.header('content-type', 'image/x-icon');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.wasm') {
-        reply.header('content-type', 'application/wasm');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.ttf') {
-        reply.header('content-type', 'font/ttf');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.woff') {
-        reply.header('content-type', 'font/woff');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.woff2') {
-        reply.header('content-type', 'font/woff2');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.png') {
-        reply.header('content-type', 'image/png');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.jpg' || ext === '.jpeg') {
-        reply.header('content-type', 'image/jpeg');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.webp') {
-        reply.header('content-type', 'image/webp');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.gif') {
-        reply.header('content-type', 'image/gif');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else {
-        reply.header('content-type', 'application/octet-stream');
-        reply.header('cache-control', 'public, max-age=31536000, immutable');
-    }
+/** The kinds of files a web build holds. A path with any other ending is an address inside the app. */
+const UI_FILE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
+    ['.html', 'text/html; charset=utf-8'],
+    ['.js', 'text/javascript; charset=utf-8'],
+    ['.css', 'text/css; charset=utf-8'],
+    ['.json', 'application/json; charset=utf-8'],
+    ['.map', 'application/json; charset=utf-8'],
+    ['.webmanifest', 'application/manifest+json; charset=utf-8'],
+    ['.svg', 'image/svg+xml'],
+    ['.ico', 'image/x-icon'],
+    ['.wasm', 'application/wasm'],
+    ['.ttf', 'font/ttf'],
+    ['.woff', 'font/woff'],
+    ['.woff2', 'font/woff2'],
+    ['.png', 'image/png'],
+    ['.jpg', 'image/jpeg'],
+    ['.jpeg', 'image/jpeg'],
+    ['.webp', 'image/webp'],
+    ['.gif', 'image/gif'],
+]);
+
+/** The export puts a hash of the content into these names, as in `index-<hash>.js` and `logo.<hash>@2x.png`. */
+const CONTENT_HASH_IN_NAME = /[-.][0-9a-f]{32}(?:@[\d.]+x)?(?:\.[a-z0-9]+)+$/i;
+
+function namesEtag(header: string | undefined, etag: string): boolean {
+    return header !== undefined && header.split(',').some((named) => named.trim() === etag);
 }
 
 export function enableServeUi(app: AnyFastifyInstance, ui: UiConfig) {
@@ -134,23 +111,32 @@ export function enableServeUi(app: AnyFastifyInstance, ui: UiConfig) {
             return reply.code(404).send({ error: 'Not found' });
         }
 
-        const originalInfo = await statFile(candidate);
-        if (!originalInfo) {
+        const original = await statFile(candidate);
+        if (!original) {
             return reply.code(404).send({ error: 'Not found' });
         }
-        const ext = extname(candidate).toLowerCase();
-        const sidecar = await selectPrecompressedSidecar(candidate, request);
+        const file: UiFile = await selectPrecompressedSidecar(candidate, request)
+            ?? { path: candidate, encoding: null, size: original.size, ctimeMs: original.ctimeMs };
 
-        setUiFileHeaders(reply, ext);
+        reply.header('content-type', UI_FILE_CONTENT_TYPES.get(extname(candidate).toLowerCase()) ?? 'application/octet-stream');
         reply.header('vary', 'Accept-Encoding');
-        if (sidecar) {
-            reply.header('content-encoding', sidecar.encoding);
-            reply.header('content-length', String(sidecar.size));
-            return reply.send(createReadStream(sidecar.path));
+        if (CONTENT_HASH_IN_NAME.test(candidate)) {
+            reply.header('cache-control', 'public, max-age=31536000, immutable');
+        } else {
+            // The time the file was put here: the release packages give every file the same modification time.
+            const etag = `W/"${file.size}-${file.ctimeMs}${file.encoding ? `-${file.encoding}` : ''}"`;
+            reply.header('cache-control', 'no-cache');
+            reply.header('etag', etag);
+            if (namesEtag(request.headers['if-none-match'], etag)) {
+                return reply.code(304).send();
+            }
         }
 
-        reply.header('content-length', String(originalInfo.size));
-        return reply.send(createReadStream(candidate));
+        if (file.encoding) {
+            reply.header('content-encoding', file.encoding);
+        }
+        reply.header('content-length', String(file.size));
+        return reply.send(createReadStream(file.path));
     }
 
     async function sendIndexHtml(reply: any) {
@@ -217,26 +203,7 @@ export function enableServeUi(app: AnyFastifyInstance, ui: UiConfig) {
                 }
                 // Best-effort: if it looks like a UI asset request, try serving the file.
                 // (Avoid treating dot-containing SPA routes like "/user.profile" as static files.)
-                const ext = extname(decoded).toLowerCase();
-                const isStaticAsset = Boolean(ext) && [
-                    '.html',
-                    '.js',
-                    '.css',
-                    '.json',
-                    '.svg',
-                    '.ico',
-                    '.wasm',
-                    '.ttf',
-                    '.woff',
-                    '.woff2',
-                    '.png',
-                    '.jpg',
-                    '.jpeg',
-                    '.webp',
-                    '.gif',
-                    '.map',
-                ].includes(ext);
-                if (isStaticAsset) {
+                if (UI_FILE_CONTENT_TYPES.has(extname(decoded).toLowerCase())) {
                     return await sendUiFile(decoded, request, reply);
                 }
                 return await sendIndexHtml(reply);
