@@ -5,29 +5,26 @@ import {
     mapScmSharedFolderResponsePaths,
     parseScmSharedFolderInnerRequest,
     parseScmSharedFolderResponse,
-    resolveScmRpcTimeoutMs,
     restrictScmSharedFolderResponse,
-    type FailureReason,
     type ScmStatusSnapshotResponse,
 } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
-import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError } from '@piggercode/protocol/rpcErrors';
 
+import {
+    askSharingComputer,
+    refuseUnderRestrictedAccess,
+    sharedFolderDeadline,
+    sharingComputerAt,
+    type MachineCall,
+} from '@/integrations/folderShare/askSharingComputer';
 import { locateSharedFolderPath, type SharedFolderLocation } from '@/integrations/folderShare/sharedFolderHealth';
+import { fromSharedFolderPath, toSharedFolderPath } from '@/integrations/folderShare/sharedFolderPaths';
+import { refuseSharedFolderRequest as refused } from '@/integrations/folderShare/sharedFolderRefusal';
 import type { Credentials } from '@/persistence';
 import { resolveScmTargetPath, scmProjectKey, type ScmFilesystemAccessPolicy } from '@/scm/runtime';
-import { callExactMachineRpc } from '@/session/transport/rpc/machineRpc';
-import { logger } from '@/ui/logger';
-
-import { fromSharedFolderPath, toSharedFolderPath } from './sharedFolderPaths';
-
-/** Left for an answer to travel back to the app before the app stops waiting for it (`resolveScmRpcTimeoutMs`). */
-const ANSWER_RETURN_MS = 5_000;
 
 const READ_ONLY_MESSAGE =
     'This folder is shared here by another computer, so source control here can show it but not change it. Change the repository on that computer, or ask the agent.';
-const RESTRICTED_ACCESS_MESSAGE =
-    'This server limits the folders its sessions may use, so it shows no source control for folders other computers share here.';
 const SHARED_PLACE_CHANGE_MESSAGE =
     'This would change a folder another computer shares here, and source control here does not change shared folders. Ask the agent instead.';
 
@@ -45,35 +42,9 @@ export type ScmSharedFolderRouting = Readonly<{
     credentials: Credentials;
     /** Test seams: where a path lies (`locateSharedFolderPath`), the call to the computer, the clock. */
     locate?: (path: string) => SharedFolderLocation | null;
-    callMachine?: (params: Parameters<typeof callExactMachineRpc>[0]) => Promise<unknown>;
+    callMachine?: MachineCall;
     now?: () => number;
 }>;
-
-type ScmRefusal = Readonly<{ success: false; errorCode: string; error: string; failureReason?: FailureReason }>;
-
-function refused(errorCode: string, error: string, failureReason?: FailureReason): ScmRefusal {
-    return { success: false, errorCode, error, ...(failureReason ? { failureReason } : {}) };
-}
-
-function unreachable(computer: string, error: unknown): ScmRefusal {
-    const errorCode = SCM_OPERATION_ERROR_CODES.COMMAND_FAILED;
-    if (isRpcMethodNotAvailableError(error) || isRpcMethodNotFoundError(error)) {
-        return refused(
-            errorCode,
-            `The computer ${computer}, which shares this folder, cannot answer now: it is asleep or offline, or its PiggerCode is too old for this (update it there).`,
-            { code: 'shared_computer_unavailable', params: { computer } },
-        );
-    }
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'MACHINE_RPC_TIMEOUT') {
-        return refused(
-            errorCode,
-            `The computer ${computer}, which shares this folder, did not answer in time. Try again.`,
-            { code: 'shared_computer_timeout', params: { computer } },
-        );
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    return refused(errorCode, `The computer ${computer}, which shares this folder, could not be asked: ${message.replace(/\s+/g, ' ').trim()}`);
-}
 
 /**
  * A source control call whose place lies in a folder another computer shares here, where git over the mount would
@@ -109,13 +80,8 @@ export async function routeScmInSharedFolder<TResponse>(input: Readonly<{
             : null;
     }
 
-    if (input.accessPolicy.kind !== 'osUser') {
-        return refused(
-            SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-            RESTRICTED_ACCESS_MESSAGE,
-            { code: 'scm_shared_restricted' },
-        ) as TResponse;
-    }
+    const restrictedAccess = refuseUnderRestrictedAccess(input.accessPolicy);
+    if (restrictedAccess) return restrictedAccess as TResponse;
     const method = input.method;
     if (!isScmSharedFolderReadMethod(method)) {
         return refused(
@@ -124,17 +90,9 @@ export async function routeScmInSharedFolder<TResponse>(input: Readonly<{
             { code: 'scm_shared_read_only' },
         ) as TResponse;
     }
-    if (location.kind === 'notConnected') {
-        return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, location.problem, location.failureReason) as TResponse;
-    }
-    const { mount, machineId } = location;
-    if (machineId === null) {
-        return refused(
-            SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-            `The computer ${mount.label}, which shares this folder, is not one this server knows. Share the folder again from it.`,
-            { code: 'shared_computer_unknown', params: { computer: mount.label } },
-        ) as TResponse;
-    }
+    const computer = sharingComputerAt(location);
+    if (computer.refusal) return computer.refusal as TResponse;
+    const { mount } = computer;
 
     const { cwd: _cwd, ...rest } = input.request;
     const inner = parseScmSharedFolderInnerRequest(method, rest);
@@ -149,30 +107,17 @@ export async function routeScmInSharedFolder<TResponse>(input: Readonly<{
             : null;
     });
 
-    let answer: unknown;
-    try {
-        answer = await (input.routing.callMachine ?? callExactMachineRpc)({
-            credentials: input.routing.credentials,
-            machineId,
-            method: RPC_METHODS.SCM_SHARED_FOLDER_READ,
-            request: { folder: mount.folder, path: toSharedFolderPath(mount.path, location.path), method, request },
-            timeoutMs: null,
-            deadlineAtMs: startedAtMs + resolveScmRpcTimeoutMs(method) - ANSWER_RETURN_MS,
-        });
-    } catch (error) {
-        logger.debug(`[scm] ${method} in a folder ${mount.label} shares could not be asked of it`, error);
-        return unreachable(mount.label, error) as TResponse;
-    }
-
-    const parsed = parseScmSharedFolderResponse(method, answer);
-    if (parsed === null) {
-        return refused(
-            SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-            `The computer ${mount.label} answered in a form this server cannot read. Update PiggerCode on both.`,
-            { code: 'shared_computer_outdated', params: { computer: mount.label } },
-        ) as TResponse;
-    }
-    const mapped = await mapScmSharedFolderResponsePaths(method, parsed, (path) => fromSharedFolderPath(mount.path, path));
+    const asked = await askSharingComputer({
+        computer,
+        credentials: input.routing.credentials,
+        method: RPC_METHODS.SCM_SHARED_FOLDER_READ,
+        request: { folder: mount.folder, path: toSharedFolderPath(mount.path, computer.path), method, request },
+        parse: (answer) => parseScmSharedFolderResponse(method, answer),
+        deadlineAtMs: sharedFolderDeadline(method, startedAtMs),
+        ...(input.routing.callMachine ? { callMachine: input.routing.callMachine } : {}),
+    });
+    if (asked.refusal) return asked.refusal as TResponse;
+    const mapped = await mapScmSharedFolderResponsePaths(method, asked.answer, (path) => fromSharedFolderPath(mount.path, path));
     if (mapped === null) {
         return refused(
             SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,

@@ -17,12 +17,15 @@ import type { AgentMessageHandler, SessionId } from './AgentMessage';
 
 export type { AgentMessage, AgentMessageHandler, SessionId, ToolCallId } from './AgentMessage';
 
-/** MCP server configuration for tools */
-export interface McpServerConfig {
+/** An MCP server the agent starts itself. */
+interface McpCommandServerConfig {
   command: string;
   args?: string[];
   env?: Record<string, string>;
 }
+
+/** MCP server configuration for tools: a command, or the address of a server that runs already. */
+export type McpServerConfig = McpCommandServerConfig | Readonly<{ url: string }>;
 
 /** Agent identifier */
 export type AgentId = CatalogAgentId;

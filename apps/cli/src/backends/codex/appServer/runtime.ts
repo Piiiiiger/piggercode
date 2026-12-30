@@ -6,6 +6,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { canPublishSessionResumeIdentity } from '@/session/metadata/sessionIdentityPublication';
 import { join } from 'node:path';
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import type { PermissionResult } from '@/agent/permissions/permissionResult';
 
 import type { ApiSessionClient } from '@/api/session/sessionClient';
@@ -1223,6 +1224,8 @@ export function createCodexAppServerRuntime(params: Readonly<{
     permissionMode?: PermissionMode;
     /** Only for a run that may only look: its turns get no tools either. */
     withoutTools?: boolean;
+    /** Only for a run that may only look. */
+    sharedFolderSearch?: SharedFolderSearchOffer;
     pendingQueue?: Readonly<{
         drainPending: (opts?: DrainPendingOptions) => Promise<DrainPendingResult>;
         pumpPendingWhileActive?: (opts: ActiveTurnPendingPumpOptions) => Promise<void>;
@@ -1993,6 +1996,7 @@ export function createCodexAppServerRuntime(params: Readonly<{
                     directory: params.directory,
                     processEnv: runtimeEnv,
                     withoutTools,
+                    ...(params.sharedFolderSearch ? { sharedFolderSearch: params.sharedFolderSearch } : {}),
                 });
         }
         const approvalPolicy = requestParams.approvalPolicy;

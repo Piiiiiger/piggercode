@@ -1,8 +1,9 @@
 import { join, relative, sep } from 'node:path';
 
 /**
- * A place in a shared folder as `scm.sharedFolder.read` carries it: relative to the folder, `/`-separated, `.` for
- * the folder itself. Each side names the folder by its own path (`folderRoot`) and turns these into its own paths.
+ * A place in a shared folder as requests about it carry it (`scm.sharedFolder.read`, `sharedFolder.search`): relative
+ * to the folder, `/`-separated, `.` for the folder itself. Each side names the folder by its own path (`folderRoot`)
+ * and turns these into its own paths.
  */
 export function toSharedFolderPath(folderRoot: string, path: string): string {
     return relative(folderRoot, path).split(sep).join('/') || '.';

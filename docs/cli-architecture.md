@@ -2660,6 +2660,15 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   already exited (one a hook or filter started in the background) is not reached: with git gone, the process
   tree no longer leads to it, as when git runs in a terminal. An older computer answers `METHOD_NOT_AVAILABLE`
   or `METHOD_NOT_FOUND`, which read as asleep, offline or too old.
+- **An agent that may only look searches there too** (`sharedFolder.search`,
+  `packages/protocol/src/sharedFolderSearch.ts`). It is admitted like a read of source control
+  (`admitSharedFolderRequest.ts`: the switch, the share, a real path inside the folder) and asked the same way
+  (`askSharingComputer.ts`: the deadline, restricted roots, the refusals). A request names the folder, the project in it
+  and what to look for: a pattern, or the names of files, in one place of the project. It carries no program options.
+  `serveSharedFolderSearch.ts` runs the ripgrep that PiggerCode brings along and no other, without its settings files,
+  without following links, never in `.git`. ripgrep starts at the real path of that place, which must lie in the project
+  itself, so a link leads neither out of it nor past what the agent may not read. An answer ends after 40,000 bytes with
+  a note that there is more. The search ends when the caller stops waiting. It runs nothing of the repository.
 - **No synchronous filesystem call on a user path in the daemon.** A path a request names may lie in a
   mount that hangs, and `realpathSync`, `statSync` or `existsSync` on it would stop the whole event loop
   (every terminal stream, the connection to the relay) until the mount's connection ends. The request
@@ -2676,7 +2685,7 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   `sharedFoldersPromptBlocks.ts` tells native terminal sessions where each mounted folder lives,
   how to find later mounts (`findmnt`, source `piggercode:<label>:<folder>`, the folder URI-encoded),
   and to run repository scans and builds on the owning computer over `ssh <computer>`.
-  A background run that only looks has no way to that computer ([Runs that only look](#runs-that-only-look)).
+  A background run that only looks cannot use `ssh`; it has a search instead ([Runs that only look](#runs-that-only-look)).
 - **Pickers offer them first; the explorer marks them.** The server lists the folders mounted on it
   among its file-browser roots (`DAEMON_FILESYSTEM_LIST_ROOTS`, after its own; `sharedFolderRoots.ts`:
   its shared mounts, named by where they are, `~/code`, and whose they are — the root's
@@ -2856,9 +2865,12 @@ cannot be held to this does not start. (Checked with Claude Code 2.1.358, Codex 
 - **Codex** runs over `codex app-server` alone, whatever `PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT` or the account's Codex
   setting says, because these limits do not exist over ACP and MCP. Each thread, new or reopened, gets a permission profile
   (`appServer/readOnlyThread.ts`): commands run in Codex's read-only sandbox, without network, and cannot read Codex's
-  login file. That last rule also keeps the commands a user always allows (`rules/*.rules`) inside the sandbox. The
+  login file. That last rule also keeps the commands a user always allows (`rules/*.rules`) inside the sandbox. What the
+  user's own default profile, or one it extends, denies under `filesystem` is taken over (`readForbiddenFiles`). The
   profile has a new name each time, because Codex mixes profiles of the same name, and the run goes on only when Codex
-  names it in its answer. MCP servers are switched off by name (`config/read`), apps and plugins as a whole.
+  names it in its answer. MCP servers are switched off by name (`config/read`), apps and plugins as a whole. Codex does
+  not say what an administrator denies in `permissions.filesystem.deny_read`; its own tools go by that, the search below
+  does not.
 - **Antigravity** goes by what the user allows when it runs over ACP, and starts the hooks and MCP servers of its
   workspace without a question. So each start has a folder of its own beside the run's working folder, deleted when the run
   ends (`agyReadOnlyStart.ts`), with
@@ -2879,12 +2891,30 @@ cannot be held to this does not start. (Checked with Claude Code 2.1.358, Codex 
 (the time, a question to the user, a subagent with the same limits). Antigravity always has tools, so it refuses, and
 cannot write commit messages.
 
-What this means for a run:
+In a [shared folder](#shared-folders) an agent's own search or git takes minutes. Claude Code and Antigravity have no
+commands there, Codex is told not to, and none of them can use `ssh`. A run that has tools there gets PiggerCode's search
+(`agent/executionRuns/sharedFolderSearch/`) instead: the tools `search_text` and `find_files` of an MCP server that
+exists for this run alone, on 127.0.0.1 under a secret path, and ends with it. The folder's own computer
+[does the search](#shared-folders).
 
-- In a [shared folder](#shared-folders) no agent searches or uses git: over the network that takes minutes. Claude Code
-  and Antigravity have no commands there, Codex is told not to. None of them can use `ssh` to search on the folder's own
-  computer. They read the files that the task names, and what those import.
-- Antigravity also has no commands on a Linux without user namespaces, and it has no tool that lists or searches.
+- It covers the project: the checkout the run's folder lies in, or that folder.
+- It leaves out what the user forbids the agent to read, by the agent's own reading of its rules (recorded with each
+  program and pinned by tests): `permissions.deny` in Claude Code's settings, asked of the running program at each search
+  (`claudeReadingLimits.ts`), Codex's profile (`forbiddenByCodexProfile.ts`), agy's rules (`forbiddenByAgyRules.ts`).
+  Where Claude Code may read nothing outside its working directories (`blockReadsOutsideWorkingDirectories`), the search
+  stays in the run's folder. When nobody can tell what is forbidden, nothing is searched.
+- The three agents get the server their own way: Claude Code through a file only the user can read (`--mcp-config`, with
+  `--strict-mcp-config`), and its rules then ask PiggerCode about every tool of an MCP server instead of having none;
+  Codex in the settings of the thread; agy over ACP, with two rules that allow the tools. PiggerCode approves these two
+  tools by their exact names, only in a run that was offered them, and no other tool of an MCP server.
+- The search needs the other computer: awake, with an equally new PiggerCode and its Remote commands on. Otherwise the
+  agent is told why, and reads the files that the task names, and what those import.
+
+What all this means for a run:
+
+- In a shared folder there is no git.
+- Antigravity also has no commands on a Linux without user namespaces, and it has no tool of its own that lists or
+  searches.
 - What the user has set up to run by itself still runs as in a session: hooks and plugins of Claude Code, hooks of Codex,
   filter programs of git (such as Git LFS). With Claude Code's own sandbox switched on, Claude Code leaves two empty files
   in the project's `.git` when it starts, as it does in a session. Antigravity's runs load none of the user's hooks.

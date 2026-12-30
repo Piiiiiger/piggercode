@@ -70,6 +70,8 @@ export interface SDKControlResponse extends SDKMessage {
     response: {
         request_id: string
         subtype: 'success' | 'error'
+        /** What was asked for, of a request that asks for something. */
+        response?: unknown
         error?: string
     }
 }
@@ -182,11 +184,6 @@ export interface QueryOptions {
  * Query prompt types
  */
 export type QueryPrompt = string | AsyncIterable<SDKMessage>
-
-/**
- * Control response handlers
- */
-export type ControlResponseHandler = (response: SDKControlResponse['response']) => void
 
 /**
  * Error types

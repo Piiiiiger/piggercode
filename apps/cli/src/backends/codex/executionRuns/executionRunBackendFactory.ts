@@ -11,6 +11,7 @@ import {
 } from '@/agent/executionRuns/policy/permissionModeForExecutionRunPolicy';
 import type { ExecutionRunBackendFactory } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { resolveProviderSpawnExtrasForRuntime } from '@/settings/providerSettings';
+import { loopbackPastProxy } from '@/utils/proxy/loopbackPastProxy';
 import { createCodexAppServerExecutionRunBackend } from './createCodexAppServerExecutionRunBackend';
 import { createCodexMcpExecutionRunBackend } from './createCodexMcpExecutionRunBackend';
 import { probeCodexAppServerExecutionRunAvailability } from './probeCodexAppServerExecutionRunAvailability';
@@ -31,7 +32,8 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
     'reasoning_effort',
   );
   const reasoningEffort = readNonBlankSessionControlIdentifier(reasoningEffortValue) ?? undefined;
-  const env = withoutCodexThread(opts.isolation?.env ?? process.env);
+  const givenEnv = withoutCodexThread(opts.isolation?.env ?? process.env);
+  const env = opts.sharedFolderSearch ? { ...givenEnv, ...loopbackPastProxy(givenEnv) } : givenEnv;
   const permissionMode = permissionModeForExecutionRunPolicy(opts.permissionMode);
   const createAppServerBackend = () => withExecutionRunBackendModelOptions(
     createCodexAppServerExecutionRunBackend({
@@ -40,6 +42,7 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
       permissionHandler: opts.permissionHandler,
       permissionMode,
       withoutTools: isNoToolsExecutionRun(opts.permissionMode),
+      ...(opts.sharedFolderSearch ? { sharedFolderSearch: opts.sharedFolderSearch } : {}),
       start: opts.start ?? null,
     }),
     {

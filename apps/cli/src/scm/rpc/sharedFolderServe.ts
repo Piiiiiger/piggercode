@@ -1,5 +1,4 @@
-import { realpathSync } from 'node:fs';
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -10,21 +9,20 @@ import {
     mapScmSharedFolderResponsePaths,
     parseScmSharedFolderInnerRequest,
     readFailureReason,
-    type FailureReason,
     type ScmSharedFolderReadInnerRequest,
     type ScmSharedFolderReadMethod,
     type ScmSharedFolderReadResponse,
 } from '@piggercode/protocol';
 
+import { admitSharedFolderRequest, realpathOrNull } from '@/integrations/folderShare/admitSharedFolderRequest';
 import { isWithin } from '@/integrations/folderShare/sharedFolderMounts';
-import { readSettings } from '@/persistence';
+import { fromSharedFolderPath, toSharedFolderPath } from '@/integrations/folderShare/sharedFolderPaths';
+import { refuseSharedFolderRequest as refused } from '@/integrations/folderShare/sharedFolderRefusal';
 import { resolveRealPathForAuthorization } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemPathAuthorization';
-import { readRemoteCommandsEnabled } from '@/rpc/handlers/machineCommand/registerMachineCommandHandlers';
 import { inspectGitCheckoutIdentity } from '@/scm/backends/git/checkoutIdentity';
 import { runScmCommandsForSharedFolderRead } from '@/scm/runtime';
 
 import type { ScmRepositoryGuard } from './dispatch';
-import { fromSharedFolderPath, toSharedFolderPath } from './sharedFolderPaths';
 
 /**
  * What a read for a shared folder may read: the repository the guard lets it run in (asked once the repository is
@@ -42,37 +40,14 @@ export type ScmSharedFolderReadRunner = <M extends ScmSharedFolderReadMethod>(
     scope: ScmSharedFolderReadScope,
 ) => Promise<ScmSharedFolderReadResponse<M>>;
 
-const REMOTE_COMMANDS_OFF_MESSAGE =
-    'Remote commands are turned off on this computer, so the server it shares this folder with cannot read its source control. Turn them on in the app (machine page).';
 const OUTSIDE_FOLDER_MESSAGE =
     'This repository reaches outside the shared folder (its root or where it keeps its history is elsewhere), so it is not read from here.';
-
-function refused(errorCode: string, error: string, failureReason?: FailureReason) {
-    return { success: false, errorCode, error, ...(failureReason ? { failureReason } : {}) };
-}
 
 const outsideFolder = () => refused(
     SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
     OUTSIDE_FOLDER_MESSAGE,
     { code: 'shared_repository_outside' },
 );
-
-async function realpathOrNull(path: string): Promise<string | null> {
-    try {
-        return await realpath(path);
-    } catch {
-        return null;
-    }
-}
-
-/** The home as the folder shares name it (`registerFolderShareHandlers`). */
-function realHomeDir(): string {
-    try {
-        return realpathSync(homedir());
-    } catch {
-        return homedir();
-    }
-}
 
 /** The real path of `candidate`, which must exist, when it lies in the folder (`folderReal`, a real path). */
 async function existingInFolder(candidate: string, folderReal: string): Promise<string | null> {
@@ -150,11 +125,10 @@ function withoutOwnPaths(response: unknown, shownAs: ReadonlyMap<string, string>
 
 /**
  * Serves a read that the server a folder is shared with asks for (`scm.sharedFolder.read`), confined as the folder is
- * there. Git runs the repository's own configuration (hooks, filters), and the Remote commands switch is what lets the
- * account's other machines run commands here, so nothing is read while it is off. The folder must be one this computer
- * shares, the place a real path inside it, and the repository wholly inside it (`createSharedFolderRepositoryGuard`).
- * Its commands run confined to such a read (`runScmCommandsForSharedFolderRead`) and end once `signal` aborts, when
- * the server stops waiting. Paths go back relative to the folder, and none of this computer's own.
+ * there: admitted by `admitSharedFolderRequest`, as git runs the repository's own configuration (hooks, filters), and
+ * only for a repository wholly inside the folder (`createSharedFolderRepositoryGuard`). Its commands run confined to
+ * such a read (`runScmCommandsForSharedFolderRead`) and end once `signal` aborts, when the server stops waiting. Paths
+ * go back relative to the folder, and none of this computer's own.
  */
 export async function serveScmSharedFolderRead(
     input: unknown,
@@ -166,31 +140,9 @@ export async function serveScmSharedFolderRead(
         return refused(SCM_OPERATION_ERROR_CODES.INVALID_REQUEST, 'Invalid shared folder source control request.');
     }
     const { folder, path, method } = parsed.data;
-    if (!(await readRemoteCommandsEnabled())) {
-        return refused(
-            SCM_OPERATION_ERROR_CODES.COMMAND_FAILED,
-            REMOTE_COMMANDS_OFF_MESSAGE,
-            { code: 'shared_computer_commands_off' },
-        );
-    }
-    if (!((await readSettings()).sharedFolders ?? []).some((share) => share.folder === folder)) {
-        return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'This computer does not share that folder.');
-    }
-
-    const home = realHomeDir();
-    const folderNamed = join(home, folder);
-    const folderReal = await realpathOrNull(folderNamed);
-    if (folderReal === null) {
-        return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'The shared folder is missing on this computer.');
-    }
-    const placeNamed = fromSharedFolderPath(folderNamed, path);
-    const cwd = placeNamed === null ? null : await realpathOrNull(placeNamed);
-    if (placeNamed === null || (cwd !== null && !isWithin(cwd, folderReal))) {
-        return refused(SCM_OPERATION_ERROR_CODES.INVALID_PATH, 'That path leads out of the shared folder.');
-    }
-    if (cwd === null) {
-        return refused(SCM_OPERATION_ERROR_CODES.INVALID_PATH, 'There is no such folder in the shared folder.');
-    }
+    const admitted = await admitSharedFolderRequest({ folder, path });
+    if (admitted.refusal) return admitted.refusal;
+    const { home, folderReal, placeReal: cwd } = admitted;
 
     const inner = parseScmSharedFolderInnerRequest(method, parsed.data.request);
     if (inner === null) {

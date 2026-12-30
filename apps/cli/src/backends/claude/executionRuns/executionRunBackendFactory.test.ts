@@ -21,9 +21,9 @@ function startedWith(options: Partial<ExecutionRunBackendFactoryOptions>): Reado
 }
 
 /** What Claude is told in a run that only looks: which tools there are, and rules that nothing of the user's outranks. */
-function readOnlyArgs(tools: string): string[] {
+function readOnlyArgs(tools: string, permissions: object = { ask: ['Bash'], deny: ['mcp__*'] }): string[] {
   const rules = JSON.stringify({
-    permissions: { ask: ['Bash'], deny: ['mcp__*'] },
+    permissions,
     sandbox: { autoAllowBashIfSandboxed: false },
   });
   return ['--tools', tools, '--settings', rules, '--managed-settings', rules];
@@ -47,6 +47,18 @@ describe('claude execution runs', () => {
     expect(startedWith({ permissionMode: 'read_only', sharedFolderReadOnly: true }).extraArgs).toEqual(
       readOnlyArgs('Read,Skill,ToolSearch,WebFetch,WebSearch'),
     );
+  });
+
+  it('has PiggerCode asked about the tools of the search it offers in a shared folder, and reached without a proxy', () => {
+    const sharedFolderSearch = { start: async () => 'http://127.0.0.1:1/secret' };
+    const isolation = { env: { NO_PROXY: 'corp.example', HTTP_PROXY: 'http://proxy.example:3128' } };
+    const run = { permissionMode: 'read_only', sharedFolderReadOnly: true, isolation };
+    const offered = startedWith({ ...run, sharedFolderSearch }) as ReturnType<typeof startedWith> & { sharedFolderSearch?: unknown };
+
+    expect(offered.extraArgs).toEqual(readOnlyArgs('Read,Skill,ToolSearch,WebFetch,WebSearch', { ask: ['Bash', 'mcp__*'] }));
+    expect(offered.sharedFolderSearch).toBe(sharedFolderSearch);
+    expect(offered.env).toMatchObject({ NO_PROXY: 'corp.example,127.0.0.1', no_proxy: 'corp.example,127.0.0.1' });
+    expect(startedWith(run).env.NO_PROXY).toBe('corp.example');
   });
 
   it.each(['no_tools', 'no-tools', 'notools'])('gives a run started as "%s" no tool', (permissionMode) => {

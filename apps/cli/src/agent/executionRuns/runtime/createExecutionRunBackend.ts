@@ -7,8 +7,10 @@ import {
   createExecutionRunPermissionHandler,
   isSharedFolderReadOnlyExecutionRun,
 } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
+import { isNoToolsExecutionRun } from '@/agent/executionRuns/policy/permissionModeForExecutionRunPolicy';
 import { getExecutionRunBackendDescriptor } from '@/agent/executionRuns/registry/executionRunBackendRegistry';
 import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
+import { createSharedFolderSearch } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import { resolveReadOnlyExecutionRunSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
 import { resolveBackendIsolationBundle } from '@/runtime/isolation/resolveBackendIsolationBundle';
 import { getActiveAccountSettingsSnapshot } from '@/settings/accountSettings/activeAccountSettingsSnapshot';
@@ -98,6 +100,9 @@ export function createExecutionRunBackend(opts: Readonly<{
       cwd: opts.cwd,
       permissionMode: opts.permissionMode,
     });
+    const sharedFolderSearch = sharedFolderReadOnly && !isNoToolsExecutionRun(opts.permissionMode) && !opts.start?.standsAlone
+      ? createSharedFolderSearch({ cwd: opts.cwd })
+      : null;
     const runPermissionScope = opts.interactivePermissionHandler && runId
       ? createRunScopedExecutionPermissionHandler({ runId, handler: opts.interactivePermissionHandler })
       : null;
@@ -105,6 +110,7 @@ export function createExecutionRunBackend(opts: Readonly<{
       permissionMode: opts.permissionMode,
       interactiveHandler: runPermissionScope?.handler,
       ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
+      ...(sharedFolderSearch ? { sharedFolderSearch: true } : {}),
     });
     const descriptor = getExecutionRunBackendDescriptor(backendId);
     if (!descriptor) {
@@ -171,6 +177,7 @@ export function createExecutionRunBackend(opts: Readonly<{
       ...(opts.sessionConfigOptionOverrides ? { sessionConfigOptionOverrides: opts.sessionConfigOptionOverrides } : {}),
       permissionMode: opts.permissionMode,
       ...(sharedFolderReadOnly ? { sharedFolderReadOnly: true } : {}),
+      ...(sharedFolderSearch ? { sharedFolderSearch: sharedFolderSearch.offer } : {}),
       accountSettings,
       permissionHandler,
       start: opts.start ?? null,
@@ -183,7 +190,8 @@ export function createExecutionRunBackend(opts: Readonly<{
       backend.sendPrompt = async (sessionId, prompt) => {
         if (!firstPromptInjected) {
           firstPromptInjected = true;
-          const prefix = await resolveReadOnlyExecutionRunSharedFoldersPrompt().catch(() => '');
+          const searchGuide = await sharedFolderSearch?.guide() ?? null;
+          const prefix = await resolveReadOnlyExecutionRunSharedFoldersPrompt(searchGuide).catch(() => '');
           const combinedPrompt = prefix ? `${prefix}\n\n${prompt}` : prompt;
           await originalSendPrompt(sessionId, combinedPrompt);
           return;
@@ -201,6 +209,7 @@ export function createExecutionRunBackend(opts: Readonly<{
           try {
             await originalDispose();
           } finally {
+            await sharedFolderSearch?.stop();
             try {
               if (shouldCleanupBundleOnDispose) {
                 await bundle?.cleanup?.();

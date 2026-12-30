@@ -3,6 +3,7 @@ import { readNonBlankSessionControlIdentifier } from '@/agent/runtime/sessionCon
 import type { AgentBackend, AgentMessage, AgentMessageHandler, SessionId, StartSessionResult } from '@/agent/core';
 import type { PermissionMode } from '@/api/types';
 import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import { createCodexAppServerRuntime, type CodexAppServerRuntimeSession } from '@/backends/codex/appServer/runtime';
 import { createExecutionRunTimeoutError } from '@/agent/executionRuns/runtime/executionRunErrors';
 import type {
@@ -105,8 +106,9 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
   cwd: string;
   env?: NodeJS.ProcessEnv;
   permissionMode: PermissionMode;
-  /** Only for a run that may only look. */
+  /** Both only for a run that may only look. */
   withoutTools?: boolean;
+  sharedFolderSearch?: SharedFolderSearchOffer;
   start?: ExecutionRunBackendStartContext | null;
   permissionHandler?: Readonly<{
     handleToolCall: (toolCallId: string, toolName: string, input: unknown) => Promise<PermissionResult>;
@@ -236,6 +238,7 @@ export function createCodexAppServerExecutionRunBackend(args: Readonly<{
     permissionHandler: args.permissionHandler ?? null,
     permissionMode: args.permissionMode,
     withoutTools: args.withoutTools,
+    ...(args.sharedFolderSearch ? { sharedFolderSearch: args.sharedFolderSearch } : {}),
   });
 
   const ensureStarted = async (requestedSessionId?: SessionId): Promise<SessionId> => {

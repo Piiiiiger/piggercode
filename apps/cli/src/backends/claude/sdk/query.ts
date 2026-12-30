@@ -11,7 +11,6 @@ import {
     type QueryOptions,
     type QueryPrompt,
     type SDKMessage,
-    type ControlResponseHandler,
     type SDKControlRequest,
     type ControlRequest,
     type SDKControlResponse,
@@ -40,7 +39,9 @@ import { readNonBlankOpaqueIdentifier } from '@/utils/opaqueIdentifiers'
  * Query class manages Claude Code process interaction
  */
 export class Query implements AsyncIterableIterator<SDKMessage> {
-    private pendingControlResponses = new Map<string, ControlResponseHandler>()
+    /** What ends each request to Claude Code that has no answer yet. */
+    private openRequests = new Map<string, (answer: SDKControlResponse['response'] | Error) => void>()
+    private outputEnded = false
     private cancelControllers = new Map<string, AbortController>()
     private sdkMessages: AsyncIterableIterator<SDKMessage>
     private inputStream = new Stream<SDKMessage>()
@@ -104,11 +105,8 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
                         const message = JSON.parse(line) as SDKMessage | SDKControlResponse
 
                         if (message.type === 'control_response') {
-                            const controlResponse = message as SDKControlResponse
-                            const handler = this.pendingControlResponses.get(controlResponse.response.request_id)
-                            if (handler) {
-                                handler(controlResponse.response)
-                            }
+                            const { response } = message as SDKControlResponse
+                            this.openRequests.get(response.request_id)?.(response)
                             continue
                         } else if (message.type === 'control_request') {
                             await this.handleControlRequest(message as unknown as CanUseToolControlRequest)
@@ -136,10 +134,12 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
                     }
                 }
             }
+            this.endOpenRequests()
             await this.processExitPromise
         } catch (error) {
             this.inputStream.error(error as Error)
         } finally {
+            this.endOpenRequests()
             this.inputStream.done()
             this.cleanupControllers()
             rl.close()
@@ -159,19 +159,31 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
      * Send interrupt request to Claude
      */
     async interrupt(): Promise<void> {
-        if (!this.childStdin) {
-            throw new Error('Interrupt requires --input-format stream-json')
-        }
+        await this.request({ subtype: 'interrupt' })
+    }
 
-        await this.request({
-            subtype: 'interrupt'
-        }, this.childStdin)
+    /** The settings Claude Code goes by now, with the places they come from (`sources`). */
+    async getSettings(signal?: AbortSignal): Promise<unknown> {
+        return (await this.request({ subtype: 'get_settings' }, signal)).response
+    }
+
+    /** Nothing answers any more once Claude Code's output has ended, though its process may live on. */
+    private endOpenRequests(): void {
+        this.outputEnded = true
+        for (const end of [...this.openRequests.values()]) end(outputEndedError())
     }
 
     /**
      * Send control request to Claude process
      */
-    private request(request: ControlRequest, childStdin: Writable): Promise<SDKControlResponse['response']> {
+    private request(request: ControlRequest, signal?: AbortSignal): Promise<SDKControlResponse['response']> {
+        const { childStdin } = this
+        if (!childStdin) {
+            return Promise.reject(new Error(`A request (${request.subtype}) requires --input-format stream-json`))
+        }
+        const cancelled = () => new AbortError(`The request to Claude Code (${request.subtype}) was cancelled`)
+        if (signal?.aborted) return Promise.reject(cancelled())
+        if (this.outputEnded) return Promise.reject(outputEndedError())
         const requestId = Math.random().toString(36).substring(2, 15)
         const sdkRequest: SDKControlRequest = {
             request_id: requestId,
@@ -180,15 +192,19 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
         }
 
         return new Promise((resolve, reject) => {
-            this.pendingControlResponses.set(requestId, (response) => {
-                if (response.subtype === 'success') {
-                    resolve(response)
-                } else {
-                    reject(new Error(response.error))
-                }
+            const end = (answer: SDKControlResponse['response'] | Error) => {
+                this.openRequests.delete(requestId)
+                signal?.removeEventListener('abort', onAbort)
+                if (answer instanceof Error) reject(answer)
+                else if (answer.subtype === 'success') resolve(answer)
+                else reject(new Error(answer.error))
+            }
+            const onAbort = () => end(cancelled())
+            this.openRequests.set(requestId, end)
+            signal?.addEventListener('abort', onAbort, { once: true })
+            childStdin.write(JSON.stringify(sdkRequest) + '\n', (error) => {
+                if (error) end(error)
             })
-
-            childStdin.write(JSON.stringify(sdkRequest) + '\n')
         })
     }
 
@@ -274,6 +290,10 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
             this.cancelControllers.delete(requestId)
         }
     }
+}
+
+function outputEndedError(): Error {
+    return new Error('Claude Code ended before it answered')
 }
 
 /** The end of what Claude wrote to stderr. It holds its own reason, such as an option that an old version does not know. */

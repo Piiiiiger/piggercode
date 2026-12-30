@@ -173,6 +173,20 @@ describe('createExecutionRunPermissionHandler', () => {
     });
   });
 
+  it('allows a run that only looks no MCP tool but the search PiggerCode offers it, whatever else is trusted elsewhere', async () => {
+    const decide = async (toolName: string, sharedFolderSearch: boolean) =>
+      (await createExecutionRunPermissionHandler({ permissionMode: 'read_only', sharedFolderReadOnly: true, sharedFolderSearch })
+        .handleToolCall('call', toolName, {})).decision;
+
+    for (const tool of ['mcp__piggercode_search__search_text', 'mcp__piggercode_search__find_files']) {
+      expect(await decide(tool, true), tool).toBe('approved_for_session');
+      expect(await decide(tool, false), tool).toBe('denied');
+    }
+    for (const tool of ['mcp__piggercode_search__delete_file', 'mcp__other__search_text', 'mcp__piggercode__change_title', 'mcp__piggercode__think']) {
+      expect(await decide(tool, true), tool).toBe('denied');
+    }
+  });
+
   it('evaluates isSharedFolderReadOnlyExecutionRun from mode and injected shared-folder predicate', async () => {
     const { isSharedFolderReadOnlyExecutionRun } = await import('@/agent/executionRuns/policy/executionRunPermissionDecision');
     expect(

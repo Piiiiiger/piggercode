@@ -694,6 +694,8 @@ export interface AcpBackendOptions {
     command?: string;
     args?: readonly string[];
     env?: NodeJS.ProcessEnv;
+    /** Servers that exist only for this process, besides those in `mcpServers`. */
+    mcpServers?: Record<string, McpServerConfig>;
     cleanup?: () => void | Promise<void>;
   }>>;
 
@@ -814,6 +816,7 @@ export class AcpBackend implements AgentBackend {
   private listeners: AgentMessageHandler[] = [];
   private process: ChildProcess | null = null;
   private processLaunchCleanup: (() => void | Promise<void>) | null = null;
+  private processMcpServers: Record<string, McpServerConfig> = {};
   private stderrAppender: BoundedTextFileAppender | null = null;
   private readonly summarizeStderrForLogs = createAcpStderrLogSummarizer();
   private readonly recentStderrSummaries: string[] = [];
@@ -952,8 +955,13 @@ export class AcpBackend implements AgentBackend {
   }
 
   private buildAcpMcpServersForSessionRequest(): NewSessionRequest['mcpServers'] {
-    if (!this.options.mcpServers) return [] as unknown as NewSessionRequest['mcpServers'];
-    const mcpServers = Object.entries(this.options.mcpServers).map(([name, config]) => ({
+    const servers = { ...this.options.mcpServers, ...this.processMcpServers };
+    const mcpServers = Object.entries(servers).map(([name, config]) => ('url' in config ? {
+      type: 'http',
+      name,
+      url: config.url,
+      headers: [],
+    } : {
       type: 'stdio',
       name,
       command: config.command,
@@ -1046,6 +1054,7 @@ export class AcpBackend implements AgentBackend {
     try {
       const preparedLaunch = await this.options.prepareProcessLaunch?.();
       this.processLaunchCleanup = preparedLaunch?.cleanup ?? null;
+      this.processMcpServers = preparedLaunch?.mcpServers ?? {};
       // Stopped meanwhile: nobody would end a process started now.
       if (this.disposed || this.startupAbortController.signal.aborted) throw makeAbortError('Backend start was stopped');
 

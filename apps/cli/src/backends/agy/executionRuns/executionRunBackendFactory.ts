@@ -102,11 +102,13 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
         workingDirectory,
         loginHome,
         sharedFolderReadOnly: opts.sharedFolderReadOnly === true,
+        ...(opts.sharedFolderSearch ? { sharedFolderSearch: opts.sharedFolderSearch } : {}),
       });
       leadIn = `${start.leadIn}\n\n`;
       return {
         args: [...launch.args, 'acp', '--stdio', '--sandbox', '--process-per-session', ...start.args],
         env: start.env,
+        mcpServers: start.mcpServers,
         cleanup: start.cleanup,
       };
     },

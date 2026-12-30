@@ -10,6 +10,7 @@ import {
 } from '@/agent/executionRuns/policy/permissionModeForExecutionRunPolicy';
 import { toReadOnlyGitCommand } from '@/agent/executionRuns/policy/readOnlyGitCommand';
 import { createExecutionRunInteractionUnavailableError } from '@/agent/executionRuns/runtime/executionRunErrors';
+import { SEARCH_SERVER_NAME, SEARCH_TOOL_NAMES } from '@/agent/executionRuns/sharedFolderSearch/searchToolNames';
 import { isInSharedFolder } from '@/integrations/folderShare/sharedFolderHealth';
 
 const EXECUTION_RUN_EXTRA_WRITE_LIKE_TOOL_NAMES = new Set([
@@ -43,6 +44,10 @@ export function isExecutionRunWriteLikeToolName(toolName: string): boolean {
   return isDefaultWriteLikeToolName(lower);
 }
 
+/** How Claude Code names the tool of an MCP server when it asks about it. */
+const MCP_TOOL_PREFIX = 'mcp__';
+const SEARCH_TOOLS = new Set(SEARCH_TOOL_NAMES.map((tool) => `${MCP_TOOL_PREFIX}${SEARCH_SERVER_NAME}__${tool}`));
+
 /** Claude Code's shell tool, the only one that runs the command a permission answer gives back. */
 const CLAUDE_SHELL_TOOL_NAME = 'Bash';
 
@@ -67,12 +72,17 @@ export function createExecutionRunPermissionHandler(args: Readonly<{
   permissionMode: string;
   interactiveHandler?: AcpPermissionHandler;
   sharedFolderReadOnly?: boolean;
+  /** PiggerCode offers this run its search in a shared folder: the only MCP tools a run that only looks may use. */
+  sharedFolderSearch?: boolean;
 }>): AcpPermissionHandler {
   const permissionMode = permissionModeForExecutionRunPolicy(args.permissionMode);
   const withoutTools = isNoToolsExecutionRun(args.permissionMode);
   return {
     async handleToolCall(toolCallId, toolName, input) {
       if (withoutTools) return { decision: 'denied' };
+      if (permissionMode === 'read-only' && toolName.startsWith(MCP_TOOL_PREFIX)) {
+        return { decision: args.sharedFolderSearch === true && SEARCH_TOOLS.has(toolName) ? 'approved_for_session' : 'denied' };
+      }
       if (isTrustedAlwaysAutoApproveToolName(toolName)) return { decision: 'approved_for_session' };
       if (permissionMode === 'read-only') {
         return decideForReadOnlyRun(toolName, input, args.sharedFolderReadOnly === true);

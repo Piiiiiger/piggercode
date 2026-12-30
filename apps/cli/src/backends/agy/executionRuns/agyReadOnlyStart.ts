@@ -5,9 +5,13 @@ import { resolveHomeDirFromEnvironment } from '@piggercode/cli-common/providers'
 
 import { asRecord } from '@/agent/acp/updates/content';
 import { shellQuoteSingle } from '@/agent/auditDiscussion/materializeAuditPromptHook';
+import type { McpServerConfig } from '@/agent/core/AgentBackend';
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
+import { SEARCH_SERVER_NAME, SEARCH_TOOL_NAMES } from '@/agent/executionRuns/sharedFolderSearch/searchToolNames';
 import { findCheckoutRoot, findMainCheckoutOfWorktree } from '@/scm/backends/git/checkoutIdentity';
 
 import { agyMachineAccounts } from '../accounts/agyMachineAccounts';
+import { forbiddenByAgyRules } from './forbiddenByAgyRules';
 
 const AGENT_NAME = 'piggercode-read-only';
 
@@ -20,6 +24,7 @@ const USER_TEXTS = ['GEMINI.md', 'AGENTS.md', 'skills', 'config/GEMINI.md', 'con
 export type AgyReadOnlyStart = Readonly<{
   args: readonly string[];
   env: Readonly<Record<string, string>>;
+  mcpServers: Record<string, McpServerConfig>;
   /** What agy has to know before the first question: the project is not in its workspace. */
   leadIn: string;
   /** Once agy has opened a session: whether it goes by these settings, and not by the user's own. */
@@ -102,8 +107,10 @@ export async function prepareAgyReadOnlyStart(params: Readonly<{
   /** The home of the login the run is on. */
   loginHome: string;
   sharedFolderReadOnly: boolean;
+  sharedFolderSearch?: SharedFolderSearchOffer;
 }>): Promise<AgyReadOnlyStart> {
-  const userFolder = join(resolveHomeDirFromEnvironment(process.env), '.gemini');
+  const userHome = resolveHomeDirFromEnvironment(process.env);
+  const userFolder = join(userHome, '.gemini');
   const agyProjectId = await readFile(join(userFolder, 'antigravity-cli', 'cache', 'default_project_id.txt'), 'utf8').catch(() => '');
   const [settings, sharedSettings, agyProject, project, commands] = await Promise.all([
     readUserSettings(join(userFolder, 'antigravity-cli', 'settings.json')),
@@ -121,6 +128,12 @@ export async function prepareAgyReadOnlyStart(params: Readonly<{
     asRecord(sharedSettings.userSettings)?.globalPermissionGrants,
     asRecord(agyProject.permissionGrants)?.permissionGrants,
   ];
+  const deny = [
+    ...userRules.flatMap((rules) => forbiddenBy(rules, folders)),
+    'write_file(*)',
+    ...(commands ? [] : ['command(*)', 'unsandboxed(*)']),
+  ];
+  const searchUrl = await params.sharedFolderSearch?.start(async () => ({ forbidden: forbiddenByAgyRules(deny, userHome) }));
 
   const folder = await mkdtemp(join(dirname(params.workingDirectory), 'start-'));
   const cleanup = (): Promise<void> => rm(folder, { recursive: true, force: true });
@@ -149,13 +162,12 @@ export async function prepareAgyReadOnlyStart(params: Readonly<{
         enableTerminalSandbox: true,
         allowNonWorkspaceAccess: false,
         permissions: {
-          // The sandbox shows a command only what may be read.
-          allow: [...folders, ...(repository ? [join(repository, '.git')] : [])].map((path) => `read_file(${path})`),
-          deny: [
-            ...userRules.flatMap((rules) => forbiddenBy(rules, folders)),
-            'write_file(*)',
-            ...(commands ? [] : ['command(*)', 'unsandboxed(*)']),
+          allow: [
+            // The sandbox shows a command only what may be read.
+            ...[...folders, ...(repository ? [join(repository, '.git')] : [])].map((path) => `read_file(${path})`),
+            ...(searchUrl ? SEARCH_TOOL_NAMES.map((tool) => `mcp(${SEARCH_SERVER_NAME}/${tool})`) : []),
           ],
+          deny,
         },
       }), { mode: 0o600 }),
     ]);
@@ -174,6 +186,7 @@ export async function prepareAgyReadOnlyStart(params: Readonly<{
       ],
       // The one place a command in the sandbox can write to.
       env: { TMPDIR: temporaryFolder },
+      mcpServers: searchUrl ? { [SEARCH_SERVER_NAME]: { url: searchUrl } } : {},
       leadIn: [
         `The project of this task is in ${project}. It is not part of your workspace, so nothing of it was loaded: if it has an AGENTS.md or a GEMINI.md, read that first.`,
         'Read files with the read_file tool, by absolute path.',

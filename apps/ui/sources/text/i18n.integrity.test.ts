@@ -15,6 +15,7 @@ const IGNORED_UNTRANSLATED_KEYS = new Set([
     'files.sourceControlOperations.update.remotes.namePlaceholder',
     'connectedServices.detail.prompts.accessTokenPlaceholder',
     'connectedServices.serviceNames.github',
+    'connectedServices.thirdParty.providers.deepseek',
     // Product name, shared across locales.
     'deps.installable.difftastic.title',
     'newSession.githubCliBanner.title',

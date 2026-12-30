@@ -1,8 +1,5 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 
 import {
@@ -16,7 +13,15 @@ import {
   AuditWaitInputV1Schema,
   AUDIT_WAIT_MAX_TIMEOUT_SECONDS,
 } from '@piggercode/protocol';
-import { logger } from '@/ui/logger';
+import {
+  answerMcpRequest,
+  callerGoneSignal,
+  createPathSecret,
+  isPathSecret,
+  requestPath,
+  sendJson,
+  startLoopbackServer,
+} from '@/mcp/server/loopbackServer';
 
 import type { AuditCoordinatorResponse, AuditDiscussionService } from './AuditDiscussionService';
 
@@ -34,24 +39,6 @@ export type SessionAuditLocalServer = Readonly<{
 }>;
 
 const FENCE_PATH_REGEX = /^\/(mcp|audit)\/(\d+)\/([0-9a-f]{64})(?:\/([a-z_]+))?\/?$/u;
-
-function constantTimeHexEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
-
-function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
-  if (res.headersSent) return;
-  const payload = JSON.stringify(body);
-  res.writeHead(statusCode, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-  });
-  res.end(payload);
-}
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -189,8 +176,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
   getService: () => AuditDiscussionService | null;
 }>): Promise<SessionAuditLocalServer> {
   let activeChildEpoch = 1;
-  let activeSecretToken = randomBytes(32).toString('hex');
-  let origin = '';
+  let activeSecretToken = createPathSecret();
 
   const buildEndpoints = (): SessionAuditEndpoints => ({
     childEpoch: activeChildEpoch,
@@ -198,16 +184,8 @@ export async function startSessionAuditLocalServer(params: Readonly<{
     httpAuditUrl: `${origin}/audit/${activeChildEpoch}/${activeSecretToken}`,
   });
 
-  const server = createServer(async (req, res) => {
-    const rawPathname = (() => {
-      try {
-        return new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-      } catch {
-        return '';
-      }
-    })();
-
-    const match = FENCE_PATH_REGEX.exec(rawPathname);
+  const { origin, server } = await startLoopbackServer(async (req, res) => {
+    const match = FENCE_PATH_REGEX.exec(requestPath(req));
     if (!match) {
       sendJson(res, 403, { error: 'forbidden' });
       return;
@@ -215,7 +193,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
 
     const [, surface, epochStr, token, op] = match;
     const epoch = Number.parseInt(epochStr ?? '', 10);
-    if (epoch !== activeChildEpoch || !token || !constantTimeHexEquals(token, activeSecretToken)) {
+    if (epoch !== activeChildEpoch || !token || !isPathSecret(token, activeSecretToken)) {
       sendJson(res, 403, { error: 'forbidden' });
       return;
     }
@@ -226,14 +204,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
       return;
     }
 
-    const disconnectController = new AbortController();
-    const markDisconnected = () => disconnectController.abort();
-    req.once('aborted', markDisconnected);
-    res.once('close', () => {
-      if (!res.writableEnded) {
-        markDisconnected();
-      }
-    });
+    const callerGone = callerGoneSignal(req, res);
 
     if (surface === 'audit') {
       if (req.method !== 'POST') {
@@ -249,7 +220,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
             break;
           case 'wait':
             result = await service.wait(AuditWaitInputV1Schema.parse(body), {
-              signal: disconnectController.signal,
+              signal: callerGone,
             });
             break;
           case 'reply':
@@ -275,43 +246,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
       return;
     }
 
-    // `surface === 'mcp'` — Stateless Streamable HTTP MCP transport
-    const mcp = createAuditMcpServerForRequest(service, disconnectController.signal);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-
-    let cleaned = false;
-    const cleanup = async () => {
-      if (cleaned) return;
-      cleaned = true;
-      await transport.close().catch(() => undefined);
-      await Promise.resolve(mcp.close()).catch(() => undefined);
-    };
-
-    res.once('close', () => {
-      void cleanup();
-    });
-
-    try {
-      await mcp.connect(transport);
-      await transport.handleRequest(req, res);
-    } catch (err) {
-      logger.debug('[audit-mcp] Error handling MCP request', err);
-      if (!res.headersSent) {
-        sendJson(res, 500, { error: 'internal_mcp_error' });
-      }
-      await cleanup();
-    }
-  });
-
-  origin = await new Promise<string>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', reject);
-      const addr = server.address() as AddressInfo;
-      resolve(`http://127.0.0.1:${addr.port}`);
-    });
+    await answerMcpRequest(createAuditMcpServerForRequest(service, callerGone), req, res);
   });
 
   let stopped = false;
@@ -321,7 +256,7 @@ export async function startSessionAuditLocalServer(params: Readonly<{
     getCurrentEndpoints: buildEndpoints,
     rotateChildEpoch: () => {
       activeChildEpoch += 1;
-      activeSecretToken = randomBytes(32).toString('hex');
+      activeSecretToken = createPathSecret();
       return buildEndpoints();
     },
     stop: async () => {

@@ -1,5 +1,6 @@
 import type { AgentBackend } from '@/agent/core/AgentBackend';
 import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 
 export type ExecutionRunBackendStartContext = Readonly<{
@@ -38,6 +39,8 @@ export type ExecutionRunBackendFactoryOptions = Readonly<{
   sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
   permissionMode: string;
   sharedFolderReadOnly?: boolean;
+  /** Set for a run that may only look in a shared folder and has tools: the search its agent gets instead of its own. */
+  sharedFolderSearch?: SharedFolderSearchOffer;
   accountSettings?: Readonly<Record<string, unknown>> | null;
   permissionHandler: AcpPermissionHandler;
   start?: ExecutionRunBackendStartContext | null;

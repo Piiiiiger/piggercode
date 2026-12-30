@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
+import { resolveHomeDirFromEnvironment } from '@piggercode/cli-common/providers';
+
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
+import { SEARCH_SERVER_NAME } from '@/agent/executionRuns/sharedFolderSearch/searchToolNames';
+
 import { resolveConfiguredCodexHome } from '../utils/resolveConfiguredCodexHome';
 import { isCodexAppServerInvalidParamsForFieldError, isCodexAppServerMethodNotFoundError } from './appServerCompatibility';
 import type { CodexAppServerClient, CodexAppServerRequestOptions } from './client/createCodexAppServerClient';
+import { forbiddenByCodexProfile, readForbiddenFiles } from './forbiddenByCodexProfile';
 import { readCodexAppServerActivePermissionProfile } from './permissionProfile';
 
 function readRecord(value: unknown): Record<string, unknown> | null {
@@ -17,7 +23,8 @@ function readOnlyPermissionsNotApplied(cause?: unknown): Error {
 
 /**
  * Starts or reopens the thread of a run that may only look. What the user allows for their own sessions does not
- * count in it, and there is no older way to fall back to: a Codex that does not apply these permissions ends the run.
+ * count in it, but the files they forbid do. There is no older way to fall back to: a Codex that does not apply these
+ * permissions ends the run.
  */
 export async function requestReadOnlyThread(args: Readonly<{
     client: Pick<CodexAppServerClient, 'request'>;
@@ -27,6 +34,7 @@ export async function requestReadOnlyThread(args: Readonly<{
     directory: string;
     processEnv: NodeJS.ProcessEnv;
     withoutTools: boolean;
+    sharedFolderSearch?: SharedFolderSearchOffer;
 }>): Promise<unknown> {
     // New each time: Codex mixes a profile with one of the same name from the settings of the user.
     const profile = `piggercode-read-only-${randomUUID()}`;
@@ -37,6 +45,18 @@ export async function requestReadOnlyThread(args: Readonly<{
             includeLayers: false,
         }))?.config);
         if (!settings) throw new Error('Codex did not say which external tools are set up');
+        const filesystem = {
+            ...readForbiddenFiles(settings),
+            // Unless some file may not be read, Codex runs the commands a user always allows outside its sandbox.
+            [join(resolveConfiguredCodexHome(args.processEnv), 'auth.json')]: 'deny',
+        };
+        const searchUrl = await args.sharedFolderSearch?.start(async () => {
+            const forbidden = forbiddenByCodexProfile(filesystem, {
+                cwd: args.directory,
+                home: resolveHomeDirFromEnvironment(args.processEnv),
+            });
+            return forbidden && { forbidden };
+        });
         response = await args.client.request(args.method, {
             ...args.params,
             approvalPolicy: 'never',
@@ -46,15 +66,17 @@ export async function requestReadOnlyThread(args: Readonly<{
                 permissions: {
                     [profile]: {
                         extends: ':read-only',
-                        // Unless some file may not be read, Codex runs the commands a user always allows outside its sandbox.
-                        filesystem: { [join(resolveConfiguredCodexHome(args.processEnv), 'auth.json')]: 'deny' },
+                        filesystem,
                         network: { enabled: false },
                     },
                 },
                 // External tools are not held by the sandbox.
-                mcp_servers: Object.fromEntries(
-                    Object.keys(readRecord(settings.mcp_servers) ?? {}).map((name) => [name, { enabled: false }]),
-                ),
+                mcp_servers: {
+                    ...Object.fromEntries(
+                        Object.keys(readRecord(settings.mcp_servers) ?? {}).map((name) => [name, { enabled: false }]),
+                    ),
+                    ...(searchUrl ? { [SEARCH_SERVER_NAME]: { url: searchUrl } } : {}),
+                },
                 features: {
                     apps: false,
                     plugins: false,

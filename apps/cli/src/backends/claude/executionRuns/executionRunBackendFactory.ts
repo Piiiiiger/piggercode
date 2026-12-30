@@ -16,6 +16,7 @@ import type {
   ExecutionRunBackendStartContext,
 } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import { stripNestedSessionDetectionEnv } from '@/utils/processEnv/stripNestedSessionDetectionEnv';
+import { loopbackPastProxy } from '@/utils/proxy/loopbackPastProxy';
 
 import { resolveClaudeSessionEnvOverlay } from '../spawn/resolveClaudeSessionEnvOverlay';
 
@@ -35,21 +36,24 @@ const SHARED_FOLDER_READ_ONLY_TOOLS = 'Read,Skill,ToolSearch,WebFetch,WebSearch'
 
 /**
  * Under these rules Claude Code asks PiggerCode about every command of a run that only looks, also about one that the
- * user's own settings always allow or run in a sandbox, and has no tools of MCP servers.
+ * user's own settings always allow or run in a sandbox. It has no tools of MCP servers, or it asks about those as well.
  */
-const READ_ONLY_RULES = JSON.stringify({
-  permissions: { ask: ['Bash'], deny: ['mcp__*'] },
-  sandbox: { autoAllowBashIfSandboxed: false },
-});
+function readOnlyRules(hasSearch: boolean): string {
+  return JSON.stringify({
+    permissions: hasSearch ? { ask: ['Bash', 'mcp__*'] } : { ask: ['Bash'], deny: ['mcp__*'] },
+    sandbox: { autoAllowBashIfSandboxed: false },
+  });
+}
 
 function permissionArgs(opts: ExecutionRunBackendFactoryOptions): string[] {
   const readOnly = permissionModeForExecutionRunPolicy(opts.permissionMode) === 'read-only';
   const withoutTools = opts.start?.standsAlone === true || isNoToolsExecutionRun(opts.permissionMode);
   const readOnlyTools = opts.sharedFolderReadOnly ? SHARED_FOLDER_READ_ONLY_TOOLS : READ_ONLY_TOOLS;
+  const rules = readOnlyRules(opts.sharedFolderSearch !== undefined);
   return [
     ...(withoutTools || readOnly ? ['--tools', withoutTools ? '' : readOnlyTools] : []),
     // Given once more as an administrator's rules: no plugin of the user's can answer a question that comes from those.
-    ...(readOnly ? ['--settings', READ_ONLY_RULES, '--managed-settings', READ_ONLY_RULES] : []),
+    ...(readOnly ? ['--settings', rules, '--managed-settings', rules] : []),
   ];
 }
 
@@ -76,6 +80,7 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
     modelId,
     permissionHandler: opts.permissionHandler,
     ...(extraArgs.length > 0 ? { extraArgs } : {}),
+    ...(opts.sharedFolderSearch ? { sharedFolderSearch: opts.sharedFolderSearch } : {}),
     env: {
       ...stripNestedSessionDetectionEnv(inheritedEnv),
       ...resolveClaudeSessionEnvOverlay({
@@ -84,6 +89,7 @@ export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => 
         baseEnv: inheritedEnv,
       }),
       ...startEnv(opts.start),
+      ...(opts.sharedFolderSearch ? loopbackPastProxy(inheritedEnv) : {}),
     },
   });
 };

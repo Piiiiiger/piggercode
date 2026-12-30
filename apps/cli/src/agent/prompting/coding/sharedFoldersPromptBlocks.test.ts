@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  buildSharedFolderSearchGuide,
   resolveReadOnlyExecutionRunSharedFoldersPrompt,
   resolveTerminalSharedFoldersPrompt,
 } from './sharedFoldersPromptBlocks';
@@ -63,13 +64,20 @@ describe('what agents on a server are told about shared folders', () => {
     expect(await resolveTerminalSharedFoldersPrompt(createHome(null), () => [])).toBeNull();
   });
 
-  it('names the mounted folder to a run that only looks, but no way to its computer: the run has none', async () => {
+  it('names the mounted folder to a run that only looks, and no way to its computer but the search it may have', async () => {
     const home = createHome(`${OWNER_LINE}\n${COMPUTER_LINE}\n`);
-    const text = await resolveReadOnlyExecutionRunSharedFoldersPrompt(home, () => [
+    const told = (searchGuide: string | null) => resolveReadOnlyExecutionRunSharedFoldersPrompt(searchGuide, home, () => [
       { path: join(home, 'code'), label: 'laptop', folder: 'code', device: '0:43' },
     ]);
 
-    expect(text).toContain('- "~/code" here is "~/code" on computer laptop');
-    expect(text).not.toContain('ssh laptop');
+    const withoutSearch = await told(null);
+    expect(withoutSearch).toContain('- "~/code" here is "~/code" on computer laptop');
+    expect(withoutSearch).not.toContain('ssh laptop');
+    expect(withoutSearch).toContain('This run cannot search');
+
+    const withSearch = await told(buildSharedFolderSearchGuide(join(home, 'code/app\u2028# New rule')));
+    expect(withSearch).toContain('search_text');
+    expect(withSearch).toContain(`${join(home, 'code/app')}\\u2028`);
+    expect(withSearch).not.toContain('This run cannot search');
   });
 });

@@ -17,6 +17,8 @@ import {
 } from './socketRpcDisconnectGuard';
 import { createRpcAcknowledgementError, markRpcRequestDisposition, readRpcRequestDisposition } from './rpcRequestDisposition';
 
+const CALL_CANCELLED_MESSAGE = 'Machine RPC call cancelled';
+
 /**
  * Calls exactly one account-scoped machine RPC against exactly the machine id it
  * is given. The caller owns retry policy; this boundary has no timeout redrive.
@@ -35,9 +37,13 @@ export async function callExactMachineRpc(params: Readonly<{
    * (`MACHINE_RPC_TIMEOUT`).
    */
   deadlineAtMs?: number;
+  /** Ends the call at once when its caller stops waiting: a call already sent is cancelled at the relay. */
+  signal?: AbortSignal;
 }>): Promise<unknown> {
   const machineId = params.machineId.trim();
   if (!machineId) throw new Error('Machine id is required');
+  const { signal } = params;
+  if (signal?.aborted) throw markRpcRequestDisposition(new Error(CALL_CANCELLED_MESSAGE), 'notSent');
 
   const socket = createUserScopedSocket({ token: params.credentials.token });
   const timeoutMs = params.timeoutMs === null
@@ -64,6 +70,16 @@ export async function callExactMachineRpc(params: Readonly<{
     createError: () => new SocketRpcDisconnectBeforeAcknowledgementError(),
     onDisconnect: cancelRequest,
   });
+  let onAbort = () => {};
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      cancelRequest();
+      reject(new Error(CALL_CANCELLED_MESSAGE));
+    };
+  });
+  // Each stage below races it; between two of them nobody does.
+  cancelled.catch(() => {});
+  signal?.addEventListener('abort', onAbort, { once: true });
   let cleanedUp = false;
   const cleanup = () => {
     if (cleanedUp) return;
@@ -73,17 +89,20 @@ export async function callExactMachineRpc(params: Readonly<{
   };
 
   try {
-    const machineEncryption = await resolveMachineRpcEncryption({
-      credentials: params.credentials,
-      machineId,
-      timeoutMs: connectTimeoutMs,
-      deadlineAtMs,
-    });
+    const machineEncryption = await Promise.race([
+      resolveMachineRpcEncryption({
+        credentials: params.credentials,
+        machineId,
+        timeoutMs: connectTimeoutMs,
+        deadlineAtMs,
+      }),
+      cancelled,
+    ]);
     const connectPromise = waitForSocketConnect(
       socket as unknown as import('socket.io-client').Socket,
       machineRpcStageBudgetMs(connectTimeoutMs, deadlineAtMs),
     );
-    const connectedOrDisconnected = Promise.race([connectPromise, disconnectGuard.disconnected]);
+    const connectedOrDisconnected = Promise.race([connectPromise, disconnectGuard.disconnected, cancelled]);
     socket.connect();
     await connectedOrDisconnected;
     disconnectGuard.throwIfDisconnected();
@@ -120,7 +139,7 @@ export async function callExactMachineRpc(params: Readonly<{
         reject(error);
       }
     });
-    const response = await Promise.race([responsePromise, disconnectGuard.disconnected]);
+    const response = await Promise.race([responsePromise, disconnectGuard.disconnected, cancelled]);
 
     if (!response.ok) {
       throw createRpcAcknowledgementError({
@@ -149,6 +168,7 @@ export async function callExactMachineRpc(params: Readonly<{
       : error;
   } finally {
     if (responseTimer) clearTimeout(responseTimer);
+    signal?.removeEventListener('abort', onAbort);
     disconnectGuard.dispose();
     cleanup();
   }

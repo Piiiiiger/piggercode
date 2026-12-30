@@ -9,14 +9,16 @@ import {
   type FolderShareAcceptResponse,
   type FolderShareListResponse,
   type FolderShareMutationResponse,
+  type SharedFolderSearchResponse,
 } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
-import type { RpcHandlerRegistrar } from '@/api/rpc/types';
+import type { RpcHandlerContext, RpcHandlerRegistrar } from '@/api/rpc/types';
 import { configuration } from '@/configuration';
 import { answerFolderShareAccept } from '@/integrations/folderShare/acceptRequest';
 import { createComputerShares, type AcceptOnServer, type ComputerShares } from '@/integrations/folderShare/computerShares';
 import { clearWithdrawnPersistentMountsUntilDone, WITHDRAW_LOCK_WAIT_MS } from '@/integrations/folderShare/persistentMount';
+import { serveSharedFolderSearch } from '@/integrations/folderShare/serveSharedFolderSearch';
 import { osServeSystem } from '@/integrations/folderShare/serveSystem';
 import { readRemoteCommandsEnabled } from '@/rpc/handlers/machineCommand/registerMachineCommandHandlers';
 import type { Credentials } from '@/persistence';
@@ -32,8 +34,9 @@ const WITHDRAW_FIRST_PASS_MS = WITHDRAW_LOCK_WAIT_MS + 1_000;
 /**
  * Shared folders on this machine's daemon (`folderShare.ts` in the protocol). As a computer, the app's
  * machine screen lists, adds and removes the folders it shares; `computerShares.ts` owns them and their
- * connections, which start with this registration and end when it is disposed. As a server, other
- * machines of the account ask it to accept their key (`acceptRequest.ts`).
+ * connections, which start with this registration and end when it is disposed. A server it shares a folder
+ * with may ask it to search there (`serveSharedFolderSearch.ts`). As a server, other machines of the account
+ * ask it to accept their key (`acceptRequest.ts`).
  */
 export function registerFolderShareHandlers(params: Readonly<{
   rpcHandlerManager: RpcHandlerRegistrar;
@@ -111,6 +114,11 @@ export function registerFolderShareHandlers(params: Readonly<{
       if (!parsed.success) return { ok: false, errorCode: 'invalid_request', error: 'Invalid shared-folder request.' };
       return await shares().remove(parsed.data);
     },
+  );
+  params.rpcHandlerManager.registerHandler<unknown, SharedFolderSearchResponse>(
+    RPC_METHODS.SHARED_FOLDER_SEARCH,
+    async (raw: unknown, _legacyLocalOptions?: undefined, context?: RpcHandlerContext) =>
+      await serveSharedFolderSearch(raw, context?.signal),
   );
   params.rpcHandlerManager.registerHandler<unknown, FolderShareAcceptResponse>(
     RPC_METHODS.DAEMON_FOLDER_SHARE_ACCEPT,

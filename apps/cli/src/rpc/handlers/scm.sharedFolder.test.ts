@@ -10,6 +10,7 @@ import { RpcError } from '@piggercode/protocol/rpcErrors';
 import type { RpcHandlerContext, RpcHandlerRegistrar } from '@/api/rpc/types';
 import { withConfiguredDaemonTestHome } from '@/daemon/testkit/fakeDaemonLifecycle.testkit';
 import { createSharedFolderHealth } from '@/integrations/folderShare/sharedFolderHealth';
+import { mountLine, shareLine } from '@/integrations/folderShare/sharedFolderLines.testkit';
 import { updateSettings } from '@/persistence';
 import { runGit as git } from '@/scm/rpc/__tests__/testRpcHarness';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
@@ -87,18 +88,6 @@ async function setUpComputer(options: Readonly<{
         sharedFolders: ['code', ...(options.alsoShared ?? [])].map((folder) => ({ folder, serverMachineId: 'vm-1' })),
     }));
     return { home, call: register(home, options.deps?.(home)) };
-}
-
-/** A mount table line as Linux writes it. */
-function mountLine(path: string, source: string): string {
-    return `91 30 0:52 / ${path} rw,nosuid,nodev,relatime shared:2 - fuse.sshfs ${source} rw,user_id=1000,group_id=1000\n`;
-}
-
-/** The authorized_keys line by which this server lets a computer mount folders at `places`. */
-function shareLine(label: string, places: readonly string[], machineId: string): string {
-    const placeArgs = places.map((place) => `'--place' '${place}'`).join(' ');
-    return `restrict,command="'/opt/piggercode' 'machine' 'shared-folders' 'serve' '--label' '${label}' ${placeArgs}" `
-        + `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJVPx8qobM6cn2cdoT1VJ30fi/QBW/E9V0nQAWskEj9 piggercode-shared-folders:${machineId}\n`;
 }
 
 /**

@@ -1,4 +1,3 @@
-import { spawn } from 'child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute, relative, sep } from 'path';
 import path from 'node:path';
@@ -6,7 +5,7 @@ import { realpath } from 'node:fs/promises';
 
 import { createScmCapabilities, type FailureReason, type ScmWorkingSnapshot } from '@piggercode/protocol';
 
-import { killProcessTree } from '@/agent/runtime/process/killProcessTree';
+import { runLimitedCommand } from '@/agent/runtime/process/runLimitedCommand';
 import type { FilesystemAccessPolicy } from '@/rpc/handlers/fileSystem/accessPolicy/filesystemAccessPolicy';
 import {
     authorizeFilesystemPath,
@@ -63,37 +62,6 @@ function resolveScmMaxOutputBytes(inputMaxOutputBytes: number | undefined): numb
     return Math.floor(parsed);
 }
 
-type ChildStdinLike = {
-    writable?: boolean;
-    destroyed?: boolean;
-    once?: (event: 'error', listener: (error: unknown) => void) => void;
-    write: (chunk: string) => void;
-    end: () => void;
-};
-
-function writeChildStdin(childStdin: ChildStdinLike | null | undefined, stdin: string | undefined): void {
-    if (!childStdin) return;
-    childStdin.once?.('error', () => {
-        // Best-effort: stdin can be closed if command exits early.
-    });
-    if (childStdin.destroyed) return;
-
-    try {
-        if (stdin !== undefined) {
-            childStdin.write(stdin);
-        }
-    } catch {
-        return;
-    }
-
-    if (childStdin.destroyed || childStdin.writable === false) return;
-    try {
-        childStdin.end();
-    } catch {
-        // Best-effort cleanup.
-    }
-}
-
 /** The SCM commands of a read for a folder this computer shares (`runScmCommandsForSharedFolderRead`). */
 const sharedFolderReadCommands = new AsyncLocalStorage<Readonly<{ signal: AbortSignal | undefined }>>();
 
@@ -137,97 +105,28 @@ export async function runScmCommand(input: {
     const args = inSharedFolder
         ? [...globalArgs, input.bin === 'git' ? '-C' : '--cwd', input.cwd, ...input.args]
         : [...globalArgs, ...input.args];
-    const signal = sharedFolderRead?.signal;
-    if (signal?.aborted) return { success: false, stdout: '', stderr: SCM_COMMAND_CANCELLED_MESSAGE, exitCode: -1 };
-    return await new Promise((resolvePromise) => {
-        const child = spawn(input.bin, args, {
-            cwd: inSharedFolder ? '/' : input.cwd,
-            env: input.env ? { ...process.env, ...input.env } : process.env,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            windowsHide: true,
-        });
-
-        let stdout = '';
-        let stderr = '';
-        let resolved = false;
-        let outputBytes = 0;
-        const timeoutMs = input.timeoutMs ?? 15_000;
-        const maxOutputBytes = resolveScmMaxOutputBytes(input.maxOutputBytes);
-
-        const done = (result: ScmExecResult) => {
-            if (resolved) return;
-            resolved = true;
-            clearTimeout(timer);
-            signal?.removeEventListener('abort', cancel);
-            resolvePromise(result);
-        };
-
-        // Ended before it is done (out of time, past its output limit, or its caller stopped waiting): the first of these
-        // answers at once, as a process a hung folder holds cannot end before that folder's connection does, and git ends
-        // in the background with the processes it started (filters, hooks), which would otherwise run on.
-        const endEarly = (result: ScmExecResult) => {
-            if (resolved) return;
-            done(result);
-            void killProcessTree(child).catch(() => undefined);
-        };
-
-        const appendOutput = (channel: 'stdout' | 'stderr', chunk: Buffer) => {
-            if (resolved) return;
-
-            const kept = chunk.subarray(0, maxOutputBytes - outputBytes);
-            if (channel === 'stdout') {
-                stdout += kept.toString();
-            } else {
-                stderr += kept.toString();
-            }
-            outputBytes += kept.length;
-            if (kept.length < chunk.length) {
-                endEarly({
-                    success: false,
-                    stdout,
-                    stderr: `${stderr}\nSCM command output limit exceeded (${maxOutputBytes} bytes)`,
-                    exitCode: -1,
-                    timedOut: false,
-                    outputLimitExceeded: true,
-                });
-            }
-        };
-
-        const timer = setTimeout(() => {
-            endEarly({ success: false, stdout, stderr, exitCode: -1, timedOut: true, outputLimitExceeded: false });
-        }, timeoutMs);
-
-        function cancel(): void {
-            endEarly({
-                success: false,
-                stdout,
-                stderr: SCM_COMMAND_CANCELLED_MESSAGE,
-                exitCode: -1,
-                timedOut: false,
-                outputLimitExceeded: false,
-            });
-        }
-        signal?.addEventListener('abort', cancel, { once: true });
-
-        child.stdout.on('data', (chunk) => {
-            appendOutput('stdout', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-
-        child.stderr.on('data', (chunk) => {
-            appendOutput('stderr', Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-
-        child.on('error', (error) => {
-            done({ success: false, stdout, stderr: error.message, exitCode: -1, timedOut: false, outputLimitExceeded: false });
-        });
-
-        child.on('close', (exitCode) => {
-            const code = typeof exitCode === 'number' ? exitCode : -1;
-            done({ success: code === 0, stdout, stderr, exitCode: code, timedOut: false, outputLimitExceeded: false });
-        });
-
-        writeChildStdin(child.stdin, input.stdin);
+    const maxOutputBytes = resolveScmMaxOutputBytes(input.maxOutputBytes);
+    const { end, stdout, stderr, exitCode } = await runLimitedCommand({
+        file: input.bin,
+        args,
+        cwd: inSharedFolder ? '/' : input.cwd,
+        ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
+        ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
+        timeoutMs: input.timeoutMs ?? 15_000,
+        maxOutputBytes,
+        ...(sharedFolderRead?.signal ? { signal: sharedFolderRead.signal } : {}),
     });
+    const problem = end === 'cancelled'
+        ? SCM_COMMAND_CANCELLED_MESSAGE
+        : end === 'outputLimit' ? `${stderr}\nSCM command output limit exceeded (${maxOutputBytes} bytes)` : stderr;
+    return {
+        success: end === 'finished' && exitCode === 0,
+        stdout,
+        stderr: problem,
+        exitCode,
+        timedOut: end === 'timedOut',
+        outputLimitExceeded: end === 'outputLimit',
+    };
 }
 
 /** The place a call names: its `cwd` (`~` expanded), or the working directory when it names none. */

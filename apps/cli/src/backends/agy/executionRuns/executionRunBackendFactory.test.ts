@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import type { AgentBackend } from '@/agent/core/AgentBackend';
 import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createExecutionRunBackend';
+import type { AskReadingLimits } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import { runEphemeralExecutionRunTextPrompt } from '@/agent/executionRuns/runtime/runEphemeralExecutionRunTextPrompt';
 import { agyMachineAccounts } from '@/backends/agy/accounts/agyMachineAccounts';
 import { createTempDirSync, removeTempDirSync } from '@/testkit/fs/tempDir';
+
+import { prepareAgyReadOnlyStart } from './agyReadOnlyStart';
 
 const mount = vi.hoisted(() => ({ isShared: false }));
 // What the operating system says about where a folder is mounted from.
@@ -35,7 +38,7 @@ type Start = Readonly<{
   agent: string | null;
   hooks: string | null;
 }>;
-type Received = Readonly<{ start?: Start; mode?: string; model?: string; prompt?: string }>;
+type Received = Readonly<{ start?: Start; mcpServers?: unknown[]; mode?: string; model?: string; prompt?: string }>;
 
 describe('a read-only agy execution run', () => {
   let tempDir: string;
@@ -90,6 +93,7 @@ describe('a read-only agy execution run', () => {
         const { id, method, params } = JSON.parse(line);
         if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
         if (method === 'session/new' || method === 'session/load') {
+          if (params.mcpServers.length > 0) note({ mcpServers: params.mcpServers });
           if (behaviour.leavesOut !== 'settings') leave(join(settingsFolder, 'cache'), 'onboarding.json');
           if (behaviour.leavesOut !== 'shared') leave(join(sharedFolder, 'config'), 'mcp_config.json');
           const modes = { currentModeId: behaviour.startMode ?? 'default', availableModes: ['default', 'accept-edits', 'auto', 'plan'].map((name) => ({ id: name, name })) };
@@ -300,6 +304,52 @@ describe('a read-only agy execution run', () => {
     expect(start?.settings).toMatchObject({ permissions: { deny: ['write_file(*)', 'command(*)', 'unsandboxed(*)'] } });
     expect(start?.agent).toMatch(/^tools:\n {2}- read_file\n {2}- search_web\n---$/m);
     expect(start?.hooks).toBeNull();
+  });
+
+  it('gets the search of its shared folder as its only MCP server, which it may use without a question', async () => {
+    mount.isShared = true;
+    const agy = installFakeAgy();
+    await ask(createRun(), ['Inspect target.ts']);
+    await ask(createRun(), ['Go on'], true);
+
+    const servers = agy.received().flatMap(({ mcpServers }) => (mcpServers ? [mcpServers] : []));
+    expect(servers).toEqual(Array(2).fill([
+      { type: 'http', name: 'piggercode_search', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/.{32,}$/), headers: [] },
+    ]));
+    for (const { settings } of agy.starts()) {
+      expect(settings).toMatchObject({ permissions: { allow: [
+        `read_file(${workspace})`, 'mcp(piggercode_search/search_text)', 'mcp(piggercode_search/find_files)',
+      ] } });
+    }
+    expect(agy.received().flatMap(({ prompt }) => prompt ?? [])[0]).toContain('`search_text`');
+    // The server ends with the run.
+    for (const [server] of servers) await expect(fetch((server as { url: string }).url)).rejects.toThrow();
+  });
+
+  it('tells that search what agy may not read by the rules of its start', async () => {
+    writeUserFile('antigravity-cli/settings.json', { permissions: { deny: ['read_file(.env)', 'read_file(~/keys)'] } });
+    let askReadingLimits: AskReadingLimits | undefined;
+    const workingDirectory = join(tempDir, 'run', 'cwd');
+    mkdirSync(workingDirectory, { recursive: true });
+    const start = await prepareAgyReadOnlyStart({
+      projectFolder: workspace,
+      workingDirectory,
+      loginHome: join(tempDir, 'login'),
+      sharedFolderReadOnly: true,
+      sharedFolderSearch: {
+        start: async (ask) => {
+          askReadingLimits = ask;
+          return 'http://127.0.0.1:1/secret';
+        },
+      },
+    });
+    try {
+      expect(start.mcpServers).toEqual({ piggercode_search: { url: 'http://127.0.0.1:1/secret' } });
+      const limits = await askReadingLimits!(new AbortController().signal);
+      expect(new Set(limits!.forbidden.map(({ base, pattern }) => join(base, pattern)))).toEqual(new Set([join(workspace, '.env'), join(home, 'keys')]));
+    } finally {
+      await start.cleanup();
+    }
   });
 
   it('refuses a command that wants to leave the sandbox, with a reason, and lets every other one pass', async () => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,7 @@ import type { SessionTurnLifecycle } from '@/agent/runtime/session/turn/types';
 import { createSessionTurnLifecycle } from '@/agent/runtime/session/turn/lifecycle';
 import { createCodexAppServerExecutionRunBackend } from '@/backends/codex/executionRuns/createCodexAppServerExecutionRunBackend';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
+import type { AskReadingLimits, SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 import { waitForCondition } from '@/testkit/async/waitFor';
 import { createCodexAppServerClient } from './client/createCodexAppServerClient';
 import { createApiSessionClientFixture, createMutableApiSessionClientFixture } from '@/testkit/backends/sessionFixtures';
@@ -153,6 +155,8 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
     rejectPermissionsProfile?: boolean;
     answeredPermissionProfileId?: string;
     mcpServerNames?: readonly string[];
+    /** The user's own settings, besides their external tools. */
+    settings?: Readonly<Record<string, unknown>>;
     rejectConfigRead?: boolean;
     managedAllowedApprovalPolicies?: readonly string[];
     ambiguousManagedApprovalRejection?: boolean;
@@ -238,7 +242,7 @@ async function writeFakeCodexAppServerScript(params: Readonly<{
         '    if (msg.method === "config/read") {',
         `        const configReadAnswer = ${JSON.stringify(params.rejectConfigRead === true
             ? { error: { code: -32603, message: 'failed to load configuration' } }
-            : { result: { config: { mcp_servers: Object.fromEntries((params.mcpServerNames ?? []).map((name) => [name, { command: 'x' }])) } } })};`,
+            : { result: { config: { ...params.settings, mcp_servers: Object.fromEntries((params.mcpServerNames ?? []).map((name) => [name, { command: 'x' }])) } } })};`,
         '        process.stdout.write(JSON.stringify({ id: msg.id, ...configReadAnswer }) + "\\n");',
         '        continue;',
         '    }',
@@ -1990,12 +1994,15 @@ describe('createCodexAppServerRuntime', () => {
     });
 
     describe('for a run that only looks', () => {
-        const createReadOnlyRuntime = (directory: string, withoutTools?: boolean) => createCodexAppServerRuntime({
+        const createReadOnlyRuntime = (
+            directory: string,
+            options: Pick<Parameters<typeof createCodexAppServerRuntime>[0], 'withoutTools' | 'sharedFolderSearch'> = {},
+        ) => createCodexAppServerRuntime({
             directory,
             onThinkingChange: vi.fn(),
             session: { updateMetadata: vi.fn() } as any,
             permissionMode: 'read-only',
-            ...(withoutTools ? { withoutTools } : {}),
+            ...options,
         });
         const paramsOf = (log: Awaited<ReturnType<typeof readRequestLog>>, ...methods: string[]) =>
             log.filter(({ method }) => methods.includes(method)).map(({ params }) => params as Record<string, any>);
@@ -2045,6 +2052,60 @@ describe('createCodexAppServerRuntime', () => {
             }
         });
 
+        const OWN_BANS = { '~/notes': 'deny', ':workspace_roots': { secrets: 'deny' } };
+        const SETTINGS_WITH_BANS = {
+            default_permissions: 'mine',
+            permissions: { mine: { extends: ':workspace', filesystem: { '~/notes': 'deny', '/srv': 'write', ':workspace_roots': { secrets: 'deny', docs: 'write' } } } },
+        };
+
+        it('keeps the run from the files that the user’s own default profile forbids to read', async () => {
+            const { root, requestLogPath } = await createRuntimeFixture('piggercode-codex-read-only-bans-', { settings: SETTINGS_WITH_BANS });
+            for (const startOptions of [{}, { resumeId: 'thread-earlier' }]) {
+                const runtime = createReadOnlyRuntime(root);
+                await runtime.startOrLoad(startOptions);
+                await runtime.reset();
+            }
+
+            const requests = paramsOf(await readRequestLog(requestLogPath), 'thread/start', 'thread/resume');
+            expect(requests.map(({ config, permissions }) => config.permissions[permissions].filesystem)).toEqual(
+                Array(2).fill({ ...OWN_BANS, [join(root, 'codex-home', 'auth.json')]: 'deny' }),
+            );
+        });
+
+        it('has the search it is offered as its only external tool, and tells it what the run may not read', async () => {
+            const { root, requestLogPath } = await createRuntimeFixture('piggercode-codex-read-only-search-', {
+                settings: SETTINGS_WITH_BANS,
+                mcpServerNames: ['docs'],
+            });
+            const asks: AskReadingLimits[] = [];
+            const sharedFolderSearch: SharedFolderSearchOffer = {
+                start: async (ask) => {
+                    asks.push(ask);
+                    return 'http://127.0.0.1:1/secret';
+                },
+            };
+            for (const startOptions of [{}, { resumeId: 'thread-earlier' }]) {
+                const runtime = createReadOnlyRuntime(root, { sharedFolderSearch });
+                await runtime.startOrLoad(startOptions);
+                await runtime.reset();
+            }
+
+            const requests = paramsOf(await readRequestLog(requestLogPath), 'thread/start', 'thread/resume');
+            expect(requests.map(({ config }) => config.mcp_servers)).toEqual(
+                Array(2).fill({ docs: { enabled: false }, piggercode_search: { url: 'http://127.0.0.1:1/secret' } }),
+            );
+            expect(asks).toHaveLength(2);
+            for (const ask of asks) {
+                expect(await ask(new AbortController().signal)).toEqual({
+                    forbidden: [
+                        { base: homedir(), pattern: '/notes' },
+                        { base: root, pattern: '/secrets' },
+                        { base: '/', pattern: join(root, 'codex-home', 'auth.json') },
+                    ],
+                });
+            }
+        });
+
         it.each([
             ['refuses the profile', { rejectPermissionsProfile: true }, 1, /Update Codex/],
             ['works with another profile', { answeredPermissionProfileId: ':workspace' }, 1, /Update Codex/],
@@ -2077,7 +2138,7 @@ describe('createCodexAppServerRuntime', () => {
         it('gives no turn a place to work in when the run has no tools', async () => {
             const { root, requestLogPath } = await createRuntimeFixture('happier-codex-no-tools-');
             for (const startOptions of [{}, { resumeId: 'thread-earlier' }]) {
-                const runtime = createReadOnlyRuntime(root, true);
+                const runtime = createReadOnlyRuntime(root, { withoutTools: true });
                 await runtime.startOrLoad(startOptions);
                 await runtime.sendPrompt('answer');
                 await runtime.reset();

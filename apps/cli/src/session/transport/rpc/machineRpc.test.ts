@@ -373,6 +373,48 @@ describe('callMachineRpc', () => {
     expect(socket.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('ends at once when its caller stops waiting: nothing is sent any more, and what was sent is cancelled at the relay', async () => {
+    const machineKey = new Uint8Array(32).fill(3);
+    const call = (signal: AbortSignal) => callExactMachineRpc({
+      credentials: { token: 'account-token', encryption: { type: 'dataKey' as const, publicKey: machineKey, machineKey } },
+      machineId: 'machine-session',
+      method: RPC_METHODS.SHARED_FOLDER_SEARCH,
+      request: {},
+      timeoutMs: null,
+      signal,
+    }).then(() => 'answered', (caught: unknown) => readRpcRequestDisposition(caught));
+    const waiter = () => new AbortController();
+
+    expect(await call(AbortSignal.abort())).toBe('notSent');
+    expect(axiosGet).not.toHaveBeenCalled();
+
+    // While the machine's key is looked up, then while the relay is connected to.
+    const lookup = waiter();
+    axiosGet.mockImplementationOnce(() => new Promise(() => undefined));
+    const atLookup = call(lookup.signal);
+    await vi.waitFor(() => expect(axiosGet).toHaveBeenCalled());
+    lookup.abort();
+    expect(await atLookup).toBe('notSent');
+    const connection = waiter();
+    socket.connect.mockImplementationOnce(() => undefined);
+    const atConnection = call(connection.signal);
+    await vi.waitFor(() => expect(socket.connect).toHaveBeenCalled());
+    connection.abort();
+    expect(await atConnection).toBe('notSent');
+    expect(socket.emit).not.toHaveBeenCalled();
+
+    // The relay took the call, and the machine is still at it.
+    const answer = waiter();
+    socket.emit.mockImplementation(() => undefined);
+    const atAnswer = call(answer.signal);
+    await vi.waitFor(() => expect(socket.emit).toHaveBeenCalled());
+    answer.abort();
+    expect(await atAnswer).toBe('outcomeUnknown');
+    expect(socket.emit.mock.calls[1]).toEqual([SOCKET_RPC_EVENTS.CANCEL, { requestId: socket.emit.mock.calls[0]?.[1]?.requestId }]);
+    expect(socket.close).toHaveBeenCalledTimes(3);
+    expect(socketHandlers.get('disconnect')).toHaveLength(0);
+  });
+
   /** The relay's answers for a machine in a plain account: its row after `rowAfterMs`, the account's mode at once. */
   function answerPlainMachine(rowAfterMs: number) {
     const asked: Array<Readonly<{ mode: boolean; timeout: number | undefined }>> = [];

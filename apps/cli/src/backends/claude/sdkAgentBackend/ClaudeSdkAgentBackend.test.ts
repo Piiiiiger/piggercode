@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
+import type { AskReadingLimits, SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
 
 function createFakeClaudeEntrypointSource(): string {
   return `
@@ -12,7 +13,9 @@ const readline = require('node:readline');
 
 const logPath = process.env.FAKE_CLAUDE_LOG_PATH || '';
 if (logPath) {
-  fs.appendFileSync(logPath, JSON.stringify({ argv: process.argv.slice(2), env: { XDG_STATE_HOME: process.env.XDG_STATE_HOME || null } }) + '\\n', 'utf8');
+  const configPath = process.argv[process.argv.indexOf('--mcp-config') + 1];
+  const mcpConfig = process.argv.includes('--mcp-config') ? { mode: fs.statSync(configPath).mode & 0o777, content: JSON.parse(fs.readFileSync(configPath, 'utf8')) } : undefined;
+  fs.appendFileSync(logPath, JSON.stringify({ argv: process.argv.slice(2), mcpConfig, env: { XDG_STATE_HOME: process.env.XDG_STATE_HOME || null } }) + '\\n', 'utf8');
 }
 
 const toolName = process.env.FAKE_CLAUDE_TOOL_NAME || '';
@@ -45,6 +48,11 @@ const rl = readline.createInterface({ input: process.stdin });
 	    if (!trimmed) return;
 	    let msg;
 	    try { msg = JSON.parse(trimmed); } catch { return; }
+    if (msg && msg.type === 'control_request' && msg.request && msg.request.subtype === 'get_settings') {
+      const settings = fs.readFileSync(process.env.FAKE_CLAUDE_SETTINGS_PATH, 'utf8');
+      process.stdout.write(JSON.stringify({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response: { sources: [{ source: 'userSettings', settings: JSON.parse(settings) }] } } }) + '\\n');
+      return;
+    }
     if (msg && msg.type === 'control_request' && msg.request && msg.request.subtype === 'interrupt') {
       // Acknowledge the interrupt so the query wrapper unblocks, then emit a non-success result
       // to signal turn cancellation (mirrors real Claude Code behavior closely enough for tests).
@@ -156,6 +164,7 @@ async function withFakeClaudeBackend(
     modelId?: string;
     includeLogPath?: boolean;
     env?: Record<string, string>;
+    sharedFolderSearch?: SharedFolderSearchOffer;
     /** Whether the user has said that they trust the folder of the run: to any of the agents, here to agy. */
     folderIsTrusted?: boolean;
   }>,
@@ -209,6 +218,7 @@ async function withFakeClaudeBackend(
         permissionMode: params.permissionPolicy,
       }),
       env: { ...process.env, CLAUDE_CONFIG_DIR: dir, ...params.env },
+      ...(params.sharedFolderSearch ? { sharedFolderSearch: params.sharedFolderSearch } : {}),
     });
 
     await run({
@@ -499,6 +509,48 @@ describe('ClaudeSdkAgentBackend', () => {
     } finally {
       if (previousState === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = previousState;
+    }
+  });
+
+  it('gives Claude the search it is offered as its only MCP server, and tells it anew each time what Claude may not read', async () => {
+    let askReadingLimits: AskReadingLimits | undefined;
+    const sharedFolderSearch: SharedFolderSearchOffer = {
+      start: async (ask) => {
+        askReadingLimits = ask;
+        return 'http://127.0.0.1:1/secret';
+      },
+    };
+    const settingsPath = join(tmpdir(), `piggercode-fake-claude-settings-${process.pid}.json`);
+    const signal = new AbortController().signal;
+    try {
+      await writeFile(settingsPath, '{}');
+      await withFakeClaudeBackend({
+        dirPrefix: 'piggercode-claude-search-',
+        permissionPolicy: 'read_only',
+        env: { FAKE_CLAUDE_SETTINGS_PATH: settingsPath },
+        sharedFolderSearch,
+      }, async ({ backend, dir, logPath }) => {
+        const { sessionId } = await backend.startSession();
+        await backend.sendPrompt(sessionId, 'hi');
+        await (backend as any).waitForResponseComplete?.();
+        const { argv, mcpConfig } = JSON.parse((await readFile(logPath, 'utf8')).split('\n')[0]!) as { argv: string[]; mcpConfig: unknown };
+        expect(argv).toContain('--strict-mcp-config');
+        expect(argv.join(' ')).not.toContain('secret');
+        expect(mcpConfig).toEqual({
+          mode: 0o600,
+          content: { mcpServers: { piggercode_search: { type: 'http', url: 'http://127.0.0.1:1/secret', alwaysLoad: true } } },
+        });
+
+        expect(await askReadingLimits!(signal)).toEqual({ forbidden: [], onlyRunFolder: false });
+        await writeFile(settingsPath, JSON.stringify({ permissions: { deny: ['Read(/x)'] } }));
+        expect(await askReadingLimits!(signal)).toEqual({ forbidden: [{ base: dir, pattern: '/x' }], onlyRunFolder: false });
+
+        await backend.dispose();
+        expect(await askReadingLimits!(signal)).toBeNull();
+        await expect(readFile(argv[argv.indexOf('--mcp-config') + 1]!)).rejects.toThrow('ENOENT');
+      });
+    } finally {
+      await rm(settingsPath, { force: true });
     }
   });
 

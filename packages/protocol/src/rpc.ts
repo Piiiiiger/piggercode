@@ -189,6 +189,8 @@ export const RPC_METHODS = {
   SCM_PULL_REQUEST_RUN_STACKED: 'scm.pullRequest.runStacked',
   /** On a computer: runs a source control read in a folder it shares with the server that asks (`scmSharedFolder.ts`). */
   SCM_SHARED_FOLDER_READ: 'scm.sharedFolder.read',
+  /** On a computer: searches a folder it shares with the server that asks (`sharedFolderSearch.ts`). */
+  SHARED_FOLDER_SEARCH: 'sharedFolder.search',
   KILL_SESSION: 'killSession',
   CAPABILITIES_DESCRIBE: 'capabilities.describe',
   CAPABILITIES_DETECT: 'capabilities.detect',

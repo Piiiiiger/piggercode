@@ -38,6 +38,27 @@ describe('AcpBackend with real ACP SDK stub provider', () => {
     ]);
   });
 
+  it('adds the servers that exist only for the process it starts, reached by their address', async () => {
+    await withTempDir('piggercode-acp-launch-mcp-', async (cwd) => {
+      const backend = new AcpBackend({
+        agentName: 'test',
+        cwd,
+        command: process.execPath,
+        args: [ACP_STUB_PROVIDER_PATH],
+        prepareProcessLaunch: async () => ({ mcpServers: { search: { url: 'http://127.0.0.1:1/secret' } } }),
+        transportHandler: createAcpTestTransportHandler({ initTimeoutMs: 1_000 }),
+      });
+      try {
+        await backend.startSession();
+        expect((backend as any).buildAcpMcpServersForSessionRequest()).toEqual([
+          { type: 'http', name: 'search', url: 'http://127.0.0.1:1/secret', headers: [] },
+        ]);
+      } finally {
+        await backend.dispose().catch(() => {});
+      }
+    });
+  }, 15_000);
+
   it('starts a session when MCP servers are included in the ACP session/new request', async () => {
     await withTempDir('happier-acp-real-sdk-mcp-', async (cwd) => {
       const backend = new AcpBackend({

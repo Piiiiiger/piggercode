@@ -2280,6 +2280,13 @@ export {
   type ScmSharedFolderReadRequest,
   type ScmSharedFolderReadResponse,
 } from './scmSharedFolder.js';
+export {
+  SharedFolderSearchRequestSchema,
+  SharedFolderSearchResponseSchema,
+  type SharedFolderSearch,
+  type SharedFolderSearchRequest,
+  type SharedFolderSearchResponse,
+} from './sharedFolderSearch.js';
 export { SCM_DIFF_COMMIT_RPC_TIMEOUT_MS, SCM_RPC_TIMEOUT_MS, resolveScmRpcTimeoutMs } from './scmRpcTimeouts.js';
 
 export {

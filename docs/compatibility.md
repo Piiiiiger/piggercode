@@ -387,6 +387,14 @@ voice conversation any more. The plan limits under “Accounts & usage” are so
   `REVENUECAT_*`; for the command line `PIGGERCODE_FEATURE_VOICE__ENABLED`, `PIGGERCODE_VOICE_AGENT_RESPONSE_TIMEOUT_MS`,
   `PIGGERCODE_REPLAY_MAX_SEED_CHARS`, `PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT` and `PIGGERCODE_REPLAY_SEED_MIN_CHARS`.
 
+### Runs that only look: search in shared folders, Codex's own file rules (after CLI 0.3.88)
+
+- **The search** ([how](cli-architecture.md#runs-that-only-look)) needs this version on both sides, the computer that
+  runs the agent and the one that shares the folder. An older one does not know `sharedFolder.search` and answers like a
+  computer that is asleep; the agent is told that, and reads single files as before. Going back needs nothing.
+- **Codex goes by the user's own file rules in these runs too.** CLI 0.3.88 gave them a permission profile of its own
+  without the `deny` entries of the user's default profile, so a run could read files the user had forbidden.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

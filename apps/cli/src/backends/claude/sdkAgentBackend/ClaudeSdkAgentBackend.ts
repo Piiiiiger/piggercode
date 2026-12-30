@@ -6,8 +6,12 @@ import { query } from '@/backends/claude/sdk/query';
 import type { CanCallToolCallback, SDKAssistantMessage, SDKMessage, SDKResultMessage, SDKSystemMessage } from '@/backends/claude/sdk/types';
 import { createSubprocessStderrAppender, type BoundedTextFileAppender } from '@/agent/runtime/subprocessArtifacts';
 import { emitCanonicalTurnDiffTool } from '@/agent/runtime/emitCanonicalTurnDiffTool';
+import type { SharedFolderSearchOffer } from '@/agent/executionRuns/sharedFolderSearch/createSharedFolderSearch';
+import { SEARCH_SERVER_NAME } from '@/agent/executionRuns/sharedFolderSearch/searchToolNames';
 import { isFolderTrusted } from '@/agent/permissions/isFolderTrusted';
 import { ensureClaudeJsRuntimeExecutable } from '@/backends/claude/utils/ensureClaudeJsRuntimeExecutable';
+import { removeWrittenMcpRuntimeConfigFile, writeSecureMcpRuntimeConfigFile } from '@/mcp/runtime/writeSecureMcpRuntimeConfigFile';
+import { claudeReadingLimits } from '../executionRuns/claudeReadingLimits';
 import { ClaudeTurnChangeTracker } from '../utils/ClaudeTurnChangeTracker';
 import { isClaudeExplicitDiffToolInput } from '../utils/isClaudeExplicitDiffToolInput';
 import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
@@ -38,6 +42,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
   private started = false;
   private disposed = false;
 
+  private mcpConfigPath: string | null = null;
   private queryIter: AsyncIterableIterator<SDKMessage> | null = null;
   private loopPromise: Promise<void> | null = null;
   private fatalError: Error | null = null;
@@ -56,6 +61,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       permissionHandler: AcpPermissionHandler;
       extraArgs?: string[];
       env?: NodeJS.ProcessEnv;
+      sharedFolderSearch?: SharedFolderSearchOffer;
     }>,
   ) {
     this.acceptedSessionIds.add(this.localSessionId);
@@ -122,6 +128,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     const extraArgs = [
       ...(this.opts.extraArgs ?? []),
       ...(await isFolderTrusted(this.opts.cwd) ? [] : ['--setting-sources', 'user']),
+      ...(this.opts.sharedFolderSearch ? await this.searchArgs(this.opts.sharedFolderSearch) : []),
     ];
     const q = query({
       prompt: this.promptStream,
@@ -148,6 +155,19 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     this.query = q;
     this.queryIter = q[Symbol.asyncIterator]();
     this.loopPromise = this.runLoop();
+  }
+
+  /** The search PiggerCode offers as the only MCP server of this Claude Code. Its address is a secret: it goes into a file. */
+  private async searchArgs(search: SharedFolderSearchOffer): Promise<string[]> {
+    const url = await search.start(async (signal) => (this.query
+      ? claudeReadingLimits(await this.query.getSettings(signal), { cwd: this.opts.cwd, env: this.opts.env ?? process.env })
+      : null));
+    this.mcpConfigPath = await writeSecureMcpRuntimeConfigFile({
+      prefix: 'piggercode-search',
+      tmpDir: null,
+      payload: { mcpServers: { [SEARCH_SERVER_NAME]: { type: 'http', url, alwaysLoad: true } } },
+    });
+    return ['--mcp-config', this.mcpConfigPath, '--strict-mcp-config'];
   }
 
   async sendPrompt(sessionId: SessionId, prompt: string): Promise<void> {
@@ -313,6 +333,9 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     } catch {}
     this.stderrAppender = null;
     this.query = null;
+    try {
+      if (this.mcpConfigPath) removeWrittenMcpRuntimeConfigFile(this.mcpConfigPath, true);
+    } catch {}
     this.emit({ type: 'status', status: 'stopped' });
   }
 

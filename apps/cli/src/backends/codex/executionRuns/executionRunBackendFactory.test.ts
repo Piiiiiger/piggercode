@@ -251,6 +251,34 @@ describe('executionRunBackendFactory (codex)', () => {
     });
   });
 
+  it('hands on the search that a run in a shared folder is offered, for Codex to reach without a proxy', async () => {
+    const appServerCalls: Array<Record<string, unknown>> = [];
+    vi.doMock('./createCodexAppServerExecutionRunBackend', () => ({
+      createCodexAppServerExecutionRunBackend: (options: Record<string, unknown>) => {
+        appServerCalls.push(options);
+        return { dispose: async () => undefined };
+      },
+    }));
+    const { executionRunBackendFactory } = await import('./executionRunBackendFactory');
+    const sharedFolderSearch = { start: async () => 'http://127.0.0.1:1/secret' };
+    const run = {
+      cwd: '/tmp/happier-worktree',
+      backendId: 'codex',
+      permissionMode: 'read_only',
+      permissionHandler: { handleToolCall: async () => ({ decision: 'denied' as const }) },
+      isolation: { env: { NO_PROXY: 'corp.example' } },
+    };
+
+    executionRunBackendFactory({ ...run, sharedFolderSearch });
+    executionRunBackendFactory(run);
+
+    expect(appServerCalls).toMatchObject([
+      { sharedFolderSearch, env: { NO_PROXY: 'corp.example,127.0.0.1', no_proxy: 'corp.example,127.0.0.1' } },
+      { env: { NO_PROXY: 'corp.example' } },
+    ]);
+    expect(appServerCalls[1]?.sharedFolderSearch).toBeUndefined();
+  });
+
   it('resolves PIGGERCODE_CODEX_BACKEND_MODE against the isolated env (not process.env) when selecting the transport', async () => {
     const mcpCalls: Array<Record<string, unknown>> = [];
     const appServerCalls: Array<Record<string, unknown>> = [];
