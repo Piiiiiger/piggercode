@@ -18,29 +18,13 @@ export const CHILD_SESSION_INHERITANCE_FIELDS = {
   mode: 'mode',
   config: 'config',
   connectedServices: 'connectedServices',
-  profileId: 'profileId',
 } as const;
 
 export type ChildSessionInheritanceField =
   (typeof CHILD_SESSION_INHERITANCE_FIELDS)[keyof typeof CHILD_SESSION_INHERITANCE_FIELDS];
 
-export const CHILD_SESSION_INHERITANCE_FIELD_SETS = {
-  fork: [
-    CHILD_SESSION_INHERITANCE_FIELDS.permission,
-    CHILD_SESSION_INHERITANCE_FIELDS.model,
-    CHILD_SESSION_INHERITANCE_FIELDS.mode,
-    CHILD_SESSION_INHERITANCE_FIELDS.config,
-    CHILD_SESSION_INHERITANCE_FIELDS.connectedServices,
-  ],
-  sessionAgentSpawn: [
-    CHILD_SESSION_INHERITANCE_FIELDS.permission,
-    CHILD_SESSION_INHERITANCE_FIELDS.model,
-    CHILD_SESSION_INHERITANCE_FIELDS.mode,
-    CHILD_SESSION_INHERITANCE_FIELDS.config,
-    CHILD_SESSION_INHERITANCE_FIELDS.connectedServices,
-    CHILD_SESSION_INHERITANCE_FIELDS.profileId,
-  ],
-} as const satisfies Record<string, readonly ChildSessionInheritanceField[]>;
+export const ALL_CHILD_SESSION_INHERITANCE_FIELDS: readonly ChildSessionInheritanceField[] =
+  Object.values(CHILD_SESSION_INHERITANCE_FIELDS);
 
 export type ChildSessionInheritedSpawnOverrides = {
   permissionMode?: PermissionMode;
@@ -51,7 +35,6 @@ export type ChildSessionInheritedSpawnOverrides = {
   modelUpdatedAt?: number;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: number;
-  profileId?: string;
 };
 
 export type ChildSessionInheritedMetadataOverrides = Pick<
@@ -71,7 +54,6 @@ export type ChildSessionInheritedMetadataOverrides = Pick<
   | 'acpConfigOptionOverridesV1'
   | 'connectedServices'
   | 'connectedServicesUpdatedAt'
-  | 'profileId'
 >;
 
 export type ChildSessionInheritedSource =
@@ -83,8 +65,7 @@ export type ChildSessionInheritedSources = Partial<Record<
   | 'modelId'
   | 'agentModeId'
   | 'sessionConfigOptionOverrides'
-  | 'connectedServices'
-  | 'profileId',
+  | 'connectedServices',
   ChildSessionInheritedSource
 >>;
 
@@ -395,16 +376,6 @@ export function resolveChildSessionInheritedContextFromMetadata(params: Readonly
         spawn.connectedServicesUpdatedAt = metadata.connectedServicesUpdatedAt;
         metadataOverrides.connectedServicesUpdatedAt = metadata.connectedServicesUpdatedAt;
       }
-    }
-  }
-
-  if (hasField(fields, CHILD_SESSION_INHERITANCE_FIELDS.profileId)) {
-    const rawProfileId = metadata?.profileId;
-    if (isNonEmptyString(rawProfileId)) {
-      const profileId = rawProfileId.trim();
-      spawn.profileId = profileId;
-      metadataOverrides.profileId = profileId;
-      sources.profileId = { kind: 'metadata', key: 'profileId' };
     }
   }
 

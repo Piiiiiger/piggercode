@@ -30,7 +30,6 @@ const TemplateSchema = z.object({
   checkoutCreationDraft: CheckoutCreationDraftSchema.optional(),
   agent: z.string().trim().min(1).optional(),
   backendTarget: BackendTargetRefSchema.optional(),
-  profileId: z.string().optional(),
   environmentVariables: z.record(z.string(), z.string()).optional(),
   resume: z.string().optional(),
   permissionMode: SpawnSessionPermissionModeSchema.optional(),
@@ -47,8 +46,10 @@ const TemplateSchema = z.object({
   codexBackendMode: z.enum(['mcp', 'acp', 'appServer']).optional(),
   agentModeId: z.string().optional(),
   existingSessionId: z.string().trim().min(1).optional(),
-  // Written by older apps: which MCP servers a session got. Nothing reads it any more.
+  // Written by older apps: which MCP servers a session got, and its launch profile. Nothing reads them any more; what
+  // the profile set stands in `environmentVariables`.
   mcpSelection: z.unknown().optional(),
+  profileId: z.unknown().optional(),
   // The app writes these for a session a run used to be queued into. Nothing reads them any more.
   sessionEncryptionMode: z.enum(['e2ee', 'plain']).optional(),
   sessionEncryptionKeyBase64: z.string().optional(),
@@ -101,7 +102,6 @@ export type ParsedAutomationExecution = Readonly<{
     baseRef: string | null;
   };
   backendTarget?: SpawnSessionOptions['backendTarget'];
-  profileId?: string;
   environmentVariables?: Record<string, string>;
   resume?: string;
   permissionMode?: SpawnSessionOptions['permissionMode'];
@@ -240,7 +240,6 @@ export function parseAutomationTemplateExecution(
         : template.agent
           ? { backendTarget: { kind: 'builtInAgent', agentId: template.agent } as const satisfies NonNullable<SpawnSessionOptions['backendTarget']> }
           : {}),
-      ...(template.profileId ? { profileId: template.profileId } : {}),
       ...(template.environmentVariables ? { environmentVariables: template.environmentVariables } : {}),
       ...(template.resume ? { resume: template.resume } : {}),
       ...(template.permissionMode ? { permissionMode: template.permissionMode as SpawnSessionOptions['permissionMode'] } : {}),

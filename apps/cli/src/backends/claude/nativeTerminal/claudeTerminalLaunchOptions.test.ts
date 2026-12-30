@@ -11,7 +11,6 @@ type Choice = Readonly<{
   permissionMode?: PermissionMode;
   agentModeId?: string;
   configOptions?: Record<string, SpawnConfigOptionValue>;
-  launchProfile?: string;
 }>;
 
 function overridesOf(choice: Choice) {
@@ -24,7 +23,6 @@ function check(choice: Choice) {
     typedPermissionMode: choice.permissionMode ?? null,
     agentModeId: choice.agentModeId ?? null,
     configOptionOverrides: overridesOf(choice),
-    launchProfile: choice.launchProfile ?? null,
   });
 }
 
@@ -60,7 +58,6 @@ describe('checkClaudeTerminalLaunchOptions', () => {
     ['plan mode', { agentModeId: 'plan' }, { permissionMode: 'plan' }],
     ['plan mode with the permission that means the same', { agentModeId: 'plan', permissionMode: 'plan' }, { permissionMode: 'plan' }],
     ['a permission mode', { permissionMode: 'yolo' }, { permissionMode: 'bypassPermissions' }],
-    ['a launch profile', { launchProfile: 'work' }, {}],
     ['an option that was cleared', { configOptions: { reasoning_effort: null } }, {}],
   ])('lets through %s', (_what, choice, launched) => {
     expect(check(choice)).toEqual([]);

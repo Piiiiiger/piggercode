@@ -256,22 +256,6 @@ export const SESSION_AUTHORING_FIELD_CATALOG = defineSessionAuthoringFields({
     },
     default: null,
   },
-  profileId: {
-    schema: z.string().nullable(),
-    description: 'Selected profile id to apply when the authored session starts.',
-
-    storageClass: 'template',
-    draftStorage: 'sync',
-    contexts: [...ALL_AUTHORING_CONTEXTS],
-    defaultSurface: 'chip',
-    defaultEditabilityByContext: {
-      newSession: 'editable',
-      liveSession: 'editable',
-      automationNewSession: 'editable',
-      automationExistingSession: 'inherited',
-    },
-    default: null,
-  },
   environmentVariables: {
     schema: z.record(z.string(), z.string()).nullable(),
     description: 'Explicit environment-variable overrides applied to the authored session.',

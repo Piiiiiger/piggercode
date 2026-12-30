@@ -107,7 +107,7 @@ describe('rpcHandlers (session handoff async prepare)', () => {
             }
             const environment = await resolveSpawnChildEnvironment({
               options: _options, existingSessionMetadata: metadata,
-              profileEnvironmentVariables: {}, daemonSpawnHooks: null, processEnv: process.env,
+              environmentVariables: {}, daemonSpawnHooks: null, processEnv: process.env,
               logDebug: () => {}, logInfo: () => {}, logWarn: () => {},
             });
             if (!environment.ok) {

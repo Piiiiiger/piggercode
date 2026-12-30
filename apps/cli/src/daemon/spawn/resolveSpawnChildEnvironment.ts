@@ -53,7 +53,8 @@ export type ResolveSpawnChildEnvironmentResult =
 
 export async function resolveSpawnChildEnvironment(params: {
   options: SpawnSessionOptions;
-  profileEnvironmentVariables: Record<string, string>;
+  /** What the start itself names; a value may refer to one of the computer's variables. */
+  environmentVariables: Record<string, string>;
   daemonSpawnHooks: DaemonSpawnHooks | null;
   processEnv: NodeJS.ProcessEnv;
   logDebug: (message: string) => void;
@@ -86,38 +87,27 @@ export async function resolveSpawnChildEnvironment(params: {
   }
   const sanitizedAuthEnv = sanitizeEnvVarRecord(authEnv);
 
-  let profileEnv: Record<string, string> = {};
-  if (Object.keys(params.profileEnvironmentVariables).length > 0) {
-    profileEnv = stripDaemonOwnedChildEnvOverrides(sanitizeEnvVarRecord(params.profileEnvironmentVariables));
-    params.logInfo(`[DAEMON RUN] Using GUI-provided profile environment variables (${Object.keys(profileEnv).length} vars)`);
-    params.logDebug(`[DAEMON RUN] GUI profile env var keys: ${Object.keys(profileEnv).join(', ')}`);
-  } else {
-    params.logDebug('[DAEMON RUN] No profile environment variables provided by caller; skipping profile env injection');
+  const requestEnv = stripDaemonOwnedChildEnvOverrides(sanitizeEnvVarRecord(params.environmentVariables));
+  if (Object.keys(requestEnv).length > 0) {
+    params.logInfo(`[DAEMON RUN] Using environment variables from the request (${Object.keys(requestEnv).length} vars)`);
+    params.logDebug(`[DAEMON RUN] Request env var keys: ${Object.keys(requestEnv).join(', ')}`);
   }
 
   const explicitEnvKeysForChild = Array.from(new Set<string>([
-    ...Object.keys(profileEnv),
+    ...Object.keys(requestEnv),
     ...Object.keys(sanitizedAuthEnv),
   ]));
 
-  const sessionProfileEnv: Record<string, string> = {};
-  if (params.options.profileId !== undefined) {
-    sessionProfileEnv.PIGGERCODE_SESSION_PROFILE_ID = params.options.profileId;
-  }
-
-  const expandedProfileEnv = expandEnvironmentVariables(
-    { ...profileEnv, ...sessionProfileEnv },
-    { ...params.processEnv, ...profileEnv, ...sessionProfileEnv },
-  );
+  const expandedRequestEnv = expandEnvironmentVariables(requestEnv, { ...params.processEnv, ...requestEnv });
   // An account's key and names for models are values, not templates: a `$` in one belongs to it.
-  const extraEnv = { ...expandedProfileEnv, ...sanitizedAuthEnv };
+  const extraEnv = { ...expandedRequestEnv, ...sanitizedAuthEnv };
   params.logDebug(
     `[DAEMON RUN] Final environment variable keys (${Object.keys(extraEnv).length}): ${Object.keys(extraEnv).join(', ')}`,
   );
   params.logDebug(`[DAEMON RUN] After variable expansion: ${Object.keys(extraEnv).join(', ')}`);
 
   const missingVarDetails = findUnexpandedAuthEnvironmentReferences(
-    Object.fromEntries(Object.entries(expandedProfileEnv).filter(([name]) => !(name in sanitizedAuthEnv))),
+    Object.fromEntries(Object.entries(expandedRequestEnv).filter(([name]) => !(name in sanitizedAuthEnv))),
   );
   if (missingVarDetails.length > 0) {
     const errorMessage = buildAuthEnvUnexpandedErrorMessage(missingVarDetails);

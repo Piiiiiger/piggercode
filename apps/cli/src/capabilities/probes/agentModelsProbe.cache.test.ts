@@ -66,7 +66,6 @@ describe('probeAgentModelsBestEffort (cache)', () => {
         agentId: 'claude' as const,
         cwd: fixture.dir,
         timeoutMs: 2_000,
-        profileId: 'session-profile',
         credentials,
         accountSettings,
         connectedServices,
@@ -83,7 +82,6 @@ describe('probeAgentModelsBestEffort (cache)', () => {
       expect(later).toMatchObject({ source: 'dynamic', cacheable: false });
       expect(claudeProbeModelsRawMock).toHaveBeenCalledTimes(3);
       expect(claudeProbeModelsRawMock).toHaveBeenCalledWith(expect.objectContaining({
-        profileId: 'session-profile',
         credentials,
         accountSettings,
         connectedServices,

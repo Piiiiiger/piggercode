@@ -12,8 +12,6 @@ const HELP_PAGE_BY_COMMAND: ReadonlyMap<string, string> = new Map([
   ['machine', 'machine'],
   ['mcp', 'mcp'],
   ['plugins', 'plugins'],
-  ['profile', 'profiles'],
-  ['profiles', 'profiles'],
   ['relay', 'relay'],
   ['self', 'self'],
   ['self-update', 'self'],

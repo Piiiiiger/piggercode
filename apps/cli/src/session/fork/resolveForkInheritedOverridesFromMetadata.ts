@@ -1,35 +1,13 @@
 import type { Metadata } from '@/api/types';
 
 import {
-  CHILD_SESSION_INHERITANCE_FIELD_SETS,
+  ALL_CHILD_SESSION_INHERITANCE_FIELDS,
   resolveChildSessionInheritedContextFromMetadata,
   type ChildSessionInheritedMetadataOverrides,
   type ChildSessionInheritedSpawnOverrides,
 } from '../inheritance/resolveChildSessionInheritedContextFromMetadata';
 
-type ForkInheritedSpawnOverrides = Omit<
-  ChildSessionInheritedSpawnOverrides,
-  'profileId'
->;
-
-type ForkInheritedMetadataOverrides = Pick<
-  ChildSessionInheritedMetadataOverrides,
-  | 'permissionMode'
-  | 'permissionModeUpdatedAt'
-  | 'modelOverrideV1'
-  | 'sessionModesV1'
-  | 'sessionModelsV1'
-  | 'sessionConfigOptionsV1'
-  | 'sessionModeOverrideV1'
-  | 'sessionConfigOptionOverridesV1'
-  | 'acpSessionModesV1'
-  | 'acpSessionModelsV1'
-  | 'acpConfigOptionsV1'
-  | 'acpSessionModeOverrideV1'
-  | 'acpConfigOptionOverridesV1'
-  | 'connectedServices'
-  | 'connectedServicesUpdatedAt'
-> & Pick<Metadata, 'summary'>;
+type ForkInheritedMetadataOverrides = ChildSessionInheritedMetadataOverrides & Pick<Metadata, 'summary'>;
 
 const FORK_TITLE_SUFFIX_PATTERN = /^(.*) \(fork ([1-9]\d*)\)$/i;
 
@@ -66,13 +44,13 @@ export function resolveForkInheritedOverridesFromMetadata(
   metadata: Record<string, unknown> | null | undefined,
   providerId?: string | null,
 ): {
-  spawn: ForkInheritedSpawnOverrides;
+  spawn: ChildSessionInheritedSpawnOverrides;
   metadata: ForkInheritedMetadataOverrides;
 } {
   const inherited = resolveChildSessionInheritedContextFromMetadata({
     metadata,
     providerId,
-    fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.fork,
+    fields: ALL_CHILD_SESSION_INHERITANCE_FIELDS,
   });
   const summary = resolveForkDisplayTitle(metadata);
 
@@ -81,6 +59,6 @@ export function resolveForkInheritedOverridesFromMetadata(
     metadata: {
       ...inherited.metadata,
       ...(summary ? { summary } : {}),
-    } as ForkInheritedMetadataOverrides,
+    },
   };
 }

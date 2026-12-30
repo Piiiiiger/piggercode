@@ -3004,12 +3004,6 @@ export {
 } from './prompts/codingPromptBehaviorV1.js';
 
 export {
-  CodingPromptBehaviorOverrideV1Schema,
-  resolveCodingPromptBehaviorV1WithOverride,
-  applyCodingPromptBehaviorOverrideToSettings,
-  type CodingPromptBehaviorOverrideV1,
-} from './prompts/codingPromptBehaviorV1.js';
-export {
   type ChangeTitleInstructionV1Options,
 } from './prompts/changeTitleInstructionV1.js';
 export {
@@ -3382,32 +3376,6 @@ export {
   type DoctorSnapshotServerProfile,
 } from './diagnostics/doctorSnapshot.js';
 
-export {
-  AIBackendProfileSchema,
-  DEFAULT_BUILT_IN_BACKEND_PROFILES,
-  EnvVarRequirementSchema,
-  EnvironmentVariableSchema,
-  SavedSecretSchema,
-  getBuiltInBackendProfile,
-  getRequiredConfigEnvVarNames,
-  getMissingRequiredConfigEnvVarNames,
-  getProfileEnvironmentVariables,
-  getRequiredSecretEnvVarNames,
-  getSecretSatisfaction,
-  isProfileCompatibleWithBackendTarget,
-  isProfileCompatibleWithAgent,
-  resolveBackendProfile,
-  type AIBackendProfile,
-  type BackendProfileRefCandidate,
-  type EnvVarRequirement,
-  type EnvironmentVariable,
-  type ResolveBackendProfileResult,
-  type SavedSecret,
-  type SecretSatisfactionItem,
-  type SecretSatisfactionParams,
-  type SecretSatisfactionResult,
-  type SecretSatisfactionSource,
-} from './profiles/index.js';
 
 export { normalizeMachineHost, compareMachineHosts } from './machineHost/normalizeMachineHost.js';
 export {

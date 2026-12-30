@@ -118,7 +118,6 @@ export const RPC_METHODS = {
    */
   SESSION_AGENT_TRANSITION_BRIEF_PREVIEW: 'session.agentTransition.briefPreview',
   BASH: 'bash',
-  PREVIEW_ENV: 'preview-env',
   READ_FILE: 'readFile',
   WRITE_FILE: 'writeFile',
   CREATE_DIRECTORY: 'createDirectory',

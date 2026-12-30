@@ -19,7 +19,7 @@ describe('existing-state handoff spawn environment', () => {
         resume, handoffStateTransfer: 'existing', codexBackendMode: 'appServer',
       },
       existingSessionMetadata: { machineId: 'source', flavor: 'codex', codexSessionId: vendorResumeId, codexBackendMode: 'appServer' },
-      profileEnvironmentVariables: { CODEX_HOME: codexHome, CODEX_SQLITE_HOME: codexHome },
+      environmentVariables: { CODEX_HOME: codexHome, CODEX_SQLITE_HOME: codexHome },
       daemonSpawnHooks: null, processEnv: {}, logDebug: () => {}, logInfo: () => {}, logWarn: () => {},
     });
     try {

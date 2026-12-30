@@ -491,12 +491,6 @@ export type Metadata = {
    * Used by the UI (Session Details) and CLI attach flows.
    */
   terminal?: SessionTerminalMetadata,
-  /**
-   * Session-scoped profile identity (non-secret).
-   * Used for display/debugging across devices; runtime behavior is still driven by env vars at spawn.
-   * Null indicates "no profile".
-   */
-  profileId?: string | null,
   /** Non-secret native account directory overrides captured by the creating runner. */
   nativeAgentEnvironmentV1?: import('@/agent/runtime/sessionNativeEnvironment').SessionNativeEnvironment,
   summary?: {

@@ -54,9 +54,6 @@ import { configuration } from '@/configuration';
 import { createConnectedServiceMaterializationIdentity } from '@/daemon/connectedServices/materialize/createConnectedServiceMaterializationIdentity';
 import { resolveConnectedServiceAuthForSpawn } from '@/daemon/connectedServices/resolveConnectedServiceAuthForSpawn';
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
-import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
-import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfilesFromAccountSettings';
-import { resolveProfileForAgent } from '@/settings/profiles/resolveProfileForAgent';
 import type { PreflightSessionControlsProbeMethod as CliProbeMethod } from '@/capabilities/probes/preflightSessionControlsProbeAdapterTypes';
 import {
     ConnectedServiceManagementDeniedError,
@@ -176,11 +173,6 @@ function parseProbeConnectedServices(params?: Record<string, unknown>): Connecte
     return parsed.success ? parsed.data : null;
 }
 
-function parseProbeProfileId(params?: Record<string, unknown>): string | null {
-    const profileId = typeof params?.profileId === 'string' ? params.profileId.trim() : '';
-    return profileId || null;
-}
-
 async function resolveProbeBackendContext(
     params?: Record<string, unknown>,
     options: Readonly<{ requireCredentials?: boolean }> = {},
@@ -199,12 +191,7 @@ async function resolveProbeBackendContext(
     const agentId = typeof params?.agentId === 'string' ? params.agentId : null;
     const needsAccountSettingsForProbes =
         agentId && (AGENTS[agentId as keyof typeof AGENTS] as AgentCatalogEntry | undefined)?.needsAccountSettingsForProbes === true;
-    const profileId = parseProbeProfileId(params);
-    const shouldLoadAccountSettings =
-        needsAccountSettingsForProbes
-        || profileId !== null
-        || options.requireCredentials === true;
-    if (!shouldLoadAccountSettings) {
+    if (!needsAccountSettingsForProbes && options.requireCredentials !== true) {
       return { backendTarget, credentials: null, accountSettings: applyRuntimeOverride(null) };
     }
 
@@ -235,50 +222,15 @@ type ConnectedServiceProbeEnvironment = Readonly<{
     cleanup: (() => Promise<void>) | null;
 }>;
 
-/** The variables a start with this backend profile would be given. */
-async function resolveProfileProbeVariables(params: Readonly<{
-    agentId: AgentCatalogEntry['id'];
-    profileId: string | null;
-    credentials: Awaited<ReturnType<typeof readCredentials>> | null;
-    accountSettings: Record<string, unknown> | null;
-}>): Promise<Record<string, string>> {
-    if (!params.profileId) return {};
-    if (!params.credentials || !params.accountSettings) {
-        throw new Error('Profile credentials or account settings are unavailable for this preflight probe');
-    }
-
-    const { customProfiles } = readProfilesFromAccountSettings(params.accountSettings);
-    const profile = resolveProfileForAgent({
-        agentId: params.agentId as AgentId,
-        query: params.profileId,
-        customProfiles,
-    });
-    const overlay = await buildProfileEnvOverlay({
-        agentId: params.agentId,
-        profile,
-        accountSettings: params.accountSettings,
-        credentials: params.credentials,
-        processEnv: process.env,
-        promptSecretFn: null,
-    });
-    return stripDaemonOwnedChildEnvOverrides(overlay.envOverlayExpanded);
-}
-
 /**
  * The environment of a look at the agent, as its start would have it: a login or an address comes only from what
  * the request names, never from what this computer is set to. A named variable may still refer to one of the computer's.
  */
 function buildProbeEnvironment(params: Readonly<{
-    profileVariables: Record<string, string>;
     requestVariables: Record<string, string>;
     loginEnvKeys: readonly string[];
 }>): NodeJS.ProcessEnv {
-    const named = {
-        ...params.profileVariables,
-        ...expandEnvironmentVariables(params.requestVariables, {
-            ...process.env, ...params.profileVariables, ...params.requestVariables,
-        }),
-    };
+    const named = expandEnvironmentVariables(params.requestVariables, { ...process.env, ...params.requestVariables });
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of params.loginEnvKeys) delete env[key];
     return { ...env, ...named, [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: JSON.stringify(Object.keys(named)) };
@@ -478,34 +430,9 @@ async function prepareAndInvokeCliProbeMethod(
     const timeoutMsRaw = (params ?? {}).timeoutMs;
     const timeoutMs = typeof timeoutMsRaw === 'number' ? timeoutMsRaw : DEFAULT_PROBE_MODELS_TIMEOUT_MS;
     const cwd = await resolveProbeCwd((params ?? {}).cwd);
-    const profileId = parseProbeProfileId(params);
-    let profileVariables: Record<string, string>;
-    try {
-        // The GUI supplies the launch owner's fully materialized profile map, including an
-        // empty map when the selected secret should come from the machine environment.
-        profileVariables = method === 'probeCatalogs' && params?.environmentVariables !== undefined
-            ? {}
-            : await resolveProfileProbeVariables({
-                agentId,
-                profileId,
-                credentials: probeContext.credentials,
-                accountSettings: probeContext.accountSettings,
-            });
-    } catch {
-        lifecycle?.signal.throwIfAborted();
-        return {
-            ok: false,
-            error: {
-                code: 'profile-preflight-failed',
-                message: 'Could not prepare the selected backend profile for this probe.',
-            },
-        };
-    }
-    if (lifecycle) remainingCatalogProbeMs(lifecycle);
     const selectedEnv = validateEnvVarRecordStrict(params?.environmentVariables);
     if (!selectedEnv.ok) return { ok: false, error: { code: 'invalid-request', message: selectedEnv.error } };
     const probeEnv = buildProbeEnvironment({
-        profileVariables,
         requestVariables: stripDaemonOwnedChildEnvOverrides(selectedEnv.env),
         loginEnvKeys: preflightAdapter?.loginEnvKeys ?? [],
     });
@@ -569,7 +496,6 @@ async function prepareAndInvokeCliProbeMethod(
                         await cleanupConnected();
                     }
                 }) } : {}),
-                profileId,
                 accountSettings: probeContext.accountSettings,
                 credentials: probeContext.credentials,
                 connectedServices,
@@ -601,7 +527,6 @@ async function prepareAndInvokeCliProbeMethod(
         environment: Object.entries(probeEnv).sort(([left], [right]) => left.localeCompare(right)),
         accountSettings: probeContext.accountSettings,
         connectedServices,
-        profileId,
         timeoutMs,
     })).digest('hex');
     const scopeKey = buildAgentProbeCacheKey({

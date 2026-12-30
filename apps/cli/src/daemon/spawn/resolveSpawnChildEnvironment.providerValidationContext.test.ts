@@ -12,7 +12,7 @@ describe('resolveSpawnChildEnvironment provider validation context', () => {
         directory: 'C:\\workspace',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
       },
-      profileEnvironmentVariables: { ProgramFiles: 'C:\\Program Files' },
+      environmentVariables: { ProgramFiles: 'C:\\Program Files' },
       daemonSpawnHooks: { validateSpawn },
       processEnv: { PATH: 'C:\\Windows\\System32', USERPROFILE: 'C:\\Users\\alice' },
       connectedServiceAuth: {
@@ -51,7 +51,7 @@ describe('resolveSpawnChildEnvironment provider validation context', () => {
           sessionConfigOptionOverrides,
           ...existing,
         },
-        profileEnvironmentVariables: {},
+        environmentVariables: {},
         daemonSpawnHooks: { validateSpawn: async (selection) => { asked.push(selection); return { ok: true }; } },
         processEnv: {},
         logDebug: () => {},

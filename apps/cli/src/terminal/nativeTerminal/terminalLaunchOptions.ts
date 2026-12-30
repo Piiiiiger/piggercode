@@ -9,12 +9,10 @@ import type { PermissionMode } from '@/api/types';
 /** What a start from the command line asks an agent's own terminal for, aliases merged (`mergeSpawnConfigOptionAliases`). */
 export type TerminalLaunchOptions = Readonly<{
   modelId: string | null;
-  /** Only a permission option that was typed: a launch profile's or the account's default may give way to an agent mode. */
+  /** Only a permission option that was typed: the account's default may give way to an agent mode. */
   typedPermissionMode: PermissionMode | null;
   agentModeId: string | null;
   configOptionOverrides: AcpConfigOptionOverridesV1 | null;
-  /** The launch profile named, by id or name. */
-  launchProfile: string | null;
 }>;
 
 /**

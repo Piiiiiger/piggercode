@@ -53,7 +53,6 @@ import {
   listSpawnMachineItems,
   listSpawnServerItems,
 } from '@/session/actions/options/spawnTargetDiscovery';
-import { listSpawnProfileItems } from '@/session/actions/options/spawnProfileDiscovery';
 import { listSpawnConnectedServiceItems } from '@/session/actions/options/spawnConnectedServiceDiscovery';
 import { getSessionEvents } from '@/session/services/getSessionEvents';
 import { getSessionHistory } from '@/session/services/getSessionHistory';
@@ -1385,7 +1384,6 @@ export function createCliActionDeps(params: Readonly<{
       modelUpdatedAt,
       sessionConfigOptionOverrides,
       configOptions,
-      profileId,
       environmentVariables,
       connectedServices,
       connectedServicesUpdatedAt,
@@ -1443,7 +1441,6 @@ export function createCliActionDeps(params: Readonly<{
           agentModeId,
           sessionConfigOptionOverrides,
           configOptions,
-          profileId,
           environmentVariables,
           connectedServices,
           connectedServicesUpdatedAt,
@@ -1548,16 +1545,6 @@ export function createCliActionDeps(params: Readonly<{
       return parsed.data;
     },
     serversList: async ({ limit }) => await listSpawnServerItems({ limit }),
-    sessionsSpawnProfilesList: async ({ agentId, backendTargetKey, includeDisabled, limit }) => {
-      if (!params.credentials) return { items: [] };
-      return listSpawnProfileItems({
-        accountSettings: await readActionAccountSettings(),
-        ...(agentId ? { agentId } : {}),
-        ...(backendTargetKey ? { backendTargetKey } : {}),
-        includeDisabled: includeDisabled === true,
-        ...(typeof limit === 'number' ? { limit } : {}),
-      });
-    },
     sessionsSpawnConnectedServicesList: async ({ agentId, includeUnavailable, limit }) => {
       if (!params.credentials) return { items: [] };
       const connectedServicesFeatureEnabled = await resolveActionFeatureEnabled('connectedServices');

@@ -298,10 +298,8 @@ describe('piggercode session create (action executor)', () => {
 
   it.each([
     [['--backend', 'codex', '--agent-mode', 'plan'], 'Codex has no agent mode'],
-    [['--backend', 'agy', '--launch-profile', 'gateway'], 'takes no launch profile'],
     [['--backend', 'agy', '--auth', 'cs:work'], 'An account cannot be named for agy'],
     [['--backend', 'claude', '--reasoning-effort', 'high'], 'needs a model'],
-    [['--launch-profile', 'gateway', '--machine-id', 'another-machine'], 'takes its values from this computer'],
   ])('refuses %j before it asks who is signed in: the terminal would not get the choice', async (options, reason) => {
     const { handleSessionCommand } = await import('./handleSessionCommand');
     const output = captureConsoleJsonOutput();

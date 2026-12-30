@@ -28,7 +28,6 @@ import { isTrustedAlwaysAutoApproveToolName } from './alwaysAutoApproveToolName'
 import { extractShellCommand } from './permissionToolIdentifier';
 import { resolveAgentRequestKind } from './requestKind';
 import { shouldDenyAgentSessionTitleToolCall } from './codingPromptTitlePermission';
-import { resolveSessionCodingPromptSettingsFromSession } from '../prompting/coding/resolveSessionCodingPromptSettings';
 import { parseTrustedHappierToolsShellBridgeCommand } from '@/agent/tools/happierTools/runtime/buildHappierToolsShellBridgeCommand';
 
 export type { PermissionResult, PendingRequest };
@@ -95,16 +94,10 @@ export class CodexLikePermissionHandler extends BasePermissionHandler {
     }
   }
 
-  /**
-   * Title-tool denial evaluated on the same merged settings the prompt and tools bridge
-   * consume: a profile override disabling sessionTitleUpdates must deny here too.
-   */
+  /** Title-tool denial evaluated on the same settings the prompt and the tools bridge consume. */
   private shouldDenySessionTitleToolCall(toolName: string, input: unknown): boolean {
     return shouldDenyAgentSessionTitleToolCall({
-      settings: resolveSessionCodingPromptSettingsFromSession({
-        settings: this.getAccountSettingsSnapshot() ?? {},
-        session: this.session,
-      }),
+      settings: this.getAccountSettingsSnapshot() ?? {},
       toolName,
       input,
     });

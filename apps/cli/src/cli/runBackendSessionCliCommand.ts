@@ -92,7 +92,6 @@ ${chalk.bold(`Options of piggercode ${agentId}`)}
   --permission-mode <mode>        read-only, default, auto or yolo; --auto and --yolo are short for two of them
   --agent-mode plan               Start in plan mode (claude)
   --resume <conversation-id>      Reopen one of the agent's own conversations
-  --launch-profile <id-or-name>   Start with a saved launch profile (claude, codex)
   --auth <default|cs:id>          Choose the PiggerCode account (claude, codex)
   -C, --cd <folder>               Start in this folder
   --version                       Print the agent's version

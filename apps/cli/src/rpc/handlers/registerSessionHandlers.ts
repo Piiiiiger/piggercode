@@ -19,7 +19,6 @@ export { SPAWN_SESSION_ERROR_CODES } from '@piggercode/protocol';
 export type { SpawnSessionErrorCode, SpawnSessionErrorDetail } from '@piggercode/protocol';
 export { resolveCanonicalCodexBackendMode } from './codexBackendMode';
 import { registerCapabilitiesHandlers } from './capabilities';
-import { registerPreviewEnvHandler } from './previewEnv';
 import { registerBashHandler } from './bash';
 import { TransferSessionStore } from '@/transfers/core/transferSessionStore';
 import { resolveSessionRpcTransferMaxBytes } from '@/transfers/policy/sessionRpcTransferPolicy';
@@ -159,18 +158,8 @@ export interface SpawnSessionOptions {
      */
     windowsTerminalWindowName?: string;
     /**
-     * Session-scoped profile identity for display/debugging across devices.
-     * This is NOT the profile content; actual runtime behavior is still driven
-     * by environmentVariables passed for this spawn.
-     *
-     * Empty string is allowed and means "no profile".
-     */
-    profileId?: string;
-    /**
-     * Arbitrary environment variables for the spawned session.
-     *
-     * The GUI builds these from a profile (env var list + tmux settings) and may include
-     * provider-specific keys like:
+     * Arbitrary environment variables for the spawned session, as the start names them (`session create --env`, a
+     * run template, the launch profiles of apps up to 0.4.6). They may include provider-specific keys like:
      * - ANTHROPIC_AUTH_TOKEN / ANTHROPIC_BASE_URL / ANTHROPIC_MODEL
      * - OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL
      * - AZURE_OPENAI_* / TOGETHER_*
@@ -297,7 +286,6 @@ export function registerSessionHandlers(
     registerBashHandler(rpcHandlerManager, effectiveWorkingDirectory, { accessPolicy });
     // Checklist-based machine capability registry (replaces legacy detect-cli / detect-capabilities / dep-status).
     registerCapabilitiesHandlers(rpcHandlerManager);
-    registerPreviewEnvHandler(rpcHandlerManager);
     registerSessionTransferRpcHandlers(rpcHandlerManager, {
         workingDirectory: effectiveWorkingDirectory,
         accessPolicy,

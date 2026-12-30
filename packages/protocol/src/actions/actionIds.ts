@@ -22,7 +22,6 @@ export const ACTION_IDS = [
   'agents.models.list',
   'agents.session_modes.list',
   'agents.config_options.list',
-  'sessions.spawn.profiles.list',
   'sessions.spawn.connected_services.list',
   // Session messaging
   'session.message.send',

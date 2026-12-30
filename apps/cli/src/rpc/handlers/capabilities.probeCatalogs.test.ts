@@ -369,7 +369,7 @@ describe('capabilities.invoke pre-session catalogs', () => {
       const environmentPath = join(cwd, 'native-environment.json');
       const request = {
         id: 'cli.codex', method: 'probeCatalogs', params: {
-          cwd, timeoutMs: 5_000, runtimeKindOverride: 'appServer', profileId: 'gui-materialized-fixture',
+          cwd, timeoutMs: 5_000, runtimeKindOverride: 'appServer',
           environmentVariables: {
             PIGGERCODE_CODEX_APP_SERVER_BIN: fileURLToPath(new URL('../../backends/codex/preflight/__fixtures__/fakeCodexAppServer.mjs', import.meta.url)),
             PIGGERCODE_TEST_CATALOG_START_FILE: startupPath,

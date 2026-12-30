@@ -57,7 +57,6 @@ export type CreateSpawnedSessionParams = Readonly<{
   title?: string;
   tag?: string;
   initialMessage?: string;
-  profileId?: string;
   environmentVariables?: Record<string, string>;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: number;
@@ -282,7 +281,6 @@ export async function createSpawnedSession(
       : typeof params.initialMessage === 'string' && params.initialMessage.trim().length > 0
         ? { pendingFirstInput: createPendingFirstInput({ text: params.initialMessage, spawnNonce }) }
         : {}),
-    ...(params.profileId ? { profileId: params.profileId } : {}),
     ...(params.environmentVariables ? { environmentVariables: params.environmentVariables } : {}),
     ...(params.connectedServices ? { connectedServices: params.connectedServices } : {}),
     ...(typeof params.connectedServicesUpdatedAt === 'number' && Number.isFinite(params.connectedServicesUpdatedAt)

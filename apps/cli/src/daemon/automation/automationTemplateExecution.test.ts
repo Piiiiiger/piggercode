@@ -174,7 +174,7 @@ describe('parseAutomationTemplateExecution', () => {
     expect(parsed.value.prompt).toBe('Hello');
   });
 
-  it('reads a template that still names a selection of MCP servers, and drops it', () => {
+  it('reads a template that still names a selection of MCP servers and a launch profile, drops both and keeps the variables', () => {
     const parsed = parseAutomationTemplateExecution(
       buildClaimedRun({
         automation: {
@@ -191,6 +191,8 @@ describe('parseAutomationTemplateExecution', () => {
               forceIncludeServerIds: ['server-portable'],
               forceExcludeServerIds: ['server-disabled'],
             },
+            profileId: 'gateway',
+            environmentVariables: { OPENAI_BASE_URL: 'https://gateway.example.test' },
           }),
         },
       }),
@@ -198,8 +200,12 @@ describe('parseAutomationTemplateExecution', () => {
     );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.value).toMatchObject({ directory: '/tmp/project' });
+    expect(parsed.value).toMatchObject({
+      directory: '/tmp/project',
+      environmentVariables: { OPENAI_BASE_URL: 'https://gateway.example.test' },
+    });
     expect(parsed.value).not.toHaveProperty('mcpSelection');
+    expect(parsed.value).not.toHaveProperty('profileId');
   });
 
   it('parses agent mode from plaintext templates', () => {

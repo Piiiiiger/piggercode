@@ -190,19 +190,6 @@ describe('protocol package root exports', () => {
         expect(parsed.error).toBe('invalid-params');
     });
 
-    it('exports backend profile schemas and helpers', () => {
-        expect(typeof (protocol as any).AIBackendProfileSchema?.safeParse).toBe('function');
-        expect(typeof (protocol as any).SavedSecretSchema?.safeParse).toBe('function');
-        expect(typeof (protocol as any).getBuiltInBackendProfile).toBe('function');
-        expect(Array.isArray((protocol as any).DEFAULT_BUILT_IN_BACKEND_PROFILES)).toBe(true);
-        expect(typeof (protocol as any).resolveBackendProfile).toBe('function');
-        expect(typeof (protocol as any).isProfileCompatibleWithAgent).toBe('function');
-        expect(typeof (protocol as any).getRequiredSecretEnvVarNames).toBe('function');
-        expect(typeof (protocol as any).getRequiredConfigEnvVarNames).toBe('function');
-        expect(typeof (protocol as any).getMissingRequiredConfigEnvVarNames).toBe('function');
-        expect(typeof (protocol as any).getProfileEnvironmentVariables).toBe('function');
-    });
-
     it('exports session work-state and provider app-server schemas', () => {
         expect(typeof (protocol as any).SessionWorkStateV1Schema?.safeParse).toBe('function');
         expect(typeof (protocol as any).mergeSessionWorkStateV1).toBe('function');

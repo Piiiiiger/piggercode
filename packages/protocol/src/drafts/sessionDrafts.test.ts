@@ -96,10 +96,14 @@ describe('session draft protocol', () => {
     expect(parsed.target).toEqual({ kind: 'newSession', authoring: successorAuthoring });
   });
 
-  it('still reads a draft that carries the retired MCP selection', () => {
+  it.each([
+    ['mcpSelection', { v: 1, managedServersEnabled: true, forceIncludeServerIds: [], forceExcludeServerIds: [] }],
+    ['profileId', 'work'],
+    ['profileId', null],
+  ])('still reads a draft that carries the retired field %s', (retired, value) => {
     const authoring = {
       directory: { mutationId, value: '/tmp/project' },
-      mcpSelection: { mutationId, value: { v: 1, managedServersEnabled: true, forceIncludeServerIds: [], forceExcludeServerIds: [] } },
+      [retired]: { mutationId, value },
     };
     const parsed = SessionDraftDocumentV1Schema.parse({
       ...newSessionDocument(),
@@ -107,7 +111,7 @@ describe('session draft protocol', () => {
     });
 
     expect(parsed.target).toEqual({ kind: 'newSession', authoring });
-    expect(SyncedSessionAuthoringFieldIdV1Schema.safeParse('mcpSelection').success).toBe(false);
+    expect(SyncedSessionAuthoringFieldIdV1Schema.safeParse(retired).success).toBe(false);
   });
 
   it('shares the recipient semantic while leaving the stored JSON carrier forward-compatible', () => {

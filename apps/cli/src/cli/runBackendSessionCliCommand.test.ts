@@ -135,9 +135,10 @@ describe('what an agent command says about itself', () => {
     await run(agentId, '--help');
 
     expect(output.text()).toContain(`Options of piggercode ${agentId}`);
-    for (const option of ['--model', '--permission-mode', '--resume', '--launch-profile', '--auth', '--cd']) {
+    for (const option of ['--model', '--permission-mode', '--resume', '--auth', '--cd']) {
       expect(output.text()).toContain(option);
     }
+    expect(output.text()).not.toMatch(/launch-profile|profiles/u);
     expect(output.text()).toContain(`piggercode session create --backend ${agentId}`);
   });
 

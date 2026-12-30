@@ -106,16 +106,17 @@ export const SessionAgentSpawnPolicyV1Schema = z
     allowPermissionModeOverride: z.boolean().default(true),
     allowAgentModeOverride: z.boolean().default(true),
     allowConfigOptionOverrides: z.boolean().default(true),
-    allowProfileOverride: z.boolean().default(true),
     allowEnvironmentVariables: z.boolean().default(true),
     allowConnectedServicesOverride: z.boolean().default(true),
-    // Stored by versions that had the MCP servers page. Refusing it would turn a restricted policy into "allow all".
+    // Stored by versions that had the MCP servers page and the launch profiles. Refusing them would turn a restricted
+    // policy into "allow all".
     allowMcpSelectionOverride: z.unknown().optional(),
+    allowProfileOverride: z.unknown().optional(),
     allowTranscriptStorageOverride: z.boolean().default(true),
     permissionCeiling: SessionAgentSpawnPermissionCeilingV1Schema,
   })
   .strict()
-  .transform(({ allowMcpSelectionOverride: _retired, ...policy }) => policy)
+  .transform(({ allowMcpSelectionOverride: _mcpSelection, allowProfileOverride: _profile, ...policy }) => policy)
   .catch({
     v: 1,
     allowCustomDirectory: true,
@@ -125,7 +126,6 @@ export const SessionAgentSpawnPolicyV1Schema = z
     allowPermissionModeOverride: true,
     allowAgentModeOverride: true,
     allowConfigOptionOverrides: true,
-    allowProfileOverride: true,
     allowEnvironmentVariables: true,
     allowConnectedServicesOverride: true,
     allowTranscriptStorageOverride: true,

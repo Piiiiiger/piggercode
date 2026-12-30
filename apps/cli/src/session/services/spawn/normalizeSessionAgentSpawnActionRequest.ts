@@ -24,8 +24,8 @@ import type { Credentials } from '@/persistence';
 import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
 import { resolveAccountDefaultPermissionModeFromAccountSettings } from '@/settings/permissions/permissionModeSeed';
 import {
+  ALL_CHILD_SESSION_INHERITANCE_FIELDS,
   CHILD_SESSION_INHERITANCE_FIELDS,
-  CHILD_SESSION_INHERITANCE_FIELD_SETS,
   resolveChildSessionInheritedContextFromMetadata,
 } from '@/session/inheritance/resolveChildSessionInheritedContextFromMetadata';
 import {
@@ -56,7 +56,6 @@ export type SessionAgentSpawnActionInput = Readonly<{
   agentModeId?: unknown;
   sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1;
   configOptions?: Record<string, SpawnConfigOptionValue>;
-  profileId?: unknown;
   environmentVariables?: Record<string, string>;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: unknown;
@@ -127,7 +126,6 @@ export type SessionAgentSpawnActionSources = Partial<Record<
   | 'modelId'
   | 'agentModeId'
   | 'sessionConfigOptionOverrides'
-  | 'profileId'
   | 'environmentVariables'
   | 'connectedServices'
   | 'transcriptStorage',
@@ -228,7 +226,6 @@ function resolveDeniedExplicitPolicyField(params: Readonly<{
   if (!policy.allowConfigOptionOverrides && hasValue(input.sessionConfigOptionOverrides)) {
     return 'sessionConfigOptionOverrides';
   }
-  if (!policy.allowProfileOverride && hasString(input.profileId)) return 'profileId';
   if (!policy.allowEnvironmentVariables && hasValue(input.environmentVariables)) return 'environmentVariables';
   if (!policy.allowConnectedServicesOverride && (hasValue(input.connectedServices) || hasValue(input.connectedServicesUpdatedAt))) {
     return hasValue(input.connectedServices) ? 'connectedServices' : 'connectedServicesUpdatedAt';
@@ -487,8 +484,8 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
     currentBackendTarget: params.currentSession.backendTarget,
     targetBackend: backend.backendTarget,
   })
-    ? CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn
-    : CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn.filter(
+    ? ALL_CHILD_SESSION_INHERITANCE_FIELDS
+    : ALL_CHILD_SESSION_INHERITANCE_FIELDS.filter(
         (field) => field !== CHILD_SESSION_INHERITANCE_FIELDS.connectedServices,
       );
   const inherited = resolveChildSessionInheritedContextFromMetadata({
@@ -623,16 +620,6 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
     );
   }
 
-  const explicitProfileId = normalizeString(input.profileId);
-  const resolvedProfileId = explicitProfileId ?? inherited.spawn.profileId;
-  if (resolvedProfileId) {
-    sources.profileId = sourceForExplicitOrInherited(
-      explicitProfileId,
-      inherited.sources.profileId,
-      'profileId',
-    );
-  }
-
   if (input.environmentVariables) {
     sources.environmentVariables = { kind: 'explicit', key: 'environmentVariables' };
   }
@@ -688,7 +675,6 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
         ? { agentModeUpdatedAt: resolvedAgentModeUpdatedAt }
         : {}),
       ...(resolvedSessionConfigOptionOverrides ? { sessionConfigOptionOverrides: resolvedSessionConfigOptionOverrides } : {}),
-      ...(resolvedProfileId ? { profileId: resolvedProfileId } : {}),
       ...(input.environmentVariables ? { environmentVariables: input.environmentVariables } : {}),
       ...(resolvedConnectedServices ? { connectedServices: resolvedConnectedServices } : {}),
       ...(typeof resolvedConnectedServicesUpdatedAt === 'number' && Number.isFinite(resolvedConnectedServicesUpdatedAt)

@@ -59,7 +59,6 @@ describe('sessionAuthoring field artifacts', () => {
       'checkoutCreationDraft',
       'backendTarget',
       'transcriptStorage',
-      'profileId',
       'permissionMode',
       'modelId',
       'connectedServices',

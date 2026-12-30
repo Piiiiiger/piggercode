@@ -5,7 +5,7 @@ import { SPAWN_SESSION_ERROR_CODES } from '@/rpc/handlers/registerSessionHandler
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 
 describe('resolveSpawnChildEnvironment (profile template expansion)', () => {
-  it('expands profile env templates from injected profile env', async () => {
+  it('lets a variable of the start refer to another one of it', async () => {
     const options: SpawnSessionOptions = {
       directory: '.',
       environmentVariables: {},
@@ -13,7 +13,7 @@ describe('resolveSpawnChildEnvironment (profile template expansion)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {
+      environmentVariables: {
         DEEPSEEK_AUTH_TOKEN: 'sk-test',
         ANTHROPIC_AUTH_TOKEN: '${DEEPSEEK_AUTH_TOKEN}',
       },
@@ -30,7 +30,7 @@ describe('resolveSpawnChildEnvironment (profile template expansion)', () => {
     expect(result.expandedEnvironmentVariables.ANTHROPIC_AUTH_TOKEN).toBe('sk-test');
   });
 
-  it('fails closed when profile env references child-only daemon env injected after expansion', async () => {
+  it('fails closed when a variable of the start refers to one that only the child gets', async () => {
     const options: SpawnSessionOptions = {
       directory: '.',
       environmentVariables: {},
@@ -38,7 +38,7 @@ describe('resolveSpawnChildEnvironment (profile template expansion)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {
+      environmentVariables: {
         ANTHROPIC_AUTH_TOKEN: '${DEEPSEEK_AUTH_TOKEN}',
       },
       daemonSpawnHooks: {

@@ -160,7 +160,7 @@ async function resolveConnectedCredential(params: Readonly<{
 export type ResolveClaudeModelProbeTargetParams = Readonly<{
   connectedServices?: ConnectedServiceBindingsV1 | null;
   credentials?: Credentials | null;
-  /** The environment of the launch, with the backend profile already applied. */
+  /** The environment of the launch. */
   processEnv?: NodeJS.ProcessEnv;
   nowMs?: () => number;
   createCredentialApi?: (credentials: Credentials) => ConnectedServiceReadApi;

@@ -67,7 +67,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
         },
         connectedServices: connectedServices(),
         connectedServicesUpdatedAt: 105,
-        profileId: 'standalone-profile',
       },
       currentSession: {
         path: '/repo/current',
@@ -100,7 +99,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
           reasoning_effort: { updatedAt: 104, value: 'high' },
         },
       },
-      profileId: 'standalone-profile',
       connectedServices: connectedServices(),
       connectedServicesUpdatedAt: 105,
       title: 'Child analysis',
@@ -116,7 +114,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
       agentModeId: { kind: 'metadata', key: 'sessionModeOverrideV1' },
       sessionConfigOptionOverrides: { kind: 'metadata', key: 'sessionConfigOptionOverridesV1' },
       connectedServices: { kind: 'metadata', key: 'connectedServices' },
-      profileId: { kind: 'metadata', key: 'profileId' },
     });
     expect(noConnectedServiceDefaults).not.toHaveBeenCalled();
   });

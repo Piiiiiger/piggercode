@@ -9,7 +9,6 @@ type Choice = Readonly<{
   modelId?: string;
   agentModeId?: string;
   configOptions?: Record<string, SpawnConfigOptionValue>;
-  launchProfile?: string;
 }>;
 
 function overridesOf(choice: Choice) {
@@ -22,7 +21,6 @@ function check(choice: Choice) {
     typedPermissionMode: 'yolo',
     agentModeId: choice.agentModeId ?? null,
     configOptionOverrides: overridesOf(choice),
-    launchProfile: choice.launchProfile ?? null,
   });
 }
 
@@ -44,7 +42,6 @@ describe('checkAgyTerminalLaunchOptions', () => {
     ['a thinking level agy does not have', { modelId: 'gemini-4-neon', configOptions: { reasoning_effort: 'turbo' } }, /"turbo".*low, medium, high/],
     ['an option it does not have', { modelId: 'gemini-4-neon', configOptions: { ultracode: true } }, /ultracode/],
     ['an agent mode', { agentModeId: 'plan' }, /agent mode.*"plan"/],
-    ['a launch profile', { launchProfile: 'work' }, /launch profile.*"work"/],
   ])('names %s', (_what, choice, reason) => {
     const reasons = check(choice);
     expect(reasons).toHaveLength(1);

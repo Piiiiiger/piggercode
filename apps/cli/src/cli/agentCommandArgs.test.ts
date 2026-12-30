@@ -7,7 +7,6 @@ describe('parseAgentCommandArgs', () => {
     expect(parseAgentCommandArgs([
       '--model', 'gpt-5-codex-high',
       '--permission-mode=readonly',
-      '--launch-profile', 'work',
       '--auth=cs:group:main',
       '-C', '/repo',
       '-r', 'conversation-1',
@@ -15,7 +14,6 @@ describe('parseAgentCommandArgs', () => {
       startedByService: false,
       modelId: 'gpt-5-codex-high',
       permissionMode: 'read-only',
-      launchProfile: 'work',
       account: 'cs:group:main',
       directory: '/repo',
       resume: 'conversation-1',
@@ -43,6 +41,8 @@ describe('parseAgentCommandArgs', () => {
       .toEqual(['fix this', '--chrome', '--settings', 'x.json', '--tmux=1']);
     expect(parseAgentCommandArgs(['constructor', '--toString', '--yolo=no']).unknown)
       .toEqual(['constructor', '--toString', '--yolo=no']);
+    expect(parseAgentCommandArgs(['--launch-profile', 'work', '--profile=work']).unknown)
+      .toEqual(['--launch-profile', 'work', '--profile=work']);
   });
 
   it.each([

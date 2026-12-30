@@ -7,12 +7,10 @@ const HELP_LABEL_WIDTH = 27;
 const EXAMPLES = [
   { label: 'piggercode', description: 'Start session' },
   { label: 'piggercode session create --help', description: 'Create a scripted session with a model, title, and prompt' },
-  { label: 'piggercode --launch-profile <id-or-name>', description: 'Start with a launch profile from your settings' },
   { label: 'piggercode --auth cs:<id>', description: 'Start with an exact Connected Services profile or pool' },
   { label: 'piggercode --auto', description: 'Automatically approve reads and edits', detail: 'Alias for --permission-mode auto; other tools may still require approval. Use --yolo for full access.' },
   { label: 'piggercode --yolo', description: 'Start with every permission', detail: 'Alias for --permission-mode yolo' },
   { label: 'piggercode auth login --force', description: 'Authenticate' },
-  { label: 'piggercode profiles list', description: 'List available backend profiles' },
   { label: 'piggercode doctor', description: 'Run diagnostics' },
 ] as const;
 

@@ -86,7 +86,7 @@ describe('dispatchCli root help', () => {
   });
 
   it.each([
-    'auth', 'automation', 'capabilities', 'connect', 'doctor', 'install', 'machine', 'mcp', 'plugins', 'profiles',
+    'auth', 'automation', 'capabilities', 'connect', 'doctor', 'install', 'machine', 'mcp', 'plugins',
     'relay', 'self', 'server', 'statusline', 'tools',
   ])('%s has a help page', async (command) => {
     expect(await run(`${command} help`)).toMatch(new RegExp(`^(?:Usage: )?piggercode ${command}\\b`, 'mu'));

@@ -316,7 +316,7 @@ describe('expandEnvironmentVariables', () => {
         });
     });
 
-    it('should handle real-world profile environment variables scenario', () => {
+    it('should handle a real-world set of variables', () => {
         const profileEnvVars = {
             ANTHROPIC_AUTH_TOKEN: '${Z_AI_AUTH_TOKEN}',
             ANTHROPIC_BASE_URL: 'https://api.anthropic.com',

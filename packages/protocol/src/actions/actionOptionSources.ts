@@ -26,8 +26,8 @@ export type ActionOptionSourceRoute =
   | Readonly<{
       id: string;
       kind: 'spawnDiscovery';
-      depsKey: 'sessionsSpawnProfilesList' | 'sessionsSpawnConnectedServicesList';
-      unsupportedActionId: 'sessions.spawn.profiles.list' | 'sessions.spawn.connected_services.list';
+      depsKey: 'sessionsSpawnConnectedServicesList';
+      unsupportedActionId: 'sessions.spawn.connected_services.list';
     }>;
 
 const ACTION_OPTION_SOURCE_ROUTES = [
@@ -70,12 +70,6 @@ const ACTION_OPTION_SOURCE_ROUTES = [
     kind: 'localInventory',
     depsKey: 'serversList',
     unsupportedActionId: 'servers.list',
-  },
-  {
-    id: 'sessions.spawn.profiles.available',
-    kind: 'spawnDiscovery',
-    depsKey: 'sessionsSpawnProfilesList',
-    unsupportedActionId: 'sessions.spawn.profiles.list',
   },
   {
     id: 'sessions.spawn.connected_services.available',

@@ -327,15 +327,4 @@ describe('resolveForkInheritedOverridesFromMetadata', () => {
       acpSessionModeOverrideV1: { v: 1, updatedAt: 202, modeId: null },
     });
   });
-
-  it('does not inherit the standalone profile id of a session-agent spawn', () => {
-    const result = resolveForkInheritedOverridesFromMetadata({
-      profileId: 'standalone-profile',
-    } as any);
-
-    expect(result.spawn).toEqual({});
-    expect(result.metadata).toEqual({});
-    expect('profileId' in result.spawn).toBe(false);
-    expect('profileId' in result.metadata).toBe(false);
-  });
 });

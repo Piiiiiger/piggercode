@@ -13,7 +13,7 @@ describe('resolveSpawnChildEnvironment (explicit env keys marker)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: { GITHUB_TOKEN: 'ghp_test' },
+      environmentVariables: { GITHUB_TOKEN: 'ghp_test' },
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -33,7 +33,7 @@ describe('resolveSpawnChildEnvironment (explicit env keys marker)', () => {
     expect(parsed).not.toEqual(expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN']));
   });
 
-  it('strips daemon-owned server/home overrides from caller-provided profile env', async () => {
+  it('strips daemon-owned server/home overrides from the variables of a start', async () => {
     const options = {
       directory: '.',
       environmentVariables: {},
@@ -41,7 +41,7 @@ describe('resolveSpawnChildEnvironment (explicit env keys marker)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {
+      environmentVariables: {
         PIGGERCODE_HOME_DIR: '/tmp/foreign-home',
         PIGGERCODE_ACTIVE_SERVER_ID: 'foreign-server',
         PIGGERCODE_SERVER_URL: 'https://foreign-api.example.test',
@@ -93,7 +93,7 @@ describe('resolveSpawnChildEnvironment (explicit env keys marker)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},

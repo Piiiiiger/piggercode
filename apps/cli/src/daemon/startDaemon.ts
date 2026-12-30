@@ -3629,7 +3629,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 machineId: normalizedOptions.machineId,
                 approvedNewDirectoryCreation: normalizedOptions.approvedNewDirectoryCreation,
                 backendTarget: normalizedOptions.backendTarget,
-                profileId: normalizedOptions.profileId,
                 hasPendingFirstInput: normalizedOptions.pendingFirstInput !== undefined,
                 hasInitialTranscriptAfterSeq: typeof normalizedOptions.initialTranscriptAfterSeq === 'number',
                 hasResume: typeof normalizedOptions.resume === 'string' && normalizedOptions.resume.trim().length > 0,
@@ -3987,7 +3986,7 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
 
                 const spawnEnvironment = await resolveSpawnChildEnvironment({
                   options: { ...effectiveSpawnOptionsBase, directory: resolvedDirectory },
-                  profileEnvironmentVariables: environmentVariablesValidation.env,
+                  environmentVariables: environmentVariablesValidation.env,
                   daemonSpawnHooks,
                   processEnv: sessionChildProcessEnv,
                   logDebug: (message) => logger.debug(message),

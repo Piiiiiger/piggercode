@@ -104,7 +104,7 @@ const SuccessorSessionDraftAuthoringFieldIdV1Schema = z.enum([
   'runtimeDescriptorV1',
 ]);
 /** Fields that versions before this one still write into a synced draft. They are kept in it and mean nothing here. */
-const RetiredSessionDraftAuthoringFieldIdV1Schema = z.enum(['mcpSelection']);
+const RetiredSessionDraftAuthoringFieldIdV1Schema = z.enum(['mcpSelection', 'profileId']);
 const AcceptedSessionDraftAuthoringFieldIdV1Schema = z.union([
   SyncedSessionAuthoringFieldIdV1Schema,
   SuccessorSessionDraftAuthoringFieldIdV1Schema,

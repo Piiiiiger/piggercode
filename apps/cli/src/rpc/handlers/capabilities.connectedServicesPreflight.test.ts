@@ -9,9 +9,6 @@ import { fileURLToPath } from 'node:url';
 import {
   buildConnectedServiceCredentialRecord,
   ConnectedServiceAuthGroupV1Schema,
-  deriveAccountMachineKeyFromRecoverySecret,
-  deriveSettingsSecretsKeyV1,
-  encryptSecretStringV1,
 } from '@piggercode/protocol';
 import { RPC_METHODS } from '@piggercode/protocol/rpc';
 
@@ -28,14 +25,12 @@ const envKeys = [
   'CODEX_ACCESS_TOKEN',
   'CODEX_HOME',
   'CODEX_SQLITE_HOME',
-  'PIGGERCODE_FAKE_PROFILE_MARKER',
   'CLAUDE_CONFIG_DIR',
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_OAUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_API_KEY',
-  'GATEWAY_AUTH_TOKEN',
 ] as const;
 
 let envScope = createEnvKeyScope(envKeys);
@@ -91,100 +86,6 @@ describe('capabilities.invoke connected-service preflight', () => {
       },
     });
     expect(response).toMatchObject({ ok: true, result: { source: 'dynamic' } });
-  }, 90_000);
-
-  it('resolves the selected backend profile environment and encrypted Saved Secret before probing controls', async () => {
-    vi.resetModules();
-    tempDir = mkdtempSync(join(tmpdir(), 'happier-capability-profile-preflight-'));
-    process.env.PIGGERCODE_HOME_DIR = tempDir;
-    process.env.PIGGERCODE_CODEX_APP_SERVER_BIN = fileURLToPath(
-      new URL('../../backends/codex/preflight/__fixtures__/fakeCodexAppServer.mjs', import.meta.url),
-    );
-    process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_DELAY_MS = '1';
-    const captureFile = join(tempDir, 'captured-profile-env.json');
-    process.env.PIGGERCODE_FAKE_CODEX_APP_SERVER_ENV_CAPTURE_FILE = captureFile;
-    const baseCodexHome = join(tempDir, 'base-codex-home');
-    const profileCodexHome = join(tempDir, 'profile-codex-home');
-    process.env.CODEX_HOME = baseCodexHome;
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.CODEX_API_KEY;
-    delete process.env.CODEX_SQLITE_HOME;
-    delete process.env.PIGGERCODE_FAKE_PROFILE_MARKER;
-
-    const recoverySecret = new Uint8Array(32).fill(7);
-    const credentials: Credentials = {
-      token: 'test-happier-token',
-      encryption: { type: 'legacy', secret: recoverySecret },
-    };
-    const machineKey = deriveAccountMachineKeyFromRecoverySecret(recoverySecret);
-    const savedSecretKey = deriveSettingsSecretsKeyV1(machineKey);
-    const encryptedValue = encryptSecretStringV1(
-      'profile-api-key',
-      savedSecretKey,
-      (length) => new Uint8Array(length).fill(3),
-    );
-
-    vi.doMock('@/persistence', async (importOriginal) => ({
-      ...(await importOriginal<typeof import('@/persistence')>()),
-      readCredentials: vi.fn(async () => credentials),
-    }));
-    vi.doMock('@/settings/accountSettings/bootstrapAccountSettingsContext', () => ({
-      bootstrapAccountSettingsContext: vi.fn(async () => ({
-        settings: {
-          codexBackendMode: 'appServer',
-          profiles: [{
-            id: 'work',
-            name: 'Work',
-            environmentVariables: [
-              { name: 'CODEX_HOME', value: profileCodexHome },
-              { name: 'PIGGERCODE_FAKE_PROFILE_MARKER', value: 'selected-profile' },
-              { name: 'OPENAI_API_KEY', value: '${PROFILE_OPENAI_API_KEY}' },
-            ],
-            envVarRequirements: [{ name: 'PROFILE_OPENAI_API_KEY', kind: 'secret', required: true }],
-            compatibilityByTargetKey: { 'agent:codex': true },
-            defaultEnabled: true,
-            isBuiltIn: false,
-          }],
-          secrets: [{
-            id: 'profile-openai-key',
-            name: 'Profile OpenAI key',
-            kind: 'apiKey',
-            encryptedValue: { _isSecretValue: true, encryptedValue },
-          }],
-          secretBindingsByProfileId: {
-            work: { PROFILE_OPENAI_API_KEY: 'profile-openai-key' },
-          },
-        },
-      })),
-    }));
-
-    const { reloadConfiguration } = await import('@/configuration');
-    reloadConfiguration();
-    // This daemon manages the account's subscription logins (relay-confirmed settings boundary).
-    const { setProcessConnectedServiceManagement } = await import('@/daemon/connectedServices/management/connectedServiceManagement');
-    const { createManagingMachineConnectedServiceManagement } = await import('@/daemon/connectedServices/management/connectedServiceManagement.testkit');
-    setProcessConnectedServiceManagement(createManagingMachineConnectedServiceManagement());
-    const { registerCapabilitiesHandlers } = await import('./capabilities');
-    const { createEncryptedRpcTestClient } = await import('./encryptedRpc.testkit');
-    const { call } = createEncryptedRpcTestClient({
-      scopePrefix: 'machine-test',
-      encryptionKey: new Uint8Array(32).fill(7),
-      logger: () => undefined,
-      registerHandlers: (manager) => registerCapabilitiesHandlers(manager),
-    });
-
-    const response = await call(RPC_METHODS.CAPABILITIES_INVOKE, {
-      id: 'cli.codex',
-      method: 'probeModels',
-      params: { cwd: tempDir, timeoutMs: 2_000, profileId: 'work' },
-    });
-
-    expect(response).toMatchObject({ ok: true, result: { source: 'dynamic' } });
-    expect(JSON.parse(readFileSync(captureFile, 'utf8'))).toMatchObject({
-      CODEX_HOME: profileCodexHome,
-      PIGGERCODE_FAKE_PROFILE_MARKER: 'selected-profile',
-      OPENAI_API_KEY: 'profile-api-key',
-    });
   }, 90_000);
 
   it('materializes a selected Codex auth group through the canonical spawn resolver without a legacy stable home', async () => {
@@ -590,36 +491,22 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
     ]);
   }, 90_000);
 
-  it('decides on the environment the request leaves of a backend profile, and asks exactly that endpoint', async () => {
-    const gateway = {
-      id: 'gateway', name: 'Gateway', envVarRequirements: [], compatibilityByTargetKey: { 'agent:claude': true },
-      environmentVariables: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://gateway.example/anthropic' }],
-      defaultEnabled: true, isBuiltIn: false,
-    };
+  it('goes by what the request carries, not by the launch profile an older app still names', async () => {
     const daemon = await startAutomaticDaemon({
-      profiles: [gateway, {
-        ...gateway, id: 'gateway-key', name: 'Gateway with a key',
-        envVarRequirements: [{ name: 'GATEWAY_AUTH_TOKEN', kind: 'secret', required: true }],
-        environmentVariables: [...gateway.environmentVariables, { name: 'ANTHROPIC_AUTH_TOKEN', value: '${GATEWAY_AUTH_TOKEN}' }],
+      profiles: [{
+        id: 'gateway', name: 'Gateway', envVarRequirements: [], compatibilityByTargetKey: { 'agent:claude': true },
+        environmentVariables: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://gateway.example/anthropic' }],
+        defaultEnabled: true, isBuiltIn: false,
       }],
     });
-    // The profile alone names a gateway without a key: no account is chosen for it.
     await daemon.probeModels('claude', { profileId: 'gateway', bypassCache: true });
-    expect(daemon.providerRequests).toEqual([]);
-    // The request takes the gateway away again: the account's token goes to Anthropic, not to the profile's gateway.
     await daemon.probeModels('claude', {
-      profileId: 'gateway', bypassCache: true, environmentVariables: { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' },
+      profileId: 'gateway', bypassCache: true,
+      environmentVariables: { ANTHROPIC_BASE_URL: 'https://gateway.example/anthropic', ANTHROPIC_AUTH_TOKEN: 'gateway-key' },
     });
     expect(daemon.providerRequests).toEqual([
-      { url: expect.stringMatching(/^https:\/\/api\.anthropic\.com\//u), authorization: `Bearer ${AUTOMATIC_TOKEN}` },
-    ]);
-
-    // A gateway profile can bring its own token from the machine's environment.
-    daemon.providerRequests.length = 0;
-    process.env.GATEWAY_AUTH_TOKEN = 'gateway-token';
-    await daemon.probeModels('claude', { profileId: 'gateway-key', bypassCache: true });
-    expect(daemon.providerRequests).toEqual([
-      { url: expect.stringMatching(/^https:\/\/gateway\.example\/anthropic\//u), authorization: 'Bearer gateway-token' },
+      { url: AT_ANTHROPIC, authorization: `Bearer ${AUTOMATIC_TOKEN}` },
+      { url: expect.stringMatching(/^https:\/\/gateway\.example\/anthropic\//u), authorization: 'Bearer gateway-key' },
     ]);
   }, 90_000);
 

@@ -74,8 +74,6 @@ describe('parseSessionCreateSpawnOptions', () => {
         '--config-option',
         'temperature=0.4',
         '--ultracode',
-        '--profile',
-        'profile-1',
         '--env',
         'FEATURE_FLAG=enabled',
         '--env',
@@ -104,7 +102,6 @@ describe('parseSessionCreateSpawnOptions', () => {
       resumeSpawnAttempt: false,
       start: {
         agentId: 'claude',
-        launchProfile: 'profile-1',
         account: null,
         input: {
           path: '/repo',
@@ -252,10 +249,11 @@ describe('parseSessionCreateSpawnOptions', () => {
     ])).toThrow('Choose only one connected-services auth option');
   });
 
-  it('accepts --launch-profile as the canonical launch-profile spelling', () => {
-    expect(parseSessionCreateSpawnOptions([
-      '--backend', 'agent:codex',
-      '--launch-profile', 'work',
-    ]).start.launchProfile).toBe('work');
-  });
+  it.each([['--launch-profile', 'work'], ['--profile', 'work'], ['--profile']])(
+    'refuses %s rather than starting without the variables it once stood for',
+    (...options) => {
+      expect(() => parseSessionCreateSpawnOptions(options)).toThrow(`Invalid ${options[0]}`);
+      expect(SESSION_CREATE_USAGE).not.toContain(options[0]);
+    },
+  );
 });

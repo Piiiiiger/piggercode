@@ -25,7 +25,6 @@ const SESSION_IDENTITY_KEYS = [
     'machineId',
     'os',
     'version',
-    'profileId',
     'flavor',
 ] as const satisfies readonly (keyof Metadata)[];
 

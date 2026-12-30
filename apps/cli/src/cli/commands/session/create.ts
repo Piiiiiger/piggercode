@@ -5,8 +5,6 @@ import { startCliSession, type CliSessionStartFailure } from '@/cli/sessionStart
 import { tryHandleApprovalRequestCreated } from '@/cli/commands/session/shared/tryHandleApprovalRequestCreated';
 import { wantsJson, printJsonEnvelope, writeJsonStdout } from '@/cli/output/jsonEnvelope';
 import type { Credentials } from '@/persistence';
-import { isInteractiveTerminal } from '@/terminal/prompts/promptInput';
-import { promptSecret } from '@/terminal/prompts/promptSecret';
 
 import { parseSessionCreateSpawnOptions } from './create/parseSessionCreateSpawnOptions';
 
@@ -29,7 +27,6 @@ export async function cmdSessionCreate(
       if (credentials) return credentials;
       throw Object.assign(new Error('Not signed in. Run "piggercode auth login" first.'), { code: 'not_authenticated' });
     },
-    promptSecretFn: !json && isInteractiveTerminal() ? promptSecret : null,
   });
 
   if (result.kind === 'approval_requested') {

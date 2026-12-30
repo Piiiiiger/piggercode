@@ -16,7 +16,6 @@ import { handleLogoutCliCommand } from './commands/logout';
 import { handleMachineCliCommand } from './commands/machine';
 import { handleMcpCliCommand } from './commands/mcp';
 import { handleNotifyCliCommand } from './commands/notify';
-import { handleProfilesCliCommand } from './commands/profiles';
 import { handlePluginsCompatibilityCliCommand } from './commands/pluginsCompatibility';
 import { handleRelayCliCommand } from './commands/relay';
 import { handleResumeCliCommand } from './commands/resume';
@@ -72,8 +71,6 @@ export const commandRegistry: Readonly<Record<string, CommandHandler>> = {
   mcp: handleMcpCliCommand,
   notify: handleNotifyCliCommand,
   plugins: handlePluginsCompatibilityCliCommand,
-  profile: handleProfilesCliCommand,
-  profiles: handleProfilesCliCommand,
   relay: handleRelayCliCommand,
   resume: handleResumeCliCommand,
   service: handleServiceCliCommand,

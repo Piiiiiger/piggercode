@@ -11,8 +11,6 @@ import { parseConnectedServicesBindingsJson, parseConnectedServicesLaunchAuth } 
 import type { Credentials } from '@/persistence';
 import { fetchSessionById } from '@/session/transport/http/sessionsHttp';
 import { LEAVE_TERMINAL_KEYS } from '@/terminal/attachment/tmuxAttach';
-import { isInteractiveTerminal } from '@/terminal/prompts/promptInput';
-import { promptSecret } from '@/terminal/prompts/promptSecret';
 import { authAndSetupMachineIfNeeded } from '@/ui/auth';
 
 import { startCliSession, type CliSessionStart } from './startCliSession';
@@ -59,7 +57,6 @@ export async function startTypedSession(params: Readonly<{
       return credentials;
     },
     attemptId: randomUUID(),
-    promptSecretFn: isInteractiveTerminal() ? promptSecret : null,
   });
   if (result.kind === 'approval_requested') {
     await tryHandleApprovalRequestCreated({ envelopeKind: 'session_create', json: false, result: result.request });
@@ -104,7 +101,6 @@ function refuseWhatIsNotTakenHere(params: Readonly<{
 function readStart(agentId: AgentId, args: AgentCommandArgs): CliSessionStart {
   return {
     agentId,
-    launchProfile: args.launchProfile,
     account: args.account ? parseConnectedServicesLaunchAuth(args.account) : null,
     input: {
       path: resolveRequestedSessionDirectory({ requestedDirectory: args.directory }),
@@ -122,5 +118,5 @@ function readStart(agentId: AgentId, args: AgentCommandArgs): CliSessionStart {
 /** Anything typed besides the folder and the conversation to reopen. */
 function hasOtherChoices(start: CliSessionStart): boolean {
   const { path: _path, resume: _resume, ...choices } = start.input;
-  return Object.keys(choices).length > 0 || start.launchProfile !== null || start.account !== null;
+  return Object.keys(choices).length > 0 || start.account !== null;
 }

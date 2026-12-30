@@ -27,11 +27,6 @@ describe('commandRegistry install/update aliases', () => {
     expect(commandRegistry.sessions).toBeTypeOf('function');
   });
 
-  it('registers profiles command namespace + alias', () => {
-    expect(commandRegistry.profiles).toBeTypeOf('function');
-    expect(commandRegistry.profile).toBeTypeOf('function');
-  });
-
   it('registers mcp command namespace', () => {
     expect(commandRegistry.mcp).toBeTypeOf('function');
   });

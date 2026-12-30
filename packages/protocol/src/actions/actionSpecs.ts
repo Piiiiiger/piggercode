@@ -586,13 +586,14 @@ export const SessionSpawnNewInputSchema = z.object({
   modelUpdatedAt: z.number().int().optional(),
   sessionConfigOptionOverrides: AcpConfigOptionOverridesV1Schema.optional(),
   configOptions: z.record(z.string().min(1), SpawnConfigOptionValueSchema).optional(),
-  profileId: z.string().min(1).optional(),
   resume: z.string().trim().min(1).optional(),
   environmentVariables: z.record(z.string().min(1), z.string()).optional(),
   connectedServices: ConnectedServiceBindingsV1Schema.optional(),
   connectedServicesUpdatedAt: z.number().int().optional(),
-  // Requests that wait for an approval since before the MCP servers page was removed can still carry it.
+  // Requests that wait for an approval since before the MCP servers page and the launch profiles were removed can
+  // still carry them.
   mcpSelection: z.unknown().optional().describe('Retired. Ignored.'),
+  profileId: z.unknown().optional().describe('Retired. Ignored.'),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
   terminal: SessionSpawnTerminalInputSchema.optional(),
   windowsRemoteSessionLaunchMode: z.enum(['hidden', 'windows_terminal', 'console']).optional(),
@@ -750,7 +751,6 @@ const SpawnDiscoveryAgentContextInputSchema = z.object({
   }
 });
 
-const SessionsSpawnProfilesListInputSchema = SpawnDiscoveryAgentContextInputSchema;
 const SessionsSpawnConnectedServicesListInputSchema = SpawnDiscoveryAgentContextInputSchema;
 
 const ActionSpecSearchInputSchema = z.object({
@@ -1655,7 +1655,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
         { path: 'permissionMode', title: 'Permission mode', widget: 'text' },
         { path: 'agentModeId', title: 'Agent mode id', widget: 'text', optionsSourceId: 'agents.session_modes.available' },
         { path: 'sessionConfigOptionOverrides', title: 'Config option overrides', widget: 'text', optionsSourceId: 'agents.config_options.available' },
-        { path: 'profileId', title: 'Profile id', widget: 'text', optionsSourceId: 'sessions.spawn.profiles.available' },
         { path: 'connectedServices', title: 'Connected services', widget: 'text', optionsSourceId: 'sessions.spawn.connected_services.available' },
         { path: 'initialMessage', title: 'Initial message', widget: 'textarea' },
       ],
@@ -1906,35 +1905,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
       ],
     },
     inputSchema: AgentsConfigOptionsListInputSchema,
-  },
-  {
-    id: 'sessions.spawn.profiles.list',
-    title: 'List spawn profiles',
-    description: 'List backend profiles available for creating a new session without exposing environment values or secret bindings.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: [],
-    bindings: { mcpToolName: 'sessions_spawn_profiles_list' },
-    examples: {
-      mcp: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      session_agent: true,
-      mcp: true,
-      cli: true,
-    },
-    inputHints: {
-      title: 'List spawn profiles',
-      fields: [
-        { path: 'agentId', title: 'Agent id', widget: 'text' },
-        { path: 'backendTargetKey', title: 'Backend target key', widget: 'text' },
-        { path: 'includeDisabled', title: 'Include incompatible', widget: 'toggle' },
-        { path: 'limit', title: 'Max results', widget: 'text' },
-      ],
-    },
-    inputSchema: SessionsSpawnProfilesListInputSchema,
   },
   {
     id: 'sessions.spawn.connected_services.list',

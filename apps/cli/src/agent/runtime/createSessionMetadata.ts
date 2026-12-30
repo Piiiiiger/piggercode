@@ -151,8 +151,6 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
         controlledByUser: false,
     };
 
-    const profileIdEnv = process.env.PIGGERCODE_SESSION_PROFILE_ID;
-    const profileId = profileIdEnv === undefined ? undefined : (profileIdEnv.trim() || null);
     const connectedServices = parseSessionConnectedServicesBindingsJson(
         consumeSessionEnv(PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY),
     );
@@ -187,7 +185,6 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
         version: packageJson.version,
         os: os.platform(),
         ...(opts.terminalRuntime ? { terminal: buildTerminalMetadataFromRuntimeFlags(opts.terminalRuntime) } : {}),
-        ...(profileIdEnv !== undefined ? { profileId } : {}),
         machineId: opts.machineId,
         sessionWorkspaceLocationV1,
         homeDir: os.homedir(),

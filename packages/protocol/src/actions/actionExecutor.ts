@@ -234,12 +234,6 @@ export type ActionExecutorDeps = Readonly<{
   agentsModelsList: (args: Readonly<{ agentId: string; machineId?: string; limit?: number; backendTargetKey?: string }>) => Promise<unknown>;
   agentsConfigOptionsList?: (args: Readonly<{ agentId: string; machineId?: string; limit?: number; backendTargetKey?: string; modelId?: string }>) => Promise<unknown>;
   agentsSessionModesList?: (args: Readonly<{ agentId: string; machineId?: string; limit?: number; backendTargetKey?: string }>) => Promise<unknown>;
-  sessionsSpawnProfilesList?: (args: Readonly<{
-    agentId?: string;
-    backendTargetKey?: string;
-    includeDisabled?: boolean;
-    limit?: number;
-  }>) => Promise<unknown>;
   sessionsSpawnConnectedServicesList?: (args: Readonly<{
     agentId?: string;
     backendTargetKey?: string;
@@ -2062,7 +2056,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
         }
 
         if (actionId === 'session.spawn_new') {
-          const { mcpSelection: _retired, ...spawnInput } = parsed.data as SessionSpawnNewInput;
+          const { mcpSelection: _mcpSelection, profileId: _profileId, ...spawnInput } = parsed.data as SessionSpawnNewInput;
           const permissionDecision = typeof spawnInput.permissionMode === 'string' && spawnInput.permissionMode.trim().length > 0
             ? assertSessionAgentPermission(ctx, spawnInput.permissionMode)
             : null;
@@ -2156,14 +2150,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
           const resolved = resolveAgentInventoryRequest(parsed.data as Record<string, unknown>);
           if (!resolved.ok) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
           const res = await deps.agentsConfigOptionsList(resolved.value);
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'sessions.spawn.profiles.list') {
-          if (!deps.sessionsSpawnProfilesList) return { ok: false, errorCode: 'unsupported_action', error: 'unsupported_action:sessions.spawn.profiles.list' };
-          const resolved = resolveSpawnDiscoveryRequest(parsed.data as Record<string, unknown>);
-          if (!resolved.ok) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
-          const res = await deps.sessionsSpawnProfilesList(resolved.value);
           return { ok: true, result: res };
         }
 

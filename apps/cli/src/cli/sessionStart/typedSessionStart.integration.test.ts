@@ -154,23 +154,10 @@ describe('an agent command typed in a terminal', () => {
   });
 
   it('starts it with everything that was typed', async () => {
-    accountSettings = {
-      profiles: [{
-        id: 'router',
-        name: 'Router',
-        environmentVariables: [{ name: 'OPENAI_BASE_URL', value: 'https://router.example.test' }],
-        defaultPermissionModeByTargetKey: { 'agent:codex': 'read-only' },
-        compatibilityByTargetKey: { 'agent:codex': true },
-        createdAt: 0,
-        updatedAt: 0,
-        version: '1.0.0',
-      }],
-      sessionDefaultPermissionModeByTargetKey: { 'agent:codex': 'yolo' },
-    };
+    accountSettings = { sessionDefaultPermissionModeByTargetKey: { 'agent:codex': 'yolo' } };
 
-    await run('codex', '--model', 'gpt-5.5', '--resume', 'conversation-1', '-C', 'sub/folder', '--launch-profile', 'Router');
-    await run('codex', '--launch-profile', 'router', '--permission-mode', 'safe-yolo');
-    await run('codex');
+    await run('codex', '--model', 'gpt-5.5', '--resume', 'conversation-1', '-C', 'sub/folder');
+    await run('codex', '--permission-mode', 'safe-yolo');
     await run('claude', '--agent-mode', 'plan');
 
     expect(starts).toEqual([
@@ -178,12 +165,9 @@ describe('an agent command typed in a terminal', () => {
         modelId: 'gpt-5.5',
         resume: 'conversation-1',
         directory: join(process.cwd(), 'sub/folder'),
-        profileId: 'router',
-        environmentVariables: expect.objectContaining({ OPENAI_BASE_URL: 'https://router.example.test' }),
-        permissionMode: 'read-only',
+        permissionMode: 'yolo',
       }),
-      expect.objectContaining({ profileId: 'router', permissionMode: 'safe-yolo' }),
-      expect.objectContaining({ permissionMode: 'yolo' }),
+      expect.objectContaining({ permissionMode: 'safe-yolo' }),
       expect.objectContaining({ agentModeId: 'plan' }),
     ]);
   });
@@ -210,7 +194,8 @@ describe('an agent command typed in a terminal', () => {
     [['claude', '--existing-session', RUNNING_SESSION], '--existing-session'],
     [['claude', '--happy-starting-mode', 'remote'], '--happy-starting-mode remote'],
     [['codex', '--agent-mode', 'plan'], 'Codex has no agent mode'],
-    [['agy', '--launch-profile', 'router'], 'launch profile'],
+    [['claude', '--launch-profile', 'router'], '--launch-profile router'],
+    [['codex', '--profile=router'], '--profile=router'],
     [['agy', '--auth', 'cs:work'], 'account'],
     [['claude', '--agent-mode', 'plan', '--yolo'], 'permission'],
     [['--resume'], 'piggercode resume'],

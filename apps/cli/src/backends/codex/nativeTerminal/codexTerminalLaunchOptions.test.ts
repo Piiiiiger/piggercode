@@ -9,7 +9,6 @@ function check(choice: Readonly<{ agentModeId?: string; configOptions?: Record<s
     typedPermissionMode: 'yolo',
     agentModeId: choice.agentModeId ?? null,
     configOptionOverrides: buildAcpConfigOptionOverridesV1FromConfigOptions({ configOptions: choice.configOptions, updatedAt: 1 }),
-    launchProfile: 'work',
   });
 }
 

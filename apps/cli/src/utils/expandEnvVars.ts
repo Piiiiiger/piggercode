@@ -159,7 +159,7 @@ export function expandEnvironmentVariables(
     const warnOnUndefined = options?.warnOnUndefined ?? true;
     const uniqueUndefinedVars = Array.from(new Set(undefinedVars));
     if (warnOnUndefined && uniqueUndefinedVars.length > 0) {
-        logger.warn(`[EXPAND ENV] Undefined variables referenced in profile environment: ${uniqueUndefinedVars.join(', ')}`);
+        logger.warn(`[EXPAND ENV] Undefined variables referenced in the environment of a start: ${uniqueUndefinedVars.join(', ')}`);
         logger.warn(`[EXPAND ENV] Session may fail to authenticate. Set these in daemon environment before launching:`);
         uniqueUndefinedVars.forEach(varName => {
             logger.warn(`[EXPAND ENV]   ${varName}=<your-value>`);

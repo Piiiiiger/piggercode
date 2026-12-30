@@ -156,7 +156,6 @@ export async function probeAgentModesBestEffort(params: {
   backendTarget?: BackendTargetRefV1;
   cwd: string;
   timeoutMs?: number;
-  profileId?: string | null;
   accountSettings?: Readonly<Record<string, unknown>> | null;
   credentials?: Credentials | null;
   connectedServices?: ConnectedServiceBindingsV1 | null;
@@ -168,9 +167,6 @@ export async function probeAgentModesBestEffort(params: {
 }): Promise<ProbedAgentModesResult> {
   const nowMs = Date.now();
   const cwd = typeof params.cwd === 'string' && params.cwd.trim().length > 0 ? params.cwd.trim() : process.cwd();
-  const profileId = typeof params.profileId === 'string' && params.profileId.trim().length > 0
-    ? params.profileId.trim()
-    : null;
   const baseProbeVariant = resolveAgentProbeVariant({
     agentId: params.agentId,
     backendTarget: params.backendTarget,
@@ -185,7 +181,7 @@ export async function probeAgentModesBestEffort(params: {
     agentId: params.agentId,
     cwd,
     backendTarget: params.backendTarget,
-    variant: profileId ? `${probeVariant}|profile:${profileId}` : probeVariant,
+    variant: probeVariant,
   });
 
   const cached = agentModesProbeCache.get(cacheKey);
@@ -214,7 +210,6 @@ export async function probeAgentModesBestEffort(params: {
           deadlineAt: params.deadlineAt,
           signal: params.signal,
           onNativeCleanup: params.onNativeCleanup,
-          profileId,
           accountSettings: params.accountSettings ?? null,
           credentials: params.credentials ?? null,
           connectedServices: params.connectedServices ?? null,

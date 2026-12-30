@@ -89,7 +89,6 @@ function buildSpawnSemanticFingerprint(options: SpawnSessionOptions): Json {
     ? null
     : toStableJson(options.backendTarget, new WeakSet());
   const transcriptStorage = normalizeNonEmptyString(options.transcriptStorage) === 'direct' ? 'direct' : null;
-  const profileId = options.profileId !== undefined ? String(options.profileId ?? '') : null;
   const terminal = options.terminal ?? null;
   const permissionMode = normalizeNonEmptyString(options.permissionMode);
   const agentModeId = normalizeNonEmptyString(options.agentModeId);
@@ -112,7 +111,6 @@ function buildSpawnSemanticFingerprint(options: SpawnSessionOptions): Json {
     backendTarget,
     runtimeDescriptor: normalizeRuntimeDescriptorForFingerprint(options.agentRuntimeDescriptorV1),
     approvedNewDirectoryCreation: options.approvedNewDirectoryCreation === true,
-    profileId,
     terminal: toStableJson(terminal, new WeakSet()),
     windowsRemoteSessionLaunchMode: normalizeNonEmptyString(options.windowsRemoteSessionLaunchMode),
     windowsRemoteSessionConsole: normalizeNonEmptyString(options.windowsRemoteSessionConsole),

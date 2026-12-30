@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CHILD_SESSION_INHERITANCE_FIELD_SETS,
+  ALL_CHILD_SESSION_INHERITANCE_FIELDS,
   resolveChildSessionInheritedContextFromMetadata,
 } from './resolveChildSessionInheritedContextFromMetadata';
 
@@ -31,9 +31,8 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
           },
         },
         connectedServicesUpdatedAt: 105,
-        profileId: 'standalone-profile',
       },
-      fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.fork,
+      fields: ALL_CHILD_SESSION_INHERITANCE_FIELDS,
       providerId: 'codex',
     });
 
@@ -80,29 +79,6 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
       },
       connectedServicesUpdatedAt: 105,
     });
-    expect(inherited.sources.profileId).toBeUndefined();
-    expect('profileId' in inherited.spawn).toBe(false);
-    expect('profileId' in inherited.metadata).toBe(false);
-  });
-
-  it('inherits the standalone profileId of a session-agent spawn from metadata with its source', () => {
-    const inherited = resolveChildSessionInheritedContextFromMetadata({
-      metadata: {
-        profileId: 'standalone-profile',
-      },
-      fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn,
-      providerId: 'codex',
-    });
-
-    expect(inherited.spawn).toEqual({
-      profileId: 'standalone-profile',
-    });
-    expect(inherited.metadata).toEqual({
-      profileId: 'standalone-profile',
-    });
-    expect(inherited.sources).toEqual({
-      profileId: { kind: 'metadata', key: 'profileId' },
-    });
   });
 
   it('preserves per-model options and context window on inherited session model state', () => {
@@ -147,7 +123,7 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
           availableModels,
         },
       },
-      fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.fork,
+      fields: ALL_CHILD_SESSION_INHERITANCE_FIELDS,
       providerId: 'codex',
     });
 
@@ -190,7 +166,7 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
           ],
         },
       },
-      fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.fork,
+      fields: ALL_CHILD_SESSION_INHERITANCE_FIELDS,
       providerId: 'codex',
     });
 
@@ -209,19 +185,5 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
         },
       ],
     });
-  });
-
-  it('ignores invalid spawn-only metadata fields for session-agent spawn', () => {
-    const inherited = resolveChildSessionInheritedContextFromMetadata({
-      metadata: {
-        profileId: '   ',
-      },
-      fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn,
-      providerId: 'codex',
-    });
-
-    expect(inherited.spawn).toEqual({});
-    expect(inherited.metadata).toEqual({});
-    expect(inherited.sources).toEqual({});
   });
 });

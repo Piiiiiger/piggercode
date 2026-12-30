@@ -450,35 +450,10 @@ describe('piggercode session create (integration)', () => {
     }
   });
 
-  describe('with a launch profile', () => {
-    const profileSettings = {
-      profiles: [{
-        id: 'router',
-        name: 'Router',
-        envVarRequirements: [{ name: 'ROUTER_TOKEN', kind: 'secret', required: true }],
-        environmentVariables: [
-          { name: 'ANTHROPIC_BASE_URL', value: '${ROUTER_URL:-https://router.example.test}' },
-          { name: 'ANTHROPIC_AUTH_TOKEN', value: '${ROUTER_TOKEN}' },
-        ],
-        defaultPermissionModeByTargetKey: { 'agent:claude': 'safe-yolo' },
-        compatibilityByTargetKey: { 'agent:claude': true, 'agent:codex': false },
-        createdAt: 0,
-        updatedAt: 0,
-        version: '1.0.0',
-      }],
-      secrets: [{
-        id: 'saved-1',
-        name: 'Router',
-        kind: 'apiKey',
-        encryptedValue: { _isSecretValue: true, value: 'saved-token' },
-        createdAt: 0,
-        updatedAt: 0,
-      }],
-      secretBindingsByProfileId: { router: { ROUTER_TOKEN: 'saved-1' } },
-      sessionDefaultPermissionModeByTargetKey: { 'agent:claude': 'read-only' },
-    };
+  it('starts with the permission mode that was typed, else with the account\'s', async () => {
+    accountSettings = { sessionDefaultPermissionModeByTargetKey: { 'agent:claude': 'read-only' } };
+    const { handleSessionCommand } = await import('./index');
     const create = async (options: readonly string[]) => {
-      const { handleSessionCommand } = await import('./index');
       const output = captureConsoleJsonOutput();
       try {
         await handleSessionCommand(['create', ...options, '--json'], {
@@ -491,67 +466,16 @@ describe('piggercode session create (integration)', () => {
             },
           }),
         });
-        return output.json();
       } finally {
         output.restore();
       }
     };
 
-    it('starts the session with what the profile sets, and with its permission mode ahead of the account\'s', async () => {
-      accountSettings = profileSettings;
-
-      expect(await create(['--launch-profile', 'Router', '--env', 'EXTRA=1'])).toMatchObject({ ok: true });
-      expect(observedSpawnBody).toMatchObject({
-        profileId: 'router',
-        permissionMode: 'safe-yolo',
-        environmentVariables: {
-          ANTHROPIC_BASE_URL: '${ROUTER_URL:-https://router.example.test}',
-          ANTHROPIC_AUTH_TOKEN: '${ROUTER_TOKEN}',
-          ROUTER_TOKEN: 'saved-token',
-          EXTRA: '1',
-        },
-      });
-    });
-
-    it('keeps a permission mode that was typed ahead of the profile\'s, and takes the account\'s without either', async () => {
-      accountSettings = profileSettings;
-
-      await create(['--launch-profile', 'router', '--permission-mode', 'yolo']);
-      expect(observedSpawnBody).toMatchObject({ permissionMode: 'yolo' });
-      await create([]);
-      expect(observedSpawnBody).toMatchObject({ permissionMode: 'read-only' });
-      expect(observedSpawnBody).not.toHaveProperty('environmentVariables');
-    });
-
-    it.each([
-      ['an unknown one', ['--launch-profile', 'nowhere'], {}, 'Unknown profile "nowhere"'],
-      ['one whose secret is nowhere to be found', ['--launch-profile', 'router'], { secretBindingsByProfileId: {} }, 'ROUTER_TOKEN'],
-      ['one that is not for the agent', ['--launch-profile', 'router', '--backend', 'codex'], {}, 'not compatible with codex'],
-    ])('starts nothing with %s', async (_what, options, settings, reason) => {
-      accountSettings = { ...profileSettings, ...settings };
-
-      expect(await create(options)).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_arguments', message: expect.stringContaining(reason) },
-      });
-      expect(observedSpawnBody).toBeNull();
-    });
-
-    it('does not put the profile\'s secrets into a request that waits for approval', async () => {
-      accountSettings = {
-        ...profileSettings,
-        actionsSettingsV1: {
-          v: 1,
-          actions: { 'session.spawn_new': { approvalRequiredSurfaces: ['cli'] } },
-        },
-      };
-
-      expect(await create(['--launch-profile', 'router'])).toMatchObject({
-        ok: false,
-        error: { code: 'unsupported', message: expect.stringContaining('approval') },
-      });
-      expect(observedSpawnBody).toBeNull();
-    });
+    await create(['--permission-mode', 'yolo', '--env', 'EXTRA=1']);
+    expect(observedSpawnBody).toMatchObject({ permissionMode: 'yolo', environmentVariables: { EXTRA: '1' } });
+    await create([]);
+    expect(observedSpawnBody).toMatchObject({ permissionMode: 'read-only' });
+    expect(observedSpawnBody).not.toHaveProperty('environmentVariables');
   });
 
   it('starts nothing for an agent that the account has switched off', async () => {

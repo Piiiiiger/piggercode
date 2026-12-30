@@ -18,23 +18,17 @@ import {
 import { readSettings, type Credentials } from '@/persistence';
 import { createCliActionExecutorFromCredentials } from '@/session/actions/createCliActionExecutorFromCredentials';
 import { bootstrapAccountSettingsContext } from '@/settings/accountSettings/bootstrapAccountSettingsContext';
-import { isActionApprovalRequiredByEnv } from '@/settings/actionsSettings';
-import { collectProfileStartVariables, type SecretPromptFn } from '@/settings/profiles/buildProfileEnvOverlay';
-import { readProfilesFromAccountSettings } from '@/settings/profiles/readProfilesFromAccountSettings';
-import { resolveProfileForAgent } from '@/settings/profiles/resolveProfileForAgent';
 
 /** What the start itself takes (`session.spawn_new`), without what `CliSessionStart` names in its own words. */
 export type CliSessionStartInput = Readonly<Omit<
   SessionSpawnNewInput,
-  'agentId' | 'backend' | 'target' | 'backendTarget' | 'backendTargetKey' | 'profileId'
+  'agentId' | 'backend' | 'target' | 'backendTarget' | 'backendTargetKey'
 >>;
 
 /** A session the command line was asked to start. */
 export type CliSessionStart = Readonly<{
   agentId: AgentId;
   input: CliSessionStartInput;
-  /** The launch profile to start it with, by id or name. */
-  launchProfile: string | null;
   /** The PiggerCode account to run it on, as `--auth` names it. */
   account: ConnectedServicesLaunchAuthIntent | null;
 }>;
@@ -59,12 +53,11 @@ type StartAction = ReturnType<typeof createCliActionExecutorFromCredentials>;
 
 /** A start that is refused before anything is sent, with a code the session commands report. */
 export class CliSessionStartRefusedError extends Error {
-  readonly code: 'invalid_arguments' | 'unsupported';
+  readonly code = 'invalid_arguments';
 
-  constructor(message: string, code: 'invalid_arguments' | 'unsupported' = 'invalid_arguments') {
+  constructor(message: string) {
     super(message);
     this.name = 'CliSessionStartRefusedError';
-    this.code = code;
   }
 }
 
@@ -80,8 +73,6 @@ export async function startCliSession(params: Readonly<{
   attemptId: string;
   /** Only asks how an attempt that was sent before has ended. */
   resumeAttempt?: boolean;
-  /** Asks for a secret that the launch profile needs and that is nowhere else; null when nobody can answer. */
-  promptSecretFn: SecretPromptFn | null;
 }>): Promise<CliSessionStartResult> {
   await refuseChoicesTheTerminalWouldNotGet(params.start);
   const credentials = await params.signIn();
@@ -131,12 +122,8 @@ async function refuseChoicesTheTerminalWouldNotGet(start: CliSessionStart): Prom
       typedPermissionMode: typedPermissionMode && isPermissionMode(typedPermissionMode) ? typedPermissionMode : null,
       agentModeId: input.agentModeId ?? null,
       configOptionOverrides: configOptions.value,
-      launchProfile: start.launchProfile,
     }),
     ...accountReasons(start),
-    ...(start.launchProfile && await namesAnotherMachine(input)
-      ? ['A launch profile takes its values from this computer, so it cannot start a session on another one.']
-      : []),
   ];
   if (reasons.length > 0) throw new CliSessionStartRefusedError(reasons.join(' '));
 }
@@ -153,75 +140,29 @@ async function namesAnotherMachine(input: CliSessionStartInput): Promise<boolean
   return input.host !== undefined && input.host !== hostname();
 }
 
-/** Fills in what the start does not carry as typed: the launch profile's variables and the account by its id. */
+/** Fills in what the start does not carry as typed: the folder in full and the account by its id. */
 async function completeStartInput(params: Readonly<{
   start: CliSessionStart;
   credentials: Credentials;
   action: StartAction;
-  promptSecretFn: SecretPromptFn | null;
 }>): Promise<SessionSpawnNewInput> {
   const { start, credentials } = params;
   // Refuses an agent that the account has switched off, and brings the account's action rules into this process.
-  const { settings, source } = await bootstrapAccountSettingsContext({
+  await bootstrapAccountSettingsContext({
     credentials,
     agentId: start.agentId,
     mode: 'blocking',
   });
 
-  const profile = start.launchProfile
-    ? await resolveLaunchProfile({ ...params, query: start.launchProfile, settings, settingsKnown: source !== 'none' })
-    : null;
-  const environmentVariables = { ...profile?.environmentVariables, ...start.input.environmentVariables };
   const connectedServices = await resolveAccount(params) ?? start.input.connectedServices;
-  const permissionMode = start.input.permissionMode ?? profile?.permissionModeSeed;
   const { path } = start.input;
   return {
     agentId: start.agentId,
     ...start.input,
     // The service does not run in this folder: a path from here is told to it in full.
     ...(path && !await namesAnotherMachine(start.input) ? { path: resolve(path) } : {}),
-    ...(profile ? { profileId: profile.profileId } : {}),
-    ...(Object.keys(environmentVariables).length > 0 ? { environmentVariables } : {}),
     ...(connectedServices ? { connectedServices } : {}),
-    ...(permissionMode ? { permissionMode } : {}),
   };
-}
-
-async function resolveLaunchProfile(params: Readonly<{
-  start: CliSessionStart;
-  query: string;
-  credentials: Credentials;
-  settings: Readonly<Record<string, unknown>>;
-  settingsKnown: boolean;
-  promptSecretFn: SecretPromptFn | null;
-}>): ReturnType<typeof collectProfileStartVariables> {
-  if (isActionApprovalRequiredByEnv('session.spawn_new', { surface: 'cli' })) {
-    throw new CliSessionStartRefusedError(
-      'New sessions from the command line wait for your approval, and the request would show the launch profile\'s '
-      + 'secrets. Start this session in the app.',
-      'unsupported',
-    );
-  }
-  try {
-    const profile = resolveProfileForAgent({
-      agentId: params.start.agentId,
-      query: params.query,
-      customProfiles: readProfilesFromAccountSettings(params.settings).customProfiles,
-    });
-    return await collectProfileStartVariables({
-      agentId: params.start.agentId,
-      profile,
-      accountSettings: params.settings,
-      credentials: params.credentials,
-      processEnv: process.env,
-      promptSecretFn: params.promptSecretFn,
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new CliSessionStartRefusedError(params.settingsKnown
-      ? reason
-      : `${reason} (The account's settings, with your own launch profiles and saved secrets, could not be read.)`);
-  }
 }
 
 async function resolveAccount(params: Readonly<{

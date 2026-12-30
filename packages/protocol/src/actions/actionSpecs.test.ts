@@ -43,7 +43,6 @@ const RESULT_REQUIRED_BLOCKING_ACTION_IDS = [
   'agents.models.list',
   'agents.session_modes.list',
   'agents.config_options.list',
-  'sessions.spawn.profiles.list',
   'sessions.spawn.connected_services.list',
   'paths.list_recent',
   'machines.list',
@@ -837,7 +836,6 @@ describe('Action Spec Registry', () => {
       'paths.list_recent',
       'machines.list',
       'servers.list',
-      'sessions.spawn.profiles.list',
       'sessions.spawn.connected_services.list',
     ] as const) {
       const spec = getActionSpec(actionId);
@@ -857,9 +855,9 @@ describe('Action Spec Registry', () => {
     expect(fields.modelId?.optionsSourceId).toBe('agents.models.available');
     expect(fields.agentModeId?.optionsSourceId).toBe('agents.session_modes.available');
     expect(fields.sessionConfigOptionOverrides?.optionsSourceId).toBe('agents.config_options.available');
-    expect(fields.profileId?.optionsSourceId).toBe('sessions.spawn.profiles.available');
     expect(fields.connectedServices?.optionsSourceId).toBe('sessions.spawn.connected_services.available');
     expect(fields).not.toHaveProperty('mcpSelection');
+    expect(fields).not.toHaveProperty('profileId');
   });
 
   it('does not expose legacy voice_mediator intent in ExecutionRunIntentSchema', () => {

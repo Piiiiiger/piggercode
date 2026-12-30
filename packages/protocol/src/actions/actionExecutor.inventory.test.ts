@@ -29,7 +29,6 @@ function createDeps(): ActionExecutorDeps {
     agentsModelsList: vi.fn(async () => ({ items: [] })),
     agentsConfigOptionsList: vi.fn(async () => ({ items: [] })),
     agentsSessionModesList: vi.fn(async () => ({ items: [] })),
-    sessionsSpawnProfilesList: vi.fn(async () => ({ items: [] })),
     sessionsSpawnConnectedServicesList: vi.fn(async () => ({ items: [] })),
 
     sessionSendMessage: vi.fn(async () => ({})),
@@ -450,13 +449,14 @@ describe('createActionExecutor (inventory/discovery)', () => {
           ultracode: { updatedAt: 10, value: true },
         },
       },
-      profileId: 'profile-1',
       environmentVariables: { FEATURE_FLAG: 'enabled' },
       transcriptStorage: 'persisted',
       surface: null,
     }));
-    // What a request from before the MCP servers page was removed still names goes no further.
-    expect(vi.mocked(deps.sessionSpawnNew).mock.calls[0]?.[0]).not.toHaveProperty('mcpSelection');
+    // What a request from before the MCP servers page and the launch profiles were removed still names goes no further.
+    for (const retired of ['mcpSelection', 'profileId']) {
+      expect(vi.mocked(deps.sessionSpawnNew).mock.calls[0]?.[0]).not.toHaveProperty(retired);
+    }
   });
 
   it('forwards public session.spawn_new aliases and rich runtime fields to deps.sessionSpawnNew', async () => {
@@ -577,28 +577,17 @@ describe('createActionExecutor (inventory/discovery)', () => {
     expect(deps.pathsListRecent).toHaveBeenCalledWith({ machineId: 'm1', limit: 3 });
   });
 
-  it('routes spawn profile and connected-service discovery actions to deps', async () => {
+  it('routes connected-service discovery to deps', async () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
 
-    const profiles = await executor.execute('sessions.spawn.profiles.list' as any, {
-      agentId: 'claude',
-      backendTargetKey: 'agent:claude',
-      limit: 5,
-    });
     const connectedServices = await executor.execute('sessions.spawn.connected_services.list' as any, {
       agentId: 'claude',
       backendTargetKey: 'agent:claude',
       includeDisabled: true,
       limit: 10,
     });
-    expect(profiles.ok).toBe(true);
     expect(connectedServices.ok).toBe(true);
-    expect(deps.sessionsSpawnProfilesList).toHaveBeenCalledWith({
-      agentId: 'claude',
-      backendTargetKey: 'agent:claude',
-      limit: 5,
-    });
     expect(deps.sessionsSpawnConnectedServicesList).toHaveBeenCalledWith({
       agentId: 'claude',
       backendTargetKey: 'agent:claude',
@@ -607,18 +596,10 @@ describe('createActionExecutor (inventory/discovery)', () => {
     });
   });
 
-  it('routes spawn discovery option sources through matching list deps', async () => {
+  it('routes the spawn discovery option source through its list dep', async () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
 
-    await executor.execute('action.options.resolve', {
-      actionId: 'session.spawn_new',
-      fieldPath: 'profileId',
-      optionsSourceId: 'sessions.spawn.profiles.available',
-      agentId: 'claude',
-      backendTargetKey: 'agent:claude',
-      limit: 3,
-    });
     await executor.execute('action.options.resolve', {
       actionId: 'session.spawn_new',
       fieldPath: 'connectedServices',
@@ -628,11 +609,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
       includeDisabled: false,
     });
 
-    expect(deps.sessionsSpawnProfilesList).toHaveBeenCalledWith({
-      agentId: 'claude',
-      backendTargetKey: 'agent:claude',
-      limit: 3,
-    });
     expect(deps.sessionsSpawnConnectedServicesList).toHaveBeenCalledWith({
       agentId: 'claude',
       backendTargetKey: 'agent:claude',

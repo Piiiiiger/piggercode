@@ -15,9 +15,6 @@ import {
 /** What `planAgyNativeTerminalLaunch` would leave out of these choices. */
 export const checkAgyTerminalLaunchOptions: TerminalLaunchOptionCheck = (options) => [
   ...(options.agentModeId ? [`Antigravity has no agent mode, so none called "${options.agentModeId}".`] : []),
-  ...(options.launchProfile
-    ? [`Antigravity runs on the Google logins added in PiggerCode and takes no launch profile, so not "${options.launchProfile}".`]
-    : []),
   ...chosenConfigOptions(options.configOptionOverrides).flatMap(({ id, value }) => (
     id === 'reasoning_effort' ? effortReasons(options, value) : [`Antigravity has no option "${id}".`]
   )),

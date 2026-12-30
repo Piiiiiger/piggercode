@@ -203,7 +203,7 @@ describe('resolveConnectedServiceAuthForSpawn post-materialization resume reacha
         const result = await resolveSpawnChildEnvironment({
           options: { directory: testRoot, backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, resume: vendorResumeId, handoffStateTransfer: 'existing', codexBackendMode: 'appServer' },
           existingSessionMetadata: { machineId: 'source-machine', flavor: 'codex', codexSessionId: vendorResumeId, codexBackendMode: 'appServer', path: testRoot },
-          profileEnvironmentVariables: {}, daemonSpawnHooks: null, processEnv: { CODEX_HOME: sourceCodexHome },
+          environmentVariables: {}, daemonSpawnHooks: null, processEnv: { CODEX_HOME: sourceCodexHome },
           logDebug: () => {}, logInfo: () => {}, logWarn: () => {}, connectedServiceAuth: auth,
         });
         return { auth, result };

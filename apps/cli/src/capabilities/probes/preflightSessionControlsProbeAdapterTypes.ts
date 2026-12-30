@@ -24,7 +24,6 @@ export type PreflightSessionControlsProbeParams = Readonly<{
   /** Private host lifecycle hook: register only cleanup of resources actually acquired. */
   onNativeCleanup?: RegisterNativeCatalogCleanup;
   bypassCache?: boolean;
-  profileId?: string | null;
   accountSettings?: Readonly<Record<string, unknown>> | null;
   credentials?: Credentials | null;
   connectedServices?: ConnectedServiceBindingsV1 | null;
@@ -50,8 +49,8 @@ export type PreflightSessionControlsProbeAdapter = Readonly<{
    */
   loginEnvKeys?: readonly string[];
   /**
-   * Whether this environment itself decides which credential or endpoint the provider uses (a backend profile's key,
-   * token or gateway). The daemon then chooses no account for the probe, so a subscription login never reaches an
+   * Whether this environment itself decides which credential or endpoint the provider uses (a key, a token or a
+   * gateway). The daemon then chooses no account for the probe, so a subscription login never reaches an
    * endpoint the environment names.
    */
   environmentSelectsAuth?: (env: NodeJS.ProcessEnv) => boolean;

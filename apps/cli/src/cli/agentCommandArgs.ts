@@ -14,7 +14,6 @@ export type AgentCommandArgs = Readonly<{
   agentModeId: string | null;
   /** A conversation of the agent's own to reopen. */
   resume: string | null;
-  launchProfile: string | null;
   /** The account as `--auth` names it, or as bindings in JSON. */
   account: string | null;
   accountJson: string | null;
@@ -48,8 +47,6 @@ const OPTIONS: Readonly<Record<string, (values: Values, value: string, flag: str
   '--agent-mode': (values, value) => { values.agentModeId = value; },
   '--resume': (values, value) => { values.resume = value; },
   '-r': (values, value) => { values.resume = value; },
-  '--launch-profile': (values, value) => { values.launchProfile = value; },
-  '--profile': (values, value) => { values.launchProfile = value; },
   '--auth': setAccount('account'),
   '--connected-services': setAccount('account'),
   '--auth-json': setAccount('accountJson'),
@@ -71,7 +68,6 @@ export function parseAgentCommandArgs(args: readonly string[]): AgentCommandArgs
     permissionMode: null,
     agentModeId: null,
     resume: null,
-    launchProfile: null,
     account: null,
     accountJson: null,
     directory: null,

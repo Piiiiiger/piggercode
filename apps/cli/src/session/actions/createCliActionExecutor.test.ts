@@ -935,7 +935,6 @@ describe('createCliActionExecutor', () => {
           ultracode: { updatedAt: 10, value: true },
         },
       },
-      profileId: 'profile-1',
       environmentVariables: { FEATURE_FLAG: 'enabled' },
       transcriptStorage: 'persisted',
       codexBackendMode: 'appServer',
@@ -947,6 +946,7 @@ describe('createCliActionExecutor', () => {
         }),
       },
     }));
+    expect(spawnDaemonSession.mock.calls[0]?.[0]).not.toHaveProperty('profileId');
     expectSingleSpawnWithPendingFirstInput('Rich spawn');
   });
 
@@ -1097,7 +1097,6 @@ describe('createCliActionExecutor', () => {
       modelId: 'claude-opus-parent',
       modelUpdatedAt: 124,
       sessionConfigOptionOverrides: inheritedConfig,
-      profileId: 'parent-profile',
       connectedServices: {
         v: 1,
         bindingsByServiceId: {
@@ -1110,6 +1109,8 @@ describe('createCliActionExecutor', () => {
       },
       connectedServicesUpdatedAt: 125,
     }));
+    // A session of an earlier version can still name a launch profile.
+    expect(spawnDaemonSession.mock.calls[0]?.[0]).not.toHaveProperty('profileId');
     expectSingleSpawnWithPendingFirstInput('Use inherited parent context.');
   });
 

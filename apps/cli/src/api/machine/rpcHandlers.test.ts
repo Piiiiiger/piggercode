@@ -1232,7 +1232,6 @@ describe('registerMachineRpcHandlers', () => {
         text: 'Resume from here',
         localId: ' spawn-first:opaque-resume ',
       },
-      profileId: 'profile-work',
       agentModeId: 'plan',
       agentModeUpdatedAt: 654,
       terminal: {
@@ -1265,7 +1264,6 @@ describe('registerMachineRpcHandlers', () => {
         text: 'Resume from here',
         localId: ' spawn-first:opaque-resume ',
       },
-      profileId: 'profile-work',
       agentModeId: 'plan',
       agentModeUpdatedAt: 654,
       terminal: {

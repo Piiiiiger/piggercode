@@ -33,7 +33,7 @@ export const SESSION_CREATE_USAGE = [
   '    Compatible aliases include read-only, workspace_write, safe-yolo, accept-edits, and bypass-permissions.',
   '  [--agent-mode <agent-mode-id>] [--config-option <id=value>]',
   '  [--reasoning-effort <value>] [--ultracode]',
-  '  [--config-overrides-json <json>] [--launch-profile <id-or-name>]',
+  '  [--config-overrides-json <json>]',
   '  [--env <KEY=VALUE>]',
   '  [--auth <default|cs:<id>>|--connected-services <selector>|--auth-json <json>]',
   '  [--terminal-json <json>]',
@@ -156,6 +156,16 @@ function refuseChatSessionFlags(argv: readonly string[]): void {
   );
 }
 
+/** Up to CLI 0.3.89 they named variables stored in the account: a start without those would reach another service. */
+function refuseLaunchProfileFlags(argv: readonly string[]): void {
+  const given = ['--launch-profile', '--profile'].filter((flag) => hasFlag(argv, flag));
+  if (given.length === 0) return;
+  throw new Error(
+    `Invalid ${given.join(', ')}: launch profiles were removed. Pass the variables with --env, `
+    + 'or add the service as an account in PiggerCode and name it with --auth.',
+  );
+}
+
 /** One agent; without a choice the default one. */
 function parseAgentId(argv: readonly string[]): AgentId {
   const raw = readFlagValue(argv, '--backend') ?? readFlagValue(argv, '--agent');
@@ -201,6 +211,7 @@ function parseConfigOptions(argv: readonly string[]): Record<string, SpawnConfig
 
 export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedSessionCreateSpawnOptions {
   refuseChatSessionFlags(argv);
+  refuseLaunchProfileFlags(argv);
   const agentId = parseAgentId(argv);
   const path = resolveRequestedSessionDirectory({
     requestedDirectory: readFlagValue(argv, '--path') ?? null,
@@ -217,11 +228,6 @@ export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedS
     );
   }
   const agentModeId = readOpaqueFlagValue(argv, '--agent-mode') ?? readOpaqueFlagValue(argv, '--mode') ?? '';
-  const launchProfile = readFlagValue(argv, '--launch-profile');
-  const legacyLaunchProfile = readFlagValue(argv, '--profile');
-  if (launchProfile !== null && legacyLaunchProfile !== null) {
-    throw new Error('Choose only one of --launch-profile or --profile.');
-  }
   const host = (readFlagValue(argv, '--host') ?? '').trim();
   const machineId = (readFlagValue(argv, '--machine-id') ?? '').trim();
   const spawnAttemptId = (readFlagValue(argv, '--spawn-attempt-id') ?? '').trim() || null;
@@ -261,7 +267,6 @@ export function parseSessionCreateSpawnOptions(argv: readonly string[]): ParsedS
     resumeSpawnAttempt,
     start: {
       agentId,
-      launchProfile: launchProfile ?? legacyLaunchProfile,
       account: connectedServicesAuthRaw ? parseConnectedServicesLaunchAuth(connectedServicesAuthRaw) : null,
       input: {
         path,

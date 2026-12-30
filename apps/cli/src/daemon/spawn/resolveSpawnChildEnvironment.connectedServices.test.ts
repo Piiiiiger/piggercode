@@ -17,7 +17,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -41,7 +41,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options: { directory: '.', environmentVariables: {} },
-      profileEnvironmentVariables: { ANTHROPIC_AUTH_TOKEN: '${MISSING}', KEPT: '${HOME}/x' },
+      environmentVariables: { ANTHROPIC_AUTH_TOKEN: '${MISSING}', KEPT: '${HOME}/x' },
       daemonSpawnHooks: null,
       processEnv: { HOME: '/home/user', MODEL: 'other' },
       logDebug: () => {},
@@ -71,7 +71,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -108,7 +108,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -137,7 +137,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -172,7 +172,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: null,
       processEnv: {},
       logDebug: () => {},
@@ -200,7 +200,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {},
+      environmentVariables: {},
       daemonSpawnHooks: {
         buildExtraEnvForChild: () => ({
           CLAUDE_CONFIG_DIR: '/tmp/source-claude-config',
@@ -226,7 +226,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
     }
   });
 
-  it('fails closed when profile env references connected service env injected for the child', async () => {
+  it('fails closed when a variable of the start refers to an account variable that only the child gets', async () => {
     const options: SpawnSessionOptions = {
       directory: '.',
       environmentVariables: {},
@@ -234,7 +234,7 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
 
     const result = await resolveSpawnChildEnvironment({
       options,
-      profileEnvironmentVariables: {
+      environmentVariables: {
         ANTHROPIC_AUTH_TOKEN: '${DEEPSEEK_AUTH_TOKEN}',
       },
       daemonSpawnHooks: null,
