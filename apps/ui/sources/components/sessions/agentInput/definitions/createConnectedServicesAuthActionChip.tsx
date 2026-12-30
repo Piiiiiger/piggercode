@@ -16,6 +16,7 @@ export function createConnectedServicesAuthActionChip(params: Readonly<{
     popoverContent: AgentInputPopoverContent;
     maxHeightCap: number;
     maxWidthCap: number;
+    scrollEnabled: boolean;
 }>): AgentInputExtraActionChip {
     return {
         key: CHIP_KEY,
@@ -29,7 +30,7 @@ export function createConnectedServicesAuthActionChip(params: Readonly<{
             renderContent: params.popoverContent,
             maxHeightCap: params.maxHeightCap,
             maxWidthCap: params.maxWidthCap,
-            scrollEnabled: false,
+            scrollEnabled: params.scrollEnabled,
         },
         render: ({ chipStyle, iconColor, showLabel, textStyle, countTextStyle, chipAnchorRef, toggleCollapsedPopover }) => (
             <Pressable

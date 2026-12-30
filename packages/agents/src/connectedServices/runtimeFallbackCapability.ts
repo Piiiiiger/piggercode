@@ -1,3 +1,5 @@
+import { THIRD_PARTY_CONNECTED_SERVICE_ID } from '@piggercode/protocol';
+
 import type { AgentCore, AgentId, AgentSessionAuthSwitchTransition, ConnectedServiceId } from '../types.js';
 import { AGENTS_CORE } from '../manifest.js';
 
@@ -38,7 +40,10 @@ export function resolveConnectedServiceRuntimeFallbackCapability(
     const runtimeFallbackSupportingAgentIds = new Set<AgentId>();
     let quotaResetSupported = false;
 
-    for (const [agentId, agentCore] of Object.entries(AGENTS_CORE) as Array<[AgentId, AgentCore]>) {
+    // The accounts of a pool take over for each other on their own; a third-party account is used by choice only.
+    const agents = serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? {} : AGENTS_CORE;
+
+    for (const [agentId, agentCore] of Object.entries(agents) as Array<[AgentId, AgentCore]>) {
         const supportedServiceIds = agentCore.connectedServices?.supportedServiceIds;
         if (!supportedServiceIds?.some((supportedServiceId) => supportedServiceId === serviceId)) {
             continue;

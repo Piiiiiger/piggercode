@@ -13,7 +13,7 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { Item } from '@/components/ui/lists/Item';
 import { Switch } from '@/components/ui/forms/Switch';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
-import { getBuiltInProfileDocumentation } from '@/sync/domains/profiles/profileDocumentation';
+import { getBuiltInProfileSetupGuide } from '@/sync/domains/profiles/profileDocumentation';
 import { EnvironmentVariablesList } from '@/components/profiles/environmentVariables/EnvironmentVariablesList';
 import { useSetting, useSettings, useAllMachines, useMachine, useSettingMutable } from '@/sync/domains/state/storage';
 import { Modal } from '@/modal';
@@ -155,10 +155,10 @@ export function ProfileEditForm({
         });
     }, [MachinePreviewModalWrapper, previewMachineId, router]);
 
-    const profileDocs = React.useMemo(() => {
-        if (!profile.isBuiltIn) return null;
-        return getBuiltInProfileDocumentation(profile.id);
-    }, [profile.id, profile.isBuiltIn]);
+    const setupGuide = React.useMemo(
+        () => (profile.isBuiltIn ? getBuiltInProfileSetupGuide(profile.id) : null),
+        [profile.id, profile.isBuiltIn],
+    );
 
     const [environmentVariables, setEnvironmentVariables] = React.useState<Array<{ name: string; value: string; isSecret?: boolean }>>(
         profile.environmentVariables || [],
@@ -457,18 +457,17 @@ export function ProfileEditForm({
     }, [resolvedBackendEntries]);
 
     const openSetupGuide = React.useCallback(async () => {
-        const url = profileDocs?.setupGuideUrl;
-        if (!url) return;
+        if (!setupGuide) return;
         try {
             if (Platform.OS === 'web') {
-                window.open(url, '_blank');
+                window.open(setupGuide.url, '_blank');
             } else {
-                await Linking.openURL(url);
+                await Linking.openURL(setupGuide.url);
             }
         } catch (error) {
             console.error('Failed to open URL:', error);
         }
-    }, [profileDocs?.setupGuideUrl]);
+    }, [setupGuide]);
 
     const handleSave = React.useCallback((): boolean => {
         if (!name.trim()) {
@@ -552,8 +551,8 @@ export function ProfileEditForm({
                 </React.Fragment>
             </ItemGroup>
 
-            {profile.isBuiltIn && profileDocs?.setupGuideUrl && (
-                <ItemGroup title={t('profiles.setupInstructions.title')} footer={profileDocs.description}>
+            {setupGuide && (
+                <ItemGroup title={t('profiles.setupInstructions.title')} footer={setupGuide.description}>
                     <Item
                         title={t('profiles.setupInstructions.viewCloudGuide')}
                         icon={<Icon name="book" size={29} color={theme.colors.button.secondary.tint} />}
@@ -692,7 +691,6 @@ export function ProfileEditForm({
                 environmentVariables={environmentVariables}
                 machineId={resolvedMachineId}
                 machineName={resolvedMachine ? (resolvedMachine.metadata?.displayName || resolvedMachine.metadata?.host || resolvedMachine.id) : null}
-                profileDocs={profileDocs}
                 onChange={setEnvironmentVariables}
                 sourceRequirementsByName={sourceRequirementsByName}
                 onUpdateSourceRequirement={updateSourceRequirement}

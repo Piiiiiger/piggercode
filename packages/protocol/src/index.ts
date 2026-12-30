@@ -2628,11 +2628,13 @@ export {
 } from './ephemeralTasks.js';
 export {
   canonicalizeServerUrlForIdentity,
+  classifyIpLiteral,
   createServerUrlComparableKey,
   isLoopbackHostname,
   normalizeHostnameForLoopbackCheck,
   SERVER_URL_COMPARABLE_KEY_ERROR_CODE,
   ServerUrlComparableKeyError,
+  type IpLiteralScope,
 } from './serverUrls/index.js';
 export {
   SYSTEM_TASK_PROTOCOL_VERSION,
@@ -3207,7 +3209,9 @@ export {
   AccountSettingsV2UpdateRequestSchema,
   AccountSettingsV2UpdateResponseSchema,
   ConnectedServicesDefaultAuthByAgentIdV1Schema,
-  ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
+  ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema,
+  DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
+  type ConnectedServicesAdditionalDefaultAuthByAgentIdV2,
   readConnectedServicesDefaultAuthSettings,
   buildConnectedServicesDefaultAuthSettingsPatch,
   type ConnectedServicesDefaultAuthSettings,
@@ -3425,12 +3429,20 @@ export {
   CONNECTED_SERVICE_READER_SUPPORT_QUERY_KEY,
   CONNECTED_SERVICE_READER_SUPPORT_SOCKET_AUTH_FIELD,
   RELEASED_CONNECTED_SERVICE_IDS,
+  buildUnusedConnectedServiceBindings,
   readConnectedServiceReaderSupport,
   projectConnectedServiceProfileForReader,
   projectSessionRuntimeIssueForReader,
   supportsConnectedServiceOperation,
   withConnectedServiceReaderSupport,
 } from './connect/connectedServiceReaderSupport.js';
+export { THIRD_PARTY_CONNECTED_SERVICE_ID } from './connect/connectedServiceBindings.js';
+export {
+  ConnectedServiceEndpointV1Schema,
+  readConnectedServiceEndpointUrl,
+  type ConnectedServiceEndpointUrlProblem,
+  type ConnectedServiceEndpointV1,
+} from './connect/connectedServiceEndpoint.js';
 export {
   MACHINE_PLAIN_DATA_KEY_MARKER,
   encodePlainMachineStoredContent,

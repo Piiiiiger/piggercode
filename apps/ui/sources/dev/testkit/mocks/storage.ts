@@ -130,6 +130,7 @@ export function createStorageModuleStub<TOverrides extends object>(overrides: TO
         getStorage: () => store,
         useSettings: () => ({} as Settings),
         useProfile: () => testkitProfileDefaults,
+        useAccountDataIsCurrent: () => false,
         useLocalSettings: () => localSettingsDefaults,
         useSetting,
         useSettingMutable,

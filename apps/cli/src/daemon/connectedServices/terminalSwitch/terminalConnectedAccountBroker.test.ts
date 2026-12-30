@@ -1,12 +1,16 @@
 import {
   TerminalAccountAssignmentV1Schema,
+  type ConnectedServiceBindingsV1,
   type ConnectedServiceId,
   type ConnectedServiceQuotaSnapshotV1,
+  type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
   createTerminalConnectedAccountBroker,
+  describeTerminalLaunchRefusal,
+  type TerminalConnectedAccountBroker,
   type TerminalConnectedProfileSummary,
 } from './terminalConnectedAccountBroker';
 
@@ -42,6 +46,8 @@ function quota(
 }
 
 const CONTINUE = { continuationPrompt: 'Continue.' };
+
+type ChooseLaunchParams = Parameters<TerminalConnectedAccountBroker['chooseLaunchSelection']>[0];
 
 describe('createTerminalConnectedAccountBroker', () => {
   it('chooses launch selection across auto, assigned profile, <5% fallback, and never the machine login', async () => {
@@ -756,6 +762,109 @@ describe('createTerminalConnectedAccountBroker', () => {
       sessionKey: 's2',
       explicitBindings: { v: 1, bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key-1' } } },
     })).toMatchObject(onSubscription);
+  });
+
+  const nothingNamed: ConnectedServiceBindingsV1 = {
+    v: 1, bindingsByServiceId: { 'claude-subscription': { source: 'native' }, anthropic: { source: 'native' } },
+  };
+  // App 0.4.5 starts sessions this way; it neither knows accounts billed by use as a stand-in nor says what they cost.
+  it.each<{ how: string; start: Pick<ChooseLaunchParams, 'assignment' | 'explicitBindings'> }>([
+    { how: 'that names no account', start: { explicitBindings: nothingNamed } },
+    { how: 'whose person asked for the automatic choice', start: { assignment: { v: 1, mode: 'auto', assignedAtMs: 1 }, explicitBindings: nothingNamed } },
+  ])('refuses a start $how when only accounts billed by use are there', async ({ start }) => {
+    const broker = createTerminalConnectedAccountBroker({
+      listProfiles: async (serviceId) => (serviceId === 'claude-subscription'
+        ? []
+        : [{ profileId: 'billed-by-use', status: 'connected', createdAtMs: 1 }]),
+      readQuotaSnapshot: () => null,
+      probeProfileQuotas: async () => {},
+      prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+      commitTargetSwitch: async () => ({ ok: true }),
+      continuation: () => CONTINUE,
+      quotaFreshnessMs: 300_000,
+      now: () => NOW,
+    });
+
+    expect(await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1', ...start })).toEqual({
+      kind: 'none',
+      reason: 'no_usable_account',
+    });
+  });
+
+  describe('with an account of a third-party service', () => {
+    const THIRD_PARTY = { kind: 'profile', serviceId: 'anthropic-compatible', profileId: 'other' } as const;
+    const SUBSCRIPTION = { kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-a' } as const;
+
+    /** A computer whose subscription account is ready; `state` is what the relay says of the third-party one. */
+    function setUp(state: { listed: boolean; reachable: boolean }) {
+      const broker = createTerminalConnectedAccountBroker({
+        listProfiles: async (serviceId) => {
+          if (serviceId === 'claude-subscription') return [{ profileId: 'p-a', status: 'connected', createdAtMs: 1 }];
+          if (!state.reachable) throw new Error('timeout of 60000ms exceeded');
+          return state.listed ? [{ profileId: 'other', status: 'connected', createdAtMs: 2 }] : [];
+        },
+        readQuotaSnapshot: () => null,
+        probeProfileQuotas: async () => {},
+        prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+        commitTargetSwitch: async () => ({ ok: true }),
+        continuation: () => CONTINUE,
+        quotaFreshnessMs: 300_000,
+        now: () => NOW,
+      });
+      /** A running session reports, with what its person chose for it last. */
+      const report = async (assignment?: TerminalAccountAssignmentV1) => await broker.handleSession({
+        kind: 'signals', sessionId: 's1', runnerPid: 4040, agentId: 'claude', childEpoch: 1, currentSelection: THIRD_PARTY,
+        conversationId: 'conv-1', transcriptExists: true, limitHit: false, assignment, handledAssignedAtMs: 0,
+      });
+      return { broker, report };
+    }
+
+    it.each<{ how: string; named: Pick<ChooseLaunchParams, 'assignment' | 'explicitBindings'> }>([
+      { how: 'assigned', named: { assignment: { v: 1, mode: 'profile', serviceId: 'anthropic-compatible', profileId: 'other', assignedAtMs: 1 } } },
+      {
+        how: 'bound',
+        named: { explicitBindings: { v: 1, bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' } } } },
+      },
+    ])('starts on the one that is $how, or not at all', async ({ named }) => {
+      const state = { listed: true, reachable: true };
+      const { broker } = setUp(state);
+      const start = async () => await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1', ...named });
+
+      expect(await start()).toEqual({
+        ...THIRD_PARTY,
+        bindings: { v: 1, bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' } } },
+      });
+      for (const unusable of [{ listed: false }, { reachable: false }]) {
+        const choice = await (Object.assign(state, { listed: true, reachable: true }, unusable), start());
+        expect(choice).toEqual({ kind: 'none', reason: 'third_party_account_unavailable' });
+        expect(describeTerminalLaunchRefusal(choice)?.failureReason).toEqual({ code: 'third_party_account_unavailable' });
+      }
+    });
+
+    it('stops a session whose account was removed, unless its person has chosen another', async () => {
+      const chosenByPerson = { v: 1, mode: 'profile', serviceId: 'claude-subscription', profileId: 'p-a', assignedAtMs: 5 } as const;
+
+      const { report } = setUp({ listed: false, reachable: true });
+      expect(await report()).toMatchObject({ ok: true, decision: { action: 'stop_removed' } });
+      expect(await report({ v: 1, mode: 'auto', assignedAtMs: 4 })).toMatchObject({ ok: true, decision: { action: 'stop_removed' } });
+      expect(await report(chosenByPerson)).toMatchObject({ ok: true, decision: { action: 'switch', request: { toSelection: SUBSCRIPTION } } });
+    });
+
+    it('goes back to it when the account chosen instead does not start, and nowhere when it is gone by then', async () => {
+      const state = { listed: true, reachable: true };
+      const failedSwitch = async (assignedAtMs: number) => {
+        const { broker, report } = setUp(state);
+        const response = await report({ v: 1, mode: 'profile', serviceId: 'claude-subscription', profileId: 'p-a', assignedAtMs });
+        if (!response.ok || !response.decision?.request) throw new Error(`expected a switch, got ${JSON.stringify(response)}`);
+        const { requestId } = response.decision.request;
+        return { fail: async () => await broker.handleSession({ kind: 'result', sessionId: 's1', runnerPid: 4040, requestId, outcome: 'target_failed' }) };
+      };
+
+      expect(await (await failedSwitch(1)).fail()).toMatchObject({ ok: true, recoverySelection: THIRD_PARTY, sourceRemoved: false });
+      const second = await failedSwitch(2);
+      state.listed = false;
+      expect(await second.fail()).toMatchObject({ ok: true, recoverySelection: null, sourceRemoved: true });
+    });
   });
 
   it('strictly prefers higher-priority profiles even under 5% until exhausted, and switches back with reason priority once a higher-priority profile resets', async () => {

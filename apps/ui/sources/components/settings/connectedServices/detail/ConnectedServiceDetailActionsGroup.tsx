@@ -6,13 +6,40 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { t } from '@/text';
 import { Icon } from '@/components/ui/icons/Icon';
 
+type TokenKind = 'access-token' | 'api-key' | 'setup-token' | 'endpoint' | null;
+
+function describeTokenAction(tokenKind: TokenKind): Readonly<{ title: string; subtitle: string }> {
+  switch (tokenKind) {
+    case 'setup-token':
+      return {
+        title: t('connectedServices.detail.connectSetupTokenTitle'),
+        subtitle: t('connectedServices.detail.connectSetupTokenSubtitle'),
+      };
+    case 'access-token':
+      return {
+        title: t('connectedServices.detail.connectAccessTokenTitle'),
+        subtitle: t('connectedServices.detail.connectAccessTokenSubtitle'),
+      };
+    case 'endpoint':
+      return {
+        title: t('connectedServices.thirdParty.addTitle'),
+        subtitle: t('connectedServices.overview.methodEndpoint'),
+      };
+    default:
+      return {
+        title: t('connectedServices.detail.connectApiKeyTitle'),
+        subtitle: t('connectedServices.detail.connectApiKeySubtitle'),
+      };
+  }
+}
+
 export const ConnectedServiceDetailActionsGroup = React.memo(function ConnectedServiceDetailActionsGroup(props: Readonly<{
   supportsOauth: boolean;
   oauthAddActionModes?: ReadonlyArray<'device' | 'paste' | 'browser'>;
   oauthAddActionTitle?: string;
   oauthPasteSubtitle?: string;
   supportsToken: boolean;
-  tokenKind: 'access-token' | 'api-key' | 'setup-token' | null;
+  tokenKind: TokenKind;
   tokenSetupUrl?: string | null;
   onAddOauthProfile: (method: 'device' | 'paste' | 'browser' | null) => void;
   onConnectToken: () => void;
@@ -23,26 +50,15 @@ export const ConnectedServiceDetailActionsGroup = React.memo(function ConnectedS
   const showExplicitOauthModes = oauthModes.length > 0;
   const singleOauthMode: 'device' | 'paste' | 'browser' | null = oauthModes[0] ?? null;
   const tokenSetupUrl = props.tokenSetupUrl ?? null;
+  const tokenTexts = describeTokenAction(props.tokenKind);
 
   return (
     <ItemGroup title={t('connectedServices.detail.actionsGroupTitle')}>
       {props.supportsToken ? (
         <Item
           testID="connected-services-action:connect-token"
-          title={
-            props.tokenKind === 'setup-token'
-              ? t('connectedServices.detail.connectSetupTokenTitle')
-              : props.tokenKind === 'access-token'
-                ? t('connectedServices.detail.connectAccessTokenTitle')
-                : t('connectedServices.detail.connectApiKeyTitle')
-          }
-          subtitle={
-            props.tokenKind === 'setup-token'
-              ? t('connectedServices.detail.connectSetupTokenSubtitle')
-              : props.tokenKind === 'access-token'
-                ? t('connectedServices.detail.connectAccessTokenSubtitle')
-                : t('connectedServices.detail.connectApiKeySubtitle')
-          }
+          title={tokenTexts.title}
+          subtitle={tokenTexts.subtitle}
           icon={<Icon name="key" size={20} color={theme.colors.accent.blue} />}
           onPress={props.onConnectToken}
         />

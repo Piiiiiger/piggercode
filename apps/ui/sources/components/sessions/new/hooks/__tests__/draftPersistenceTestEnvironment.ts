@@ -307,8 +307,11 @@ const activeServerAccountScopeState = vi.hoisted(() => ({
     value: { serverId: 'server-a', accountId: 'account-a' } as import('@/sync/domains/scope/serverAccountScope').ServerAccountScope | null,
 }));
 const accountProfileState = vi.hoisted(() => ({
-    value: null as { id: string } | null,
+    value: null as Pick<import('@piggercode/protocol').AccountProfile, 'connectedServicesV2'> | null,
 }));
+const enabledFeaturesState = vi.hoisted(() => ({ value: [] as string[] }));
+/** What the page asks the machine's model list for. */
+const preflightModelsArgsRef = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 
 export const settingsState = {
     ...settingsDefaults,
@@ -368,6 +371,7 @@ vi.mock('@/sync/store/hooks', async (importOriginal) => {
         ...actual,
         useActiveServerAccountScope: () => activeServerAccountScopeState.value,
         useProfile: () => accountProfileState.value,
+        useAccountDataIsCurrent: () => accountProfileState.value !== null,
     };
 });
 
@@ -618,6 +622,7 @@ vi.mock('@/agents/catalog/catalog', async (importOriginal) => {
                 : { kind: 'none' },
             sessionStorage: { direct: true, persisted: true },
             cli: { detectKey: String(_agentId) },
+            connectedServices: actual.getAgentCore(_agentId).connectedServices,
         }),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         getNewSessionInstallableDepKeys: () => [],
@@ -748,7 +753,10 @@ vi.mock('@/components/sessions/new/hooks/useNewSessionWizardProps', () => ({
 }));
 
 vi.mock('@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState', () => ({
-    useNewSessionPreflightModelsState: () => ({ preflightModels: null, modelOptions: [], probe: { phase: 'idle', refresh: vi.fn(), ...preflightModelsProbeState.value } }),
+    useNewSessionPreflightModelsState: (args: Record<string, unknown>) => {
+        preflightModelsArgsRef.current = args;
+        return { preflightModels: null, modelOptions: [], probe: { phase: 'idle', refresh: vi.fn(), ...preflightModelsProbeState.value } };
+    },
 }));
 
 vi.mock('@/components/sessions/new/modules/canCreateNewSession', () => ({
@@ -782,7 +790,7 @@ vi.mock('@/components/sessions/new/hooks/serverTarget/useNewSessionServerTargetS
 }));
 
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: () => false,
+    useFeatureEnabled: (featureId: string) => enabledFeaturesState.value.includes(featureId),
 }));
 
 vi.mock('@/components/sessions/new/modules/automationFeatureGate', () => ({
@@ -920,6 +928,8 @@ export async function resetDraftPersistenceState(): Promise<void> {
     focusEffectRef.current = [];
     activeServerAccountScopeState.value = { serverId: 'server-a', accountId: 'account-a' };
     accountProfileState.value = null;
+    enabledFeaturesState.value = [];
+    preflightModelsArgsRef.current = null;
     routerPushMock.mockClear();
     routerSetParamsMock.mockClear();
     persistDraftNowRef.current = null;
@@ -1304,11 +1314,14 @@ export function makeTestWorkspaceCheckout(
 // local binding is fine because the export emits a separate runtime
 // binding.
 export {
+    accountProfileState,
     activeServerAccountScopeState,
     allMachinesState,
     cliDetectionState,
     clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
+    enabledFeaturesState,
+    preflightModelsArgsRef,
     preflightModelsProbeState,
     loadNewSessionDraftMock,
     modalShowMock,

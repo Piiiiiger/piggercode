@@ -9,6 +9,7 @@ import {
 
 import {
   CLAUDE_AUTH_ENV_KEYS,
+  CLAUDE_DISABLE_ACCOUNT_DIALOG_ENV_KEY,
   CLAUDE_ROUTING_COMPANION_ENV_KEYS,
   CLAUDE_ROUTING_ENV_KEYS,
 } from '@/backends/claude/auth/claudeAuthEnvKeys';
@@ -40,10 +41,11 @@ const CLAUDE_CREDENTIAL_HOME_ENTRIES = Object.freeze([
 const CLAUDE_SETTINGS_HOME_ENTRIES = ['settings.json', 'settings.local.json'] as const;
 
 /**
- * An account's login goes only to Anthropic, whatever the user's own Claude is set to: a settings file for an
- * account names no other login and no other address. (Its `env` outranks the environment of the process.)
+ * An account's login goes only to its own provider, whatever the user's own Claude is set to: a settings file for
+ * an account names no other login, no other address and nothing the account itself brings (`accountEnvNames`), as
+ * its `env` outranks the environment of the process. The models named there go with a change of address.
  */
-export function sanitizeClaudeAccountSettingsJson(content: string): string {
+export function sanitizeClaudeAccountSettingsJson(content: string, accountEnvNames: readonly string[] = []): string {
   if (!content.trim()) return '{}\n';
   let parsed: unknown;
   try {
@@ -59,10 +61,13 @@ export function sanitizeClaudeAccountSettingsJson(content: string): string {
   let keptEnv = env;
   if (env && typeof env === 'object' && !Array.isArray(env)) {
     const names = Object.keys(env);
+    const changesAddress = CLAUDE_ROUTING_ENV_KEYS.some((name) => name in env || accountEnvNames.includes(name));
     const dropped = new Set<string>([
       ...CLAUDE_AUTH_ENV_KEYS,
       ...CLAUDE_ROUTING_ENV_KEYS,
-      ...(CLAUDE_ROUTING_ENV_KEYS.some((name) => name in env) ? CLAUDE_ROUTING_COMPANION_ENV_KEYS : []),
+      ...(changesAddress ? CLAUDE_ROUTING_COMPANION_ENV_KEYS : []),
+      CLAUDE_DISABLE_ACCOUNT_DIALOG_ENV_KEY,
+      ...accountEnvNames,
     ]);
     const kept = names.filter((name) => !dropped.has(name));
     if (kept.length < names.length) {
@@ -292,6 +297,8 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
   /** Names the folder the settings are made from: the user's own, for a group's home that of its active account. */
   sourceEnv: NodeJS.ProcessEnv;
   targetDir: string;
+  /** The names in the environment of the process that the account itself brings. */
+  accountEnvNames?: readonly string[];
   accountSettings?: AccountSettings | Readonly<Record<string, unknown>> | null;
   sessionDirectory?: string | null;
   preserveNativeAuthFiles?: boolean | undefined;
@@ -333,11 +340,12 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
             },
           ]
         : [];
+    const sanitizeSettings = (content: string) => sanitizeClaudeAccountSettingsJson(content, params.accountEnvNames);
     const copyTransformByEntry: Record<string, (content: string) => string> = {};
     for (const entryName of CLAUDE_SETTINGS_HOME_ENTRIES) {
       // The step below writes a file for each transform, also where the user has none.
       const exists = await stat(join(sourceDir, entryName)).then((st) => st.isFile()).catch(() => false);
-      if (exists) copyTransformByEntry[entryName] = sanitizeClaudeAccountSettingsJson;
+      if (exists) copyTransformByEntry[entryName] = sanitizeSettings;
     }
     const applyResult = await applyConnectedServiceStateSharingDescriptor({
       descriptor: claudeConnectedServiceStateSharingDescriptor,
@@ -349,7 +357,7 @@ export async function syncClaudeConnectedServiceHome(params: Readonly<{
       existingManifest,
       copyTransformByEntry,
       ownConfigTransformByEntry: Object.fromEntries(
-        CLAUDE_SETTINGS_HOME_ENTRIES.map((entryName) => [entryName, sanitizeClaudeAccountSettingsJson]),
+        CLAUDE_SETTINGS_HOME_ENTRIES.map((entryName) => [entryName, sanitizeSettings]),
       ),
       leaveState: params.sessionStateMode === 'existing',
       sessionImportRoots: importSessionRoots,

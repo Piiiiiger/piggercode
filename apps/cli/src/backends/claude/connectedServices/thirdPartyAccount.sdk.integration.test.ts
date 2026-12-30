@@ -4,29 +4,32 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { getBuiltInBackendProfile } from '@piggercode/protocol';
+import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
-import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
 import { buildClaudeSubprocessEnv } from '@/backends/claude/spawn/buildClaudeSubprocessEnv';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
+import { materializeClaudeKeyAuth } from './materializeClaudeKeyAuth';
+
+// No character of a key means anything to the start of a program.
+const KEY = 'fixture-$HOME-${PATH}-key';
 
 // Exercise the installed Agent SDK and its real provider process, intercepting only HTTP.
 // No production API key or remote inference is involved.
-describe('MiniMax profile Agent SDK HTTP transport', () => {
+describe('a third-party account in the real Claude program', () => {
   it.each([
-    ['minimax', 'MINIMAX', undefined, 'MiniMax-M3.1-Flash'],
-    ['minimax-cn', 'MINIMAX_CN', undefined, 'MiniMax-M3.1-Flash'],
-    ['minimax', 'MINIMAX', 'MiniMax-M3', 'MiniMax-M3'],
-    ['minimax-cn', 'MINIMAX_CN', 'MiniMax-M3', 'MiniMax-M3'],
-    ['minimax', 'MINIMAX', 'MiniMax-M2.7', 'MiniMax-M2.7'],
-    ['minimax-cn', 'MINIMAX_CN', 'custom-model-exact', 'custom-model-exact'],
-  ])('serializes %s override %s / %s as %s', async (profileId, prefix, selectedModel, expectedModel) => {
+    [undefined, 'vendor-big'],
+    ['opus', 'vendor-big'],
+    ['haiku', 'vendor-small'],
+  ])('sends a session on model %s to the account\'s address, with its key, as %s', async (selectedModel, expectedModel) => {
+    const otherPaths: string[] = [];
     const requests: { path: string; authorization?: string; body: Record<string, unknown> }[] = [];
     const server = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Record<string, unknown>;
       if (!req.url?.startsWith('/anthropic/v1/messages')) {
+        // Claude Code opens its connection ahead of the first message, with an empty request that carries no key.
+        if (req.method !== 'HEAD' || req.headers.authorization) otherPaths.push(`${req.method} ${req.url}`);
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: { type: 'not_found_error', message: 'fixture route' } }));
         return;
@@ -55,7 +58,7 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
       res.end();
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const home = await mkdtemp(join(tmpdir(), 'piggercode-minimax-sdk-'));
+    const home = await mkdtemp(join(tmpdir(), 'piggercode-third-party-sdk-'));
     // The SDK itself, in this process, writes its debug file below this folder.
     const envScope = createEnvKeyScope(['CLAUDE_CONFIG_DIR']);
     envScope.patch({ CLAUDE_CONFIG_DIR: home });
@@ -64,16 +67,19 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-      const baseEnv = { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: home,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
-        [`${prefix}_AUTH_TOKEN`]: 'fixture-key', [`${prefix}_BASE_URL`]: `http://127.0.0.1:${address.port}/anthropic`,
-        ...(selectedModel ? { [`${prefix}_MODEL`]: selectedModel } : {}) };
-      const profile = getBuiltInBackendProfile(profileId);
-      if (!profile) throw new Error(`Missing built-in profile ${profileId}`);
-      const overlay = await buildProfileEnvOverlay({ profile, agentId: 'claude', processEnv: baseEnv,
-        accountSettings: {}, credentials: { token: 'fixture-account', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) } },
-        promptSecretFn: null });
-      const env = buildClaudeSubprocessEnv({ baseEnv, envOverlay: overlay.envOverlayExpanded });
+      const baseEnv = { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: home, DISABLE_AUTOUPDATER: '1' };
+      const env = buildClaudeSubprocessEnv({ baseEnv, envOverlay: materializeClaudeKeyAuth({
+        record: buildConnectedServiceCredentialRecord({
+          now: 1, serviceId: 'anthropic-compatible', profileId: 'a', kind: 'token',
+          token: {
+            token: KEY, providerAccountId: null, providerEmail: null,
+            endpoint: {
+              baseUrl: `http://127.0.0.1:${address.port}/anthropic`,
+              model: 'vendor-big[1m]', smallModel: 'vendor-small', contextWindowTokens: 200_000,
+            },
+          },
+        }),
+      }) });
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), 45_000);
       const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
@@ -106,7 +112,9 @@ describe('MiniMax profile Agent SDK HTTP transport', () => {
       const request = requests.find(row => JSON.stringify(row.body.messages).includes('Reply fixture-ok.'));
       expect(request).toBeDefined();
       expect(request?.path).toMatch(/^\/anthropic\/v1\/messages(?:\?|$)/u);
-      expect(request?.authorization).toBe('Bearer fixture-key');
+      expect(request?.authorization).toBe(`Bearer ${KEY}`);
+      // The service is asked for answers only: neither for its models nor for anything else of Claude Code's own.
+      expect(otherPaths).toEqual([]);
       expect(request?.body.model).toBe(expectedModel);
       expect(request?.body.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'user' })]));
       expect(JSON.stringify(request?.body)).not.toContain('image_url');

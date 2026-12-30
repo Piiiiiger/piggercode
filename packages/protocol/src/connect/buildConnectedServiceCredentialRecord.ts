@@ -3,6 +3,7 @@ import {
   type ConnectedServiceCredentialRecordV1,
   type ConnectedServiceId,
 } from './connectedServiceSchemas.js';
+import { readConnectedServiceEndpointUrl, type ConnectedServiceEndpointV1 } from './connectedServiceEndpoint.js';
 import { readClaudeOauthCredentialMetadata, readClaudeOauthCredentialOrganizationId, type ClaudeOauthCredentialMetadata } from '../providers/claude/oauthProfile.js';
 
 /**
@@ -96,6 +97,12 @@ export function isConnectedServiceCredentialOriginVerified(record: ConnectedServ
   return readConnectedServiceCredentialOrigin(record) === 'fresh_authorization';
 }
 
+/** One spelling per address; one that cannot be used stays as it is, for the schema to refuse. */
+function normalizeEndpointAddress(endpoint: ConnectedServiceEndpointV1): ConnectedServiceEndpointV1 {
+  const read = readConnectedServiceEndpointUrl(endpoint.baseUrl);
+  return read.ok ? { ...endpoint, baseUrl: read.url } : endpoint;
+}
+
 export function buildConnectedServiceCredentialRecord(
   params:
     | Readonly<{
@@ -124,6 +131,7 @@ export function buildConnectedServiceCredentialRecord(
           token: string;
           providerAccountId: string | null;
           providerEmail: string | null;
+          endpoint?: ConnectedServiceEndpointV1;
         }>;
       }>,
 ): ConnectedServiceCredentialRecordV1 {
@@ -136,6 +144,9 @@ export function buildConnectedServiceCredentialRecord(
     expiresAt: params.kind === 'oauth' ? (params.expiresAt ?? null) : null,
   };
 
+  const endpoint = params.kind === 'token' && params.token.endpoint
+    ? normalizeEndpointAddress(params.token.endpoint)
+    : null;
   const record: unknown =
     params.kind === 'oauth'
       ? {
@@ -159,8 +170,9 @@ export function buildConnectedServiceCredentialRecord(
           oauth: null,
           token: {
             token: params.token.token,
-            providerAccountId: params.token.providerAccountId,
+            providerAccountId: endpoint ? endpoint.baseUrl : params.token.providerAccountId,
             providerEmail: params.token.providerEmail,
+            ...(endpoint ? { endpoint } : {}),
             raw: null,
           },
         };

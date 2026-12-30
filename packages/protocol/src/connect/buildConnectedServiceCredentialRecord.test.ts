@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildConnectedServiceCredentialMetadata,
   buildConnectedServiceCredentialRecord,
   findConnectedServiceEnrollmentConflict,
   isConnectedServiceCredentialOriginVerified,
@@ -8,6 +9,7 @@ import {
   withConnectedServiceCredentialOrigin,
   type ConnectedServiceOauthCredentialRawMetadata,
 } from './buildConnectedServiceCredentialRecord';
+import { ConnectedServiceCredentialRecordV1Schema } from './connectedServiceSchemas';
 
 function rawFromUntypedCaller(value: unknown): ConnectedServiceOauthCredentialRawMetadata {
   // Boundary fixture: simulates a JS caller bypassing TypeScript excess-property checks.
@@ -52,6 +54,67 @@ describe('buildConnectedServiceCredentialRecord', () => {
         raw: null,
       },
       token: null,
+    });
+  });
+
+  describe('of a third-party service', () => {
+    const now = 1700000000000;
+    const params = {
+      now,
+      serviceId: 'anthropic-compatible',
+      profileId: 'other',
+      kind: 'token',
+      token: { token: 'key', providerAccountId: null, providerEmail: null },
+    } as const;
+    const endpoint = { baseUrl: ' https://api.example.com/anthropic/ ', model: 'big-model' };
+
+    it('names the account by its address, which is what the key belongs to', () => {
+      const record = buildConnectedServiceCredentialRecord({ ...params, token: { ...params.token, endpoint } });
+      expect(record.token).toEqual({
+        token: 'key',
+        providerAccountId: 'https://api.example.com/anthropic',
+        providerEmail: null,
+        endpoint: { baseUrl: 'https://api.example.com/anthropic', model: 'big-model' },
+        raw: null,
+      });
+      expect(buildConnectedServiceCredentialMetadata(record).providerAccountId).toBe('https://api.example.com/anthropic');
+    });
+
+    it('needs an address, and no other service takes one', () => {
+      expect(() => buildConnectedServiceCredentialRecord(params)).toThrow();
+      expect(() => buildConnectedServiceCredentialRecord({
+        ...params,
+        serviceId: 'anthropic',
+        token: { ...params.token, endpoint },
+      })).toThrow();
+    });
+
+    it('refuses an address that would carry the key in the clear', () => {
+      expect(() => buildConnectedServiceCredentialRecord({
+        ...params,
+        token: { ...params.token, endpoint: { ...endpoint, baseUrl: 'http://api.example.com' } },
+      })).toThrow();
+    });
+
+    it('is no login that a browser sign-in could produce', () => {
+      expect(() => buildConnectedServiceCredentialRecord({
+        now,
+        serviceId: 'anthropic-compatible',
+        profileId: 'other',
+        kind: 'oauth',
+        oauth: {
+          accessToken: 'at', refreshToken: 'rt', idToken: null, scope: null, tokenType: null,
+          providerAccountId: null, providerEmail: null,
+        },
+      })).toThrow();
+    });
+
+    it('does not take an account whose name differs from its address', () => {
+      const record = buildConnectedServiceCredentialRecord({ ...params, token: { ...params.token, endpoint } });
+      if (record.kind !== 'token') throw new Error('expected a key');
+      const renamed = { ...record, token: { ...record.token, providerAccountId: 'https://api.elsewhere.example' } };
+      expect(ConnectedServiceCredentialRecordV1Schema.safeParse(record).success).toBe(true);
+      expect(ConnectedServiceCredentialRecordV1Schema.safeParse(renamed).success).toBe(false);
     });
   });
 

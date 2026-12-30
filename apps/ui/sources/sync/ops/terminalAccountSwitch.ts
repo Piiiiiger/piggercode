@@ -10,7 +10,11 @@ import {
     TERMINAL_ACCOUNT_ASSIGN_METHOD,
     TERMINAL_ACCOUNT_SWITCH_CONFIRM_METHOD,
 } from '@/sync/domains/connectedServices/terminalAccountSwitch';
-import type { AgyAccountSwitchConfirmResult, SessionAccountAssignResult } from '@/sync/ops/agyAccountSwitch';
+import {
+    readAccountAssignAnswer,
+    type AgyAccountSwitchConfirmResult,
+    type SessionAccountAssignResult,
+} from '@/sync/ops/agyAccountSwitch';
 import { sessionRpcWithPreferredSessionScope } from '@/sync/runtime/orchestration/serverScopedRpc/sessionRpcWithPreferredSessionScope';
 import { isRpcMethodNotAvailableError, isRpcMethodNotFoundError } from '@/sync/runtime/rpcErrors';
 import { sync } from '@/sync/sync';
@@ -100,9 +104,7 @@ export async function assignTerminalSessionAccount(input: Readonly<{
             payload: { assignment: input.assignment },
         });
         const parsed = TerminalAccountAssignResponseV1Schema.safeParse(response);
-        if (!parsed.success) return 'failed';
-        if (parsed.data.ok) return 'done';
-        return parsed.data.reason === 'not_supported' ? 'unsupported' : 'done';
+        return parsed.success ? readAccountAssignAnswer(parsed.data) : 'failed';
     } catch (error) {
         if (isRpcMethodNotFoundError(error)) return 'unsupported';
         if (isRpcMethodNotAvailableError(error)) return await saveToMetadata();

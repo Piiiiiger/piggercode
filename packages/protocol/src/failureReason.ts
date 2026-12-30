@@ -77,7 +77,9 @@ export const FAILURE_REASON_PARAMS = {
   shared_computer_commands_off: [],
   shared_repository_outside: [],
 
-  // Starting a session with a subscription account.
+  // Starting a session with an account.
+  /** The third-party account the session is set to run on cannot be used; no other account takes its place. */
+  third_party_account_unavailable: [],
   subscription_settings_loading: [],
   subscription_machine_not_set: [],
   subscription_other_machine: [],

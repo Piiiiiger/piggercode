@@ -3,7 +3,10 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 
 import { renderHook } from '@/dev/testkit/hooks/renderHook';
 import { installNewSessionScreenModelCommonModuleMocks } from '../newSessionScreenModelTestHelpers';
-import type { AccountProfile, ConnectedServiceBindingsV1 } from '@piggercode/protocol';
+import { AGENTS_CORE } from '@piggercode/agents';
+import { AccountProfileSchema, type ConnectedServiceBindingsV1 } from '@piggercode/protocol';
+
+import { resolveNewSessionAccountChoice } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 
 import { useNewSessionAgentPickerControls } from './useNewSessionAgentPickerControls';
 import { buildRememberedEngineSelectionScopeKey } from '@/sync/domains/sessionAuthoring/rememberedEngineSelections';
@@ -34,6 +37,10 @@ vi.mock('@/components/sessions/new/components/NewSessionEngineOptionDetail', () 
 vi.mock('@/components/sessions/new/components/NewSessionFavoriteModelsDetail', () => ({
     NewSessionFavoriteModelsDetail: (props: Record<string, unknown>) => React.createElement('NewSessionFavoriteModelsDetail', props),
 }));
+
+const noAccount: Parameters<typeof useNewSessionAgentPickerControls>[0]['resolveAccountChoice'] = () => (
+    { assignment: null, bindings: null, account: null, automatic: true }
+);
 
 function buildAgentPickerHookParams(overrides: Partial<Parameters<typeof useNewSessionAgentPickerControls>[0]> = {}): Parameters<typeof useNewSessionAgentPickerControls>[0] {
     return {
@@ -83,6 +90,7 @@ function buildAgentPickerHookParams(overrides: Partial<Parameters<typeof useNewS
         capabilityServerId: 'server-1',
         selectedPath: '/repo',
         settings: {} as any,
+        resolveAccountChoice: noAccount,
         ...overrides,
     };
 }
@@ -161,6 +169,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
         }));
 
         expect(modalMockState.alert).not.toHaveBeenCalled();
@@ -290,6 +299,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
             favoriteModelSelections: [
                 { backendTargetKey: 'agent:codex', modelId: 'gpt-5.4' },
             ],
@@ -628,6 +638,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
             favoriteModelSelections: [
                 {
                     backendTargetKey: 'agent:codex',
@@ -685,6 +696,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
         }));
 
         const options = hook.getCurrent().agentPickerOptions ?? [];
@@ -747,6 +759,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
             refreshProbe,
         }));
 
@@ -785,81 +798,59 @@ describe('useNewSessionAgentPickerControls', () => {
         }));
     });
 
-    it('passes per-entry connected-services bindings to an engine detail even when another engine is selected', async () => {
-        const accountProfileConnectedServicesV2: AccountProfile['connectedServicesV2'] = [
-            {
-                serviceId: 'openai-codex',
-                profiles: [
-                    {
-                        profileId: 'leeroy',
-                        status: 'connected',
-                        kind: 'oauth',
-                        providerEmail: 'leeroy@example.com',
-                        providerAccountId: null,
-                        expiresAt: null,
-                        lastUsedAt: null,
-                        health: null,
-                    },
-                ],
-                groups: [{
-                    groupId: 'happier',
-                    displayName: 'Happier',
-                    activeProfileId: 'leeroy',
-                    generation: 1,
-                    memberProfileIds: ['leeroy'],
-                }],
-            },
-        ];
-        const expectedConnectedServices: ConnectedServiceBindingsV1 = {
-            v: 1,
-            bindingsByServiceId: {
-                'openai-codex': {
-                    source: 'connected',
-                    selection: 'group',
-                    groupId: 'happier',
-                },
-            },
+    const accountsOfEveryAgent = AccountProfileSchema.shape.connectedServicesV2.parse([
+        { serviceId: 'openai', profiles: [{ profileId: 'codex-key', status: 'connected', kind: 'token' }] },
+        {
+            serviceId: 'anthropic-compatible',
+            profiles: [{ profileId: 'other', status: 'connected', kind: 'token', providerAccountId: 'https://api.example.com' }],
+        },
+    ]);
+    const resolveAccountChoice = (agentId: 'claude' | 'codex' | 'agy') => resolveNewSessionAccountChoice({
+        agentId,
+        agentCore: AGENTS_CORE[agentId],
+        agentOptionState: null,
+        accountProfileConnectedServicesV2: accountsOfEveryAgent,
+        accountDataIsCurrent: true,
+        settings: { connectedServicesProfileLabelByKey: {}, connectedServicesDefaultProfileByServiceId: {} },
+        connectedServicesFeatureEnabled: true,
+        accountGroupsFeatureEnabled: true,
+        profileChosen: false,
+        resumesConversation: false,
+    });
+
+    it('shows each agent with the account a session of it would start with, whichever agent is selected', async () => {
+        const hook = await renderHook(() => useNewSessionAgentPickerControls(buildAgentPickerHookParams({ resolveAccountChoice })));
+        const accountsOf = (targetKey: string) => {
+            const detail = hook.getCurrent().agentPickerOptions?.find((option) => option.id === targetKey)
+                ?.renderDetailContent?.() as React.ReactElement<{ connectedServices?: ConnectedServiceBindingsV1 | null }> | undefined;
+            return Object.entries(detail?.props.connectedServices?.bindingsByServiceId ?? {})
+                .flatMap(([serviceId, binding]) => (binding.source === 'connected' ? [[serviceId, binding.profileId]] : []));
         };
-        const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            ...buildAgentPickerHookParams(),
-            selectedBackendEntry: {
-                target: { kind: 'builtInAgent', agentId: 'claude' },
-                targetKey: 'agent:claude',
-                title: 'Claude',
-                subtitle: null,
-                providerAgentId: 'claude',
-                builtInAgentId: 'claude',
-                iconAgentId: 'claude',
-            } as any,
-            selectedBackendTargetKey: 'agent:claude',
-            accountProfileConnectedServicesV2,
-            connectedServicesFeatureEnabled: true,
-            connectedServicesAccountGroupsFeatureEnabled: true,
-            agentNewSessionOptionStateByAgentId: {
-                'agent:codex': {
-                    connectedServicesBindingsByServiceId: {
-                        'openai-codex': {
-                            source: 'connected',
-                            selection: 'group',
-                            groupId: 'happier',
-                        },
-                    },
-                },
+        expect(accountsOf('agent:claude')).toEqual([['anthropic-compatible', 'other']]);
+        expect(accountsOf('agent:codex')).toEqual([['openai', 'codex-key']]);
+    });
+
+    it('offers no remembered Claude model for an account of a third party', async () => {
+        const setModelMode = vi.fn();
+        const params = buildAgentPickerHookParams();
+        const [claude, codex] = params.resolvedBackendEntries;
+        const remembered = (agentId: 'claude' | 'codex', modelId: string) => ({
+            [buildRememberedEngineSelectionScopeKey({ serverId: 'server-1', backendTarget: { kind: 'builtInAgent', agentId } })]: {
+                modelId, acpSessionModeId: null, sessionConfigOptionOverrides: null, updatedAt: 1,
             },
-            settings: {
-                connectedServicesProfileLabelByKey: {},
-                connectedServicesDefaultProfileByServiceId: {},
-                connectedServicesDefaultAuthByAgentIdV1: { v: 1, bindingsByAgentId: {} },
-            } as any,
-        } as Parameters<typeof useNewSessionAgentPickerControls>[0]));
-
-        const codexDetail = hook.getCurrent().agentPickerOptions?.find((option) => option.id === 'agent:codex')
-            ?.renderDetailContent?.() as React.ReactElement<{ connectedServices?: ConnectedServiceBindingsV1 | null }> | undefined;
-
-        expect(codexDetail?.props.connectedServices).toEqual(expect.objectContaining({
-            v: expectedConnectedServices.v,
-            bindingsByServiceId: expect.objectContaining(expectedConnectedServices.bindingsByServiceId),
+        });
+        const hook = await renderHook(() => useNewSessionAgentPickerControls({
+            ...params,
+            selectedBackendEntry: codex!,
+            selectedBackendTargetKey: 'agent:codex',
+            setModelMode,
+            resolveAccountChoice,
+            rememberEngineSelectionsEnabled: true,
+            rememberedEngineSelectionServerId: 'server-1',
+            rememberedEngineSelectionsByScope: remembered('claude', 'claude-opus-5-6'),
         }));
+        hook.getCurrent().handleAgentPickerSelect(claude!.targetKey);
+        expect(setModelMode).toHaveBeenLastCalledWith('default');
     });
 
     it('keeps an unselected native mode unset when selecting a new engine', async () => {
@@ -975,6 +966,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
         }));
 
         const codexOption = hook.getCurrent().agentPickerOptions?.find((option) => option.id === 'agent:codex');
@@ -1022,6 +1014,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
         }));
 
         const codexOption = hook.getCurrent().agentPickerOptions?.find((option) => option.id === 'agent:codex');
@@ -1076,6 +1069,7 @@ describe('useNewSessionAgentPickerControls', () => {
             capabilityServerId: 'server-1',
             selectedPath: '/repo',
             settings: {} as any,
+            resolveAccountChoice: noAccount,
             onRememberEngineSelection,
         }));
 

@@ -16,13 +16,13 @@ import { isAgentOffered } from '@/agents/catalog/enabled';
 import {
     ConnectedServicesProviderStateSharingSettingsV1Schema,
     buildConnectedServicesDefaultAuthSettingsPatch,
-    connectedServiceProfileSettingsKey,
     setConnectedServiceProfilePriorityInRecord,
     type AgyAccountUsageV1,
     type ConnectedServicesDefaultAuthByAgentIdV1,
     type ConnectedServiceId,
 } from '@piggercode/protocol';
 import { setAgyAccountRemarkInRecord } from '@/sync/domains/connectedServices/agyAccountLabel';
+import { setConnectedServiceProfileLabelInRecord } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useServerFeaturesRuntimeSnapshot } from '@/sync/domains/features/featureDecisionRuntime';
 import { isTauriDesktop } from '@/utils/platform/tauri';
@@ -80,7 +80,7 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
     ...services.map((service) => service.serviceId),
   ])).filter((serviceId) => supportsConnectedServiceOperation(readyFeatures, serviceId)), [readyFeatures, services]);
 
-  const openServiceDetail = React.useCallback((serviceId: ConnectedServiceId, label: string, connectCommand: string) => {
+  const openServiceDetail = React.useCallback((serviceId: ConnectedServiceId, label: string, connectCommand?: string) => {
     if (!supportsConnectedServiceOperation(readyFeatures, serviceId)) return;
     try {
       router.push({ pathname: '/settings/connected-services/[serviceId]', params: { serviceId } });
@@ -89,7 +89,10 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
       void Modal.alert(
         t('connect.unsupported.connectTitle', { name: label }),
         t('connect.unsupported.runCommandInTerminal'),
-        [{ text: connectCommand, style: 'default' }, { text: t('common.ok'), style: 'cancel' }],
+        [
+          ...(connectCommand ? [{ text: connectCommand, style: 'default' as const }] : []),
+          { text: t('common.ok'), style: 'cancel' },
+        ],
       );
     }
   }, [readyFeatures, router]);
@@ -119,11 +122,15 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
       && supportsConnectedServiceOperation(readyFeatures, row.serviceId);
   }, [readyFeatures]);
 
-  // Adding an account: on the desktop one press starts the browser sign-in under the next free name; elsewhere the
-  // service's page offers its ways in.
+  // Adding an account: a third-party one has a form of its own; on the desktop one press starts the browser sign-in
+  // under the next free name; elsewhere the service's page offers its ways in.
   const addAccount = React.useCallback((serviceId: ConnectedServiceId) => {
     const row = serviceRows.find((candidate) => candidate.serviceId === serviceId);
     if (!row) return;
+    if (row.entry.tokenKind === 'endpoint') {
+      router.push({ pathname: '/settings/connected-services/profile', params: { serviceId } });
+      return;
+    }
     if (!startsBrowserSignIn(row)) {
       openServiceDetail(row.serviceId, row.label, row.entry.connectCommand);
       return;
@@ -165,16 +172,9 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
   latestLabelsByKeyRef.current = settings.connectedServicesProfileLabelByKey;
 
   const setAccountLabel = React.useCallback((serviceId: ConnectedServiceId, profileId: string, label: string | null) => {
-    const next: Record<string, string> = {};
-    for (const [k, v] of Object.entries(latestLabelsByKeyRef.current ?? {})) {
-      if (typeof v === 'string') next[k] = v;
-    }
-    const encodedKey = connectedServiceProfileSettingsKey({ serviceId, profileId });
-    const legacyKey = `${String(serviceId).trim()}/${String(profileId).trim()}`;
-    delete next[encodedKey];
-    delete next[legacyKey];
-    const trimmed = label?.trim() ?? '';
-    if (trimmed) next[encodedKey] = trimmed;
+    const next = setConnectedServiceProfileLabelInRecord({
+      labelsByKey: latestLabelsByKeyRef.current, serviceId, profileId, label,
+    });
     latestLabelsByKeyRef.current = next;
     applySettings({ connectedServicesProfileLabelByKey: next });
   }, [applySettings]);
@@ -293,7 +293,7 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
                 connectedServicesProfileLabelByKey: settings.connectedServicesProfileLabelByKey,
                 connectedServicesDefaultProfileByServiceId: settings.connectedServicesDefaultProfileByServiceId,
                 connectedServicesDefaultAuthByAgentIdV1: settings.connectedServicesDefaultAuthByAgentIdV1,
-                connectedServicesAdditionalDefaultAuthByAgentIdV1: settings.connectedServicesAdditionalDefaultAuthByAgentIdV1,
+                connectedServicesAdditionalDefaultAuthByAgentIdV2: settings.connectedServicesAdditionalDefaultAuthByAgentIdV2,
               }}
               setDefaultAuthSettings={setDefaultAuthSettings}
               onOpenConnectedServiceSettings={(serviceId) => router.push({

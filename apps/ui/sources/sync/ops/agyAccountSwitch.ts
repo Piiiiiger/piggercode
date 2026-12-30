@@ -21,6 +21,11 @@ import { sync } from '@/sync/sync';
 export type AgyAccountSwitchConfirmResult = 'done' | 'stale' | 'unsupported' | 'failed';
 export type SessionAccountAssignResult = 'done' | 'saved_for_reopen' | 'unsupported' | 'failed';
 
+/** A later choice already stands: nothing is left to do. Any other refusal: the machine cannot take this kind of account. */
+export function readAccountAssignAnswer(answer: Readonly<{ ok: true } | { ok: false; reason: string }>): SessionAccountAssignResult {
+    return answer.ok || answer.reason === 'stale_assignment' ? 'done' : 'unsupported';
+}
+
 /** 「切换账号」: skips only the background-task check of a pending switch (CONTRACT: agy-autoswitch, D9). */
 export async function confirmAgyAccountSwitch(input: Readonly<{
     sessionId: string;
@@ -87,9 +92,7 @@ export async function assignAgySessionAccount(input: Readonly<{
             payload: { assignment: input.assignment },
         });
         const parsed = AgyAccountAssignResponseV1Schema.safeParse(response);
-        if (!parsed.success) return 'failed';
-        if (parsed.data.ok) return 'done';
-        return parsed.data.reason === 'not_supported' ? 'unsupported' : 'done';
+        return parsed.success ? readAccountAssignAnswer(parsed.data) : 'failed';
     } catch (error) {
         if (isRpcMethodNotFoundError(error)) return 'unsupported';
         if (isRpcMethodNotAvailableError(error)) return await saveToMetadata();

@@ -22,7 +22,7 @@ describe('Claude selection configuration sharing', () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  type ServiceId = 'claude-subscription' | 'anthropic';
+  type ServiceId = 'claude-subscription' | 'anthropic' | 'anthropic-compatible';
 
   async function fixture(kind: 'profile' | 'group', serviceId: ServiceId = 'claude-subscription') {
     const root = await mkdtemp(join(tmpdir(), 'happier-claude-config-sharing-'));
@@ -33,9 +33,12 @@ describe('Claude selection configuration sharing', () => {
     await writeFile(join(source, 'settings.json'), '{"theme":"dark"}');
     await writeFile(join(source, 'CLAUDE.md'), 'native user instructions');
     await writeFile(join(source, '.credentials.json'), '{"ambientSecret":"must-not-import"}');
-    const makeRecord = (accessToken = 'synthetic-access') => serviceId === 'anthropic' ? buildConnectedServiceCredentialRecord({
+    const makeRecord = (accessToken = 'synthetic-access') => serviceId !== 'claude-subscription' ? buildConnectedServiceCredentialRecord({
       now: Date.now(), serviceId, profileId: 'work', kind: 'token',
-      token: { token: ACCOUNT_API_KEY, providerAccountId: null, providerEmail: null },
+      token: {
+        token: ACCOUNT_API_KEY, providerAccountId: null, providerEmail: null,
+        ...(serviceId === 'anthropic-compatible' ? { endpoint: { baseUrl: 'https://api.example.test/anthropic', model: 'big-model' } } : {}),
+      },
     }) : buildConnectedServiceCredentialRecord({
       now: Date.now(), serviceId: 'claude-subscription', profileId: 'work', kind: 'oauth',
       expiresAt: Date.now() + 3_600_000,
@@ -87,11 +90,12 @@ describe('Claude selection configuration sharing', () => {
   const cleanedSettingsOf = (name: string) => ({ theme: name, env: { KEPT: '1' } });
   const readJson = async (...path: string[]) => JSON.parse(await readFile(join(...path), 'utf8'));
 
-  /** Every kind of folder PiggerCode keeps for a Claude account: a subscription's, that of a group of them, an API key's. */
+  /** Every kind of folder PiggerCode keeps for a Claude account: a subscription's, that of a group of them, those of a key. */
   const ACCOUNT_FOLDERS = [
     ['profile', 'claude-subscription'],
     ['group', 'claude-subscription'],
     ['profile', 'anthropic'],
+    ['profile', 'anthropic-compatible'],
   ] as const;
 
   it.each(ACCOUNT_FOLDERS)('takes the settings from the user\'s own folder when the environment already names an account\'s (%s, %s)', async (kind, serviceId) => {
@@ -155,8 +159,12 @@ describe('Claude selection configuration sharing', () => {
     expect(await readJson(target, '.happier-state-sharing.json')).toEqual({ ...manifest, lastSyncAtMs: expect.any(Number) });
   });
 
-  it.each([undefined, 'existing'] as const)('keeps what Claude remembers in an API key account\'s folder, without another login, and with the key accepted (conversations: %s)', async (sessionStateMode) => {
-    const { root, materialize, makeRecord } = await fixture('profile', 'anthropic');
+  it.each([
+    ['anthropic', undefined],
+    ['anthropic', 'existing'],
+    ['anthropic-compatible', undefined],
+  ] as const)('keeps what Claude remembers in the folder of a key, without another login, and with nothing left to ask (%s, conversations: %s)', async (serviceId, sessionStateMode) => {
+    const { root, materialize, makeRecord } = await fixture('profile', serviceId);
     const target = await materialize('linked');
     const directory = process.cwd();
     const acceptedKeyEnd = ACCOUNT_API_KEY.slice(-20);
@@ -166,11 +174,12 @@ describe('Claude selection configuration sharing', () => {
       primaryApiKey: 'computer-key',
       projects: { [directory]: { hasTrustDialogAccepted: true } },
     }));
+    const earlierAnswers = { approved: ['the-end-of-an-older-key'], rejected: ['a-refused-key', acceptedKeyEnd] };
     await writeFile(join(target, '.claude.json'), JSON.stringify({
       numStartups: 7,
       oauthAccount: { emailAddress: 'earlier@example.test' },
       primaryApiKey: 'earlier-key',
-      customApiKeyResponses: { approved: ['the-end-of-an-older-key'], rejected: ['a-refused-key', acceptedKeyEnd] },
+      customApiKeyResponses: earlierAnswers,
       projects: {
         '/trusted-here': { hasTrustDialogAccepted: true },
         [directory]: { hasTrustDialogAccepted: false, allowedTools: ['Bash(ls:*)'] },
@@ -182,7 +191,10 @@ describe('Claude selection configuration sharing', () => {
     expect(await readJson(target, '.claude.json')).toEqual({
       hasCompletedOnboarding: true,
       numStartups: 7,
-      customApiKeyResponses: { approved: ['the-end-of-an-older-key', acceptedKeyEnd], rejected: ['a-refused-key'] },
+      // Claude asks once about a key of Anthropic, never about one that comes with an address of its own.
+      customApiKeyResponses: serviceId === 'anthropic'
+        ? { approved: ['the-end-of-an-older-key', acceptedKeyEnd], rejected: ['a-refused-key'] }
+        : earlierAnswers,
       projects: {
         '/trusted-here': { hasTrustDialogAccepted: true },
         [directory]: { hasTrustDialogAccepted: true, allowedTools: ['Bash(ls:*)'] },

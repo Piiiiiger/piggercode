@@ -18,11 +18,11 @@ import {
   type TerminalAccountSwitchStateV1,
   type TerminalRuntimeAccountSelectionV1,
 } from '@piggercode/protocol';
-import type { TerminalControlCapture } from '@piggercode/agents';
+import { AGENTS_CORE, type TerminalControlCapture } from '@piggercode/agents';
 
 import type { Metadata } from '@/api/types';
 import { DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS } from '@/daemon/connectedServices/quotas/quotaFetchTimeout';
-import { resolvePrimarySubscriptionServiceForTerminalAgent, type TerminalSwitchAgentId } from '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker';
+import type { TerminalSwitchAgentId } from '@/daemon/connectedServices/terminalSwitch/terminalConnectedAccountBroker';
 import type { NativeTerminalActivity } from './nativeTerminalActivityReporter';
 import type { OwnTerminalPane } from './ownTerminalPane';
 import type {
@@ -167,7 +167,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
 }>): TerminalSessionSwitcherResult {
   const now = params.now ?? Date.now;
   const runnerPid = params.runnerPid ?? process.pid;
-  const primaryServiceId: ConnectedServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(params.agentId);
+  const primaryServiceId: ConnectedServiceId = AGENTS_CORE[params.agentId].connectedServices.subscriptionServiceId;
   const startupMs = params.startupMs ?? DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS;
 
   let control: NativeTerminalCliControl | null = null;

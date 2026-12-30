@@ -1,7 +1,11 @@
 import {
+  buildConnectedServicesDefaultAuthSettingsPatch,
   connectedServiceProfileSettingsKey,
+  readConnectedServicesDefaultAuthSettings,
   resolveConnectedServiceProfilePriority,
   setConnectedServiceProfilePriorityInRecord,
+  THIRD_PARTY_CONNECTED_SERVICE_ID,
+  type ConnectedServicesDefaultAuthSettings,
 } from '@piggercode/protocol';
 
 export { resolveConnectedServiceProfilePriority, setConnectedServiceProfilePriorityInRecord };
@@ -20,15 +24,14 @@ export function pruneConnectedServiceProfilePreferencesForDeletedProfile(params:
   connectedServicesDefaultProfileByServiceId: Readonly<Record<string, string | undefined>>;
   connectedServicesProfileLabelByKey: Readonly<Record<string, string | undefined>>;
   connectedServicesProfilePriorityByKey?: Readonly<Record<string, number | undefined>>;
+  defaultAuthSettings?: ConnectedServicesDefaultAuthSettings;
 }>): {
   connectedServicesDefaultProfileByServiceId: Record<string, string>;
   connectedServicesProfileLabelByKey: Record<string, string>;
   connectedServicesProfilePriorityByKey?: Record<string, number>;
-} {
+} & Partial<ReturnType<typeof buildConnectedServicesDefaultAuthSettingsPatch>> {
   const serviceId = String(params.serviceId).trim();
   const profileId = String(params.profileId).trim();
-  const encodedKey = connectedServiceProfileKey({ serviceId, profileId });
-  const legacyKey = connectedServiceProfileLegacyKey({ serviceId, profileId });
 
   const connectedServicesDefaultProfileByServiceId = copyDefinedStringRecord(
     params.connectedServicesDefaultProfileByServiceId,
@@ -37,28 +40,60 @@ export function pruneConnectedServiceProfilePreferencesForDeletedProfile(params:
     delete connectedServicesDefaultProfileByServiceId[serviceId];
   }
 
-  const connectedServicesProfileLabelByKey = copyDefinedStringRecord(params.connectedServicesProfileLabelByKey);
-  delete connectedServicesProfileLabelByKey[encodedKey];
-  delete connectedServicesProfileLabelByKey[legacyKey];
-
-  if (params.connectedServicesProfilePriorityByKey !== undefined) {
-    const connectedServicesProfilePriorityByKey = setConnectedServiceProfilePriorityInRecord({
-      prioritiesByKey: params.connectedServicesProfilePriorityByKey,
-      serviceId,
-      profileId,
-      priority: 0,
-    });
-    return {
-      connectedServicesDefaultProfileByServiceId,
-      connectedServicesProfileLabelByKey,
-      connectedServicesProfilePriorityByKey,
-    };
-  }
-
   return {
     connectedServicesDefaultProfileByServiceId,
-    connectedServicesProfileLabelByKey,
+    connectedServicesProfileLabelByKey: setConnectedServiceProfileLabelInRecord({
+      labelsByKey: params.connectedServicesProfileLabelByKey,
+      serviceId,
+      profileId,
+      label: null,
+    }),
+    ...(params.connectedServicesProfilePriorityByKey !== undefined ? {
+      connectedServicesProfilePriorityByKey: setConnectedServiceProfilePriorityInRecord({
+        prioritiesByKey: params.connectedServicesProfilePriorityByKey,
+        serviceId,
+        profileId,
+        priority: 0,
+      }),
+    } : {}),
+    ...(params.defaultAuthSettings
+      ? withoutDefaultAccount(params.defaultAuthSettings, { serviceId, profileId })
+      : {}),
   };
+}
+
+/** The agents' default accounts without this one; nothing when it is none of them. */
+function withoutDefaultAccount(
+  settings: ConnectedServicesDefaultAuthSettings,
+  account: Readonly<{ serviceId: string; profileId: string }>,
+): Partial<ReturnType<typeof buildConnectedServicesDefaultAuthSettingsPatch>> {
+  const bindingsByAgentId = { ...readConnectedServicesDefaultAuthSettings(settings).bindingsByAgentId };
+  let changed = false;
+  for (const [agentId, { bindingsByServiceId }] of Object.entries(bindingsByAgentId)) {
+    const binding = bindingsByServiceId[account.serviceId];
+    if (binding?.source !== 'connected' || binding.selection === 'group' || binding.profileId !== account.profileId) continue;
+    const { [account.serviceId]: _deleted, ...others } = bindingsByServiceId;
+    changed = true;
+    if (Object.keys(others).length > 0) bindingsByAgentId[agentId] = { v: 1, bindingsByServiceId: others };
+    else delete bindingsByAgentId[agentId];
+  }
+  return changed ? buildConnectedServicesDefaultAuthSettingsPatch({ v: 1, bindingsByAgentId }) : {};
+}
+
+/** The labels with this account's replaced, or gone when it is left empty. */
+export function setConnectedServiceProfileLabelInRecord(params: Readonly<{
+  labelsByKey: Readonly<Record<string, string | undefined>> | null | undefined;
+  serviceId: string;
+  profileId: string;
+  label: string | null;
+}>): Record<string, string> {
+  const next = copyDefinedStringRecord(params.labelsByKey ?? {});
+  const key = connectedServiceProfileKey(params);
+  delete next[key];
+  delete next[connectedServiceProfileLegacyKey(params)];
+  const label = params.label?.trim();
+  if (label) next[key] = label;
+  return next;
 }
 
 function copyDefinedStringRecord(input: Readonly<Record<string, string | undefined>>): Record<string, string> {
@@ -95,4 +130,23 @@ export function resolveConnectedServiceDefaultProfileId(params: Readonly<{
   const preferred = typeof preferredRaw === 'string' ? preferredRaw.trim() : '';
   if (!preferred) return fallback;
   return params.connectedProfileIds.includes(preferred) ? preferred : fallback;
+}
+
+/** The part of a third-party account's address that tells providers apart. */
+export function readAddressHost(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
+}
+
+/** What tells accounts apart that have no name: whom the provider says it belongs to, or where it leads. */
+export function readConnectedAccountIdentity(
+  serviceId: string,
+  account: Readonly<{ providerEmail?: unknown; providerAccountId?: unknown }> | null | undefined,
+): string {
+  const identity = serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? account?.providerAccountId : account?.providerEmail;
+  if (typeof identity !== 'string') return '';
+  return serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? readAddressHost(identity) : identity.trim();
 }

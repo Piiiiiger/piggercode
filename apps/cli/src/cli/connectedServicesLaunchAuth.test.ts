@@ -56,6 +56,17 @@ describe('connectedServicesLaunchAuth', () => {
     });
   });
 
+  it('names the services it does not use only where every released version knows them', () => {
+    expect(resolveConnectedServicesLaunchAuth({
+      intent: parseConnectedServicesLaunchAuth('cs:work'),
+      supportedServiceIds: ['claude-subscription', 'anthropic', 'anthropic-compatible'],
+      inventory: { items: [{ serviceId: 'anthropic', profiles: [{ profileId: 'work', status: 'connected' }] }] },
+    })?.bindingsByServiceId).toEqual({
+      'claude-subscription': { source: 'native' },
+      anthropic: { source: 'connected', selection: 'profile', profileId: 'work' },
+    });
+  });
+
   it('fails closed when an unqualified id is ambiguous', () => {
     expect(() => resolveConnectedServicesLaunchAuth({
       intent: parseConnectedServicesLaunchAuth('cs:same'),

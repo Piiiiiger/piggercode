@@ -1,34 +1,71 @@
 import { z } from 'zod';
 
-import { ConnectedServiceBindingsV1Schema, type ConnectedServiceBindingsV1 } from '../../connect/connectedServiceBindings.js';
+import {
+  ConnectedServiceBindingsV1Schema,
+  ConnectedServiceIdSchema,
+  type ConnectedServiceBindingsV1,
+} from '../../connect/connectedServiceBindings.js';
 import { RELEASED_CONNECTED_SERVICE_IDS } from '../../connect/connectedServiceReaderSupport.js';
 
 const AgentIdSettingsKeySchema = z.string().trim().min(1);
 
-function defaultAuthSchema(acceptsService: (serviceId: string) => boolean) {
-  return z
-  .object({
-    v: z.literal(1).default(1),
-    bindingsByAgentId: z.record(AgentIdSettingsKeySchema, ConnectedServiceBindingsV1Schema.superRefine((binding, ctx) => {
-      for (const serviceId of Object.keys(binding.bindingsByServiceId)) {
-        if (!acceptsService(serviceId)) ctx.addIssue({ code: 'custom', message: 'Unsupported service in default auth carrier', path: ['bindingsByServiceId', serviceId] });
-      }
-    })).default({}),
-  })
-  .strict();
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
 // UI 0.2.15 (88d45f33), UI 0.2.16 (22ac8263), and CLI 0.2.14
 // (df8241c8) have a closed service enum here. Keep new services out
 // until those readers retire.
 const releasedDefaultServiceIds: ReadonlySet<string> = new Set(RELEASED_CONNECTED_SERVICE_IDS);
-export const ConnectedServicesDefaultAuthByAgentIdV1Schema = defaultAuthSchema((id) => releasedDefaultServiceIds.has(id))
+export const ConnectedServicesDefaultAuthByAgentIdV1Schema = z
+  .object({
+    v: z.literal(1).default(1),
+    bindingsByAgentId: z.record(AgentIdSettingsKeySchema, ConnectedServiceBindingsV1Schema.superRefine((binding, ctx) => {
+      for (const serviceId of Object.keys(binding.bindingsByServiceId)) {
+        if (!releasedDefaultServiceIds.has(serviceId)) ctx.addIssue({ code: 'custom', message: 'Unsupported service in default auth carrier', path: ['bindingsByServiceId', serviceId] });
+      }
+    })).default({}),
+  })
+  .strict()
   .catch({
     v: 1,
     bindingsByAgentId: {},
   });
 
-export const ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema = defaultAuthSchema((id) => !releasedDefaultServiceIds.has(id));
+/** The services of a stored default that this carrier holds and this version knows; a later version may name more. */
+function keepAdditionalServices(raw: unknown): unknown {
+  const bindings = asRecord(raw);
+  const byServiceId = asRecord(bindings?.bindingsByServiceId);
+  if (!bindings || !byServiceId) return raw;
+  return {
+    ...bindings,
+    bindingsByServiceId: Object.fromEntries(Object.entries(byServiceId).filter(([serviceId]) => (
+      !releasedDefaultServiceIds.has(serviceId) && ConnectedServiceIdSchema.safeParse(serviceId).success
+    ))),
+  };
+}
+
+/**
+ * Defaults for the services released later. CLI up to 0.3.88 and app up to 0.4.5 also know a V1 of this carrier, but
+ * refuse the account's whole settings over a service there that they do not know, so it stays empty. They pass over
+ * this one, and so does every later version for a service it does not know.
+ */
+export const ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema = z
+  .object({
+    v: z.literal(2).default(2),
+    bindingsByAgentId: z
+      .record(AgentIdSettingsKeySchema, z.preprocess(keepAdditionalServices, ConnectedServiceBindingsV1Schema))
+      .default({}),
+  })
+  .strict();
+
+export type ConnectedServicesAdditionalDefaultAuthByAgentIdV2 = z.infer<
+  typeof ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema
+>;
+
+export const DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2:
+  ConnectedServicesAdditionalDefaultAuthByAgentIdV2 =
+    ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema.parse({});
 
 export type ConnectedServicesDefaultAuthByAgentIdV1 = z.infer<
   typeof ConnectedServicesDefaultAuthByAgentIdV1Schema
@@ -40,13 +77,13 @@ export const DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1:
 
 export type ConnectedServicesDefaultAuthSettings = Readonly<{
   connectedServicesDefaultAuthByAgentIdV1?: unknown;
-  connectedServicesAdditionalDefaultAuthByAgentIdV1?: unknown;
+  connectedServicesAdditionalDefaultAuthByAgentIdV2?: unknown;
 }>;
 
 /** One effective default owner; the persistence carriers contain disjoint services. */
 export function readConnectedServicesDefaultAuthSettings(settings: ConnectedServicesDefaultAuthSettings): ConnectedServicesDefaultAuthByAgentIdV1 {
   const legacy = ConnectedServicesDefaultAuthByAgentIdV1Schema.parse(settings.connectedServicesDefaultAuthByAgentIdV1 ?? {});
-  const additional = ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema.parse(settings.connectedServicesAdditionalDefaultAuthByAgentIdV1 ?? {});
+  const additional = ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema.parse(settings.connectedServicesAdditionalDefaultAuthByAgentIdV2 ?? {});
   const bindingsByAgentId: Record<string, ConnectedServiceBindingsV1> = { ...legacy.bindingsByAgentId };
   for (const [agentId, binding] of Object.entries(additional.bindingsByAgentId)) {
     bindingsByAgentId[agentId] = {
@@ -60,7 +97,7 @@ export function readConnectedServicesDefaultAuthSettings(settings: ConnectedServ
 /** Write both subsets in one settings patch, never mirror a service binding. */
 export function buildConnectedServicesDefaultAuthSettingsPatch(defaults: ConnectedServicesDefaultAuthByAgentIdV1) {
   const legacy: ConnectedServicesDefaultAuthByAgentIdV1 = { v: 1, bindingsByAgentId: {} };
-  const additional: ConnectedServicesDefaultAuthByAgentIdV1 = { v: 1, bindingsByAgentId: {} };
+  const additional: ConnectedServicesAdditionalDefaultAuthByAgentIdV2 = { v: 2, bindingsByAgentId: {} };
   for (const [agentId, binding] of Object.entries(defaults.bindingsByAgentId)) {
     const normalized = ConnectedServiceBindingsV1Schema.parse(binding);
     for (const [serviceId, selection] of Object.entries(normalized.bindingsByServiceId)) {
@@ -71,7 +108,7 @@ export function buildConnectedServicesDefaultAuthSettingsPatch(defaults: Connect
   }
   return {
     connectedServicesDefaultAuthByAgentIdV1: legacy,
-    connectedServicesAdditionalDefaultAuthByAgentIdV1: additional,
+    connectedServicesAdditionalDefaultAuthByAgentIdV2: additional,
   };
 }
 

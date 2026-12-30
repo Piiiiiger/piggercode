@@ -66,3 +66,11 @@ export function coerceNewSessionModelMode(params: Readonly<{
     const allowed = new Set<string>(['default', ...(params.modelConfig.allowedModes ?? [])]);
     return allowed.has(mode) ? mode : (normalizeModelId(params.modelConfig.defaultMode) || 'default');
 }
+
+/** The names of Claude's own models mean nothing to a third party, which offers its own; `opus` and the like it maps itself. */
+export function resolveModelModeForAccount(
+    modelMode: string,
+    account: Readonly<{ billing: 'byUse' | 'thirdParty' | null }> | null,
+): string {
+    return account?.billing === 'thirdParty' && /^claude/i.test(modelMode) ? 'default' : modelMode;
+}

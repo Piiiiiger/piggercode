@@ -3,7 +3,6 @@ import { View, Platform } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { EnvironmentVariableCard } from './EnvironmentVariableCard';
-import type { ProfileDocumentation } from '@/sync/domains/profiles/profileDocumentation';
 import { InlineAddExpander } from '@/components/ui/forms/InlineAddExpander';
 import { Modal } from '@/modal';
 import { t } from '@/text';
@@ -18,7 +17,6 @@ export interface EnvironmentVariablesListProps {
     environmentVariables: Array<{ name: string; value: string; isSecret?: boolean }>;
     machineId: string | null;
     machineName?: string | null;
-    profileDocs?: ProfileDocumentation | null;
     onChange: (newVariables: Array<{ name: string; value: string; isSecret?: boolean }>) => void;
     sourceRequirementsByName: Record<string, { required: boolean; useSecretVault: boolean } | undefined>;
     onUpdateSourceRequirement: (
@@ -40,7 +38,6 @@ export function EnvironmentVariablesList({
     environmentVariables,
     machineId,
     machineName,
-    profileDocs,
     onChange,
     sourceRequirementsByName,
     onUpdateSourceRequirement,
@@ -63,23 +60,10 @@ export function EnvironmentVariablesList({
         return refs;
     }, []);
 
-    const documentedSecretNames = React.useMemo(() => {
-        if (!profileDocs) return new Set<string>();
-
-        return new Set(
-            profileDocs.environmentVariables
-                .filter((envVar) => envVar.isSecret)
-                .map((envVar) => envVar.name),
-        );
-    }, [profileDocs]);
-
     const { keysToQuery, extraEnv, sensitiveKeys } = React.useMemo(() => {
         const keys = new Set<string>();
         const env: Record<string, string> = {};
         const sensitive = new Set<string>();
-
-        const isSecretName = (name: string) =>
-            documentedSecretNames.has(name) || SECRET_NAME_REGEX.test(name);
 
         environmentVariables.forEach((envVar) => {
             keys.add(envVar.name);
@@ -88,16 +72,8 @@ export function EnvironmentVariablesList({
             const valueRefs = extractVarRefsFromValue(envVar.value);
             valueRefs.forEach((ref) => keys.add(ref));
 
-            const isSensitive = isSecretName(envVar.name) || valueRefs.some(isSecretName);
-            if (isSensitive) {
-                sensitive.add(envVar.name);
-                valueRefs.forEach((ref) => { sensitive.add(ref); });
-            } else {
-                if (SECRET_NAME_REGEX.test(envVar.name)) sensitive.add(envVar.name);
-                valueRefs.forEach((ref) => {
-                    if (SECRET_NAME_REGEX.test(ref)) sensitive.add(ref);
-                });
-            }
+            const names = [envVar.name, ...valueRefs];
+            if (names.some((name) => SECRET_NAME_REGEX.test(name))) names.forEach((name) => sensitive.add(name));
         });
 
         return {
@@ -105,7 +81,7 @@ export function EnvironmentVariablesList({
             extraEnv: env,
             sensitiveKeys: Array.from(sensitive),
         };
-    }, [documentedSecretNames, environmentVariables, extractVarRefsFromValue]);
+    }, [environmentVariables, extractVarRefsFromValue]);
 
     const { meta: machineEnv, isLoading: isMachineEnvLoading, policy: machineEnvPolicy } = useEnvironmentVariables(
         machineId,
@@ -124,18 +100,6 @@ export function EnvironmentVariablesList({
         setNewVarValue('');
         setIsAddExpanded(false);
     }, []);
-
-    // Helper to get expected value and description from documentation
-    const getDocumentation = React.useCallback((varName: string) => {
-        if (!profileDocs) return { expectedValue: undefined, description: undefined, isSecret: false };
-
-        const doc = profileDocs.environmentVariables.find(ev => ev.name === varName);
-        return {
-            expectedValue: doc?.expectedValue,
-            description: doc?.description,
-            isSecret: doc?.isSecret || false
-        };
-    }, [profileDocs]);
 
     const handleUpdateVariable = React.useCallback((index: number, newValue: string) => {
         const updated = [...environmentVariables];
@@ -213,22 +177,13 @@ export function EnvironmentVariablesList({
                 <View>
                     {environmentVariables.map((envVar, index) => {
                         const refs = extractVarRefsFromValue(envVar.value);
-                        const primaryRef = refs[0] ?? null;
-                        const primaryDocs = getDocumentation(envVar.name);
-                        const refDocs = primaryRef ? getDocumentation(primaryRef) : undefined;
-                        const autoSecret =
-                            primaryDocs.isSecret ||
-                            refDocs?.isSecret ||
-                            SECRET_NAME_REGEX.test(envVar.name) ||
-                            refs.some((ref) => SECRET_NAME_REGEX.test(ref));
+                        const autoSecret = [envVar.name, ...refs].some((name) => SECRET_NAME_REGEX.test(name));
                         const forcedSecret = Boolean(machineEnv?.[envVar.name]?.isForcedSensitive);
                         const effectiveIsSecret = forcedSecret
                             ? true
                             : envVar.isSecret !== undefined
                                 ? envVar.isSecret
                                 : autoSecret;
-                        const expectedValue = primaryDocs.expectedValue ?? refDocs?.expectedValue;
-                        const description = primaryDocs.description ?? refDocs?.description;
                         const template = parseEnvVarTemplate(envVar.value);
                         const sourceVarName = template?.sourceVar ?? null;
                         const requirementVarName = (sourceVarName ?? envVar.name).trim().toUpperCase();
@@ -243,8 +198,6 @@ export function EnvironmentVariablesList({
                                 machineEnv={machineEnv}
                                 machineEnvPolicy={machineEnvPolicy}
                                 isMachineEnvLoading={isMachineEnvLoading}
-                                expectedValue={expectedValue}
-                                description={description}
                                 isSecret={effectiveIsSecret}
                                 secretOverride={envVar.isSecret}
                                 autoSecret={autoSecret}

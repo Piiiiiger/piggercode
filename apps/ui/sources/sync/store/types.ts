@@ -51,10 +51,12 @@ export interface SettingsDomainSlice {
 export interface ProfileDomainSlice {
     profile: Profile;
     profileScope: ServerAccountScope | null;
+    profileIsCurrent: boolean;
     activateProfileScope: (scope: ServerAccountScope, legacyScopes?: readonly ServerAccountScope[]) => void;
     clearProfileScope: () => void;
     applyProfile: (profile: Profile) => void;
     applyProfileForScope: (scope: ServerAccountScope, profile: Profile) => void;
+    noteProfileReadFailed: () => void;
 }
 
 export interface LegacySessionsSlice {

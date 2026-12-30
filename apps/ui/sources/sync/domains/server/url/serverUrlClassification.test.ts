@@ -18,6 +18,13 @@ describe('serverUrlClassification', () => {
         expect(isLocalishHostname('api.happier.dev')).toBe(false);
     });
 
+    it('looks at an IPv6 address itself, and does not take it for a name without a dot', () => {
+        expect(isLocalishHostname('[2606:4700:4700::1111]')).toBe(false);
+        expect(isInsecureRemoteHttpServerUrl('http://[2606:4700:4700::1111]:3005')).toBe(true);
+        expect(isLocalishHostname('[fd00::1]')).toBe(true);
+        expect(isLocalishHostname('fe80::1')).toBe(true);
+    });
+
     it('detects local-ish server URLs by hostname', () => {
         expect(isLocalishServerUrl('http://127.0.0.1:3005')).toBe(true);
         expect(isLocalishServerUrl('http://192.168.0.2:3005')).toBe(true);

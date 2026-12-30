@@ -89,6 +89,7 @@ const stylesheet = StyleSheet.create((theme) => ({
 
 function methodLabel(row: AddAccountRow): string {
     if (row.entry.supportsOauth) return t('connectedServices.overview.methodOauth');
+    if (row.entry.tokenKind === 'endpoint') return t('connectedServices.overview.methodEndpoint');
     return row.entry.tokenKind === 'api-key'
         ? t('connectedServices.overview.methodApiKey')
         : t('connectedServices.overview.methodToken');

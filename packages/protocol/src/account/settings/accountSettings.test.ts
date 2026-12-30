@@ -6,7 +6,11 @@ import {
   resolveSessionIdleStopAfterMinutes,
   resolveSessionSubagentLimit,
 } from './accountSettings.js';
-import { resolveConnectedServicesProviderStateSharingPolicyV1 } from './connectedServicesSettings.js';
+import {
+  buildConnectedServicesDefaultAuthSettingsPatch,
+  readConnectedServicesDefaultAuthSettings,
+  resolveConnectedServicesProviderStateSharingPolicyV1,
+} from './connectedServicesSettings.js';
 import { isActionEnabledByActionsSettings } from '../../actions/actionSettings.js';
 
 describe('accountSettings', () => {
@@ -354,6 +358,49 @@ describe('accountSettings', () => {
     expect(parsed.connectedServicesDefaultAuthByAgentIdV1).toEqual({
       v: 1,
       bindingsByAgentId: {},
+    });
+  });
+
+  describe('the default account for a service newer than the released ones', () => {
+    const chosen = { source: 'connected', selection: 'profile', profileId: 'other' } as const;
+
+    it('is stored where released versions pass over it: in the keys they read, it would cost them all settings', () => {
+      const defaults = {
+        v: 1 as const,
+        bindingsByAgentId: {
+          claude: { v: 1 as const, bindingsByServiceId: { 'claude-subscription': { source: 'native' as const }, 'anthropic-compatible': chosen } },
+        },
+      };
+      const stored = buildConnectedServicesDefaultAuthSettingsPatch(defaults);
+      const { connectedServicesDefaultAuthByAgentIdV1: readByAll, ...others } = stored;
+
+      expect(readByAll).toEqual({ v: 1, bindingsByAgentId: { claude: { v: 1, bindingsByServiceId: { 'claude-subscription': { source: 'native' } } } } });
+      expect(others).not.toHaveProperty('connectedServicesAdditionalDefaultAuthByAgentIdV1');
+      expect(readConnectedServicesDefaultAuthSettings(accountSettingsParse(stored))).toEqual(defaults);
+    });
+
+    it('costs no other setting where only a still newer version knows the service', () => {
+      const parsed = accountSettingsParse({
+        sessionIdleStopAfterMinutes: 45,
+        connectedServicesAdditionalDefaultAuthByAgentIdV2: {
+          v: 2,
+          bindingsByAgentId: { claude: { v: 1, bindingsByServiceId: { 'a-later-service': chosen, 'anthropic-compatible': chosen } } },
+        },
+      });
+
+      expect(parsed.sessionIdleStopAfterMinutes).toBe(45);
+      expect(readConnectedServicesDefaultAuthSettings(parsed).bindingsByAgentId).toEqual({
+        claude: { v: 1, bindingsByServiceId: { 'anthropic-compatible': chosen } },
+      });
+    });
+
+    it('is refused when it names no account, rather than passed over for another provider', () => {
+      expect(() => accountSettingsParse({
+        connectedServicesAdditionalDefaultAuthByAgentIdV2: {
+          v: 2,
+          bindingsByAgentId: { claude: { v: 1, bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile' } } } },
+        },
+      })).toThrow();
     });
   });
 

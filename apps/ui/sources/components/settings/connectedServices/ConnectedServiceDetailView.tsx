@@ -15,8 +15,9 @@ import { useApplySettings } from '@/sync/store/settingsWriters';
 import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServices/connectedServiceRegistry';
 import { getConnectedServiceOauthAdapter } from '@/sync/domains/connectedServices/oauth/connectedServiceOauthAdapters';
 import {
-  connectedServiceProfileKey,
+  readConnectedAccountIdentity,
   resolveConnectedServiceProfileLabel,
+  setConnectedServiceProfileLabelInRecord,
   resolveConnectedServiceProfilePriority,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { deriveAccountHealth, type AccountHealth } from '@/sync/domains/connectedServices/deriveAccountHealth';
@@ -94,6 +95,8 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
     serverFeatures.status === 'ready' ? serverFeatures.features : null, serviceId,
   );
   const entry = serviceId && operationSupported ? getConnectedServiceRegistryEntry(serviceId) : null;
+  /** An address, a key and model names belong together: such an account is added and changed on its own page. */
+  const opensOwnForm = entry?.tokenKind === 'endpoint';
   const serviceLabel = serviceId ? resolveConnectedServiceDisplayName(serviceId, t) : t('connectedServices.fallbackName');
 
   const services = profile.connectedServicesV2;
@@ -191,15 +194,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
   };
 
   const handleConnectOauth = async (profileId: string, method: 'device' | 'paste' | 'browser' | null = null) => {
-    if (!serviceId || !entry) return;
-    if (!entry?.supportsOauth) {
-      await Modal.alert(
-        t('connect.unsupported.connectTitle', { name: serviceLabel }),
-        t('connect.unsupported.runCommandInTerminalWithCommand', { command: entry.connectCommand }),
-        [{ text: t('common.ok'), style: 'cancel' }],
-      );
-      return;
-    }
+    if (!serviceId || !entry?.supportsOauth) return;
     try {
       router.push({
         pathname: '/settings/connected-services/oauth',
@@ -208,7 +203,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
     } catch {
       await Modal.alert(
         t('connect.unsupported.connectTitle', { name: serviceLabel }),
-        t('connect.unsupported.runCommandInTerminalWithCommand', { command: entry.connectCommand }),
+        t('connect.unsupported.runCommandInTerminalWithCommand', { command: entry.connectCommand ?? '' }),
         [{ text: t('common.ok'), style: 'cancel' }],
       );
     }
@@ -246,6 +241,10 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
 
   const handleConnectToken = async () => {
     if (!serviceId || !entry) return;
+    if (opensOwnForm) {
+      router.push({ pathname: '/settings/connected-services/profile', params: { serviceId } });
+      return;
+    }
     const profileId = await promptProfileId();
     if (!profileId) return;
     const tokenValue = await promptConnectedServiceTokenValue(entry.tokenKind ?? null);
@@ -254,7 +253,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
   };
 
   const handleReplaceToken = async (profileId: string) => {
-    if (!serviceId || !entry) return;
+    if (!serviceId || !entry || entry.tokenKind === 'endpoint') return;
     const exists = profiles.some((p) => p?.profileId === profileId && p?.kind === 'token');
     if (!exists) {
       await Modal.alert(
@@ -331,14 +330,11 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
       );
       return;
     }
-    const key = connectedServiceProfileKey({ serviceId, profileId });
-    const currentLabelRaw =
-      resolveConnectedServiceProfileLabel({
-        labelsByKey: settings.connectedServicesProfileLabelByKey,
-        serviceId,
-        profileId,
-      }) ?? settings.connectedServicesProfileLabelByKey[key];
-    const currentLabel = typeof currentLabelRaw === 'string' ? currentLabelRaw : '';
+    const currentLabel = resolveConnectedServiceProfileLabel({
+      labelsByKey: settings.connectedServicesProfileLabelByKey,
+      serviceId,
+      profileId,
+    }) ?? '';
     const next = await Modal.prompt(
       t('connectedServices.detail.prompts.profileLabelTitle'),
       t('connectedServices.detail.prompts.profileLabelBody'),
@@ -350,13 +346,14 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
       },
     );
     if (typeof next !== 'string') return;
-    const trimmed = next.trim();
-
-    const nextMap = { ...settings.connectedServicesProfileLabelByKey };
-    if (trimmed) nextMap[key] = trimmed;
-    else delete nextMap[key];
-
-    applySettings({ connectedServicesProfileLabelByKey: nextMap });
+    applySettings({
+      connectedServicesProfileLabelByKey: setConnectedServiceProfileLabelInRecord({
+        labelsByKey: settings.connectedServicesProfileLabelByKey,
+        serviceId,
+        profileId,
+        label: next,
+      }),
+    });
   };
 
   const oauthAddActionModes = React.useMemo(
@@ -479,7 +476,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
           const identityDisplay = resolveConnectedServiceProfileIdentityDisplay({
             profileId,
             label,
-            providerEmail: typeof record.providerEmail === 'string' ? record.providerEmail : '',
+            providerEmail: readConnectedAccountIdentity(serviceId, record),
           });
           const title = identityDisplay.primaryLabel;
           const poolLabels = resolveProfileGroupReferenceLabels(profileId);
@@ -488,7 +485,8 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
             status,
             onOpen: () => handleOpenProfile(profileId),
             onEditLabel: () => void handleEditProfileLabel(profileId),
-            onReplaceToken: () => void handleReplaceToken(profileId),
+            // The key of a third-party account is changed on its own page, beside its models.
+            onReplaceToken: opensOwnForm ? undefined : () => void handleReplaceToken(profileId),
             onReconnect: () => void handleConnectOauth(profileId),
             onDisconnect: () => handleDisconnect(profileId),
           });
@@ -501,7 +499,8 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
               identityLabel={identityDisplay.secondaryLabel}
               status={rawStatus}
               isDefault={isDefault}
-              onToggleDefault={() => void handleToggleDefaultProfile(profileId)}
+              // Nothing picks a third-party account on its own, so none of them can come first.
+              onToggleDefault={opensOwnForm ? undefined : () => void handleToggleDefaultProfile(profileId)}
               poolLabels={poolLabels}
               actions={actions}
             />

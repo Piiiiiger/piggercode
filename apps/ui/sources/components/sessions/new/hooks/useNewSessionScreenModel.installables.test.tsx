@@ -458,11 +458,6 @@ vi.mock('@/sync/domains/server/serverRuntime', () => ({
 }));
 
 
-vi.mock('@/components/sessions/new/hooks/newSessionModelModePolicy', () => ({
-    resolveInitialNewSessionModelMode: () => 'default',
-    coerceNewSessionModelMode: ({ modelMode }: any) => modelMode,
-}));
-
 vi.mock('@/sync/domains/settings/settings', async (importOriginal) => {
     const actual = await importOriginal<any>();
     return {

@@ -36,6 +36,23 @@ describe('resolveSpawnChildEnvironment (connected services)', () => {
     }
   });
 
+  it('hands on what the account brings as it is, and looks for missing values only in what the profile brings', async () => {
+    const accountEnv = { ANTHROPIC_AUTH_TOKEN: 'a$b${HOME}${MISSING}', ANTHROPIC_MODEL: 'vendor/${MODEL}' };
+
+    const result = await resolveSpawnChildEnvironment({
+      options: { directory: '.', environmentVariables: {} },
+      profileEnvironmentVariables: { ANTHROPIC_AUTH_TOKEN: '${MISSING}', KEPT: '${HOME}/x' },
+      daemonSpawnHooks: null,
+      processEnv: { HOME: '/home/user', MODEL: 'other' },
+      logDebug: () => {},
+      logInfo: () => {},
+      logWarn: () => {},
+      connectedServiceAuth: { env: accountEnv, cleanupOnFailure: null, cleanupOnExit: null },
+    });
+
+    expect(result).toMatchObject({ ok: true, extraEnvForChild: { ...accountEnv, KEPT: '/home/user/x' } });
+  });
+
   it('exports validated connected service bindings for session metadata seeding', async () => {
     const options: SpawnSessionOptions = {
       directory: '.',

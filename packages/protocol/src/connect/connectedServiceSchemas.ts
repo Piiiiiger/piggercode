@@ -8,7 +8,9 @@ import {
     ConnectedServiceAuthGroupIdSchema,
     ConnectedServiceIdSchema,
     ConnectedServiceProfileIdSchema,
+    THIRD_PARTY_CONNECTED_SERVICE_ID,
 } from './connectedServiceBindings.js';
+import { ConnectedServiceEndpointV1Schema } from './connectedServiceEndpoint.js';
 
 export {
     ConnectedServiceAuthGroupIdSchema,
@@ -197,6 +199,7 @@ const TokenCredentialPayloadSchema = z.object({
     token: z.string().min(1),
     providerAccountId: z.string().min(1).nullable(),
     providerEmail: z.string().min(1).nullable(),
+    endpoint: ConnectedServiceEndpointV1Schema.optional(),
     raw: z.unknown().nullable().optional(),
 });
 
@@ -220,7 +223,14 @@ export const ConnectedServiceCredentialRecordV1Schema = z.discriminatedUnion('ki
         oauth: z.null(),
         token: TokenCredentialPayloadSchema,
     }),
-]);
+]).superRefine((record, ctx) => {
+    // A key for a service of the user's choice belongs to one address and names it as its account, so that the relay's
+    // check of a replaced login also keeps the key from being pointed elsewhere. No other login carries an address.
+    const endpoint = record.kind === 'token' ? record.token.endpoint : undefined;
+    const isThirdParty = record.serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID;
+    if (isThirdParty ? endpoint !== undefined && record.token?.providerAccountId === endpoint.baseUrl : endpoint === undefined) return;
+    ctx.addIssue({ code: 'custom', message: 'Invalid service address', path: ['token', 'endpoint'] });
+});
 
 export type ConnectedServiceCredentialRecordV1 = z.infer<typeof ConnectedServiceCredentialRecordV1Schema>;
 

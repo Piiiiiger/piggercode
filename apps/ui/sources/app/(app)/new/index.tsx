@@ -61,13 +61,18 @@ function NewSessionScreenInner(props: Readonly<{
     renderStatusTrailingActions?: (state: Readonly<{ isCreating: boolean }>) => React.ReactNode;
 }>) {
     const model = useNewSessionScreenModel({ draftId: props.draftId, onDraftRemoved: props.onDraftRemoved });
+    const { accountCostBadge } = model;
+    const statusBadges = React.useMemo(
+        () => [...(accountCostBadge ? [accountCostBadge] : []), ...(props.statusBadges ?? [])],
+        [accountCostBadge, props.statusBadges],
+    );
 
     if (model.variant === 'simple') {
         return (
             <NewSessionSimplePanel
                 {...model.simpleProps}
                 composerTopContent={props.composerTopContent}
-                statusBadges={props.statusBadges}
+                statusBadges={statusBadges}
                 statusTrailingActions={props.renderStatusTrailingActions?.({ isCreating: model.simpleProps.isCreating })}
             />
         );
@@ -85,7 +90,7 @@ function NewSessionScreenInner(props: Readonly<{
             machine={machine}
             footer={footer}
             composerTopContent={props.composerTopContent}
-            statusBadges={props.statusBadges}
+            statusBadges={statusBadges}
             statusTrailingActions={props.renderStatusTrailingActions?.({ isCreating: footer.isCreating })}
         />
     );

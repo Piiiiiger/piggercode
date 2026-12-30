@@ -18,7 +18,26 @@ describe('resolveClaudeConnectedServiceRuntimeAuthSwitchPlan', () => {
       supportsHotApply: false,
       recovery: 'restart_rematerialize',
       envKeys: ['ANTHROPIC_API_KEY'],
-      materialization: 'anthropic_api_key',
+      materialization: 'key_in_environment',
+    });
+  });
+
+  it('requires a new process for an account of a third-party service, with everything that belongs to it', () => {
+    const record = buildConnectedServiceCredentialRecord({
+      now: 1000,
+      serviceId: 'anthropic-compatible',
+      profileId: 'other',
+      kind: 'token',
+      token: {
+        token: 'key', providerAccountId: null, providerEmail: null,
+        endpoint: { baseUrl: 'https://api.example.test/anthropic', model: 'big-model' },
+      },
+    });
+
+    expect(resolveClaudeConnectedServiceRuntimeAuthSwitchPlan(record)).toMatchObject({
+      supportsHotApply: false,
+      recovery: 'restart_rematerialize',
+      envKeys: expect.arrayContaining(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL']),
     });
   });
 

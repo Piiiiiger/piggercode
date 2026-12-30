@@ -28,6 +28,13 @@ describe('serverUrlClassification', () => {
     expect(isLocalishHostname('example.com')).toBe(false);
   });
 
+  it('looks at an IPv6 address itself, and does not take it for a name without a dot', () => {
+    expect(isLocalishHostname('[2606:4700:4700::1111]')).toBe(false);
+    expect(isInsecureRemoteHttpServerUrl('http://[2606:4700:4700::1111]:3005')).toBe(true);
+    expect(isLocalishHostname('[fd00::1]')).toBe(true);
+    expect(isLocalishHostname('fe80::1')).toBe(true);
+  });
+
   it('detects loopback http URLs', () => {
     expect(isLoopbackHttpServerUrl('http://127.0.0.1:3005')).toBe(true);
     expect(isLoopbackHttpServerUrl('http://localhost:3005')).toBe(true);

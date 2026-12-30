@@ -3,15 +3,11 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import {
-    buildConnectedServiceProfileOptionsByServiceId,
-    isConnectedServiceProfileOptionSelectable,
-    resolveAgentIdFromSessionMetadata,
-    type ConnectedServicesProfileOption,
-} from '@piggercode/agents';
+import { AGENTS_CORE, resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 import type { ConnectedServiceId } from '@piggercode/protocol';
 
-import { getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
+import { resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
+import { listSessionAccounts, type SessionAccount } from '@/components/sessions/actions/listSessionAccounts';
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/forms/dropdown/DropdownMenu';
 import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
@@ -33,15 +29,10 @@ import {
     readAgyAccountAssignment,
     readAgyAccountId,
 } from '@/sync/domains/connectedServices/agyAccountSwitch';
+import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import {
-    connectedServiceProfileKey,
-    resolveConnectedServiceProfilePriority,
-} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import {
-    formatConnectedProfileOptionLabel,
     readActiveTerminalConnectedSelection,
     readTerminalAccountAssignment,
-    resolvePrimaryServiceIdForTerminalAgent,
     resolveTerminalConnectedProfileLabel,
 } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import type { SessionListRenderableSession } from '@/sync/domains/session/listing/sessionListRenderable';
@@ -57,7 +48,7 @@ import { useSessionBarSkin } from '@/theme/skins/ThemeSkinContext';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 const EMPTY_ITEMS: readonly DropdownMenuItem[] = [];
-const EMPTY_TERMINAL_PROFILES: ReadonlyArray<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
+const EMPTY_ACCOUNTS: readonly SessionAccount[] = [];
 const EMPTY_QUOTA_REQUEST_PROFILES: ReadonlyArray<{
     serviceId: ConnectedServiceId;
     profileId: string;
@@ -161,59 +152,32 @@ export function useSessionAccountMenuModel(params: Readonly<{
     const connectedServicesProfileLabelByKey = useSetting('connectedServicesProfileLabelByKey');
     const connectedServicesProfilePriorityByKey = useSetting('connectedServicesProfilePriorityByKey');
 
-    const terminalServices = React.useMemo<readonly ConnectedServiceId[]>(() => {
-        if (!enabled) return [];
-        if (resolvedAgentId === 'codex') return ['openai-codex', 'openai'];
-        if (resolvedAgentId === 'claude') return ['claude-subscription', 'anthropic'];
-        return [];
-    }, [enabled, resolvedAgentId]);
-
-    const selectableTerminalProfiles = React.useMemo(() => {
-        if (!enabled || !isTerminalConnectedAgent || !resolvedAgentId) return EMPTY_TERMINAL_PROFILES;
-        const byService = buildConnectedServiceProfileOptionsByServiceId({
-            accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
-            agentCore: getAgentCore(resolvedAgentId),
-            supportedConnectedServiceIds: terminalServices,
-            labelsByKey: connectedServicesProfileLabelByKey ?? {},
-        });
-        const list: Array<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
-        for (const serviceId of terminalServices) {
-            const serviceOptions = (byService[serviceId] ?? []).filter(isConnectedServiceProfileOptionSelectable);
-            serviceOptions.sort((a, b) => (
-                resolveConnectedServiceProfilePriority({
-                    prioritiesByKey: connectedServicesProfilePriorityByKey,
-                    serviceId,
-                    profileId: b.profileId,
-                }) - resolveConnectedServiceProfilePriority({
-                    prioritiesByKey: connectedServicesProfilePriorityByKey,
-                    serviceId,
-                    profileId: a.profileId,
-                })
-            ));
-            for (const option of serviceOptions) {
-                list.push({ serviceId, option });
-            }
-        }
-        return list;
-    }, [
+    const sessionAccounts = React.useMemo(() => (enabled && isTerminalConnectedAgent && resolvedAgentId
+        ? listSessionAccounts({
+            agentId: resolvedAgentId,
+            connectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
+            labelsByKey: connectedServicesProfileLabelByKey,
+            prioritiesByKey: connectedServicesProfilePriorityByKey,
+        })
+        : EMPTY_ACCOUNTS
+    ), [
         accountProfile?.connectedServicesV2,
         connectedServicesProfileLabelByKey,
         connectedServicesProfilePriorityByKey,
         enabled,
         isTerminalConnectedAgent,
         resolvedAgentId,
-        terminalServices,
     ]);
 
     const quotaRequestProfiles = React.useMemo(
-        () => (selectableTerminalProfiles.length === 0
+        () => (sessionAccounts.length === 0
             ? EMPTY_QUOTA_REQUEST_PROFILES
-            : selectableTerminalProfiles.map(({ serviceId, option }) => ({
+            : sessionAccounts.map(({ serviceId, option }) => ({
                 serviceId,
                 profileId: option.profileId,
                 credentialHealthStatus: option.status,
             }))),
-        [selectableTerminalProfiles],
+        [sessionAccounts],
     );
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(quotaRequestProfiles);
 
@@ -281,7 +245,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
             const agent = itemId.slice('terminal:manage:'.length) as 'codex' | 'claude';
             router.push({
                 pathname: '/settings/connected-services/[serviceId]',
-                params: { serviceId: resolvePrimaryServiceIdForTerminalAgent(agent) },
+                params: { serviceId: AGENTS_CORE[agent].connectedServices.subscriptionServiceId },
             } as any);
             return true;
         }
@@ -461,15 +425,13 @@ export function useSessionAccountMenuModel(params: Readonly<{
             });
         } else {
             const agent = resolvedAgentId as 'codex' | 'claude';
-            const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(agent);
-            const isApiKeyProfileSelection = activeTerminalSelection?.kind === 'profile'
-                && activeTerminalSelection.serviceId !== primaryServiceId;
-            const selectedMode = terminalAssignment
-                ? terminalAssignment.mode
-                : isApiKeyProfileSelection
-                    ? 'profile'
-                    : 'auto';
-            const hasAccounts = selectableTerminalProfiles.length > 0;
+            const runsOnBilledAccount = activeTerminalSelection?.kind === 'profile'
+                && activeTerminalSelection.serviceId !== AGENTS_CORE[agent].connectedServices.subscriptionServiceId;
+            // Automatic assignment only ever picks a subscription: another account was somebody's choice, here or in the settings.
+            const chosenAccount = terminalAssignment?.mode === 'profile' ? terminalAssignment
+                : !terminalAssignment && runsOnBilledAccount ? activeTerminalSelection
+                    : null;
+            const hasAccounts = sessionAccounts.length > 0;
             // Sessions no longer run on the server's own CLI login: with no account chosen, the next start uses
             // automatic selection, or cannot start while there is no account.
             const automaticLabel = hasAccounts
@@ -481,7 +443,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 pillLabel = t('sessionInfo.accountNative');
             } else if (liveSession.active && activeTerminalSelection?.kind === 'profile') {
                 const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                pillLabel = (terminalAssignment?.mode === 'profile' || isApiKeyProfileSelection)
+                pillLabel = (terminalAssignment?.mode === 'profile' || runsOnBilledAccount)
                     ? profileLabel
                     : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
             } else if (terminalAssignment?.mode === 'profile') {
@@ -490,15 +452,15 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 pillLabel = automaticLabel;
             } else if (activeTerminalSelection?.kind === 'profile') {
                 const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                pillLabel = isApiKeyProfileSelection
+                pillLabel = runsOnBilledAccount
                     ? profileLabel
                     : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
             } else {
                 pillLabel = automaticLabel;
             }
 
-            selectedId = terminalAssignment?.mode === 'profile'
-                ? `terminal:profile:${terminalAssignment.serviceId}:${terminalAssignment.profileId}`
+            selectedId = chosenAccount
+                ? `terminal:profile:${chosenAccount.serviceId}:${chosenAccount.profileId}`
                 : hasAccounts
                     ? 'terminal:auto'
                     : '';
@@ -511,7 +473,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                     subtitle: t('sessionInfo.accountAutoSubtitle'),
                     icon: (
                         <Icon
-                            name={selectedMode === 'auto' ? 'check-circle' : 'circle'}
+                            name={chosenAccount ? 'circle' : 'check-circle'}
                             size={ICON_SIZE.sm}
                             color={theme.colors.accent.blue}
                         />
@@ -519,32 +481,14 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 });
             }
 
-            const terminalTitleCounts = new Map<string, number>();
-            for (const { option } of selectableTerminalProfiles) {
-                const title = formatConnectedProfileOptionLabel(option);
-                terminalTitleCounts.set(title, (terminalTitleCounts.get(title) ?? 0) + 1);
-            }
-
-            for (const { serviceId, option } of selectableTerminalProfiles) {
-                const isSelected = terminalAssignment?.mode === 'profile'
-                    && terminalAssignment.serviceId === serviceId
-                    && terminalAssignment.profileId === option.profileId;
-                const title = formatConnectedProfileOptionLabel(option);
+            for (const { serviceId, option, title, subtitle } of sessionAccounts) {
+                const isSelected = chosenAccount?.serviceId === serviceId && chosenAccount.profileId === option.profileId;
                 const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
-                const prio = resolveConnectedServiceProfilePriority({
-                    prioritiesByKey: connectedServicesProfilePriorityByKey,
-                    serviceId,
-                    profileId: option.profileId,
-                });
-                const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
-                const email = (option.providerEmail ?? '').trim();
-                const disambiguator = (terminalTitleCounts.get(title) ?? 0) > 1 && email && email !== title ? email : null;
-                const subtitleParts = [disambiguator, prioBadge].filter(Boolean);
                 items.push({
                     id: `terminal:profile:${serviceId}:${option.profileId}`,
                     testID: `session-header-account-item:${serviceId}:${option.profileId}`,
                     title,
-                    subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
+                    subtitle,
                     rightElement: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
                     icon: (
                         <Icon
@@ -578,7 +522,6 @@ export function useSessionAccountMenuModel(params: Readonly<{
         agyAccounts,
         agyAssignment,
         canMutateSession,
-        connectedServicesProfilePriorityByKey,
         enabled,
         isAgy,
         isDirectLinkedSession,
@@ -593,7 +536,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
         quotaBadgesByKey,
         resolvedAgentId,
         saving,
-        selectableTerminalProfiles,
+        sessionAccounts,
         terminalAssignment,
         theme.colors.accent.blue,
         theme.colors.text.tertiary,

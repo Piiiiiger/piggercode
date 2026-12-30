@@ -1,5 +1,6 @@
 import { AGENTS_CORE, type AgentId, type AgentCore } from '@piggercode/agents';
 import {
+  buildUnusedConnectedServiceBindings,
   readConnectedServicesDefaultAuthSettings,
   type ConnectedServicesDefaultAuthSettings,
   ConnectedServiceBindingsV1Schema,
@@ -22,8 +23,8 @@ export type SpawnConnectedServicesDefaultDisposition =
 
 function normalizeBindingForSpawn(
   binding: ConnectedServiceBindingSelectionV1 | undefined,
-): ConnectedServiceBindingSelectionV1 {
-  if (binding?.source !== 'connected') return { source: 'native' };
+): ConnectedServiceBindingSelectionV1 | null {
+  if (binding?.source !== 'connected') return null;
   if (binding.selection === 'group') {
     return {
       source: 'connected',
@@ -78,15 +79,14 @@ export function resolveSpawnConnectedServicesDefaultDisposition(params: Readonly
   }
 
   const configuredBindings = defaults.bindingsByAgentId[params.agentId]?.bindingsByServiceId ?? {};
-  const bindingsByServiceId: Record<string, ConnectedServiceBindingSelectionV1> = {};
+  const bindingsByServiceId = buildUnusedConnectedServiceBindings(targetServiceIds);
   let hasConnectedBinding = false;
 
   for (const serviceId of targetServiceIds) {
     const binding = normalizeBindingForSpawn(configuredBindings[serviceId]);
+    if (!binding) continue;
     bindingsByServiceId[serviceId] = binding;
-    if (binding.source === 'connected') {
-      hasConnectedBinding = true;
-    }
+    hasConnectedBinding = true;
   }
 
   if (!hasConnectedBinding) return { kind: 'native' };

@@ -1,7 +1,9 @@
 import {
+  buildUnusedConnectedServiceBindings,
   ConnectedServiceBindingsV1Schema,
   type ConnectedServiceBindingSelectionV1,
   type ConnectedServiceBindingsV1,
+  type ConnectedServiceId,
 } from '@piggercode/protocol';
 
 /** The accounts given as bindings in JSON, by the option that carries them. */
@@ -149,13 +151,9 @@ function readInventoryCandidates(inventory: unknown): InventoryCandidate[] {
   )) === index);
 }
 
-function nativeBindings(supportedServiceIds: readonly string[]): Record<string, ConnectedServiceBindingSelectionV1> {
-  return Object.fromEntries(supportedServiceIds.map((serviceId) => [serviceId, { source: 'native' as const }]));
-}
-
 export function resolveConnectedServicesLaunchAuth(params: Readonly<{
   intent: ConnectedServicesLaunchAuthIntent;
-  supportedServiceIds: readonly string[];
+  supportedServiceIds: readonly ConnectedServiceId[];
   inventory: unknown;
 }>): ConnectedServiceBindingsV1 | null {
   if (params.intent.kind === 'default') return null;
@@ -163,7 +161,7 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
     throw new Error('This agent takes no PiggerCode account by name.');
   }
   const connectedIntent = params.intent;
-  const supported = new Set(params.supportedServiceIds);
+  const supported = new Set<string>(params.supportedServiceIds);
   const matches = readInventoryCandidates(params.inventory).filter((candidate) => (
     supported.has(candidate.serviceId)
     && candidate.id === connectedIntent.id
@@ -187,7 +185,7 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
   return ConnectedServiceBindingsV1Schema.parse({
     v: 1,
     bindingsByServiceId: {
-      ...nativeBindings(params.supportedServiceIds),
+      ...buildUnusedConnectedServiceBindings(params.supportedServiceIds),
       [match.serviceId]: binding,
     },
   });
@@ -195,7 +193,7 @@ export function resolveConnectedServicesLaunchAuth(params: Readonly<{
 
 export async function resolveConnectedServicesLaunchAuthWithInventory(params: Readonly<{
   intent: ConnectedServicesLaunchAuthIntent;
-  supportedServiceIds: readonly string[];
+  supportedServiceIds: readonly ConnectedServiceId[];
   listInventory: () => Promise<unknown>;
 }>): Promise<ConnectedServiceBindingsV1 | null> {
   const inventory = params.intent.kind === 'connected'

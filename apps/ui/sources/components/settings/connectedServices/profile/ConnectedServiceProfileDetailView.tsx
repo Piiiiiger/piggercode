@@ -19,9 +19,9 @@ import { useApplySettings } from '@/sync/store/settingsWriters';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { useConnectedServiceQuotaSnapshot } from '@/hooks/server/connectedServices/useConnectedServiceQuotaSnapshot';
 import {
-  connectedServiceProfileKey,
   resolveConnectedServiceProfileLabel,
   resolveConnectedServiceProfilePriority,
+  setConnectedServiceProfileLabelInRecord,
   setConnectedServiceProfilePriorityInRecord,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServices/connectedServiceRegistry';
@@ -31,6 +31,7 @@ import {
   ConnectedServiceIdSchema,
   isConnectedServiceCredentialHealthStatusUsable,
   isConnectedServiceSubscriptionLogin,
+  THIRD_PARTY_CONNECTED_SERVICE_ID,
   type ConnectedServiceCredentialHealthStatusV1,
   type ConnectedServiceId,
 } from '@piggercode/protocol';
@@ -46,6 +47,7 @@ import { resolveConnectedServiceProfileIdentityDisplay } from '../model/resolveC
 import { promptConnectedServiceTokenValue } from '../promptConnectedServiceTokenValue';
 import { storeConnectedServiceCredentialWithIdentityConfirmation } from '../storeConnectedServiceCredentialWithIdentityConfirmation';
 import { runConnectedServiceCredentialStoredEffects } from '../runConnectedServiceCredentialStoredEffects';
+import { ThirdPartyAccountForm } from '../thirdParty/ThirdPartyAccountForm';
 import { Icon } from '@/components/ui/icons/Icon';
 
 function asStringParam(value: unknown): string {
@@ -149,6 +151,10 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
     );
   }
 
+  if (serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID) {
+    return <ThirdPartyAccountForm key={profileId} profileId={profileId || null} />;
+  }
+
   if (!serviceId || !profileId) {
     return (
       <ItemList>
@@ -232,8 +238,8 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
   };
 
   const handleReplaceToken = async () => {
-    if (kind !== 'token') return;
-    const tokenValue = await promptConnectedServiceTokenValue(entry?.tokenKind ?? null);
+    if (kind !== 'token' || entry.tokenKind === 'endpoint') return;
+    const tokenValue = await promptConnectedServiceTokenValue(entry.tokenKind ?? null);
     if (!tokenValue) return;
     const credentials = ensureCredentials();
     const now = Date.now();
@@ -261,14 +267,11 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
   };
 
   const handleEditLabel = async () => {
-    const key = connectedServiceProfileKey({ serviceId, profileId });
-    const currentLabelRaw =
-      resolveConnectedServiceProfileLabel({
-        labelsByKey: settings.connectedServicesProfileLabelByKey,
-        serviceId,
-        profileId,
-      }) ?? settings.connectedServicesProfileLabelByKey[key];
-    const currentLabel = typeof currentLabelRaw === 'string' ? currentLabelRaw : '';
+    const currentLabel = resolveConnectedServiceProfileLabel({
+      labelsByKey: settings.connectedServicesProfileLabelByKey,
+      serviceId,
+      profileId,
+    }) ?? '';
     const next = await Modal.prompt(
       t('connectedServices.detail.prompts.profileLabelTitle'),
       t('connectedServices.detail.prompts.profileLabelBody'),
@@ -280,13 +283,14 @@ export const ConnectedServiceProfileDetailView = React.memo(function ConnectedSe
       },
     );
     if (typeof next !== 'string') return;
-    const trimmed = next.trim();
-
-    const nextMap = { ...settings.connectedServicesProfileLabelByKey };
-    if (trimmed) nextMap[key] = trimmed;
-    else delete nextMap[key];
-
-    applySettings({ connectedServicesProfileLabelByKey: nextMap });
+    applySettings({
+      connectedServicesProfileLabelByKey: setConnectedServiceProfileLabelInRecord({
+        labelsByKey: settings.connectedServicesProfileLabelByKey,
+        serviceId,
+        profileId,
+        label: next,
+      }),
+    });
   };
 
   const handleEditPriority = async () => {

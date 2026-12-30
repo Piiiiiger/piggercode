@@ -32,6 +32,24 @@ describe('createClaudeConnectedServiceRuntimeAuthAdapter', () => {
     }
   });
 
+  it.each(['anthropic', 'anthropic-compatible'] as const)('counts an account with a key as in use, as its process has no other login (%s)', async (serviceId) => {
+    const baseUrl = 'https://api.example.test/anthropic';
+    const record = buildConnectedServiceCredentialRecord({
+      now: 1000, serviceId, profileId: 'work', kind: 'token',
+      token: {
+        token: 'key', providerAccountId: null, providerEmail: null,
+        ...(serviceId === 'anthropic-compatible' ? { endpoint: { baseUrl, model: 'big-model' } } : {}),
+      },
+    });
+
+    await expect(createClaudeConnectedServiceRuntimeAuthAdapter().verifyActiveAccount?.({
+      target: { agentId: 'claude' }, selection: { record },
+    })).resolves.toMatchObject({
+      status: 'verified',
+      providerAccountId: serviceId === 'anthropic-compatible' ? baseUrl : null,
+    });
+  });
+
   it('does not treat healthy Claude subscription native credentials as runtime account adoption proof', async () => {
     const claudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-native-auth-test-'));
     const record = buildConnectedServiceCredentialRecord({

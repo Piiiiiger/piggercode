@@ -1,5 +1,7 @@
 import {
     ConnectedServiceBindingsV1Schema,
+    THIRD_PARTY_CONNECTED_SERVICE_ID,
+    buildUnusedConnectedServiceBindings,
     isConnectedServiceCredentialHealthStatusUsable,
     normalizeConnectedServiceCredentialHealthStatus,
     type ConnectedServiceCredentialHealthStatusV1,
@@ -11,6 +13,7 @@ import type { AgentCore, ConnectedServiceId, ConnectedServiceKind } from '../typ
 
 export type ConnectedServicesSessionAgentConnectedServices = Readonly<{
     supportedServiceIds?: ReadonlyArray<ConnectedServiceId>;
+    subscriptionServiceId?: ConnectedServiceId;
     supportedKindsByServiceId?: NonNullable<AgentCore['connectedServices']>['supportedKindsByServiceId'];
     sessionAuthSwitch?: NonNullable<AgentCore['connectedServices']>['sessionAuthSwitch'];
 }>;
@@ -25,6 +28,7 @@ export type ConnectedServiceProfileProjectionInput = Readonly<{
     status: string;
     kind?: ConnectedServiceKind | null;
     providerEmail?: string | null;
+    providerAccountId?: string | null;
 }>;
 
 type ConnectedServiceProfileFilterProjection = Readonly<{
@@ -32,6 +36,7 @@ type ConnectedServiceProfileFilterProjection = Readonly<{
     status: ConnectedServiceCredentialHealthStatusV1;
     kind?: ConnectedServiceKind | null;
     providerEmail?: string | null;
+    providerAccountId?: string | null;
 }>;
 
 export type ConnectedServiceSessionProjection = Readonly<{
@@ -45,6 +50,8 @@ export type ConnectedServicesProfileOption = Readonly<{
     status: ConnectedServiceCredentialHealthStatusV1 | 'unsupported_kind';
     kind?: 'oauth' | 'token' | null;
     providerEmail?: string | null;
+    /** Where an account of a third-party service sends its requests. No other account has one. */
+    address?: string;
     label?: string | null;
 }>;
 
@@ -169,6 +176,7 @@ export function buildConnectedServiceProfileOptionsByServiceId(params: Readonly<
             status: normalizeConnectedServiceCredentialHealthStatus(profile.status),
             kind: profile.kind ?? null,
             providerEmail: profile.providerEmail ?? null,
+            providerAccountId: profile.providerAccountId ?? null,
         }));
         out[serviceId] = rawProfiles
             .map((profile): ConnectedServicesProfileOption => {
@@ -193,6 +201,9 @@ export function buildConnectedServiceProfileOptionsByServiceId(params: Readonly<
                         : 'unsupported_kind',
                     kind,
                     providerEmail: profile.providerEmail ?? null,
+                    ...(serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID && profile.providerAccountId
+                        ? { address: profile.providerAccountId }
+                        : {}),
                     label,
                 };
             })
@@ -347,7 +358,8 @@ export function buildConnectedServicesBindingsPayload(params: Readonly<{
 }>): ConnectedServiceBindingsV1 | null {
     if (params.supportedConnectedServiceIds.length === 0) return null;
 
-    const bindingsByServiceId: Record<string, ConnectedServiceBindingSelectionV1> = {};
+    const bindingsByServiceId: Record<string, ConnectedServiceBindingSelectionV1> =
+        buildUnusedConnectedServiceBindings(params.supportedConnectedServiceIds);
     let connectedCount = 0;
 
     for (const serviceId of params.supportedConnectedServiceIds) {
@@ -381,16 +393,10 @@ export function buildConnectedServicesBindingsPayload(params: Readonly<{
                 connectedCount += 1;
                 continue;
             }
-            if (connected.length === 0) {
-                bindingsByServiceId[serviceId] = { source: 'native' };
-                continue;
-            }
+            if (connected.length === 0) continue;
             const connectedProfileIds = connected.map((option) => option.profileId);
             if (binding?.selection === 'group') {
-                if (params.accountGroupsFeatureEnabled === false || params.accountGroupSwitchingEnabled === false) {
-                    bindingsByServiceId[serviceId] = { source: 'native' };
-                    continue;
-                }
+                if (params.accountGroupsFeatureEnabled === false || params.accountGroupSwitchingEnabled === false) continue;
                 const groupId = typeof binding.groupId === 'string' ? binding.groupId.trim() : '';
                 const group = groupId
                     ? params.connectedServiceAccountGroupOptionsByServiceId?.[serviceId]?.find((candidate) =>
@@ -400,10 +406,7 @@ export function buildConnectedServicesBindingsPayload(params: Readonly<{
                 const viableGroupProfileId = group
                     ? resolveConnectedServiceAccountGroupViableProfileId({ group, connectedProfileIds })
                     : null;
-                if (!groupId || !group || !viableGroupProfileId) {
-                    bindingsByServiceId[serviceId] = { source: 'native' };
-                    continue;
-                }
+                if (!groupId || !group || !viableGroupProfileId) continue;
                 bindingsByServiceId[serviceId] = {
                     source: 'connected',
                     selection: 'group',
@@ -417,20 +420,14 @@ export function buildConnectedServicesBindingsPayload(params: Readonly<{
                     connectedProfileIds,
                     defaultProfileByServiceId: params.defaultProfileByServiceId,
                 }) ?? connected[0]!.profileId;
-            if (!selected) {
-                bindingsByServiceId[serviceId] = { source: 'native' };
-                continue;
-            }
+            if (!selected) continue;
             bindingsByServiceId[serviceId] = {
                 source: 'connected',
                 selection: 'profile',
                 profileId: selected,
             };
             connectedCount += 1;
-            continue;
         }
-
-        bindingsByServiceId[serviceId] = { source: 'native' };
     }
 
     // Explicit native choice must reach the daemon so its saved connected

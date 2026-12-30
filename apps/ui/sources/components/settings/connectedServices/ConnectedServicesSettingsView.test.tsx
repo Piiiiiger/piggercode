@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { ReactTestRenderer, act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@/dev/testkit';
+import { createCurrentRelayFeaturesResponse, renderScreen } from '@/dev/testkit';
 import {
     connectedServicesModuleState,
     installConnectedServicesCommonModuleMocks,
@@ -52,6 +52,12 @@ const desktopApp = vi.hoisted(() => ({ current: false }));
 vi.mock('@/utils/platform/tauri', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/utils/platform/tauri')>(),
     isTauriDesktop: () => desktopApp.current,
+}));
+
+const relay = vi.hoisted(() => ({ features: null as unknown }));
+vi.mock('@/sync/domains/features/featureDecisionRuntime', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/sync/domains/features/featureDecisionRuntime')>(),
+    useServerFeaturesRuntimeSnapshot: () => (relay.features ? { status: 'ready', features: relay.features } : { status: 'loading' }),
 }));
 
 const useFeatureEnabledSpy = vi.fn<(featureId: string) => boolean>(() => false);
@@ -158,6 +164,7 @@ describe('ConnectedServicesSettingsView', () => {
             }).module;
         };
         desktopApp.current = false;
+        relay.features = null;
         useFeatureEnabledSpy.mockReset();
         useFeatureEnabledSpy.mockReturnValue(false);
         useProfileSpy.mockReset();
@@ -254,6 +261,24 @@ describe('ConnectedServicesSettingsView', () => {
             // A key has no sign-in to start: its page asks for the key.
             { pathname: '/settings/connected-services/[serviceId]', params: { serviceId: 'openai' } },
         ]);
+    });
+
+    it('opens the form of a third-party account with one press, where the relay can keep one', async () => {
+        useFeatureEnabledSpy.mockReturnValue(true);
+        const { ConnectedServicesSettingsView } = await import('./ConnectedServicesSettingsView');
+        const tile = async () => {
+            const { tree } = await renderScreen(React.createElement(ConnectedServicesSettingsView));
+            return pressable(tree, 'connected-services-index:add:anthropic-compatible');
+        };
+        expect(await tile()).toBeUndefined();
+
+        relay.features = createCurrentRelayFeaturesResponse();
+        const add = await tile();
+        await act(async () => { add?.props.onPress(); });
+        expect(connectedServicesModuleState.routerPushSpy).toHaveBeenCalledWith({
+            pathname: '/settings/connected-services/profile',
+            params: { serviceId: 'anthropic-compatible' },
+        });
     });
 
     it('opens an account\'s service page from its card', async () => {

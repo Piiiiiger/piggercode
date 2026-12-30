@@ -1,3 +1,4 @@
+import { THIRD_PARTY_CONNECTED_SERVICE_ID } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { AGENTS_CORE } from '../manifest.js';
@@ -44,5 +45,13 @@ describe('runtime fallback capability', () => {
 
     it('fails closed for services with no runtime fallback implementation', () => {
         expect(isConnectedServiceRuntimeFallbackSupported('github')).toBe(false);
+    });
+
+    it('lets no third-party accounts stand in for each other', () => {
+        expect(resolveConnectedServiceRuntimeFallbackCapability(THIRD_PARTY_CONNECTED_SERVICE_ID)).toMatchObject({
+            groupConfigurationSupported: false,
+            runtimeFallbackSupported: false,
+        });
+        expect(isConnectedServiceAccountGroupConfigurationSupported('anthropic')).toBe(true);
     });
 });

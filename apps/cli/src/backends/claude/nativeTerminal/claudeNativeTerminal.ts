@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import type { TerminalControlCapture } from '@piggercode/agents';
 import { resolveSessionSubagentLimit, type TerminalRuntimeAccountSelectionV1 } from '@piggercode/protocol';
 
+import {
+  claudeModelsHaveThinkingLevels,
+  readClaudeModelNames,
+  resolveClaudeLaunchModelId,
+} from '@/backends/claude/models/claudeLaunchModel';
 import { resolveClaudeReportedEffortLevels } from '@/backends/claude/models/resolveClaudeReportedEffortLevels';
 import { resolveClaudeHelpProbeTimeoutMs } from '@/backends/claude/sessionControls/probeClaudeInstalledRuntimeCapabilities';
 import { resolveTerminalSharedFoldersPrompt } from '@/agent/prompting/coding/sharedFoldersPromptBlocks';
@@ -39,7 +44,6 @@ import { logger } from '@/ui/logger';
 import { followClaudeConversation } from './claudeConversationFollower';
 import {
   planClaudeNativeTerminalLaunch,
-  resolveClaudeNativeTerminalModelId,
   type ClaudeReportedEffortLevels,
 } from './claudeNativeTerminalLaunch';
 import { claudeSessionStatusPath, followClaudeSessionStatus } from './claudeSessionStatusFollower';
@@ -150,6 +154,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
     const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
     const sharedFoldersPrompt = await resolveTerminalSharedFoldersPrompt();
     const pane = createOwnTerminalPane();
+    const startModelNames = readClaudeModelNames({ ...ambientBaseEnv, ...initialPreparedEnv });
     // The file of the conversation the running claude shows.
     let shownTranscriptPath: string | null = null;
 
@@ -169,17 +174,27 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
         : null;
       const resumeTranscript = lookup?.kind === 'found' ? lookup.path : null;
       const lastReplyChoices = resumeTranscript ? await readClaudeLastReplyChoices(resumeTranscript) : null;
+      const modelNames = readClaudeModelNames(composedInputEnv);
       const launch = planClaudeNativeTerminalLaunch({
         resumeClaudeSessionId: resumeCandidate,
         firstPrompt: plan.firstPrompt,
         controls,
         transcriptExists: () => resumeTranscript !== null,
         lastReplyChoices,
-        reportedEffortLevels: await resolveClaudeNativeTerminalReportedEffortLevels({
-          modelId: resolveClaudeNativeTerminalModelId({ controls, lastReplyChoices }),
-          env,
-          accountSettings: getAccountSettings?.() ?? null,
-        }),
+        modelNames,
+        startModelNames,
+        reportedEffortLevels: claudeModelsHaveThinkingLevels(modelNames)
+          ? await resolveClaudeNativeTerminalReportedEffortLevels({
+            modelId: resolveClaudeLaunchModelId({
+              names: modelNames,
+              chosen: controls.modelId,
+              chosenFor: startModelNames,
+              lastReply: lastReplyChoices?.modelId ?? null,
+            }),
+            env,
+            accountSettings: getAccountSettings?.() ?? null,
+          })
+          : null,
         newClaudeSessionId: randomUUID,
         subagentLimit: resolveSessionSubagentLimit(getAccountSettings?.()),
         statusLineCommand,
@@ -273,7 +288,7 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
  * environment `claude` itself gets, so the lookup uses its account. A model PiggerCode does not list
  * then starts at its chosen thinking level, with Ultracode when chosen. Its tiers are empty, and it
  * starts without either, when the account turned model lookups off (no request is made) or the lookup
- * cannot place it (the catalog logs a failed fetch). Null for a listed model or no model.
+ * cannot place it (the catalog logs a failed fetch). Null for a listed model, or when Claude picks the model.
  */
 export async function resolveClaudeNativeTerminalReportedEffortLevels(params: Readonly<{
   modelId: string | null;
@@ -281,7 +296,7 @@ export async function resolveClaudeNativeTerminalReportedEffortLevels(params: Re
   accountSettings: Readonly<Record<string, unknown>> | null;
 }>): Promise<ClaudeReportedEffortLevels | null> {
   const { modelId } = params;
-  if (!modelId) return null;
+  if (!modelId || modelId === 'default') return null;
   const levels = await resolveClaudeReportedEffortLevels({
     modelId,
     timeoutMs: resolveClaudeHelpProbeTimeoutMs(),

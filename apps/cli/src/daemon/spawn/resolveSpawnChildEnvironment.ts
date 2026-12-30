@@ -109,18 +109,16 @@ export async function resolveSpawnChildEnvironment(params: {
     { ...profileEnv, ...sessionProfileEnv },
     { ...params.processEnv, ...profileEnv, ...sessionProfileEnv },
   );
-  const expandedAuthEnv = expandEnvironmentVariables(
-    sanitizedAuthEnv,
-    { ...params.processEnv, ...sanitizedAuthEnv },
-  );
-
-  let extraEnv = { ...expandedProfileEnv, ...expandedAuthEnv };
+  // An account's key and names for models are values, not templates: a `$` in one belongs to it.
+  const extraEnv = { ...expandedProfileEnv, ...sanitizedAuthEnv };
   params.logDebug(
     `[DAEMON RUN] Final environment variable keys (${Object.keys(extraEnv).length}): ${Object.keys(extraEnv).join(', ')}`,
   );
   params.logDebug(`[DAEMON RUN] After variable expansion: ${Object.keys(extraEnv).join(', ')}`);
 
-  const missingVarDetails = findUnexpandedAuthEnvironmentReferences(extraEnv);
+  const missingVarDetails = findUnexpandedAuthEnvironmentReferences(
+    Object.fromEntries(Object.entries(expandedProfileEnv).filter(([name]) => !(name in sanitizedAuthEnv))),
+  );
   if (missingVarDetails.length > 0) {
     const errorMessage = buildAuthEnvUnexpandedErrorMessage(missingVarDetails);
     params.logWarn(`[DAEMON RUN] ${errorMessage}`);

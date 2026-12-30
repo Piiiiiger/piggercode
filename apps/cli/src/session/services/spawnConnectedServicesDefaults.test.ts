@@ -1,3 +1,4 @@
+import { buildConnectedServicesDefaultAuthSettingsPatch } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -56,6 +57,26 @@ describe('resolveSpawnConnectedServicesDefaults (R4-2 literal resolver)', () => 
       source: 'connected',
       selection: 'group',
       groupId: 'happier',
+    });
+  });
+
+  it('names an unused service only where every released version knows it', () => {
+    const claudeDefault = (serviceId: string) => resolveSpawnConnectedServicesDefaults({
+      accountSettings: buildConnectedServicesDefaultAuthSettingsPatch({
+        v: 1,
+        bindingsByAgentId: {
+          claude: { v: 1, bindingsByServiceId: { [serviceId]: { source: 'connected', selection: 'profile', profileId: 'mine' } } },
+        },
+      }),
+      agentId: 'claude',
+    })?.bindingsByServiceId;
+    const mine = { source: 'connected', selection: 'profile', profileId: 'mine' };
+
+    expect(claudeDefault('anthropic')).toEqual({ 'claude-subscription': { source: 'native' }, anthropic: mine });
+    expect(claudeDefault('anthropic-compatible')).toEqual({
+      'claude-subscription': { source: 'native' },
+      anthropic: { source: 'native' },
+      'anthropic-compatible': mine,
     });
   });
 

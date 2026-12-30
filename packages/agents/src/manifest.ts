@@ -16,13 +16,14 @@ export const AGENTS_CORE = {
         flavorAliases: [],
         cloudConnect: { vendorKey: 'anthropic', status: 'wired' },
         connectedServices: {
-            supportedServiceIds: ['claude-subscription', 'anthropic'],
+            supportedServiceIds: ['claude-subscription', 'anthropic', 'anthropic-compatible'],
+            subscriptionServiceId: 'claude-subscription',
             quotaResetServiceIds: ['claude-subscription'],
             sessionAuthSwitch: {
                 continuityMode: 'restart_same_home',
                 supportedTransitions: ['same_connected_group'],
                 providerStateSharingRequired: {
-                    serviceIds: ['claude-subscription', 'anthropic'],
+                    serviceIds: ['claude-subscription', 'anthropic', 'anthropic-compatible'],
                     supportedTransitions: ['native_to_connected', 'connected_to_native', 'connected_to_connected'],
                 },
             },
@@ -40,6 +41,7 @@ export const AGENTS_CORE = {
             supportedKindsByServiceId: {
                 'claude-subscription': ['oauth', 'token'],
                 anthropic: ['token'],
+                'anthropic-compatible': ['token'],
             },
         },
         resume: {
@@ -66,6 +68,7 @@ export const AGENTS_CORE = {
         cloudConnect: { vendorKey: 'openai', status: 'wired' },
         connectedServices: {
             supportedServiceIds: ['openai-codex', 'openai'],
+            subscriptionServiceId: 'openai-codex',
             quotaResetServiceIds: ['openai-codex'],
             sessionAuthSwitch: {
                 continuityMode: 'restart_shared_state_required',

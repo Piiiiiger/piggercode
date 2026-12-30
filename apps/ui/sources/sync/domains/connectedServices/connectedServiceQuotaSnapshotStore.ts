@@ -1,15 +1,9 @@
-import { getConnectedServiceCredentialSealed } from '@/sync/api/account/apiConnectedServicesV2';
-import { getConnectedServiceCredentialPlain } from '@/sync/api/account/apiConnectedServicesV3';
-import { resolveAccountScopedCryptoMaterialFromCredentials } from '@/sync/domains/connectedServices/resolveAccountScopedCryptoMaterialFromCredentials';
 import {
-    assertConnectedServiceCredentialRecordBinding,
     buildConnectedServiceCredentialMetadata,
     connectedServiceUsageRequiresOrganizationId,
-    ConnectedServiceCredentialRecordV1Schema,
     isProviderAccountUsageOrganizationContextMatch,
-    openConnectedServiceCredentialCiphertext,
-    type ProviderAccountUsageOrganizationContext,
     type ConnectedServiceCredentialRecordV1,
+    type ProviderAccountUsageOrganizationContext,
 } from '@piggercode/protocol';
 import {
     getConnectedServiceQuotaSnapshotSealed,
@@ -19,6 +13,7 @@ import {
     getConnectedServiceQuotaSnapshotPlain,
     requestConnectedServiceQuotaSnapshotRefreshV3,
 } from '@/sync/api/account/apiConnectedServicesQuotasV3';
+import { readConnectedServiceCredentialForAccount } from '@/sync/domains/connectedServices/readConnectedServiceCredentialForAccount';
 import { openConnectedServiceQuotaViewSnapshot } from '@/sync/domains/connectedServices/openConnectedServiceQuotaViewSnapshot';
 import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { connectedServiceQuotaRefreshNow } from '@/sync/ops/connectedServiceQuotaRefresh';
@@ -297,23 +292,9 @@ async function readCurrentQuotaOrganizationContext(
     ctx: QuotaSnapshotLoadContext,
     mode: CredentialScopedAccountMode,
 ): Promise<ProviderAccountUsageOrganizationContext | null> {
-    const binding = { serviceId: ctx.serviceId, profileId: ctx.profileId };
-    let record: ConnectedServiceCredentialRecordV1 | undefined;
-    if (mode === 'plain') {
-        record = (await getConnectedServiceCredentialPlain(ctx.credentials, binding))?.content.v;
-    } else {
-        const sealed = await getConnectedServiceCredentialSealed(ctx.credentials, binding);
-        if (!sealed) return null;
-        const opened = openConnectedServiceCredentialCiphertext({
-            material: resolveAccountScopedCryptoMaterialFromCredentials(ctx.credentials),
-            ciphertext: sealed.sealed.ciphertext,
-        });
-        const parsed = ConnectedServiceCredentialRecordV1Schema.safeParse(opened?.value);
-        if (!parsed.success) return null;
-        record = assertConnectedServiceCredentialRecordBinding({ binding, record: parsed.data });
-    }
-    if (!record) return null;
-    const metadata = buildConnectedServiceCredentialMetadata(record);
+    const read = await readConnectedServiceCredentialForAccount(ctx.credentials, ctx, mode);
+    if (!read) return null;
+    const metadata = buildConnectedServiceCredentialMetadata(read.record);
     return { providerAccountId: metadata.providerAccountId, providerOrganizationId: metadata.providerOrganizationId ?? null };
 }
 

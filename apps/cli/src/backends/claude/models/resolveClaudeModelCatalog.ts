@@ -3,19 +3,16 @@ import {
   providers,
   type AgentModelDescriptor,
 } from '@piggercode/agents';
-import { parseBooleanEnv, type ConnectedServiceBindingsV1 } from '@piggercode/protocol';
+import { parseBooleanEnv, THIRD_PARTY_CONNECTED_SERVICE_ID } from '@piggercode/protocol';
 
 import { buildDiscoveredClaudeModelDescriptor } from './deriveDiscoveredClaudeModel';
 import { fetchAnthropicModels, type AnthropicModelEntry } from './fetchAnthropicModels';
-import type { Credentials } from '@/persistence';
 import { logger } from '@/ui/logger';
+import { readClaudeConnectedServiceBinding } from '@/backends/claude/connectedServices/claudeConnectedServiceIds';
+import { listClaudeThirdPartyModels } from './listClaudeThirdPartyModels';
 import {
   resolveClaudeModelProbeTarget,
-} from './resolveClaudeModelProbeTarget';
-
-export {
-  resolveClaudeProbeBinding,
-  type ClaudeProbeBinding,
+  type ResolveClaudeModelProbeTargetParams,
 } from './resolveClaudeModelProbeTarget';
 
 /**
@@ -132,14 +129,10 @@ function trimCatalogEntries(protectedKey: string): void {
   }
 }
 
-export type ResolveClaudeModelCatalogParams = Readonly<{
+export type ResolveClaudeModelCatalogParams = ResolveClaudeModelProbeTargetParams & Readonly<{
   timeoutMs: number;
   bypassCache?: boolean;
-  connectedServices?: ConnectedServiceBindingsV1 | null;
-  credentials?: Credentials | null;
   accountSettings?: Readonly<Record<string, unknown>> | null;
-  processEnv?: NodeJS.ProcessEnv;
-  nowMs?: () => number;
 }>;
 
 function isClaudeDynamicModelProbeEnabled(params: ResolveClaudeModelCatalogParams): boolean {
@@ -151,11 +144,18 @@ function isClaudeDynamicModelProbeEnabled(params: ResolveClaudeModelCatalogParam
 /**
  * The models this account can run. A successful Models API response owns membership; static rows
  * enrich matching returned ids. The curated catalog is used only until the first success, after
- * which a failed refresh keeps the last successful dynamic snapshot. Never throws.
+ * which a failed refresh keeps the last successful dynamic snapshot. A third-party account names its
+ * models itself; no request is made for them. Never throws.
  */
 export async function resolveClaudeModelCatalogResolution(
   params: ResolveClaudeModelCatalogParams,
 ): Promise<ClaudeModelCatalogResolution> {
+  const binding = readClaudeConnectedServiceBinding(params.connectedServices);
+  if (binding?.serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID) {
+    const models = await listClaudeThirdPartyModels({ ...params, binding });
+    return { models: models ?? [], source: 'static', refreshError: models === null };
+  }
+
   if (!isClaudeDynamicModelProbeEnabled(params)) {
     return { models: resolveStaticClaudeModels(), source: 'static', refreshError: false };
   }

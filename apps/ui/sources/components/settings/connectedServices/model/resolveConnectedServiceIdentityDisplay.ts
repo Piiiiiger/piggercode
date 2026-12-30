@@ -1,7 +1,11 @@
+import { readAddressHost } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+
 export type ConnectedServiceIdentityProfileLike = Readonly<{
     profileId?: string | null;
     label?: string | null;
     providerEmail?: string | null;
+    /** Where a third-party account leads; it names no owner. */
+    address?: string | null;
 }>;
 
 export type ConnectedServiceIdentityGroupLike = Readonly<{
@@ -52,7 +56,8 @@ export function resolveConnectedServiceProfileIdentityDisplay(
 ): ConnectedServiceIdentityDisplay {
     const profileId = readIdentityString(profile.profileId);
     const label = readIdentityString(profile.label);
-    const providerEmail = readIdentityString(profile.providerEmail);
+    const providerEmail = readIdentityString(profile.providerEmail)
+        || (profile.address ? readAddressHost(profile.address) : '');
     const primaryLabel = label || providerEmail || profileId;
     const secondaryLabel = label
         ? joinSecondaryIdentityParts([providerEmail, profileId !== label ? profileId : ''])

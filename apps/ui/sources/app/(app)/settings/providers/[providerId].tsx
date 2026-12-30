@@ -377,7 +377,7 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                                 connectedServicesProfileLabelByKey: settings.connectedServicesProfileLabelByKey ?? {},
                                 connectedServicesDefaultProfileByServiceId: settings.connectedServicesDefaultProfileByServiceId ?? {},
                                 connectedServicesDefaultAuthByAgentIdV1: settings.connectedServicesDefaultAuthByAgentIdV1,
-                                connectedServicesAdditionalDefaultAuthByAgentIdV1: settings.connectedServicesAdditionalDefaultAuthByAgentIdV1,
+                                connectedServicesAdditionalDefaultAuthByAgentIdV2: settings.connectedServicesAdditionalDefaultAuthByAgentIdV2,
                             }}
                             setDefaultAuthSettings={setDefaultAuthSettings}
                             onOpenConnectedServiceSettings={(serviceId) => router.push({

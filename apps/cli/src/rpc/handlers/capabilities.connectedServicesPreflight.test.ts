@@ -35,7 +35,7 @@ const envKeys = [
   'ANTHROPIC_OAUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_API_KEY',
-  'DEEPSEEK_AUTH_TOKEN',
+  'GATEWAY_AUTH_TOKEN',
 ] as const;
 
 let envScope = createEnvKeyScope(envKeys);
@@ -591,11 +591,16 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
   }, 90_000);
 
   it('decides on the environment the request leaves of a backend profile, and asks exactly that endpoint', async () => {
+    const gateway = {
+      id: 'gateway', name: 'Gateway', envVarRequirements: [], compatibilityByTargetKey: { 'agent:claude': true },
+      environmentVariables: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://gateway.example/anthropic' }],
+      defaultEnabled: true, isBuiltIn: false,
+    };
     const daemon = await startAutomaticDaemon({
-      profiles: [{
-        id: 'gateway', name: 'Gateway', envVarRequirements: [], compatibilityByTargetKey: { 'agent:claude': true },
-        environmentVariables: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://gateway.example/anthropic' }],
-        defaultEnabled: true, isBuiltIn: false,
+      profiles: [gateway, {
+        ...gateway, id: 'gateway-key', name: 'Gateway with a key',
+        envVarRequirements: [{ name: 'GATEWAY_AUTH_TOKEN', kind: 'secret', required: true }],
+        environmentVariables: [...gateway.environmentVariables, { name: 'ANTHROPIC_AUTH_TOKEN', value: '${GATEWAY_AUTH_TOKEN}' }],
       }],
     });
     // The profile alone names a gateway without a key: no account is chosen for it.
@@ -609,12 +614,12 @@ describe('capabilities.invoke with no chosen account (automatic assignment)', ()
       { url: expect.stringMatching(/^https:\/\/api\.anthropic\.com\//u), authorization: `Bearer ${AUTOMATIC_TOKEN}` },
     ]);
 
-    // A built-in gateway profile brings its own token from the machine's environment.
+    // A gateway profile can bring its own token from the machine's environment.
     daemon.providerRequests.length = 0;
-    process.env.DEEPSEEK_AUTH_TOKEN = 'deepseek-token';
-    await daemon.probeModels('claude', { profileId: 'deepseek', bypassCache: true });
+    process.env.GATEWAY_AUTH_TOKEN = 'gateway-token';
+    await daemon.probeModels('claude', { profileId: 'gateway-key', bypassCache: true });
     expect(daemon.providerRequests).toEqual([
-      { url: expect.stringMatching(/^https:\/\/api\.deepseek\.com\/anthropic\//u), authorization: 'Bearer deepseek-token' },
+      { url: expect.stringMatching(/^https:\/\/gateway\.example\/anthropic\//u), authorization: 'Bearer gateway-token' },
     ]);
   }, 90_000);
 

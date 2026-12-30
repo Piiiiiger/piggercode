@@ -17,7 +17,7 @@ import { DEFAULT_BUILT_IN_BACKEND_PROFILES, getBuiltInBackendProfile } from '@pi
  * - Switch backends by selecting different profiles
  * - Each profile maps daemon env vars to what CLI expects
  *
- * @param id - The profile ID (anthropic, deepseek, zai, openai, azure-openai, together)
+ * @param id - The profile ID (anthropic, codex)
  * @returns The complete profile configuration, or null if not found
  */
 export const getBuiltInProfile = (id: string): AIBackendProfile | null => {

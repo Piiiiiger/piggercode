@@ -13,7 +13,7 @@ describe('AGENTS_CORE cloudConnect status', () => {
       continuityMode: 'restart_same_home',
       supportedTransitions: ['same_connected_group'],
       providerStateSharingRequired: {
-        serviceIds: ['claude-subscription', 'anthropic'],
+        serviceIds: ['claude-subscription', 'anthropic', 'anthropic-compatible'],
         supportedTransitions: ['native_to_connected', 'connected_to_native', 'connected_to_connected'],
       },
     });

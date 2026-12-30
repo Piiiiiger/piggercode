@@ -8,6 +8,11 @@ import {
   type ConnectedServiceAuthGroupApi,
 } from '@/api/connectedServices/connectedServiceCredentialApi';
 import type { ClaudeAuthEnvKey } from '@/backends/claude/auth/claudeAuthEnvKeys';
+import {
+  readClaudeConnectedServiceBinding,
+  type ClaudeConnectedServiceBinding,
+  type ClaudeConnectedServiceId,
+} from '@/backends/claude/connectedServices/claudeConnectedServiceIds';
 import { readClaudeCodeNativeCredential } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
 import { resolveConnectedServiceCredentialsWithRevisions } from '@/cloud/connectedServices/resolveConnectedServiceCredentials';
 import type { Credentials } from '@/persistence';
@@ -25,14 +30,6 @@ export type ClaudeModelProbeTarget = Readonly<{
   cacheIdentity: string;
 }>;
 
-export type ClaudeProbeBinding = Readonly<{
-  serviceId: 'claude-subscription' | 'anthropic';
-  selection:
-    | Readonly<{ kind: 'group'; groupId: string }>
-    | Readonly<{ kind: 'profile'; profileId: string }>;
-}>;
-
-const CLAUDE_PROBE_SERVICE_IDS = ['claude-subscription', 'anthropic'] as const;
 /** The logins the model list can be asked for with, in the order Claude Code prefers them. */
 const MODEL_LIST_LOGIN_ENV_KEYS = [
   'ANTHROPIC_AUTH_TOKEN',
@@ -43,23 +40,6 @@ const MODEL_LIST_LOGIN_ENV_KEYS = [
 
 function readNonBlankString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-export function resolveClaudeProbeBinding(
-  connectedServices?: ConnectedServiceBindingsV1 | null,
-): ClaudeProbeBinding | null {
-  for (const serviceId of CLAUDE_PROBE_SERVICE_IDS) {
-    const binding = connectedServices?.bindingsByServiceId[serviceId] ?? null;
-    if (!binding || binding.source === 'native') continue;
-    if (binding.selection === 'group') {
-      const groupId = readNonBlankString(binding.groupId);
-      if (groupId) return { serviceId, selection: { kind: 'group', groupId } };
-      continue;
-    }
-    const profileId = readNonBlankString(binding.profileId);
-    if (profileId) return { serviceId, selection: { kind: 'profile', profileId } };
-  }
-  return null;
 }
 
 function readAuthFromEnv(env: NodeJS.ProcessEnv | Readonly<Record<string, string>>): ClaudeModelProbeCredential | null {
@@ -108,7 +88,7 @@ function targetCacheIdentity(baseUrl: string | null, credential: ClaudeModelProb
 }
 
 function projectConnectedCredential(
-  serviceId: ClaudeProbeBinding['serviceId'],
+  serviceId: ClaudeConnectedServiceId,
   record: ConnectedServiceCredentialRecordV1,
   nowMs: number,
 ): ClaudeModelProbeCredential | null {
@@ -119,21 +99,32 @@ function projectConnectedCredential(
   return record.kind === 'oauth' ? { kind: 'bearer', value: record.oauth.accessToken } : null;
 }
 
-type ConnectedServiceReadApi = ConnectedServiceCredentialApi & ConnectedServiceAuthGroupApi;
+export type ConnectedServiceReadApi = ConnectedServiceCredentialApi & ConnectedServiceAuthGroupApi;
+
+/** What the relay keeps of one account; null when it has none of that name. */
+export async function readClaudeAccountRecord(params: Readonly<{
+  serviceId: ClaudeConnectedServiceId;
+  profileId: string;
+  credentials: Credentials;
+  api: ConnectedServiceReadApi;
+}>): Promise<ConnectedServiceCredentialRecordV1 | null> {
+  const { serviceId, profileId } = params;
+  const resolved = await resolveConnectedServiceCredentialsWithRevisions({
+    credentials: params.credentials,
+    api: params.api,
+    bindings: [{ serviceId, profileId }],
+  });
+  return resolved.get(serviceId)?.record ?? null;
+}
 
 async function resolveConnectedCredential(params: Readonly<{
-  binding: ClaudeProbeBinding;
+  binding: ClaudeConnectedServiceBinding;
   credentials: Credentials;
   api: ConnectedServiceReadApi;
   nowMs: number;
 }>): Promise<ClaudeModelProbeCredential | null> {
   const readProfile = async (profileId: string): Promise<ClaudeModelProbeCredential | null> => {
-    const resolved = await resolveConnectedServiceCredentialsWithRevisions({
-      credentials: params.credentials,
-      api: params.api,
-      bindings: [{ serviceId: params.binding.serviceId, profileId }],
-    });
-    const record = resolved.get(params.binding.serviceId)?.record ?? null;
+    const record = await readClaudeAccountRecord({ ...params, serviceId: params.binding.serviceId, profileId });
     return record ? projectConnectedCredential(params.binding.serviceId, record, params.nowMs) : null;
   };
 
@@ -185,7 +176,7 @@ export async function resolveClaudeModelProbeTarget(
   params: ResolveClaudeModelProbeTargetParams,
 ): Promise<ClaudeModelProbeTarget | null> {
   const env = params.processEnv ?? process.env;
-  const binding = resolveClaudeProbeBinding(params.connectedServices);
+  const binding = readClaudeConnectedServiceBinding(params.connectedServices);
   // A subscription login goes only to Anthropic, as in the session itself (`isolateClaudeRuntimeAuthEnv`).
   const baseUrl = binding?.serviceId === 'claude-subscription' ? null : normalizeExplicitBaseUrl(env);
   if (baseUrl === 'invalid') return null;

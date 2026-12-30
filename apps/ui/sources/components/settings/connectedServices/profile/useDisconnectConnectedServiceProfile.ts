@@ -8,6 +8,7 @@ import { Modal } from '@/modal';
 import { invalidateConnectedServiceGroupsRefreshSignal } from '@/sync/domains/connectedServices/connectedServiceGroupsRefreshSignal';
 import {
   pruneConnectedServiceProfilePreferencesForDeletedProfile,
+  readConnectedAccountIdentity,
   resolveConnectedServiceProfileLabel,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { deleteConnectedServiceCredentialForAccount } from '@/sync/domains/connectedServices/storeConnectedServiceCredentialForAccount';
@@ -59,7 +60,7 @@ export function useDisconnectConnectedServiceProfile(): (target: DisconnectConne
         serviceId,
         profileId,
       }),
-      providerEmail: typeof record?.providerEmail === 'string' ? record.providerEmail : '',
+      providerEmail: readConnectedAccountIdentity(serviceId, record),
     }).diagnosticLabel;
     const groupReferenceLabels = target.groupReferenceLabels ?? (accountGroupsEnabled
       ? resolveConnectedServiceProfileGroupReferenceLabels({ profileId, projectedGroups: service?.groups })
@@ -98,6 +99,7 @@ export function useDisconnectConnectedServiceProfile(): (target: DisconnectConne
         ...(settings.connectedServicesProfilePriorityByKey !== undefined
           ? { connectedServicesProfilePriorityByKey: settings.connectedServicesProfilePriorityByKey }
           : {}),
+        defaultAuthSettings: settings,
       }));
       await sync.refreshProfile();
       invalidateConnectedServiceGroupsRefreshSignal();

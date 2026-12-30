@@ -30,6 +30,7 @@ export type AgentUiBehavior = Readonly<{
     directSessions?: Readonly<{
         browse?: Readonly<{
             order?: number;
+            /** Where the agent keeps its conversations; the first one is the user's own home. */
             getSourceOptions?: (ctx: {
                 agentId: AgentId;
                 profile: Pick<AccountProfile, 'connectedServicesV2'> | null | undefined;
@@ -37,13 +38,6 @@ export type AgentUiBehavior = Readonly<{
                 /** Directory the new session will run in, when the caller has already chosen one. */
                 directory?: string | null;
             }) => readonly DirectBrowseSourceOption[];
-            resolveLockedSourceOption?: (ctx: {
-                agentId: AgentId;
-                sourceOptions: readonly DirectBrowseSourceOption[];
-                agentOptionState?: Record<string, unknown> | null;
-                profile: Pick<AccountProfile, 'connectedServicesV2'> | null | undefined;
-                settings: Settings;
-            }) => DirectBrowseSourceOption | null;
             buildLinkEnsureRequestExtras?: (ctx: {
                 agentId: AgentId;
                 source: DirectSessionsSource;

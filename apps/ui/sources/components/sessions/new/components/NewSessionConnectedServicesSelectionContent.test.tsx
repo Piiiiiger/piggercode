@@ -2,7 +2,7 @@ import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ConnectedServicesProfileOptionsByServiceId } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
+import type { ConnectedServiceBindingSelectionV1 } from '@piggercode/protocol';
 import type { SelectionListProps } from '@/components/ui/selectionList';
 import { activateSelectionListRow } from '@/components/ui/selectionList/SelectionListRowActivation';
 import { createReactNativeWebMock } from '@/dev/testkit/mocks/reactNative';
@@ -137,14 +137,14 @@ const STABLE_PROFILE_OPTIONS: ConnectedServicesProfileOptionsByServiceId = {
         { profileId: 'stale', label: 'Stale', providerEmail: 'stale@example.com', kind: 'oauth', status: 'needs_reauth' },
     ],
 };
-const STABLE_BINDINGS: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>> = {};
+const STABLE_BINDINGS: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>> = {};
 const STABLE_AVAILABILITY = () => ({});
 
 type ChurningHandlers = Readonly<{
     bindingSpy: ReturnType<typeof vi.fn>;
     settingsSpy: ReturnType<typeof vi.fn>;
     reconnectSpy: ReturnType<typeof vi.fn>;
-    setBindingForService: (serviceId: string, binding: ConnectedServicesServiceBinding) => void;
+    setBindingForService: (serviceId: string, binding: ConnectedServiceBindingSelectionV1) => void;
     onOpenSettings: (serviceId: string) => void;
     onReconnectProfile: (serviceId: string, profileId: string) => void;
 }>;

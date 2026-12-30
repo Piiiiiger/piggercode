@@ -32,21 +32,14 @@
  * remote address say so themselves, at their own call site.
  */
 
+import { classifyIpLiteral } from './ipLiteralScope.js';
+
 function stripBrackets(hostname: string): string {
   const host = hostname.trim();
   if (host.startsWith('[') && host.endsWith(']')) {
     return host.slice(1, -1);
   }
   return host;
-}
-
-function isIpv4LoopbackAddress(host: string): boolean {
-  const parts = host.split('.');
-  if (parts.length !== 4) return false;
-  if (!parts.every((part) => /^\d{1,3}$/u.test(part))) return false;
-  const octets = parts.map((part) => Number(part));
-  if (octets.some((octet) => octet > 255)) return false;
-  return octets[0] === 127;
 }
 
 export function normalizeHostnameForLoopbackCheck(hostname: string): string {
@@ -57,6 +50,5 @@ export function isLoopbackHostname(hostname: string): boolean {
   const host = normalizeHostnameForLoopbackCheck(hostname);
   if (!host) return false;
   if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host === '::1') return true;
-  return isIpv4LoopbackAddress(host);
+  return classifyIpLiteral(host) === 'loopback';
 }

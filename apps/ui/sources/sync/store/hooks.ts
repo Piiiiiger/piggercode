@@ -1434,6 +1434,11 @@ export function useProfile() {
   return getStorage()(useShallow((state) => state.profile));
 }
 
+/** Whether the account's logins and settings are what the relay last said, not only what this device remembers. */
+export function useAccountDataIsCurrent(): boolean {
+  return getStorage()((state) => state.profileIsCurrent && state.accountSettingsSyncStatus.state === 'synced');
+}
+
 export function useActiveServerAccountScope() {
   return getStorage()(useShallow((state) => state.profileScope ?? null));
 }

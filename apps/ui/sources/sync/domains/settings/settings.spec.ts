@@ -1209,30 +1209,6 @@ describe('settings', () => {
             expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
         });
 
-        it('validates built-in DeepSeek profile', () => {
-            const profile = getBuiltInProfile('deepseek');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('validates built-in Z.AI profile', () => {
-            const profile = getBuiltInProfile('zai');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('validates built-in OpenAI profile', () => {
-            const profile = getBuiltInProfile('openai');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('validates built-in Azure OpenAI profile', () => {
-            const profile = getBuiltInProfile('azure-openai');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
         it('validates built-in Codex profile', () => {
             const profile = getBuiltInProfile('codex');
             expect(profile).not.toBeNull();

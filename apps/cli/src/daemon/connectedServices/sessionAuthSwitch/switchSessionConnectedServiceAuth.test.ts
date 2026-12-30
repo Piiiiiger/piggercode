@@ -2393,6 +2393,58 @@ describe('switchSessionConnectedServiceAuth', () => {
     expect(restartSession).toHaveBeenCalledWith(tracked);
   });
 
+  it('stores no unused service that released versions do not know, since they would refuse the whole set', async () => {
+    const persistSessionBindings = vi.fn();
+    const subscription = { source: 'connected' as const, selection: 'profile' as const, profileId: 'mine' };
+
+    await expect(switchSessionConnectedServiceAuth({
+      core: createCore(),
+      postSwitchVerificationMode: { kind: 'disabled_for_test_only', reason: 'nothing runs to verify' },
+      getChildren: () => [],
+      resolveInactiveSession: async () => ({
+        agentId: 'claude',
+        connectedServices: {
+          v: 1,
+          bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' } },
+        },
+      }),
+      api: {
+        listConnectedServiceProfiles: async () => ({
+          serviceId: 'claude-subscription',
+          profiles: [{ profileId: 'mine', status: 'connected' }],
+        }),
+        getConnectedServiceAuthGroup: async () => null,
+      },
+      resolveContinuity: async () => ({ mode: 'restart_rematerialize' }),
+      restartSession: async () => {
+        throw new Error('Inactive sessions should not restart');
+      },
+      hotApply: async () => {
+        throw new Error('Inactive sessions should not hot-apply');
+      },
+      registerHotApplyTargets: () => {},
+      emitSessionEvent: vi.fn(),
+      persistSessionBindings,
+      request: {
+        sessionId: 'sess_inactive',
+        agentId: 'claude',
+        bindings: {
+          v: 1,
+          bindingsByServiceId: {
+            'claude-subscription': subscription,
+            anthropic: { source: 'native' },
+            'anthropic-compatible': { source: 'native' },
+          },
+        },
+      },
+    })).resolves.toMatchObject({ ok: true });
+
+    expect(persistSessionBindings.mock.calls[0]?.[0]?.normalizedBindings).toEqual({
+      v: 1,
+      bindingsByServiceId: { 'claude-subscription': subscription, anthropic: { source: 'native' } },
+    });
+  });
+
   it('persists a generated materialization identity when updating an inactive native session into connected auth', async () => {
     const persistSessionBindings = vi.fn();
     const emitSessionEvent = vi.fn();

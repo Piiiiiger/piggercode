@@ -4,13 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@/dev/testkit';
 import { installConnectedServicesCommonModuleMocks } from './connectedServicesTestHelpers';
 import { AGENTS_CORE } from '@piggercode/agents';
-import type { ConnectedServiceId, ConnectedServicesDefaultAuthByAgentIdV1 } from '@piggercode/protocol';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
+import type { ConnectedServiceBindingSelectionV1, ConnectedServiceId, ConnectedServicesDefaultAuthByAgentIdV1 } from '@piggercode/protocol';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type CapturedDefaultAuthModalProps = Readonly<{
-    setBindingForService: (serviceId: string, binding: ConnectedServicesServiceBinding) => void;
+    setBindingForService: (serviceId: string, binding: ConnectedServiceBindingSelectionV1) => void;
 }> & Record<string, unknown>;
 
 type CapturedDefaultAuthModalConfig = Readonly<{
@@ -273,6 +272,53 @@ describe('ConnectedServicesDefaultAuthRow', () => {
         const modalTree = await openPickerModal(tree, 'claude');
         expect(findSelectionListProps(modalTree).selectedOptionId).toBe('connected-service:anthropic:profile:work');
         expect(modalUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it('gives an agent one default account: another service’s takes its place, and automatic leaves none', async () => {
+        const { ConnectedServicesDefaultAuthRow } = await import('./ConnectedServicesDefaultAuthRow');
+        const setDefaultAuthSettings = vi.fn();
+        const byAgent = (bindingsByServiceId: Record<string, unknown>) => ({ v: 1, bindingsByAgentId: { claude: { v: 1, bindingsByServiceId } } });
+        const account = (profileId: string) => ({ source: 'connected', selection: 'profile', profileId });
+        const openWithDefault = async (settings: Record<string, unknown>) => {
+            modalShowMock.mockClear();
+            setDefaultAuthSettings.mockClear();
+            const { tree } = await renderScreen(
+                <ConnectedServicesDefaultAuthRow
+                    agentId="claude"
+                    agentTitle="Claude"
+                    agentCore={AGENTS_CORE.claude}
+                    connectedServicesEnabled={true}
+                    accountGroupsEnabled={false}
+                    accountProfileConnectedServicesV2={[
+                        { serviceId: 'anthropic', profiles: [{ profileId: 'key', status: 'connected', kind: 'token' }] },
+                        {
+                            serviceId: 'anthropic-compatible',
+                            profiles: [{ profileId: 'other', status: 'connected', kind: 'token', providerAccountId: 'https://api.example.com/anthropic' }],
+                        },
+                    ]}
+                    settings={{
+                        connectedServicesProfileLabelByKey: {},
+                        connectedServicesDefaultProfileByServiceId: {},
+                        ...settings,
+                    }}
+                    setDefaultAuthSettings={setDefaultAuthSettings}
+                    onOpenConnectedServiceSettings={vi.fn()}
+                />,
+            );
+            return openPickerModal(tree, 'claude');
+        };
+
+        const keyIsDefault = await openWithDefault({ connectedServicesDefaultAuthByAgentIdV1: byAgent({ anthropic: account('key') }) });
+        const thirdPartyOption = findSelectionOption(keyIsDefault, 'connected-service:anthropic-compatible:profile:other');
+        expect(thirdPartyOption).toMatchObject({ label: 'api.example.com', subtitle: undefined });
+        await act(async () => { thirdPartyOption.onSelect(); });
+        expect(setDefaultAuthSettings).toHaveBeenLastCalledWith(byAgent({ 'anthropic-compatible': account('other') }));
+
+        const thirdPartyIsDefault = await openWithDefault({
+            connectedServicesAdditionalDefaultAuthByAgentIdV2: { ...byAgent({ 'anthropic-compatible': account('other') }), v: 2 },
+        });
+        await act(async () => { findSelectionOption(thirdPartyIsDefault, 'connected-service:anthropic-compatible:native').onSelect(); });
+        expect(setDefaultAuthSettings).toHaveBeenLastCalledWith({ v: 1, bindingsByAgentId: {} });
     });
 
     it('stores group defaults as group bindings without a fallback profile id', async () => {

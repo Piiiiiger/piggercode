@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveConnectedServicesAuthLabel } from './resolveConnectedServicesAuthLabel';
+import {
+    resolveConnectedServicesAuthLabel,
+    resolveConnectedServicesAuthWarningTranslationKey,
+} from './resolveConnectedServicesAuthLabel';
 
 describe('resolveConnectedServicesAuthLabel', () => {
     it('uses the automatic label when no supported service names an account', () => {
@@ -110,6 +113,20 @@ describe('resolveConnectedServicesAuthLabel', () => {
             warningCode: 'connected_profile_unavailable',
         });
         expect(model.warningCodes).toEqual(['connected_profile_unavailable']);
+    });
+
+    it('does not promise another account in place of a third-party default that cannot be used', () => {
+        const model = resolveConnectedServicesAuthLabel({
+            supportedServiceIds: ['claude-subscription', 'anthropic-compatible'],
+            bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'gone' } },
+            profileOptionsByServiceId: { 'claude-subscription': [{ profileId: 'work', status: 'connected' }] },
+            resolveServiceTitle: (serviceId) => serviceId,
+            automaticLabel: 'Automatic',
+            formatConnectedCountLabel: (count) => `${count} connected`,
+        });
+        expect(model.warningCodes).toEqual(['third_party_profile_unavailable']);
+        expect(resolveConnectedServicesAuthWarningTranslationKey(model.warningCodes[0]))
+            .toBe('connectedServices.defaultAuth.warning.third_party_profile_unavailable');
     });
 
     it('preserves a group binding when the active profile changes', () => {

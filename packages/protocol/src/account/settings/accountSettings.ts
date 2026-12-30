@@ -7,7 +7,8 @@ import {
 } from '../../prompts/codingPromptBehaviorV1.js';
 import {
   ConnectedServicesDefaultAuthByAgentIdV1Schema,
-  ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
+  ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema,
+  DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
   ConnectedServicesManagementV1Schema,
   ConnectedServicesProfilePriorityByKeySchema,
   ConnectedServicesProviderStateSharingSettingsV1Schema,
@@ -428,8 +429,8 @@ export const AccountSettingsSchema = z.preprocess(
       connectedServicesDefaultAuthByAgentIdV1: ConnectedServicesDefaultAuthByAgentIdV1Schema.default(
         DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1,
       ),
-      connectedServicesAdditionalDefaultAuthByAgentIdV1: ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema.default(
-        DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1,
+      connectedServicesAdditionalDefaultAuthByAgentIdV2: ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema.default(
+        DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
       ),
       connectedServicesProviderStateSharingSettingsV1:
         ConnectedServicesProviderStateSharingSettingsV1Schema.default(

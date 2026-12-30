@@ -20,8 +20,6 @@ export interface EnvironmentVariableCardProps {
     machineEnv?: Record<string, PreviewEnvValue>;
     machineEnvPolicy?: EnvPreviewSecretsPolicy | null;
     isMachineEnvLoading?: boolean;
-    expectedValue?: string;  // From profile documentation
-    description?: string;    // Variable description
     isSecret?: boolean;      // Whether this is a secret (never query remote)
     secretOverride?: boolean; // user override (true/false) or undefined for auto
     autoSecret?: boolean;     // UI auto classification (docs + heuristic)
@@ -79,8 +77,6 @@ export function EnvironmentVariableCard({
     machineEnv,
     machineEnvPolicy = null,
     isMachineEnvLoading = false,
-    expectedValue,
-    description,
     isSecret = false,
     secretOverride,
     autoSecret = false,
@@ -180,10 +176,6 @@ export function EnvironmentVariableCard({
         }
     }, [computedOperator, defaultValue, index, onUpdate, remoteVariableName, useRemoteVariable, useSecretVault, variable.value]);
 
-    // Determine status
-    const showRemoteDiffersWarning = remoteValue !== null && expectedValue && remoteValue !== expectedValue;
-    const showDefaultOverrideWarning = expectedValue && defaultValue !== expectedValue;
-
     const computedTemplateValue =
         useRemoteVariable && remoteVariableName.trim() !== ''
             ? formatEnvVarTemplate({ sourceVar: remoteVariableName, fallback: defaultValue, operator: computedOperator })
@@ -239,12 +231,9 @@ export function EnvironmentVariableCard({
         <View style={styles.valueRowContent}>
             <TextInput
                 style={styles.valueInput}
-                placeholder={
-                    expectedValue ||
-                    (useRemoteVariable
-                        ? t('profiles.environmentVariables.card.defaultValueInputPlaceholder')
-                        : t('profiles.environmentVariables.card.valueInputPlaceholder'))
-                }
+                placeholder={useRemoteVariable
+                    ? t('profiles.environmentVariables.card.defaultValueInputPlaceholder')
+                    : t('profiles.environmentVariables.card.valueInputPlaceholder')}
                 placeholderTextColor={theme.colors.input.placeholder}
                 value={defaultValue}
                 onChangeText={setDefaultValue}
@@ -258,12 +247,6 @@ export function EnvironmentVariableCard({
             {hideValueInUi && (machineEnvPolicy === null || machineEnvPolicy === 'none') && (
                 <Text style={[styles.secondaryText, styles.helperText, styles.helperTextItalic]}>
                     {t('profiles.environmentVariables.card.secretNotRetrieved')}
-                </Text>
-            )}
-
-            {showDefaultOverrideWarning && !hideValueInUi && (
-                <Text style={[styles.secondaryText, styles.helperText]}>
-                    {t('profiles.environmentVariables.card.overridingDefault', { expectedValue })}
                 </Text>
             )}
         </View>
@@ -328,16 +311,9 @@ export function EnvironmentVariableCard({
                                     )}
                                 </Text>
                             ) : (
-                                <>
-                                    <Text style={[styles.secondaryText, styles.machineStatusSuccess]}>
-                                        {t('profiles.environmentVariables.card.valueFoundOnMachine', { machine: machineLabel })}
-                                    </Text>
-                                    {showRemoteDiffersWarning && (
-                                        <Text style={[styles.secondaryText, styles.machineStatusDiffers]}>
-                                            {t('profiles.environmentVariables.card.differsFromDocumented', { expectedValue })}
-                                        </Text>
-                                    )}
-                                </>
+                                <Text style={[styles.secondaryText, styles.machineStatusSuccess]}>
+                                    {t('profiles.environmentVariables.card.valueFoundOnMachine', { machine: machineLabel })}
+                                </Text>
                             )}
                         </View>
                     )}
@@ -371,7 +347,6 @@ export function EnvironmentVariableCard({
         >
             <Item
                 title={variable.name}
-                subtitle={description}
                 showChevron={false}
                 rightElement={(
                     <View style={styles.titleRowActions}>
@@ -621,10 +596,6 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
     machineStatusSuccess: {
         color: theme.colors.state.success.foreground,
-    },
-    machineStatusDiffers: {
-        color: theme.colors.text.secondary,
-        marginTop: 2,
     },
     sessionPreview: {
         color: theme.colors.text.secondary,

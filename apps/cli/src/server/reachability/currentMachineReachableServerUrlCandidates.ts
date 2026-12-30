@@ -5,6 +5,7 @@ import {
   runTailscaleStatusJson,
   type TailscaleStatusSnapshot,
 } from '@piggercode/cli-common/tailscale';
+import { classifyIpLiteral } from '@piggercode/protocol';
 
 import { tailscaleServeHttpsUrlForInternalServerUrl } from '@/integrations/tailscale/tailscaleServe';
 
@@ -80,60 +81,13 @@ function readInterfaceFamily(entry: NetworkInterfaceAddressLike): 4 | 6 | null {
   return parseIpFamily(String(entry.address ?? ''));
 }
 
-function isLoopbackIpv4(address: string): boolean {
-  return address.startsWith('127.');
-}
-
-function isLinkLocalIpv4(address: string): boolean {
-  return address.startsWith('169.254.');
-}
-
-function isPrivateIpv4(address: string): boolean {
-  if (/^10\./.test(address)) return true;
-  if (/^192\.168\./.test(address)) return true;
-  const match = address.match(/^172\.(\d+)\./);
-  if (!match) return false;
-  const octet = Number(match[1]);
-  return octet >= 16 && octet <= 31;
-}
-
-function isTailscaleIpv4(address: string): boolean {
-  const match = address.match(/^100\.(\d+)\./);
-  if (!match) return false;
-  const octet = Number(match[1]);
-  return octet >= 64 && octet <= 127;
-}
-
-function isLoopbackIpv6(address: string): boolean {
-  return address === '::1';
-}
-
-function isLinkLocalIpv6(address: string): boolean {
-  const lower = address.toLowerCase();
-  return lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb');
-}
-
-function isUniqueLocalIpv6(address: string): boolean {
-  const lower = address.toLowerCase();
-  return lower.startsWith('fc') || lower.startsWith('fd');
-}
-
 function classifyNetworkAddress(params: Readonly<{
   address: string;
-  family: 4 | 6;
-  iface: string;
   tailscaleIps: ReadonlySet<string>;
 }>): CurrentMachineNetworkAddressCandidate['source'] {
-  if (params.tailscaleIps.has(params.address) || (params.family === 4 && isTailscaleIpv4(params.address))) {
-    return 'tailscale-ip';
-  }
-  if (
-    (params.family === 4 && isPrivateIpv4(params.address)) ||
-    (params.family === 6 && isUniqueLocalIpv6(params.address))
-  ) {
-    return 'lan';
-  }
-  return 'network-interface';
+  const scope = classifyIpLiteral(params.address);
+  if (params.tailscaleIps.has(params.address) || scope === 'shared') return 'tailscale-ip';
+  return scope === 'private' ? 'lan' : 'network-interface';
 }
 
 function labelForAddressSource(source: CurrentMachineNetworkAddressCandidate['source'], iface: string): string {
@@ -142,11 +96,9 @@ function labelForAddressSource(source: CurrentMachineNetworkAddressCandidate['so
   return `Network interface (${iface})`;
 }
 
-function isAddressUsable(address: string, family: 4 | 6): boolean {
-  if (family === 4) {
-    return !isLoopbackIpv4(address) && !isLinkLocalIpv4(address);
-  }
-  return !isLoopbackIpv6(address) && !isLinkLocalIpv6(address) && !address.includes('%');
+function isAddressUsable(address: string): boolean {
+  const scope = classifyIpLiteral(address);
+  return scope !== 'loopback' && scope !== 'link_local' && !address.includes('%');
 }
 
 function defaultGetNetworkInterfaces(): NetworkInterfacesLike {
@@ -166,7 +118,7 @@ export function listCurrentMachineNetworkAddressCandidates(params: Readonly<{
     for (const entry of entries ?? []) {
       const address = String(entry.address ?? '').trim();
       const family = readInterfaceFamily(entry);
-      if (!address || !family || entry.internal === true || !isAddressUsable(address, family)) {
+      if (!address || !family || entry.internal === true || !isAddressUsable(address)) {
         continue;
       }
 
@@ -174,7 +126,7 @@ export function listCurrentMachineNetworkAddressCandidates(params: Readonly<{
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const source = classifyNetworkAddress({ address, family, iface, tailscaleIps });
+      const source = classifyNetworkAddress({ address, tailscaleIps });
       candidates.push({
         address,
         family,
@@ -306,7 +258,7 @@ export async function collectCurrentMachineReachableServerUrlCandidates(
   const networkAddressKeys = new Set(networkAddressCandidates.map((candidate) => `${candidate.family}:${candidate.address}`));
   const statusOnlyTailscaleCandidates = tailscaleIps.flatMap((address): CurrentMachineNetworkAddressCandidate[] => {
     const family = parseIpFamily(address);
-    if (!family || !isAddressUsable(address, family)) return [];
+    if (!family || !isAddressUsable(address)) return [];
     const key = `${family}:${address}`;
     if (networkAddressKeys.has(key)) return [];
     return [{

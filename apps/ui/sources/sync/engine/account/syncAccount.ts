@@ -176,33 +176,40 @@ export async function handleUpdateAccountSocketUpdate(params: {
 export async function fetchAndApplyProfile(params: {
     credentials: AuthCredentials;
     applyProfile: (profile: Profile) => void;
+    /** What is shown can no longer be taken for what the relay holds. */
+    noteReadFailed: () => void;
     shouldContinue?: () => boolean;
 }): Promise<void> {
     const { credentials, applyProfile } = params;
     const shouldContinue = params.shouldContinue ?? (() => true);
     if (!shouldContinue()) return;
 
-    const response = await serverFetch('/v1/account/profile', {
-        headers: {
-            'Authorization': `Bearer ${credentials.token}`,
-            'Content-Type': 'application/json',
-        },
-    }, { includeAuth: false });
-    if (!shouldContinue()) return;
+    try {
+        const response = await serverFetch('/v1/account/profile', {
+            headers: {
+                'Authorization': `Bearer ${credentials.token}`,
+                'Content-Type': 'application/json',
+            },
+        }, { includeAuth: false });
+        if (!shouldContinue()) return;
 
-    if (!response.ok) {
-        if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-            throw new HappyError(`Failed to fetch profile (${response.status})`, false);
+        if (!response.ok) {
+            if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+                throw new HappyError(`Failed to fetch profile (${response.status})`, false);
+            }
+            throw new Error(`Failed to fetch profile: ${response.status}`);
         }
-        throw new Error(`Failed to fetch profile: ${response.status}`);
+
+        const data = await response.json();
+        const parsedProfile = profileParse(data);
+        if (!shouldContinue()) return;
+
+        // Apply profile to storage
+        applyProfile(parsedProfile);
+    } catch (error) {
+        if (shouldContinue()) params.noteReadFailed();
+        throw error;
     }
-
-    const data = await response.json();
-    const parsedProfile = profileParse(data);
-    if (!shouldContinue()) return;
-
-    // Apply profile to storage
-    applyProfile(parsedProfile);
 }
 
 /**

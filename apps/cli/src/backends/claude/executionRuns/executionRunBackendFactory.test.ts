@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExecutionRunBackendFactoryOptions, ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
+import {
+  PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY,
+  PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY,
+} from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import { configOptionOverrides } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
 import { executionRunBackendFactory } from './executionRunBackendFactory';
 
 const permissionHandler = { handleToolCall: async () => ({ decision: 'denied' as const }) };
 
-function startedWith(options: Partial<ExecutionRunBackendFactoryOptions>): Readonly<{ extraArgs?: string[]; env: Record<string, string>; permissionHandler: unknown }> {
+function startedWith(options: Partial<ExecutionRunBackendFactoryOptions>): Readonly<{ modelId: string; extraArgs?: string[]; env: Record<string, string>; permissionHandler: unknown }> {
   return (executionRunBackendFactory({
     cwd: '/tmp',
     backendId: 'claude',
@@ -50,6 +55,28 @@ describe('claude execution runs', () => {
 
   it.each(['workspace_write', 'default', 'yolo'])('leaves a run started as "%s" to the settings of the user', (permissionMode) => {
     expect(startedWith({ permissionMode }).extraArgs).toBeUndefined();
+  });
+
+  it('names no Claude model and no thinking level to a third-party service', () => {
+    const own = { ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic', ANTHROPIC_MODEL: 'big-model' };
+    const startOn = (env: Record<string, string>, modelId?: string) => {
+      const { modelId: named, extraArgs } = startedWith({
+        isolation: { env },
+        modelId,
+        sessionConfigOptionOverrides: configOptionOverrides({ reasoning_effort: 'high' }) ?? undefined,
+      });
+      return { named, extraArgs };
+    };
+    const thirdParty = {
+      ...own,
+      [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId: 'anthropic-compatible', profileId: 'other' }]),
+      [PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY]: JSON.stringify(Object.keys(own)),
+    };
+
+    expect(startOn(thirdParty, 'claude-opus-5-6')).toEqual({ named: 'default', extraArgs: undefined });
+    expect(startOn(thirdParty, 'opus')).toEqual({ named: 'opus', extraArgs: undefined });
+    expect(startOn({}, 'claude-opus-5-6')).toEqual({ named: 'claude-opus-5-6', extraArgs: ['--effort', 'high'] });
+    expect(startOn({})).toEqual({ named: 'default', extraArgs: undefined });
   });
 
   it('keeps nothing of a conversation that is to leave none', () => {

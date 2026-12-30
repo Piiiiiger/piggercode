@@ -1,5 +1,6 @@
 import type { View } from 'react-native';
 
+import type { AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
 import type { NewSessionSimplePanelProps } from '@/components/sessions/new/components/NewSessionSimplePanel';
 import type {
     NewSessionWizardAgentProps,
@@ -19,15 +20,17 @@ export type NewSessionSimpleScreenProps = NewSessionSimplePanelProps & Readonly<
     setCheckoutCreationDraft: React.Dispatch<React.SetStateAction<NewSessionCheckoutCreationDraft | null>>;
 }>;
 
-export type NewSessionScreenModel =
+export type NewSessionScreenModel = Readonly<{
+    popoverBoundaryRef: React.RefObject<View>;
+    /** Who sends a bill for the account the session starts with. */
+    accountCostBadge: AgentInputStatusBadge | null;
+}> & (
     | Readonly<{
         variant: 'simple';
-        popoverBoundaryRef: React.RefObject<View>;
         simpleProps: NewSessionSimpleScreenProps;
     }>
     | Readonly<{
         variant: 'wizard';
-        popoverBoundaryRef: React.RefObject<View>;
         wizardProps: Readonly<{
             layout: NewSessionWizardLayoutProps;
             sectionPresentation?: Partial<Record<NewSessionWizardSelectionSectionId, NewSessionWizardSectionPresentation>>;
@@ -37,4 +40,5 @@ export type NewSessionScreenModel =
             machine: NewSessionWizardMachineProps;
             footer: NewSessionWizardFooterProps;
         }>;
-    }>;
+    }>
+);

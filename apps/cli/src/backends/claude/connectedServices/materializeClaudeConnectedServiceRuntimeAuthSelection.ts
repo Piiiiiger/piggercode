@@ -11,6 +11,7 @@ import { resolveTrackedConnectedServiceSwitchContinuityContext } from '@/daemon/
 import { PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 import type { Credentials } from '@/persistence';
 
+import { readClaudeConnectedServiceId } from './claudeConnectedServiceIds';
 import { materializeClaudeConnectedServiceSelection } from './materializeClaudeConnectedServiceSelection';
 import { resolveClaudeConnectedServiceStableConfigDir } from './resolveClaudeConnectedServiceStableAuthDir';
 import {
@@ -164,9 +165,8 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
   params,
 ) => {
   if (params.input.agentId !== 'claude') return params.baseSelection;
-  if (params.input.serviceId !== 'claude-subscription' && params.input.serviceId !== 'anthropic') {
-    return params.baseSelection;
-  }
+  const serviceId = readClaudeConnectedServiceId(params.input.serviceId);
+  if (!serviceId) return params.baseSelection;
   const activeServerDir = typeof params.activeServerDir === 'string' && params.activeServerDir.trim().length > 0
     ? params.activeServerDir.trim()
     : '';
@@ -175,7 +175,7 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
   const record = readCredentialRecord(params.baseSelection.record);
   if (!record) return params.baseSelection;
   const selection = buildSelection({
-    serviceId: params.input.serviceId,
+    serviceId,
     record,
     binding: params.baseSelection.binding,
     profileId: params.baseSelection.profileId,
@@ -187,7 +187,7 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
   });
   const sharedGroupRuntimeAuthSelection = buildPreflightRuntimeAuthSelection({
     activeServerDir,
-    serviceId: params.input.serviceId,
+    serviceId,
     baseSelection: params.baseSelection,
     record,
     selection,
@@ -235,7 +235,7 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
       });
   const materialized = await materializeClaudeConnectedServiceSelection({
     activeServerDir,
-    serviceId: params.input.serviceId,
+    serviceId,
     record,
     fallbackProfileId: params.baseSelection.profileId,
     selection,
@@ -252,7 +252,7 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
   if (!materialized) return params.baseSelection;
 
   const materializedClaudeConfigDir = materialized.env.CLAUDE_CONFIG_DIR;
-  const sourceClaudeConfigDir = selection?.kind === 'group' && params.input.serviceId === 'claude-subscription'
+  const sourceClaudeConfigDir = selection?.kind === 'group' && serviceId === 'claude-subscription'
     ? resolveClaudeConnectedServiceStableConfigDir({
         activeServerDir,
         serviceId: 'claude-subscription',
@@ -265,7 +265,7 @@ export const materializeClaudeConnectedServiceRuntimeAuthSelection: ConnectedSer
         },
       })
     : null;
-  const sharedGroupSurfaceMetadata = params.input.serviceId === 'claude-subscription'
+  const sharedGroupSurfaceMetadata = serviceId === 'claude-subscription'
     && selection?.kind === 'group'
     ? buildClaudeRuntimeAuthSharedGroupSurfaceMetadata({
         runtimeClaudeConfigDir: materializedClaudeConfigDir,

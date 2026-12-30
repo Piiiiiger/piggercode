@@ -109,6 +109,33 @@ describe('createProfileDomain scoped profiles', () => {
         expect(loadAccountProfile(scopeB)).toMatchObject({ id: 'account-b', email: 'b@example.test' });
     });
 
+    it('knows whether the relay said what it holds, or only this device remembers it', () => {
+        const fromRelay = { ...profileDefaults, id: 'account-a' };
+        const { getState } = createTestStore();
+        expect(getState().profileIsCurrent).toBe(false);
+
+        getState().activateProfileScope(scopeA);
+        expect(getState().profileIsCurrent).toBe(false);
+        getState().applyProfileForScope(scopeB, { ...profileDefaults, id: 'account-b' });
+        getState().applyProfile(fromRelay);
+        expect(getState().profileIsCurrent).toBe(false);
+
+        getState().applyProfileForScope(scopeA, fromRelay);
+        expect(getState().profileIsCurrent).toBe(true);
+        getState().applyProfile({ ...fromRelay, firstName: 'A' });
+        expect(getState().profileIsCurrent).toBe(true);
+
+        getState().noteProfileReadFailed();
+        expect(getState()).toMatchObject({ profileIsCurrent: false, profile: { id: 'account-a', firstName: 'A' } });
+
+        for (const leave of [() => getState().activateProfileScope(scopeB), () => getState().clearProfileScope()]) {
+            getState().activateProfileScope(scopeA);
+            getState().applyProfileForScope(scopeA, fromRelay);
+            leave();
+            expect(getState().profileIsCurrent).toBe(false);
+        }
+    });
+
     it('hydrates from a host-derived legacy scope when activating an identity-keyed profile scope', () => {
         const identityScope = { serverId: 'srv_identity', accountId: 'account-a' };
         const legacyScope = { serverId: 'localhost-18829', accountId: 'account-a' };

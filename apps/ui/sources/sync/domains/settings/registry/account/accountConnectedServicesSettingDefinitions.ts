@@ -1,6 +1,7 @@
 import {
     ConnectedServicesDefaultAuthByAgentIdV1Schema,
-    ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
+    ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema,
+    DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
     ConnectedServicesManagementV1Schema,
     ConnectedServicesProfilePriorityByKeySchema,
     ConnectedServicesProviderStateSharingSettingsV1Schema,
@@ -55,9 +56,9 @@ export const ACCOUNT_CONNECTED_SERVICES_SETTING_DEFINITIONS = defineSettingDefin
         description: 'Default connected-service auth bindings per agent',
         storageScope: 'account',
     },
-    connectedServicesAdditionalDefaultAuthByAgentIdV1: {
-        schema: ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
-        default: DEFAULT_CONNECTED_SERVICES_DEFAULT_AUTH_BY_AGENT_ID_V1,
+    connectedServicesAdditionalDefaultAuthByAgentIdV2: {
+        schema: ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema,
+        default: DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
         description: 'Default auth bindings for services newer than the released V1 reader',
         storageScope: 'account',
     },

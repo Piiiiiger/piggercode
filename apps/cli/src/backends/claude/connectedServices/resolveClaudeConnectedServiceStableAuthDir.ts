@@ -8,7 +8,7 @@ import {
   resolveConnectedServiceSelectionHomeDir,
 } from '@/daemon/connectedServices/homes/resolveConnectedServiceHomeDir';
 
-export type ClaudeConnectedServiceId = 'claude-subscription' | 'anthropic';
+import { readClaudeConnectedServiceId } from './claudeConnectedServiceIds';
 
 const CONFIG_DIR_NAME = 'claude-config';
 
@@ -22,10 +22,6 @@ const CONFIG_DIR_NAME = 'claude-config';
 export type ClaudeConnectedServiceStableDirSelection =
   | Readonly<{ kind: 'profile'; profileId: string }>
   | Readonly<{ kind: 'group'; groupId: string }>;
-
-function readClaudeConnectedServiceId(value: ConnectedServiceId): ClaudeConnectedServiceId | null {
-  return value === 'claude-subscription' || value === 'anthropic' ? value : null;
-}
 
 export function resolveClaudeConnectedServiceStableRootDir(params: Readonly<{
   activeServerDir: string;

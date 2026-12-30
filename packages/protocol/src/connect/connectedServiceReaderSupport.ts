@@ -1,6 +1,10 @@
 import type { AccountProfile } from '../account/profile.js';
 import type { SessionRuntimeIssueV1 } from '../sessions/control/runtimeIssueV1.js';
-import { ConnectedServiceIdSchema, type ConnectedServiceId } from './connectedServiceBindings.js';
+import {
+  ConnectedServiceIdSchema,
+  type ConnectedServiceBindingSelectionV1,
+  type ConnectedServiceId,
+} from './connectedServiceBindings.js';
 
 export const CONNECTED_SERVICE_READER_SUPPORT_QUERY_KEY = 'happierConnectedServices';
 export const CONNECTED_SERVICE_READER_SUPPORT_SOCKET_AUTH_FIELD = 'connectedServiceIds';
@@ -19,6 +23,18 @@ export function readConnectedServiceReaderSupport(raw: unknown): readonly Connec
   }
   if (!Array.isArray(decoded) || !decoded.every(value => typeof value === 'string')) return RELEASED_CONNECTED_SERVICE_IDS;
   return ConnectedServiceIdSchema.options.filter(serviceId => RELEASED_CONNECTED_SERVICE_IDS.includes(serviceId) || decoded.includes(serviceId));
+}
+
+/**
+ * The bindings that say of these services that no account of theirs is used. Released readers refuse a whole set of
+ * bindings over one service they do not know, so a newer service is left out: it is either connected or not named.
+ */
+export function buildUnusedConnectedServiceBindings(
+  serviceIds: readonly ConnectedServiceId[],
+): Record<string, ConnectedServiceBindingSelectionV1> {
+  return Object.fromEntries(serviceIds
+    .filter((serviceId) => RELEASED_CONNECTED_SERVICE_IDS.includes(serviceId))
+    .map((serviceId) => [serviceId, { source: 'native' as const }]));
 }
 
 type ServiceProfileProjection = Partial<Pick<AccountProfile, 'connectedServicesV2' | 'connectedServiceCredentialRevisionsV1'>>;

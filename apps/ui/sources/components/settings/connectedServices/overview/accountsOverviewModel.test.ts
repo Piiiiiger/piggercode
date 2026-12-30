@@ -75,6 +75,20 @@ describe('account entries', () => {
         expect(showsUsage(entries(services, [], false))).toEqual({ sub: false, key: false });
     });
 
+    it('tells third-party accounts apart by the address they use', () => {
+        const [named, unnamed] = buildConnectedAccountEntries({
+            services: [{ serviceId: 'anthropic-compatible', profiles: ['a', 'b'].map((profileId) => (
+                { profileId, status: 'connected', providerAccountId: 'https://api.example.com/anthropic' }
+            )) }],
+            labelsByKey: { 'anthropic-compatible/a': 'Work' },
+            usageEnabled: true,
+            serviceLabel: () => 'Third-party API',
+        });
+        expect(named).toMatchObject({ tab: 'claude', title: 'Work', identityLabel: 'api.example.com', showsUsage: false });
+        expect(named?.searchText).toContain('api.example.com');
+        expect(unnamed).toMatchObject({ title: 'api.example.com', identityLabel: null });
+    });
+
     it('leaves out a profile with no id', () => {
         expect(entries([{ serviceId: 'openai-codex', profiles: [{ profileId: '  ' }] }])).toEqual([]);
     });

@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { coerceNewSessionModelMode, resolveInitialNewSessionModelMode } from './newSessionModelModePolicy';
+import { coerceNewSessionModelMode, resolveInitialNewSessionModelMode, resolveModelModeForAccount } from './newSessionModelModePolicy';
 import type { NewSessionModelConfig } from './newSessionModelModePolicy';
 
 describe('newSessionModelModePolicy', () => {
+    it('leaves out the names of Claude models with a third-party account, whose service has none of them', () => {
+        const forAccount = (modelMode: string, billing: 'byUse' | 'thirdParty' | null) => resolveModelModeForAccount(modelMode, { billing });
+        expect(forAccount('claude-opus-5-6[1m]', 'thirdParty')).toBe('default');
+        for (const kept of ['default', 'opus', 'glm-5.4[1m]']) expect(forAccount(kept, 'thirdParty')).toBe(kept);
+        for (const billing of ['byUse', null] as const) expect(forAccount('claude-opus-5-6', billing)).toBe('claude-opus-5-6');
+        expect(resolveModelModeForAccount('claude-opus-5-6', null)).toBe('claude-opus-5-6');
+    });
+
     it('prefers draft modelMode when supportsFreeform is enabled', () => {
         const out = resolveInitialNewSessionModelMode({
             draftModelMode: 'custom-model-id',

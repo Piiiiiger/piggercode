@@ -2,7 +2,7 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import type { ConnectedServiceId } from '@piggercode/protocol';
+import type { ConnectedServiceBindingSelectionV1, ConnectedServiceId } from '@piggercode/protocol';
 
 import { resolveConnectedServiceDisplayName } from '@/components/settings/connectedServices/model/resolveConnectedServiceDisplayName';
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
@@ -10,7 +10,6 @@ import { useConnectedServiceQuotaBadges } from '@/hooks/server/connectedServices
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { StatusPill } from '@/components/ui/selectionList/accessories/StatusPill';
 import { SelectionList, resolvePopoverSelectionListHeightBehavior } from '@/components/ui/selectionList';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 import { t } from '@/text';
 
 import type {
@@ -26,13 +25,13 @@ export type NewSessionConnectedServicesSelectionContentProps = Readonly<{
     supportedServiceIds: ReadonlyArray<ConnectedServiceId>;
     profileOptionsByServiceId: ConnectedServicesProfileOptionsByServiceId;
     accountGroupOptionsByServiceId?: ConnectedServicesAccountGroupOptionsByServiceId;
-    bindingsByServiceId: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>;
-    setBindingForService: (serviceId: string, binding: ConnectedServicesServiceBinding) => void;
+    bindingsByServiceId: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>>;
+    setBindingForService: (serviceId: string, binding: ConnectedServiceBindingSelectionV1) => void;
     defaultProfileIdByServiceId?: Readonly<Record<string, string | undefined>>;
     resolveOptionAvailability?: (params: Readonly<{
         serviceId: string;
         optionId: string;
-        binding: ConnectedServicesServiceBinding;
+        binding: ConnectedServiceBindingSelectionV1;
     }>) => ConnectedServicesSelectionOptionAvailability;
     onReconnectProfile?: (serviceId: string, profileId: string) => void;
     onOpenSettings: (serviceId: string) => void;
@@ -100,7 +99,7 @@ export function NewSessionConnectedServicesSelectionContent(props: NewSessionCon
         onReconnectProfile: props.onReconnectProfile,
     };
 
-    const setBindingForService = React.useCallback((serviceId: string, binding: ConnectedServicesServiceBinding) => {
+    const setBindingForService = React.useCallback((serviceId: string, binding: ConnectedServiceBindingSelectionV1) => {
         setBindingsByServiceId((prev) => ({ ...prev, [serviceId]: binding }));
         handlersRef.current.setBindingForService(serviceId, binding);
     }, []);

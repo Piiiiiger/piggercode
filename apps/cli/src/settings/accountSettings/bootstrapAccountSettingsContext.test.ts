@@ -75,16 +75,16 @@ describe('bootstrapAccountSettingsContext', () => {
     });
   });
 
-  const resolveOmittedCodexSelection = () => normalizeSessionAgentSpawnActionRequest({
+  const resolveOmittedSelection = () => normalizeSessionAgentSpawnActionRequest({
     credentials: createCredentialsStub(),
     surface: 'session_agent',
-    input: { agentId: 'codex', initialMessage: 'Use my saved account' },
+    input: { agentId: 'claude', initialMessage: 'Use my saved account' },
     parentMetadata: null,
     currentSession: { path: '/repo', host: 'machine', machineId: 'machine-1' },
   });
-  const selectedCodexDefaults = { v: 1, bindingsByAgentId: {
-    codex: { v: 1, bindingsByServiceId: {
-      'openai-codex': { source: 'connected', selection: 'profile', profileId: 'saved-google' },
+  const selectedClaudeDefaults = { v: 2, bindingsByAgentId: {
+    claude: { v: 1, bindingsByServiceId: {
+      'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'saved' },
     } },
   } };
 
@@ -94,12 +94,12 @@ describe('bootstrapAccountSettingsContext', () => {
     try {
       if (withCache) await writeAccountSettingsCacheAtomic(resolveAccountSettingsCachePath(createCredentialsStub()), {
         version: 2, cachedAt: 0, settingsVersion: 1,
-        settingsContent: { t: 'plain', v: { connectedServicesAdditionalDefaultAuthByAgentIdV1: selectedCodexDefaults } },
+        settingsContent: { t: 'plain', v: { connectedServicesAdditionalDefaultAuthByAgentIdV2: selectedClaudeDefaults } },
       });
       // HTTP is the system boundary; parsing, bootstrap, disk cache, and launch default resolution are real.
       const malformedSettings = {
-        connectedServicesAdditionalDefaultAuthByAgentIdV1: { v: 1, bindingsByAgentId: {
-          codex: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected', selection: 'profile' } } },
+        connectedServicesAdditionalDefaultAuthByAgentIdV2: { v: 2, bindingsByAgentId: {
+          claude: { v: 1, bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile' } } },
         } },
       };
       vi.spyOn(axios, 'get').mockResolvedValue({ status: 200, data: {
@@ -107,7 +107,7 @@ describe('bootstrapAccountSettingsContext', () => {
           ? { t: 'encrypted', c: encodeBase64(encrypt(new Uint8Array(32).fill(1), 'legacy', malformedSettings)) }
           : { t: 'plain', v: malformedSettings },
       } });
-      await expect(resolveOmittedCodexSelection()).rejects.toThrow('connected_services_default_settings_invalid');
+      await expect(resolveOmittedSelection()).rejects.toThrow('connected_services_default_settings_invalid');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

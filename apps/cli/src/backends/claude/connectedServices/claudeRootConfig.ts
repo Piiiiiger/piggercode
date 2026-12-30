@@ -120,28 +120,35 @@ export async function reconcileClaudeAccountScopedRootConfigFile(params: Readonl
 const CLAUDE_REMEMBERED_API_KEY_LENGTH = 20;
 
 /**
- * The root file of an API key account: what Claude remembers there stays (trusted folders, allowed tools, history),
+ * The root file of an account with a key: what Claude remembers there stays (trusted folders, allowed tools, history),
  * another login in it goes. As for a subscription the login is settled, so Claude shows no first-run pages; and the
  * key counts as accepted: otherwise Claude asks at the start of a session whether to use it, and "no" would leave the
  * session without a login.
  */
-export async function reconcileClaudeApiKeyRootConfigFile(params: Readonly<{
+export async function reconcileClaudeKeyAccountRootConfigFile(params: Readonly<{
   path: string;
-  apiKey: string;
+  /** A key Claude would ask about; null for one it takes unasked, as that of a third-party service. */
+  keyToAccept: string | null;
 }>): Promise<void> {
   const { oauthAccount: _otherLogin, primaryApiKey: _otherKey, ...rootConfig } = await readClaudeRootConfigFile(params.path) ?? {};
-  const responses = readObject(rootConfig.customApiKeyResponses) ?? {};
-  const rememberedKey = params.apiKey.slice(-CLAUDE_REMEMBERED_API_KEY_LENGTH);
-  const withoutKey = (list: unknown) => (Array.isArray(list) ? list.filter((entry) => entry !== rememberedKey) : []);
   await writeJsonAtomic(params.path, {
     ...rootConfig,
     hasCompletedOnboarding: true,
-    customApiKeyResponses: {
-      ...responses,
-      approved: [...withoutKey(responses.approved), rememberedKey],
-      rejected: withoutKey(responses.rejected),
-    },
+    ...(params.keyToAccept === null ? {} : {
+      customApiKeyResponses: withAcceptedKey(rootConfig.customApiKeyResponses, params.keyToAccept),
+    }),
   });
+}
+
+function withAcceptedKey(current: unknown, key: string): Record<string, unknown> {
+  const responses = readObject(current) ?? {};
+  const rememberedKey = key.slice(-CLAUDE_REMEMBERED_API_KEY_LENGTH);
+  const withoutKey = (list: unknown) => (Array.isArray(list) ? list.filter((entry) => entry !== rememberedKey) : []);
+  return {
+    ...responses,
+    approved: [...withoutKey(responses.approved), rememberedKey],
+    rejected: withoutKey(responses.rejected),
+  };
 }
 
 function readNonBlankString(value: unknown): string | null {

@@ -391,8 +391,8 @@ voice conversation any more. The plan limits under “Accounts & usage” are so
 
 Connected services form a closed enum that released readers validate strictly.
 The adapters below let a new service be added without breaking those readers.
-Every service in the current enum is already in the released set
-(`RELEASED_CONNECTED_SERVICE_IDS`), so the adapters are currently inert.
+`RELEASED_CONNECTED_SERVICE_IDS` is what those readers know. The one service
+outside it is `anthropic-compatible`, the third-party accounts of Claude.
 
 `packages/protocol/src/connect/connectedServiceReaderSupport.ts` owns the
 recognized-service policy. Authenticated HTTP requests advertise reader support
@@ -410,7 +410,8 @@ degradation on older clients; the server cannot rewrite encrypted content.
 
 New-service authoring requires the server's typed `supportedServiceIds` operation
 declaration. Session launch separately requires the selected daemon's real
-materialization support. Current clients reject unsupported operations before
+materialization support, for the account in the bindings and for one that only
+the terminal assignment names. Current clients reject unsupported operations before
 effects, preserving existing services. Deploy server admission/projections before enabling
 new-service authoring; this is an operation-scoped transition, not a fleet-wide
 upgrade requirement.
@@ -418,12 +419,16 @@ upgrade requirement.
 The settings owner in `account/settings/connectedServicesSettings.ts` splits
 saved defaults into disjoint service subsets: released services remain in
 `connectedServicesDefaultAuthByAgentIdV1`; additional services use
-`connectedServicesAdditionalDefaultAuthByAgentIdV1`. One reader/writer presents
-the combined defaults. New bindings must not be inserted into the released map,
-whose old parser would discard unrelated defaults too. Historical UI
-read/edit/write retention is a required validation gate. An older local CLI
-cannot honor the additional service default and needs an upgrade for that
-operation.
+`connectedServicesAdditionalDefaultAuthByAgentIdV2`. One reader/writer presents
+the combined defaults. A service outside the released set is `connected` in a binding set or absent,
+never a `native` placeholder: released readers refuse a whole set that names a
+service they do not know. New bindings must not be inserted into the released map,
+whose old parser would discard unrelated defaults too, nor into the former
+`connectedServicesAdditionalDefaultAuthByAgentIdV1`: CLI 0.3.88 and app 0.4.5
+refuse the account's whole settings over a service there that they do not know.
+They pass over V2 as an unknown key, and V2 itself leaves out a service its
+reader does not know. An older local CLI therefore sees no default for that
+agent and chooses an account automatically.
 Fetched settings that reject the canonical schema refuse launch defaulting;
 they do not fall back to cached or native authentication. Ordinary network
 failures retain the existing account-settings cache policy.

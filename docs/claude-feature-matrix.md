@@ -61,6 +61,7 @@ A background run's turn stays open while an agent or command it started in the b
 | --- | --- | --- |
 | Sign-in found on the computer | `cli/auth/claudeCliAuthSpec.ts` | `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`, then Claude's credentials file; without one, what `claude auth status` says (macOS keeps the sign-in in the Keychain). |
 | Adding an account | `cloud/connect.ts`, `cloud/authenticateClaudeSubscriptionOauth.ts` | OAuth or a setup token for `claude-subscription`; a plain key for `anthropic`. OAuth is refused for `anthropic`. |
+| Third-party account | `connectedServices/claudeConnectedServiceIds.ts`, `apps/ui/sources/components/settings/connectedServices/thirdParty/` | `anthropic-compatible`, added in the app only: a key together with the address of a service that speaks Anthropic's protocol and the names of its models. See [Third-party accounts](#third-party-accounts). |
 | Account of a session or run | `connectedServices/` | Each account has its own Claude folder; a refresh replaces credentials in it and leaves history and configuration alone. The rules are in [CLI architecture](cli-architecture.md). |
 | Installing the program | `packages/agents/src/providers/providerCliRuntime.ts` | The user's own `claude` first; otherwise Anthropic's installer. |
 
@@ -68,6 +69,26 @@ The settings of `packages/agents/src/providerSettings/definitions/claudeRemote.t
 Anthropic for the account's models), `claudeRemoteSettingSourcesV2` with its predecessor `claudeRemoteSettingSources`
 (which settings files the commands suggested for a new session are read from, those of a folder only once it is
 [trusted](cli-architecture.md#folders-nobody-has-trusted-yet); a terminal session always loads all of them), and `claudeCodeIncludeInNativeHistory` below.
+
+### Third-party accounts
+
+A third-party account is a key, an address, a model name and, if the user gives them, a second model for small tasks and a
+context length. They are one record: with readable storage the relay can read all of it, with end-to-end encryption none.
+
+- The address is the account's identity. It cannot be changed, because its key was entered for it; another address is another
+  account. `http` is accepted only for this machine and for IP addresses that are not on the internet
+  (`packages/protocol/src/connect/connectedServiceEndpoint.ts`), and such an address means the machine that runs the agent.
+- The session gets address, key and models from the account alone (`connectedServices/materializeClaudeKeyAuth.ts`). None of
+  them comes from the computer, the user's Claude settings, a profile or the start command. `claude` runs with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, because its reports go to Anthropic. PiggerCode asks no such address for a
+  model list; the list is the account's own names.
+- Nothing chooses a third-party account on its own, and nothing replaces one that is missing or cannot be used: the session
+  does not start, and a running one stops with a message. A person can move a session between Anthropic and a third party.
+- The status line shows neither costs nor limits for such a conversation: both are Anthropic's.
+
+The app fills in address, models and context length for the services in
+`apps/ui/sources/sync/domains/connectedServices/thirdPartyAccountPresets.ts`; each entry names the page of the provider it was
+taken from.
 
 ### Background runs in Claude's own history
 

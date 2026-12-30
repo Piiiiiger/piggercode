@@ -1,6 +1,6 @@
 import { t } from '@/text';
 import { resolveConnectedServiceDefaultProfileId } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
+import { THIRD_PARTY_CONNECTED_SERVICE_ID, type ConnectedServiceBindingSelectionV1 } from '@piggercode/protocol';
 import type {
     ConnectedServicesAccountGroupOptionsByServiceId,
     ConnectedServicesProfileOptionsByServiceId,
@@ -23,15 +23,13 @@ export type ConnectedServicesAuthLabelModel = Readonly<{
 
 export type ConnectedServicesAuthWarningCode =
     | 'connected_profile_unavailable'
+    | 'third_party_profile_unavailable'
     | 'connected_group_unavailable'
     | 'connected_group_disabled'
     | 'connected_service_unsupported';
 
 export type ConnectedServicesAuthWarningTranslationKey =
-    | 'connectedServices.defaultAuth.warning.connected_profile_unavailable'
-    | 'connectedServices.defaultAuth.warning.connected_group_unavailable'
-    | 'connectedServices.defaultAuth.warning.connected_group_disabled'
-    | 'connectedServices.defaultAuth.warning.connected_service_unsupported';
+    `connectedServices.defaultAuth.warning.${ConnectedServicesAuthWarningCode}`;
 
 export type ConnectedServicesAuthServiceState = Readonly<{
     requestedSource: 'native' | 'connected';
@@ -46,7 +44,7 @@ export type ConnectedServicesAuthServiceState = Readonly<{
 
 export type ResolveConnectedServicesAuthLabelParams = Readonly<{
     supportedServiceIds: ReadonlyArray<string>;
-    bindingsByServiceId: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>;
+    bindingsByServiceId: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>>;
     profileOptionsByServiceId: ConnectedServicesProfileOptionsByServiceId;
     accountGroupOptionsByServiceId?: ConnectedServicesAccountGroupOptionsByServiceId;
     accountGroupsEnabled?: boolean;
@@ -60,19 +58,7 @@ export type ResolveConnectedServicesAuthLabelParams = Readonly<{
 export function resolveConnectedServicesAuthWarningTranslationKey(
     warningCode: ConnectedServicesAuthWarningCode | undefined,
 ): ConnectedServicesAuthWarningTranslationKey | undefined {
-    if (warningCode === 'connected_profile_unavailable') {
-        return 'connectedServices.defaultAuth.warning.connected_profile_unavailable';
-    }
-    if (warningCode === 'connected_group_unavailable') {
-        return 'connectedServices.defaultAuth.warning.connected_group_unavailable';
-    }
-    if (warningCode === 'connected_group_disabled') {
-        return 'connectedServices.defaultAuth.warning.connected_group_disabled';
-    }
-    if (warningCode === 'connected_service_unsupported') {
-        return 'connectedServices.defaultAuth.warning.connected_service_unsupported';
-    }
-    return undefined;
+    return warningCode ? `connectedServices.defaultAuth.warning.${warningCode}` : undefined;
 }
 
 function appendWarning(
@@ -100,6 +86,10 @@ function resolveConnectedBindingState(
     }
 
     const requestedSelection = binding.selection === 'group' ? 'group' : 'profile';
+    // No other account takes the place of a third-party one: sessions do not start until another is chosen.
+    const profileUnavailable = serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID
+        ? 'third_party_profile_unavailable'
+        : 'connected_profile_unavailable';
 
     if (!supported) {
         return {
@@ -122,7 +112,7 @@ function resolveConnectedBindingState(
                 : { profileId: readOptionalString(binding.profileId) || undefined }),
             warningCode: requestedSelection === 'group'
                 ? 'connected_group_unavailable'
-                : 'connected_profile_unavailable',
+                : profileUnavailable,
         };
     }
 
@@ -185,7 +175,7 @@ function resolveConnectedBindingState(
             requestedSelection: 'profile',
             effectiveSource: 'native',
             ...(explicitProfileId ? { profileId: explicitProfileId } : {}),
-            warningCode: 'connected_profile_unavailable',
+            warningCode: profileUnavailable,
         };
     }
 
@@ -196,7 +186,7 @@ function resolveConnectedBindingState(
             requestedSelection: 'profile',
             effectiveSource: 'native',
             profileId: effectiveProfileId,
-            warningCode: 'connected_profile_unavailable',
+            warningCode: profileUnavailable,
         };
     }
 

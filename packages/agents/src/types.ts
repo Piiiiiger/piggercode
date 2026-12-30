@@ -159,6 +159,8 @@ export type AgentCore = Readonly<{
      */
     connectedServices?: Readonly<{
       supportedServiceIds: ReadonlyArray<ConnectedServiceId>;
+      /** The service whose accounts are a subscription. An account of any other supported service is billed by use. */
+      subscriptionServiceId: ConnectedServiceId;
       quotaResetServiceIds?: ReadonlyArray<ConnectedServiceId>;
       providerStateSharing?: ConnectedServicesProviderStateSharingCapability;
       sessionAuthSwitch?: Readonly<{

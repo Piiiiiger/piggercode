@@ -3765,6 +3765,7 @@ class Sync {
                 }
                 storage.getState().applyProfile(profile);
             },
+            noteReadFailed: () => storage.getState().noteProfileReadFailed(),
         });
     }
 

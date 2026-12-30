@@ -91,6 +91,32 @@ describe("connectRoutes (connected services v3) plaintext credential endpoints (
         expect(stored?.metadata).toMatchObject({ providerAccountId: "same-user", providerOrganizationId: "org-work" });
     });
 
+    it("keeps the key of a third-party account with the one address it was given for", async () => {
+        harness.resetEnv({ PIGGERCODE_FEATURE_ENCRYPTION__STORAGE_POLICY: "optional", PIGGERCODE_FEATURE_ENCRYPTION__PLAIN_ACCOUNT_CREDENTIALS_AT_REST: "none" });
+        const user = await db.account.create({ data: { publicKey: null, encryptionMode: "plain" } });
+        const app = createTestApp();
+        connectRoutes(app);
+        const url = "/v3/connect/anthropic-compatible/profiles/other/credential";
+        const account = (baseUrl: string, key: string) => buildConnectedServiceCredentialRecord({
+            now: 1000, serviceId: "anthropic-compatible", profileId: "other", kind: "token",
+            token: { token: key, providerAccountId: null, providerEmail: null, endpoint: { baseUrl, model: "big-model" } },
+        });
+        const store = async (record: unknown) => (await app.inject({
+            method: "POST", url, headers: { "content-type": "application/json", "x-test-user-id": user.id }, payload: { content: { t: "plain", v: record } },
+        })).statusCode;
+        const stored = async () => (await app.inject({ method: "GET", url, headers: { "x-test-user-id": user.id } })).json().content?.v?.token;
+
+        const first = account("https://api.example.test/anthropic", "key-1");
+        expect(await store(first)).toBe(200);
+        expect(await stored()).toMatchObject({ token: "key-1", endpoint: { baseUrl: "https://api.example.test/anthropic", model: "big-model" } });
+        // A new key for the same address is the same account; another address is another account.
+        expect(await store(account("https://api.example.test/anthropic", "key-2"))).toBe(200);
+        expect(await store(account("https://elsewhere.example.test/anthropic", "key-3"))).toBe(409);
+        // An address the shared rule refuses is stored for nobody, whatever a client sends.
+        expect(await store({ ...first, token: { ...first.token, providerAccountId: "http://api.example.test", endpoint: { baseUrl: "http://api.example.test", model: "big-model" } } })).toBe(400);
+        expect(await stored()).toMatchObject({ token: "key-2", endpoint: { baseUrl: "https://api.example.test/anthropic" } });
+    });
+
     it("stores and returns a plaintext credential envelope for plaintext accounts (server sealed at rest)", async () => {
         harness.resetEnv({
             PIGGERCODE_FEATURE_ENCRYPTION__STORAGE_POLICY: "optional",

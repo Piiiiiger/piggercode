@@ -1,4 +1,5 @@
 import {
+  buildUnusedConnectedServiceBindings,
   CONNECTED_SERVICE_UX_DIAGNOSTIC_CODES,
   ConnectedServiceUxDiagnosticCodeV1Schema,
   ConnectedServiceBindingsV1Schema,
@@ -785,7 +786,7 @@ async function normalizeRequestedBindings(input: Readonly<{
       return { ok: false, errorCode: 'unsupported_service', serviceId };
     }
     if (binding.source === 'native') {
-      normalizedBindingsByServiceId[serviceId] = { source: 'native' };
+      Object.assign(normalizedBindingsByServiceId, buildUnusedConnectedServiceBindings([serviceId]));
       effectiveByServiceId.set(serviceId, {
         source: 'native',
         selection: 'native',

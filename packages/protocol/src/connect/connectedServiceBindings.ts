@@ -6,9 +6,13 @@ export const ConnectedServiceIdSchema = z.enum([
     'anthropic',
     'claude-subscription',
     'github',
+    'anthropic-compatible',
 ]);
 
 export type ConnectedServiceId = z.infer<typeof ConnectedServiceIdSchema>;
+
+/** A key for a service of the user's choice that speaks Anthropic's protocol: its record carries the address. */
+export const THIRD_PARTY_CONNECTED_SERVICE_ID = 'anthropic-compatible' satisfies ConnectedServiceId;
 
 export const ConnectedServiceProfileIdSchema = z
     .string()

@@ -9,6 +9,7 @@ import { resolveAgentIdFromConnectedServiceId } from '@/agents/registry/registry
 import type { AgyMachineUsage } from '@/hooks/server/connectedServices/useAgyAccountUsage';
 import { resolveAgyAccountRemark } from '@/sync/domains/connectedServices/agyAccountLabel';
 import {
+    readConnectedAccountIdentity,
     resolveConnectedServiceProfileLabel,
     resolveConnectedServiceProfilePriority,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
@@ -75,7 +76,13 @@ function searchTextOf(parts: ReadonlyArray<string | null | undefined>): string {
 export function buildConnectedAccountEntries(params: Readonly<{
     services: ReadonlyArray<Readonly<{
         serviceId: ConnectedServiceId;
-        profiles: ReadonlyArray<Readonly<{ profileId: string; status?: unknown; providerEmail?: unknown; kind?: unknown }>>;
+        profiles: ReadonlyArray<Readonly<{
+            profileId: string;
+            status?: unknown;
+            providerEmail?: unknown;
+            providerAccountId?: unknown;
+            kind?: unknown;
+        }>>;
     }>>;
     labelsByKey: Parameters<typeof resolveConnectedServiceProfileLabel>[0]['labelsByKey'];
     prioritiesByKey?: Readonly<Record<string, number | undefined>>;
@@ -90,14 +97,14 @@ export function buildConnectedAccountEntries(params: Readonly<{
                 serviceId: service.serviceId,
                 profileId: profile.profileId,
             });
-            const providerEmail = typeof profile.providerEmail === 'string' ? profile.providerEmail.trim() : '';
+            const accountIdentity = readConnectedAccountIdentity(service.serviceId, profile);
             const identity = resolveConnectedServiceProfileIdentityDisplay({
                 profileId: profile.profileId,
                 label: customLabel,
-                providerEmail,
+                providerEmail: accountIdentity,
             });
-            const identityLabel = customLabel && providerEmail && providerEmail !== customLabel
-                ? providerEmail
+            const identityLabel = customLabel && accountIdentity && accountIdentity !== customLabel
+                ? accountIdentity
                 : null;
             return {
                 kind: 'connected',

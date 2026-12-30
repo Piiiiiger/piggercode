@@ -213,6 +213,23 @@ describe('transcriptSpend', () => {
     expect(agySpend.complete).toBe(true);
   });
 
+  it('counts no turn that another service answered in a Claude conversation', () => {
+    const root = makeTempDir('pc-spend-third-party-');
+    const project = join(root, 'claude', 'proj-a');
+    mkdirSync(project, { recursive: true });
+    const turn = (id: string, model: string) => JSON.stringify({
+      timestamp: '2026-11-29T09:00:00Z',
+      message: { id, model, usage: { input_tokens: 10_000, output_tokens: 2_000 } },
+    });
+    writeFileSync(join(project, 's1.jsonl'), `${turn('m1', 'big-model')}\n${turn('m2', 'claude-opus-5-5')}\n`);
+
+    const spend = scanProviderSpend({
+      provider: 'claude', roots: [join(root, 'claude')], cacheDir: join(root, 'cache'), now: new Date('2026-11-29T10:00:00Z'),
+    });
+
+    expect(spend.allUsd).toBeCloseTo(estimateTokenCost('claude-opus-5-5', { inputTokens: 10_000, outputTokens: 2_000 }).totalUsd, 5);
+  });
+
   it('counts each transcript once when two roots reach the same directory through a link', () => {
     const root = makeTempDir('pc-spend-link-');
     const now = new Date('2026-11-29T10:00:00Z');
@@ -417,6 +434,30 @@ describe('renderPanel', () => {
     expect(plain).toContain('work');
     // Must not match CLAUDE_LIMIT_NOTICE_RE
     expect(/(?:you(?:'ve| have)\s+hit\s+your\s+limit|claude\s+usage\s+limit\s+reached|rate\s+limit\s+(?:reached|exceeded)|resets\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))/i.test(plain)).toBe(false);
+  });
+
+  it.each([110, 44])('names no amount and no Claude quota for a model of another service (%i columns)', (columns) => {
+    const plain = stripAnsi(renderClaudePanel(
+      {
+        model: { id: 'big-model[1m]', display_name: 'big-model[1m]' },
+        cwd: '/home/user/piggercode',
+        context_window: { used_percentage: 20, context_window_size: 200_000, current_usage: { input_tokens: 40_000 } },
+        prompt_cache: { warm: true, caching_observed: true, ttl: '5m', expires_at: Math.floor(now.getTime() / 1000) + 200, recache_tokens_if_cold: 40_000 },
+        cost: { total_cost_usd: 8.35 },
+      },
+      {
+        quota: null,
+        spend: { fiveHourUsd: 88.4, sevenDayUsd: 429, monthUsd: 3100, allUsd: 3500, sessionUsd: 8.35 },
+        accountLabel: 'other',
+        columns,
+        now,
+      },
+    ));
+
+    expect(plain).toContain('40k/200k');
+    expect(plain).toContain('big-model[1m]');
+    expect(plain).toContain('other');
+    expect(plain).not.toMatch(/\$|session|month|rebuild|5-hour|Weekly/);
   });
 
   it('renders Codex single-row UiTree within Codex node/depth budgets and responds via MCP resources/read', () => {

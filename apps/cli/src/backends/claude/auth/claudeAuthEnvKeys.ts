@@ -43,12 +43,22 @@ export const CLAUDE_ROUTING_ENV_KEYS = [
 export const CLAUDE_ROUTING_COMPANION_ENV_KEYS = [
   'ANTHROPIC_MODEL',
   'ANTHROPIC_SMALL_FAST_MODEL',
+  'ANTHROPIC_DEFAULT_MODEL',
   'ANTHROPIC_DEFAULT_OPUS_MODEL',
   'ANTHROPIC_DEFAULT_SONNET_MODEL',
   'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+  'ANTHROPIC_DEFAULT_FABLE_MODEL',
+  'ANTHROPIC_CUSTOM_MODEL_OPTION',
   'CLAUDE_CODE_SUBAGENT_MODEL',
+  'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL',
   'ANTHROPIC_CUSTOM_HEADERS',
 ] as const;
+
+/**
+ * With this set, Claude Code goes on with a conversation that another account began. Otherwise it asks in a
+ * terminal, and a run without one ends (2.1.358, for a conversation of a login that names its account).
+ */
+export const CLAUDE_DISABLE_ACCOUNT_DIALOG_ENV_KEY = 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG';
 
 export const CLAUDE_CONFIG_ENV_KEYS = [
   'CLAUDE_CONFIG_DIR',

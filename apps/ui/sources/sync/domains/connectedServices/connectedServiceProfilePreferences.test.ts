@@ -1,3 +1,7 @@
+import {
+  buildConnectedServicesDefaultAuthSettingsPatch,
+  readConnectedServicesDefaultAuthSettings,
+} from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +10,7 @@ import {
   resolveConnectedServiceDefaultProfileId,
   resolveConnectedServiceProfileLabel,
   resolveConnectedServiceProfilePriority,
+  setConnectedServiceProfileLabelInRecord,
   setConnectedServiceProfilePriorityInRecord,
 } from './connectedServiceProfilePreferences';
 
@@ -36,6 +41,14 @@ describe('connectedServiceProfilePreferences', () => {
     expect(label).toBe('Legacy Account');
   });
 
+  it('replaces and clears a label, also one stored without escaping', () => {
+    const labelsByKey = { 'anthropic/work/team': 'Legacy', 'anthropic/personal': 'Personal' };
+    const target = { labelsByKey, serviceId: 'anthropic', profileId: 'work/team' };
+    expect(setConnectedServiceProfileLabelInRecord({ ...target, label: ' New ' }))
+      .toEqual({ 'anthropic/work%2Fteam': 'New', 'anthropic/personal': 'Personal' });
+    expect(setConnectedServiceProfileLabelInRecord({ ...target, label: '' })).toEqual({ 'anthropic/personal': 'Personal' });
+  });
+
   it('returns null when a profile label is missing', () => {
     const label = resolveConnectedServiceProfileLabel({
       labelsByKey: {},
@@ -61,6 +74,24 @@ describe('connectedServiceProfilePreferences', () => {
       defaultProfileByServiceId: { anthropic: 'missing' },
     });
     expect(selected).toBe('personal');
+  });
+
+  it('takes a deleted account away as the default of its agent, and no other default with it', () => {
+    const account = { source: 'connected', selection: 'profile', profileId: 'a' } as const;
+    const codex = { v: 1, bindingsByServiceId: { 'openai-codex': account } } as const;
+    const defaultAuthSettings = buildConnectedServicesDefaultAuthSettingsPatch({
+      v: 1,
+      bindingsByAgentId: { claude: { v: 1, bindingsByServiceId: { 'anthropic-compatible': account } }, codex },
+    });
+    const afterDeleting = (serviceId: string) => pruneConnectedServiceProfilePreferencesForDeletedProfile({
+      serviceId,
+      profileId: 'a',
+      connectedServicesDefaultProfileByServiceId: {},
+      connectedServicesProfileLabelByKey: {},
+      defaultAuthSettings,
+    });
+    expect(readConnectedServicesDefaultAuthSettings(afterDeleting('anthropic-compatible')).bindingsByAgentId).toEqual({ codex });
+    expect(afterDeleting('github')).not.toHaveProperty('connectedServicesDefaultAuthByAgentIdV1');
   });
 
   it('removes deleted profile labels, legacy labels, priorities, and matching defaults without touching other profiles', () => {

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { join } from 'node:path';
 
 import {
   deriveBoxPublicKeyFromSeed,

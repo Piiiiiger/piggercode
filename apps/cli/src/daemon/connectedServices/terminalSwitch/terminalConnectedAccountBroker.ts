@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { AGENTS_CORE } from '@piggercode/agents';
 import {
   type ConnectedServiceBindingsV1,
   type ConnectedServiceCredentialHealthStatusV1,
@@ -16,6 +17,7 @@ import {
   type TerminalAccountSessionResponseV1,
   type TerminalAccountSwitchReason,
   type TerminalRuntimeAccountSelectionV1,
+  THIRD_PARTY_CONNECTED_SERVICE_ID,
 } from '@piggercode/protocol';
 
 import {
@@ -65,12 +67,6 @@ export function isTerminalSwitchAgentId(agentId: unknown): agentId is TerminalSw
   return agentId === 'codex' || agentId === 'claude';
 }
 
-export function resolvePrimarySubscriptionServiceForTerminalAgent(
-  agentId: TerminalSwitchAgentId,
-): Extract<ConnectedServiceId, 'openai-codex' | 'claude-subscription'> {
-  return agentId === 'codex' ? 'openai-codex' : 'claude-subscription';
-}
-
 export type TerminalConnectedProfileSummary = Readonly<{
   profileId: string;
   status: ConnectedServiceCredentialHealthStatusV1;
@@ -113,7 +109,7 @@ export type PrepareTerminalTargetSwitchResult =
 export type TerminalLaunchSelectionChoice =
   | Readonly<{ kind: 'use_existing_group' }>
   | Readonly<{ kind: 'profile'; serviceId: ConnectedServiceId; profileId: string; bindings: ConnectedServiceBindingsV1 }>
-  | Readonly<{ kind: 'none'; reason: 'no_usable_account' }>
+  | Readonly<{ kind: 'none'; reason: 'no_usable_account' | 'third_party_account_unavailable' }>
   /** This machine may not launch with subscription logins now; `decision` says why. */
   | Readonly<{
       kind: 'management_denied';
@@ -123,8 +119,21 @@ export type TerminalLaunchSelectionChoice =
 
 const NO_USABLE_ACCOUNT_MESSAGE =
   'No PiggerCode subscription account can run this session right now: none is connected, or the account list could '
-  + 'not be read. Add or reconnect one under Accounts & usage, or choose an API-key account for the session, then try '
-  + 'again.';
+  + 'not be read. Add or reconnect one under Accounts & usage, or make an API-key account the default for this agent '
+  + '(billed by use), then try again.';
+
+/** Sending the conversation to another provider instead would be the person's choice, so nothing takes its place. */
+const THIRD_PARTY_ACCOUNT_UNAVAILABLE_MESSAGE =
+  'The third-party account this session is set to use cannot be used right now: it was removed, it needs its key again, '
+  + 'or the account list could not be read. Check it under Accounts & usage, or choose another account for the session.';
+
+const LAUNCH_REFUSALS = {
+  no_usable_account: { message: NO_USABLE_ACCOUNT_MESSAGE, failureReason: { code: 'subscription_account_unavailable' } },
+  third_party_account_unavailable: {
+    message: THIRD_PARTY_ACCOUNT_UNAVAILABLE_MESSAGE,
+    failureReason: { code: 'third_party_account_unavailable' },
+  },
+} as const satisfies Readonly<Record<string, Readonly<{ message: string; failureReason: FailureReason }>>>;
 
 /** Why a launch cannot start, in English and as the reason the app says in its own language; null when it can. */
 export function describeTerminalLaunchRefusal(
@@ -133,9 +142,7 @@ export function describeTerminalLaunchRefusal(
   if (choice.kind === 'management_denied') {
     return connectedServiceManagementDeniedError(choice.serviceId, choice.decision);
   }
-  return choice.kind === 'none'
-    ? { message: NO_USABLE_ACCOUNT_MESSAGE, failureReason: { code: 'subscription_account_unavailable' } }
-    : null;
+  return choice.kind === 'none' ? LAUNCH_REFUSALS[choice.reason] : null;
 }
 
 /** Whether bindings name a connected account (profile or pool) of one of the agent's own services. */
@@ -233,11 +240,32 @@ function selectionsEqual(a: TerminalRuntimeAccountSelectionV1, b: TerminalRuntim
   return selectionKey(a) === selectionKey(b);
 }
 
+/** Whether a conversation runs at a third party: only its person moves it to another account, nothing automatic does. */
+function runsAtThirdParty(selection: Readonly<{ kind: 'native' | 'profile'; serviceId?: string }>): boolean {
+  return selection.kind === 'profile' && selection.serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID;
+}
+
+type ProfileSelection = Extract<TerminalRuntimeAccountSelectionV1, { kind: 'profile' }>;
+
+function profileSelection(serviceId: ConnectedServiceId, profileId: string): ProfileSelection {
+  return { kind: 'profile', serviceId, profileId };
+}
+
+function firstBoundProfile(
+  entries: readonly (readonly [string, ConnectedServiceBindingsV1['bindingsByServiceId'][ConnectedServiceId]])[],
+): ProfileSelection | null {
+  for (const [serviceId, binding] of entries) {
+    if (binding?.source !== 'connected' || binding.selection !== 'profile' || !binding.profileId) continue;
+    return profileSelection(serviceId as ConnectedServiceId, binding.profileId);
+  }
+  return null;
+}
+
 export function buildConcreteConnectedServiceBindingsForSelection(
   agentId: TerminalSwitchAgentId,
   selection: TerminalRuntimeAccountSelectionV1,
 ): ConnectedServiceBindingsV1 {
-  const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(agentId);
+  const primaryServiceId = AGENTS_CORE[agentId].connectedServices.subscriptionServiceId;
   if (selection.kind === 'native') {
     return {
       v: 1,
@@ -633,7 +661,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     input: Parameters<TerminalConnectedAccountBroker['chooseLaunchSelection']>[0],
     options: Readonly<{ preview: boolean }>,
   ): Promise<TerminalLaunchSelectionChoice> => {
-    const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(input.agentId);
+    const primaryServiceId = AGENTS_CORE[input.agentId].connectedServices.subscriptionServiceId;
     const assignment = normalizeAssignmentForAgent(input.agentId, input.assignment);
     // A start often follows right after its account was added, so it does not go by the list kept from before.
     const freshList = !options.preview;
@@ -646,48 +674,19 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       return { kind: 'use_existing_group' };
     }
 
-    // Non-subscription API key profile explicitly assigned or bound (`openai` / `anthropic`).
-    if (assignment?.mode === 'profile' && assignment.serviceId !== primaryServiceId) {
-      const profiles = await listProfilesForStart(assignment.serviceId, { fresh: freshList });
-      const ok = profiles.some((p) => p.profileId === assignment.profileId && p.status === 'connected');
-      if (ok) {
-        const sel: TerminalRuntimeAccountSelectionV1 = {
-          kind: 'profile',
-          serviceId: assignment.serviceId,
-          profileId: assignment.profileId,
-        };
-        return {
-          kind: 'profile',
-          serviceId: sel.serviceId,
-          profileId: sel.profileId,
-          bindings: buildConcreteConnectedServiceBindingsForSelection(input.agentId, sel),
-        };
+    // The account the start names: the one assigned to the session, or the one bound to it when nothing is assigned.
+    const named = assignment
+      ? (assignment.mode === 'profile' ? profileSelection(assignment.serviceId, assignment.profileId) : null)
+      : firstBoundProfile(explicitEntries);
+    if (named && named.serviceId !== primaryServiceId) {
+      // An account paid by its key.
+      const profiles = await listProfilesForStart(named.serviceId, { fresh: freshList });
+      if (profiles.some((p) => p.profileId === named.profileId && p.status === 'connected')) {
+        return { ...named, bindings: buildConcreteConnectedServiceBindingsForSelection(input.agentId, named) };
       }
+      if (runsAtThirdParty(named)) return { kind: 'none', reason: 'third_party_account_unavailable' };
     }
-
-    const explicitProfileEntry = !assignment
-      ? explicitEntries.find(([, b]) => b?.source === 'connected' && b.selection === 'profile' && typeof b.profileId === 'string')
-      : undefined;
-    if (explicitProfileEntry && explicitProfileEntry[0] !== primaryServiceId) {
-      const serviceId = explicitProfileEntry[0] as ConnectedServiceId;
-      const profileId = (explicitProfileEntry[1] as { profileId: string }).profileId;
-      const profiles = await listProfilesForStart(serviceId, { fresh: freshList });
-      if (profiles.some((p) => p.profileId === profileId && p.status === 'connected')) {
-        const sel: TerminalRuntimeAccountSelectionV1 = { kind: 'profile', serviceId, profileId };
-        return {
-          kind: 'profile',
-          serviceId,
-          profileId,
-          bindings: buildConcreteConnectedServiceBindingsForSelection(input.agentId, sel),
-        };
-      }
-    }
-
-    const preferredProfileId = assignment?.mode === 'profile' && assignment.serviceId === primaryServiceId
-      ? assignment.profileId
-      : explicitProfileEntry && explicitProfileEntry[0] === primaryServiceId
-        ? (explicitProfileEntry[1] as { profileId: string }).profileId
-        : null;
+    const preferredProfileId = named?.serviceId === primaryServiceId ? named.profileId : null;
 
     // Decided once for this launch: a second read of the settings could answer differently.
     const decision = deps.decideLaunch ? await deps.decideLaunch(primaryServiceId) : null;
@@ -831,7 +830,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       claims.delete(request.sessionId);
     }
 
-    const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(record.agentId);
+    const primaryServiceId = AGENTS_CORE[record.agentId].connectedServices.subscriptionServiceId;
     const assignment = record.assignment;
     const isFreshManual = assignment !== null && assignment.assignedAtMs > record.handledAssignedAtMs;
 
@@ -871,6 +870,14 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       };
     };
 
+    const stopForRemovedAccount = (): TerminalAccountDecisionV1 => {
+      record.pending = null;
+      if (isFreshManual) {
+        record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, assignment.assignedAtMs);
+      }
+      return { action: 'stop_removed', handledAssignedAtMs: record.handledAssignedAtMs };
+    };
+
     // 1. Check if current connected profile was deleted or revoked (`reason: 'removed'`).
     if (record.currentSelection.kind === 'profile') {
       const curService = record.currentSelection.serviceId;
@@ -878,6 +885,15 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       const listed = await listProfiles(curService);
       const found = listed.find((p) => p.profileId === curProfile);
       const isGone = deletedProfileKeys.has(profileKey(curService, curProfile)) || !found || found.status !== 'connected';
+      if (isGone && runsAtThirdParty(record.currentSelection)) {
+        const chosen = isFreshManual && assignment.mode === 'profile'
+          ? profileSelection(assignment.serviceId, assignment.profileId)
+          : null;
+        if (chosen && await isSelectionCurrentlyUsable(chosen, record)) {
+          return makeSwitchDecision(chosen, 'removed', assignment?.assignedAtMs);
+        }
+        return stopForRemovedAccount();
+      }
       if (isGone) {
         const ranked = await rankProfiles({
           serviceId: primaryServiceId,
@@ -910,11 +926,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
           );
         }
         // No usable connected profile remains: the session stops rather than running on the machine's own CLI login.
-        record.pending = null;
-        if (isFreshManual && assignment) {
-          record.handledAssignedAtMs = Math.max(record.handledAssignedAtMs, assignment.assignedAtMs);
-        }
-        return { action: 'stop_removed', handledAssignedAtMs: record.handledAssignedAtMs };
+        return stopForRemovedAccount();
       }
     }
 
@@ -1353,9 +1365,13 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
           handledAssignedAtMs: record.handledAssignedAtMs,
         };
       }
+      if (runsAtThirdParty(sourceSelection)) {
+        record.recoverySelection = null;
+        return { ok: true, recoverySelection: null, sourceRemoved: true, handledAssignedAtMs: record.handledAssignedAtMs };
+      }
       // The source cannot run it again (removed, unusable, or the machine's own CLI login): pick another connected
       // profile, or none.
-      const primaryServiceId = resolvePrimarySubscriptionServiceForTerminalAgent(record.agentId);
+      const primaryServiceId = AGENTS_CORE[record.agentId].connectedServices.subscriptionServiceId;
       const ranked = await rankProfiles({
         serviceId: primaryServiceId,
         activeProfileId: null,
@@ -1403,7 +1419,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       };
     }
     // `none` (no explicit bindings reach here, so never `use_existing_group`).
-    return { ok: false, errorCode: 'no_usable_account', errorMessage: NO_USABLE_ACCOUNT_MESSAGE };
+    const reason = choice.kind === 'none' ? choice.reason : 'no_usable_account';
+    return { ok: false, errorCode: reason, errorMessage: LAUNCH_REFUSALS[reason].message };
   };
 
   const answerSession: TerminalConnectedAccountBroker['handleSession'] = async (request) => {

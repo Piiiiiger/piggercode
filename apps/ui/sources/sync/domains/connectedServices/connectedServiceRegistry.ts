@@ -1,10 +1,11 @@
-import type { ConnectedServiceId } from '@piggercode/protocol';
+import { THIRD_PARTY_CONNECTED_SERVICE_ID, type ConnectedServiceId } from '@piggercode/protocol';
 
 import { buildGithubPersonalAccessTokenUrl } from './github/buildGithubPersonalAccessTokenUrl';
 
 export type ConnectedServiceRegistryEntry = Readonly<{
   serviceId: ConnectedServiceId;
-  connectCommand: string;
+  /** Missing where only the app adds accounts. */
+  connectCommand?: string;
   supportsOauth: boolean;
   /**
    * Optional list of OAuth "add profile" surface modes this service wants to expose
@@ -15,7 +16,8 @@ export type ConnectedServiceRegistryEntry = Readonly<{
   oauthAddActionModes?: ReadonlyArray<'device' | 'paste' | 'browser'>;
   oauthAddActionTitleKey?: 'connectedServices.detail.signInWithGoogle';
   supportsToken?: boolean;
-  tokenKind?: 'access-token' | 'api-key' | 'setup-token';
+  /** `endpoint`: a key with an address and model names of its own, entered in a form instead of a prompt. */
+  tokenKind?: 'access-token' | 'api-key' | 'setup-token' | 'endpoint';
   tokenSetupUrl?: string;
 }>;
 
@@ -47,6 +49,12 @@ export const CONNECTED_SERVICES_REGISTRY: readonly ConnectedServiceRegistryEntry
     supportsOauth: false,
     supportsToken: true,
     tokenKind: 'api-key',
+  },
+  {
+    serviceId: THIRD_PARTY_CONNECTED_SERVICE_ID,
+    supportsOauth: false,
+    supportsToken: true,
+    tokenKind: 'endpoint',
   },
   {
     serviceId: 'github',

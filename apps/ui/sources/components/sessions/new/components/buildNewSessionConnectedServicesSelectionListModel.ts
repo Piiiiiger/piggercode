@@ -5,8 +5,13 @@ import {
     type SelectionListSectionDescriptor,
     type SelectionListStep,
 } from '@/components/ui/selectionList';
-import { connectedServiceProfileKey, resolveConnectedServiceDefaultProfileId } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
+import {
+    connectedServiceProfileKey,
+    readAddressHost,
+    resolveConnectedServiceDefaultProfileId,
+} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+import { formatConnectedProfileOptionLabel } from '@/sync/domains/connectedServices/terminalAccountSwitch';
+import type { ConnectedServiceBindingSelectionV1 } from '@piggercode/protocol';
 import {
     formatConnectedServiceIdentityVisibleLabel,
     resolveConnectedServiceGroupIdentityDisplay,
@@ -64,10 +69,10 @@ export type BuildNewSessionConnectedServicesSelectionListModelParams = Readonly<
     supportedServiceIds: ReadonlyArray<string>;
     profileOptionsByServiceId: ConnectedServicesProfileOptionsByServiceId;
     accountGroupOptionsByServiceId?: Readonly<Record<string, ReadonlyArray<ConnectedServicesAccountGroupOption> | undefined>>;
-    bindingsByServiceId: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>;
+    bindingsByServiceId: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>>;
     defaultProfileIdByServiceId?: Readonly<Record<string, string | undefined>>;
     quotaBadgesByKey: Readonly<Record<string, ReadonlyArray<ConnectedServicesSelectionListBadge> | undefined>>;
-    setBindingForService: (serviceId: string, binding: ConnectedServicesServiceBinding) => void;
+    setBindingForService: (serviceId: string, binding: ConnectedServiceBindingSelectionV1) => void;
     onOpenSettings: (serviceId: string) => void;
     translate: (key: ConnectedServicesSelectionListTranslationKey) => string;
     resolveServiceTitle: (serviceId: string) => string;
@@ -79,7 +84,7 @@ export type BuildNewSessionConnectedServicesSelectionListModelParams = Readonly<
     resolveOptionAvailability?: (params: Readonly<{
         serviceId: string;
         optionId: string;
-        binding: ConnectedServicesServiceBinding;
+        binding: ConnectedServiceBindingSelectionV1;
     }>) => ConnectedServicesSelectionOptionAvailability;
 }>;
 
@@ -103,17 +108,11 @@ export function createReauthServiceOptionId(serviceId: string, profileId: string
     return `connected-service:${encodeURIComponent(serviceId)}:reauth:${encodeURIComponent(profileId)}`;
 }
 
-function resolveProfileTitle(option: ConnectedServicesProfileOption): string {
-    const label = (option.label ?? '').trim();
-    if (label) return label;
-
-    const providerEmail = (option.providerEmail ?? '').trim();
-    if (providerEmail) return providerEmail;
-
-    return option.profileId;
-}
-
 function resolveProfileSubtitle(option: ConnectedServicesProfileOption): string | undefined {
+    if (option.address) {
+        const host = readAddressHost(option.address);
+        return host === formatConnectedProfileOptionLabel(option) ? undefined : host;
+    }
     const label = (option.label ?? '').trim();
     const providerEmail = (option.providerEmail ?? '').trim();
 
@@ -170,7 +169,7 @@ function resolveAvailability(params: Readonly<{
     rootParams: BuildNewSessionConnectedServicesSelectionListModelParams;
     serviceId: string;
     optionId: string;
-    binding: ConnectedServicesServiceBinding;
+    binding: ConnectedServiceBindingSelectionV1;
 }>): ConnectedServicesSelectionOptionAvailability {
     return params.rootParams.resolveOptionAvailability?.({
         serviceId: params.serviceId,
@@ -228,7 +227,7 @@ export function buildNewSessionConnectedServicesSelectionListModel(
                 source: 'connected',
                 selection: 'group',
                 groupId,
-            } satisfies ConnectedServicesServiceBinding;
+            } satisfies ConnectedServiceBindingSelectionV1;
             const availability = resolveAvailability({
                 rootParams: params,
                 serviceId,
@@ -267,7 +266,7 @@ export function buildNewSessionConnectedServicesSelectionListModel(
             if (!profileId) continue;
             const optionId = createConnectedServiceOptionId(serviceId, profileId);
             const selected = !selectedGroup && usesConnectedProfile && effectiveProfileId === profileId;
-            const optionBinding = { source: 'connected', selection: 'profile', profileId } satisfies ConnectedServicesServiceBinding;
+            const optionBinding = { source: 'connected', selection: 'profile', profileId } satisfies ConnectedServiceBindingSelectionV1;
             const availability = resolveAvailability({
                 rootParams: params,
                 serviceId,
@@ -277,7 +276,7 @@ export function buildNewSessionConnectedServicesSelectionListModel(
             if (selected && firstSelectedOptionId === null) firstSelectedOptionId = optionId;
             const profileKey = connectedServiceProfileKey({ serviceId, profileId });
             const quotaBadges = params.quotaBadgesByKey[profileKey] ?? [];
-            const label = resolveProfileTitle(option);
+            const label = formatConnectedProfileOptionLabel(option);
 
             options.push({
                 id: optionId,
@@ -300,7 +299,7 @@ export function buildNewSessionConnectedServicesSelectionListModel(
             const profileId = option.profileId.trim();
             if (!profileId) continue;
             const unsupportedKind = option.status === 'unsupported_kind';
-            const label = resolveProfileTitle(option);
+            const label = formatConnectedProfileOptionLabel(option);
             options.push({
                 id: createReauthServiceOptionId(serviceId, profileId),
                 label,
@@ -320,7 +319,7 @@ export function buildNewSessionConnectedServicesSelectionListModel(
 
         const nativeOptionId = createNativeServiceOptionId(serviceId);
         const nativeSelected = !usesConnectedProfile && !selectedGroup;
-        const nativeBinding = { source: 'native' } satisfies ConnectedServicesServiceBinding;
+        const nativeBinding = { source: 'native' } satisfies ConnectedServiceBindingSelectionV1;
         const nativeAvailability = resolveAvailability({
             rootParams: params,
             serviceId,

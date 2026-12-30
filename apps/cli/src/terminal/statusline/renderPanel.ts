@@ -1,7 +1,7 @@
 import type { PanelActivitySummary } from './claudeActivity';
 import type { ClaudeCacheTtl, ClaudeTranscriptCacheState } from './claudeTranscriptCache';
 import type { GitSummary } from './gitInfo';
-import { estimateTokenCost, formatUsd } from './pricing';
+import { estimateTokenCost, formatUsd, isClaudeModelName } from './pricing';
 
 export type SpendView = Readonly<{
   fiveHourUsd: number;
@@ -321,7 +321,7 @@ export function claudePayloadLacksUsage(input: ClaudeStatusPayload): boolean {
 }
 
 function renderRebuildCost(modelId: string, tokens: number | null | undefined, ttl: ClaudeCacheTtl | null, approx: boolean): string {
-  if (!modelId || !ttl || typeof tokens !== 'number' || tokens <= 0) return '';
+  if (!isClaudeModelName(modelId) || !ttl || typeof tokens !== 'number' || tokens <= 0) return '';
   const cost = estimateTokenCost(modelId, ttl === '1h' ? { cacheWrite1hTokens: tokens } : { cacheWrite5mTokens: tokens });
   return `  ${paint('label', 'rebuild')} ${paint('cost', `${approx ? '≈' : ''}${formatUsd(cost.baseUsd)}`)}`;
 }
@@ -374,8 +374,10 @@ export function renderClaudePanel(
   const sessionUsd = typeof input.cost?.total_cost_usd === 'number' ? input.cost.total_cost_usd : options.spend.sessionUsd;
   const spendView: SpendView = { ...options.spend, sessionUsd };
   const rightMoney = renderMoneyRightColumn(spendView);
+  const modelId = claudeModelId(input);
+  const atAnthropic = !modelId || isClaudeModelName(modelId);
 
-  const buildRows = (compact: boolean) => {
+  const buildRows = (compact: boolean): Array<{ left: string; right?: string }> => {
     const cw = input.context_window;
     // Claude Code's percentage of a payload without usage is 0 or null; the bar then shows n/a.
     const ctxPct = !transcriptCache && typeof cw?.used_percentage === 'number' ? cw.used_percentage : null;
@@ -398,6 +400,7 @@ export function renderClaudePanel(
     const ctxLeft = ctxExtras.length > 0
       ? `${barHead('Context', ctxPct, compact)} ${ctxExtras.join(paint('dim', ' · '))}`
       : barHead('Context', ctxPct, compact, false);
+    if (!atAnthropic) return [{ left: ctxLeft }];
 
     const fh = options.quota?.five_hour;
     const fhResetMs = fh?.resets_at ? Date.parse(fh.resets_at) - nowMs : null;
@@ -450,7 +453,7 @@ export function renderClaudePanel(
       `${paint('label', 'month')} ${paint('cost', formatUsd(spendView.monthUsd))}`,
       `${paint('label', 'all')} ${paint('cost', formatUsd(spendView.allUsd))}`,
     ].join(paint('dim', ' · '));
-    body = `${singleCol}\n${truncateVisible(summaryLine, maxCols)}\n${truncateVisible(moneyInline, maxCols)}`;
+    body = `${singleCol}\n${truncateVisible(summaryLine, maxCols)}${atAnthropic ? `\n${truncateVisible(moneyInline, maxCols)}` : ''}`;
   }
 
   const activityLine = renderActivityLine(options.activity, maxCols);

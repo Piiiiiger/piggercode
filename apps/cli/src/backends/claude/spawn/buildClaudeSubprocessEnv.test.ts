@@ -23,8 +23,10 @@ describe('buildClaudeSubprocessEnv', () => {
     };
 
     expect(buildClaudeSubprocessEnv({ baseEnv: { ...baseEnv, [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: '["ANTHROPIC_BASE_URL"]' } }))
-      .toEqual({ PATH: '/bin', ANTHROPIC_API_KEY: 'account-key', ANTHROPIC_BASE_URL: 'https://relay.example.test/anthropic' });
-    expect(buildClaudeSubprocessEnv({ baseEnv })).toEqual({ PATH: '/bin', ANTHROPIC_API_KEY: 'account-key' });
+      .toMatchObject({ PATH: '/bin', ANTHROPIC_API_KEY: 'account-key', ANTHROPIC_BASE_URL: 'https://relay.example.test/anthropic' });
+    const unnamed = buildClaudeSubprocessEnv({ baseEnv });
+    expect(unnamed).toMatchObject({ PATH: '/bin', ANTHROPIC_API_KEY: 'account-key' });
+    expect(unnamed).not.toHaveProperty('ANTHROPIC_BASE_URL');
   });
 
   it('preserves only Claude\'s exact external sandbox assertion from the runner environment', () => {

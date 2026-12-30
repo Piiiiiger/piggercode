@@ -1,5 +1,10 @@
 import { readSpawnConfigOptionOverrideValue } from '@piggercode/protocol';
 
+import {
+  claudeModelsHaveThinkingLevels,
+  resolveClaudeLaunchModelId,
+  type ClaudeModelNames,
+} from '@/backends/claude/models/claudeLaunchModel';
 import { resolveClaudeEffectiveEffortForModel, resolveClaudeUltracodeLaunchSetting } from '@/backends/claude/utils/claudeEffort';
 import { resolveClaudeSdkPermissionModeFromEnhancedMode } from '@/backends/claude/utils/permissionMode';
 import type { NativeTerminalControls } from '@/terminal/nativeTerminal/runNativeTerminal';
@@ -87,21 +92,14 @@ function claudeSettingsArgs(
 /** The effort tiers the Anthropic Models API reported for one model (`resolveClaudeReportedEffortLevels`). */
 export type ClaudeReportedEffortLevels = Readonly<{ modelId: string; levels: readonly string[] }>;
 
-/** The model a launch runs: the one chosen, else the one the resumed conversation last answered with. */
-export function resolveClaudeNativeTerminalModelId(params: Readonly<{
-  controls: NativeTerminalControls;
-  lastReplyChoices: ClaudeReplyChoices | null;
-}>): string | null {
-  return params.controls.modelId ?? params.lastReplyChoices?.modelId ?? null;
-}
-
 /**
  * What a 「终端」 session asks `claude` for. A conversation with a transcript is resumed; one that
  * has none yet (Claude writes it with the first message) starts again under the same id, so reopening
  * a terminal that was closed before anyone typed does not fail on "no conversation found".
  * A resumed conversation goes on with the model and thinking level it last answered with
- * (`lastReplyChoices`), unless the request chose others: claude's own `--resume` keeps neither and
- * would take the ones in its settings files. A level goes only with the model it was used with.
+ * (`lastReplyChoices`), unless the request chose others. A level goes only with the model it was used
+ * with, and a model only to a service that knows it (`resolveClaudeLaunchModelId`): claude's own
+ * `--resume` asks for the conversation's model whichever service is behind the account by then.
  */
 export function planClaudeNativeTerminalLaunch(params: Readonly<{
   resumeClaudeSessionId: string | null;
@@ -111,6 +109,10 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   transcriptExists: (claudeSessionId: string) => boolean;
   /** The model and thinking level the conversation to resume last answered with, when known. */
   lastReplyChoices?: ClaudeReplyChoices | null;
+  /** The names for models the service behind the account knows; Anthropic's when left out. */
+  modelNames?: ClaudeModelNames;
+  /** The names of the service the session began on, which `controls` were chosen for; the same when left out. */
+  startModelNames?: ClaudeModelNames;
   /**
    * The tiers reported for the model this launch runs, the only evidence of what a model PiggerCode
    * does not list supports; tiers reported for another model are ignored.
@@ -126,15 +128,22 @@ export function planClaudeNativeTerminalLaunch(params: Readonly<{
   const resume = params.resumeClaudeSessionId?.trim() ?? '';
   const resuming = resume !== '' && params.transcriptExists(resume);
   const lastReply = resuming ? params.lastReplyChoices ?? null : null;
-  const modelId = resolveClaudeNativeTerminalModelId({ controls: params.controls, lastReplyChoices: lastReply });
-  const effort = readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'reasoning_effort')
-    ?? (lastReply && lastReply.modelId === modelId ? lastReply.effort : null);
+  const modelNames = params.modelNames ?? { of: 'anthropic' };
+  const modelId = resolveClaudeLaunchModelId({
+    names: modelNames,
+    chosen: params.controls.modelId,
+    chosenFor: params.startModelNames,
+    lastReply: lastReply?.modelId ?? null,
+  });
+  const chosenOptions = claudeModelsHaveThinkingLevels(modelNames) ? params.controls.configOptionOverrides : null;
+  const lastEffort = claudeModelsHaveThinkingLevels(modelNames) && lastReply?.modelId === modelId ? lastReply?.effort : null;
+  const effort = readSpawnConfigOptionOverrideValue(chosenOptions, 'reasoning_effort') ?? lastEffort ?? null;
   const supportedLevels = params.reportedEffortLevels && params.reportedEffortLevels.modelId === modelId
     ? params.reportedEffortLevels.levels
     : undefined;
   const ultracode = resolveClaudeUltracodeLaunchSetting({
     modelId,
-    ultracode: readSpawnConfigOptionOverrideValue(params.controls.configOptionOverrides, 'ultracode'),
+    ultracode: readSpawnConfigOptionOverrideValue(chosenOptions, 'ultracode'),
     supportedLevels,
   });
   const settings = claudeSettingsArgs(

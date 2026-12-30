@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AIBackendProfileSchema,
+  DEFAULT_BUILT_IN_BACKEND_PROFILES,
   SavedSecretSchema,
   getBuiltInBackendProfile,
   getRequiredConfigEnvVarNames,
@@ -40,12 +41,20 @@ describe('profiles (protocol)', () => {
   });
 
   it('resolves built-in profiles by id', () => {
-    const result = resolveBackendProfile({ query: 'openai', customProfiles: [] });
+    const result = resolveBackendProfile({ query: 'codex', customProfiles: [] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.profile.id).toBe('openai');
+    expect(result.profile.id).toBe('codex');
     expect(result.profile.isBuiltIn).toBe(true);
+  });
+
+  it('offers no third-party address of its own any more, and keeps a user\'s own profile of that name', () => {
+    expect(DEFAULT_BUILT_IN_BACKEND_PROFILES.map((profile) => profile.id)).toEqual(['anthropic', 'codex']);
+    expect(resolveBackendProfile({ query: 'deepseek', customProfiles: [] })).toMatchObject({ ok: false, reason: 'not_found' });
+
+    const own = AIBackendProfileSchema.parse({ id: 'deepseek', name: 'DeepSeek', isBuiltIn: false });
+    expect(resolveBackendProfile({ query: 'deepseek', customProfiles: [own] })).toMatchObject({ ok: true, profile: { id: 'deepseek' } });
   });
 
   it('defaults profiles to enabled unless explicitly disabled', () => {

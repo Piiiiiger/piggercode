@@ -1,7 +1,6 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProfileDocumentation } from '@/sync/domains/profiles/profileDocumentation';
 import type { EnvPreviewSecretsPolicy, PreviewEnvValue } from '@/sync/ops';
 import { renderScreen } from '@/dev/testkit';
 import { flushHookEffects } from '@/dev/testkit/hooks/flushHookEffects';
@@ -79,7 +78,6 @@ type UseEnvironmentVariablesArgs = [
 
 async function renderList(params: {
     environmentVariables: Array<{ name: string; value: string; isSecret?: boolean }>;
-    profileDocs?: ProfileDocumentation | null;
     onChange?: ReturnType<typeof vi.fn<(next: Array<{ name: string; value: string; isSecret?: boolean }>) => void>>;
 }) {
     const onChange =
@@ -89,7 +87,6 @@ async function renderList(params: {
         React.createElement(EnvironmentVariablesList, {
             environmentVariables: params.environmentVariables,
             machineId: 'machine-1',
-            profileDocs: params.profileDocs ?? null,
             onChange,
             sourceRequirementsByName: {},
             onUpdateSourceRequirement: () => {},
@@ -149,59 +146,18 @@ describe('EnvironmentVariablesList', () => {
     });
 
     describe('sensitive key propagation', () => {
-        it('marks documented secret refs as sensitive keys for daemon preview', async () => {
-            const profileDocs: ProfileDocumentation = {
-                description: 'test',
-                environmentVariables: [
-                    {
-                        name: 'MAGIC',
-                        expectedValue: '***',
-                        description: 'secret but name is not secret-like',
-                        isSecret: true,
-                    },
-                ],
-                shellConfigExample: '',
-            };
-
+        it('takes everything a secret-like variable refers to as secret, too', async () => {
             await renderList({
                 environmentVariables: [
-                    { name: 'FOO', value: '${MAGIC}' },
+                    { name: 'MY_TOKEN', value: '${MAGIC}' },
                     { name: 'BAR', value: '${HOME}' },
                 ],
-                profileDocs,
             });
 
             const [_machineId, keys, options] = getLastUseEnvironmentVariablesCall();
-            expect(keys).toEqual(expect.arrayContaining(['FOO', 'BAR', 'MAGIC', 'HOME']));
-            expect(options?.sensitiveKeys ?? []).toContain('MAGIC');
-        });
-
-        it('marks a documented-secret variable as secret even when it references another variable', async () => {
-            const profileDocs: ProfileDocumentation = {
-                description: 'test',
-                environmentVariables: [
-                    {
-                        name: 'MAGIC',
-                        expectedValue: '***',
-                        description: 'secret',
-                        isSecret: true,
-                    },
-                ],
-                shellConfigExample: '',
-            };
-
-            await renderList({
-                environmentVariables: [{ name: 'MAGIC', value: '${HOME}' }],
-                profileDocs,
-            });
-
-            const [_machineId, keys, options] = getLastUseEnvironmentVariablesCall();
-            expect(keys).toEqual(expect.arrayContaining(['MAGIC', 'HOME']));
-            expect(options?.sensitiveKeys ?? []).toEqual(expect.arrayContaining(['MAGIC', 'HOME']));
-
-            expect(environmentVariableCardProps).toHaveLength(1);
-            expect(environmentVariableCardProps[0]?.isSecret).toBe(true);
-            expect(environmentVariableCardProps[0]?.expectedValue).toBe('***');
+            expect(keys).toEqual(expect.arrayContaining(['MY_TOKEN', 'BAR', 'MAGIC', 'HOME']));
+            expect(options?.sensitiveKeys).toEqual(['MY_TOKEN', 'MAGIC']);
+            expect(environmentVariableCardProps.map((props) => props.isSecret)).toEqual([true, false]);
         });
 
         it('respects daemon-forced sensitivity in card props', async () => {

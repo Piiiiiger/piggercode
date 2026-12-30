@@ -1,9 +1,7 @@
 import { logger } from '@/ui/logger';
-import {
-    findConnectedServiceChildSelection,
-    type ConnectedServiceChildSelection,
-} from '@/daemon/connectedServices/connectedServiceChildEnvironment';
+import type { ConnectedServiceChildSelection } from '@/daemon/connectedServices/connectedServiceChildEnvironment';
 
+import { findClaudeConnectedServiceSelection } from '../connectedServices/claudeConnectedServiceIds';
 import { resolveClaudeRuntimeAuthEnvDiagnostic } from './resolveClaudeRuntimeAuthEnvDiagnostic';
 
 function resolveConnectedServiceSelectionDiagnostic(
@@ -34,9 +32,7 @@ export function logClaudeRuntimeAuthEnvDiagnostic(params: Readonly<{
     runnerEnv: Pick<NodeJS.ProcessEnv, string>;
     childEnv: Pick<NodeJS.ProcessEnv, string>;
 }>): void {
-    const selection =
-        findConnectedServiceChildSelection(params.runnerEnv, 'claude-subscription')
-        ?? findConnectedServiceChildSelection(params.runnerEnv, 'anthropic');
+    const selection = findClaudeConnectedServiceSelection(params.runnerEnv);
 
     logger.debug(`[${params.logPrefix}] Claude runtime auth diagnostic`, {
         sessionId: params.sessionId ?? null,

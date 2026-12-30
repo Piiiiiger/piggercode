@@ -67,6 +67,7 @@ export function upsertRememberedEngineSelection(params: Readonly<{
     serverId: string | null | undefined;
     backendTarget: BackendTargetRefV1;
     selection: Readonly<{
+        /** Left out: the remembered model stays. */
         modelId?: string | null;
         acpSessionModeId?: string | null;
         sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;
@@ -77,7 +78,9 @@ export function upsertRememberedEngineSelection(params: Readonly<{
     const next = parsed.success ? { ...parsed.data } : {};
     const scopeKey = buildRememberedEngineSelectionScopeKey(params);
     next[scopeKey] = {
-        modelId: normalizeOptionalString(params.selection.modelId),
+        modelId: params.selection.modelId === undefined
+            ? next[scopeKey]?.modelId ?? null
+            : normalizeOptionalString(params.selection.modelId),
         acpSessionModeId: readNonBlankSessionControlIdentifier(params.selection.acpSessionModeId),
         sessionConfigOptionOverrides: params.selection.sessionConfigOptionOverrides ?? null,
         updatedAt: params.updatedAt,

@@ -1,3 +1,4 @@
+export { classifyIpLiteral, type IpLiteralScope } from './ipLiteralScope.js';
 export {
   isLoopbackHostname,
   normalizeHostnameForLoopbackCheck,

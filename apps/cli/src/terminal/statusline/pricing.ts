@@ -87,7 +87,7 @@ const DEFAULT_RATE: ModelPricingRate = {
   cacheReadPerMillion: 0.25,
 };
 
-export const PRICING_SCHEMA_VERSION = 3;
+export const PRICING_SCHEMA_VERSION = 4;
 
 export function normalizePricingModelSlug(rawModel: string): string {
   return rawModel
@@ -96,6 +96,14 @@ export function normalizePricingModelSlug(rawModel: string): string {
     .replace(/\([^)]*\)/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Whether a model that Claude Code names is Claude's, so that Anthropic's prices and quota say something about it. A
+ * third-party service answers under names and at prices of its own; a cloud or gateway keeps `claude` in the name.
+ */
+export function isClaudeModelName(rawModel: string): boolean {
+  return normalizePricingModelSlug(rawModel).includes('claude');
 }
 
 export function resolveModelFamily(rawModel: string): string {

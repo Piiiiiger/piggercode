@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
+
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 
 import type { AnthropicModelEntry } from './fetchAnthropicModels';
@@ -287,6 +289,59 @@ describe('resolveClaudeModelCatalog', () => {
     });
     expect(fetchAnthropicModelsMock).toHaveBeenCalledTimes(1);
     expect(boundResult.some((model) => model.id === 'claude-opus-9')).toBe(false);
+  });
+
+  describe('of a third-party account', () => {
+    const baseUrl = 'https://api.example.test/anthropic';
+    const listFor = async (
+      endpoint: Readonly<{ model: string; smallModel?: string; contextWindowTokens?: number }> | null,
+      accountSettings: Record<string, unknown> | null = null,
+    ) => await resolveClaudeModelCatalogResolution({
+      timeoutMs: 1_000,
+      accountSettings,
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+      connectedServices: {
+        v: 1,
+        bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' } },
+      },
+      createCredentialApi: () => ({
+        getAccountEncryptionMode: async () => 'plain',
+        getConnectedServiceCredentialSealed: async () => null,
+        getConnectedServiceCredentialPlain: async () => endpoint && {
+          content: {
+            t: 'plain',
+            v: buildConnectedServiceCredentialRecord({
+              now: 1, serviceId: 'anthropic-compatible', profileId: 'other', kind: 'token',
+              token: { token: 'key', providerAccountId: null, providerEmail: null, endpoint: { baseUrl, ...endpoint } },
+            }),
+          },
+          revisionSemantics: 'revisioned',
+          credentialRevision: 'csr_abcdefghijklmnopqrstuv',
+        },
+        listConnectedServiceAuthGroups: async () => [],
+        getConnectedServiceAuthGroup: async () => null,
+      }),
+    });
+    afterEach(() => expect(fetchAnthropicModelsMock).not.toHaveBeenCalled());
+
+    it.each([null, { claudeDynamicModelProbeEnabled: false }])('is what the account names, without a question to its service (settings: %j)', async (settings) => {
+      expect(await listFor({ model: 'big-model[1m]', smallModel: 'small-model', contextWindowTokens: 262_144 }, settings)).toEqual({
+        models: [
+          { id: 'big-model[1m]', name: 'big-model[1m]', contextWindowTokens: 262_144 },
+          { id: 'small-model', name: 'small-model' },
+        ],
+        source: 'static',
+        refreshError: false,
+      });
+    });
+
+    it('names one model once, also when it stands for both kinds of work', async () => {
+      expect((await listFor({ model: 'big-model', smallModel: 'big-model' })).models).toEqual([{ id: 'big-model', name: 'big-model' }]);
+    });
+
+    it('is empty, never that of Claude, when the account cannot be read', async () => {
+      expect(await listFor(null)).toEqual({ models: [], source: 'static', refreshError: true });
+    });
   });
 
   it('refetches when the ambient credential changes', async () => {

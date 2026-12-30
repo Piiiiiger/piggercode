@@ -36,7 +36,7 @@ import {
 import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayoutWidth';
 import { buildProfileEnvironmentVariablesForSession, useProfileMap } from '@/components/sessions/new/modules/profileHelpers';
 import { newSessionScreenStyles } from '@/components/sessions/new/newSessionScreenStyles';
-import { coerceNewSessionModelMode } from '@/components/sessions/new/hooks/newSessionModelModePolicy';
+import { coerceNewSessionModelMode, resolveModelModeForAccount } from '@/components/sessions/new/hooks/newSessionModelModePolicy';
 import { useCreateNewSession } from '@/components/sessions/new/hooks/useCreateNewSession';
 import { toggleHomeAwareDirectoryFavorite } from '@/components/sessions/new/hooks/favoriteDirectoriesToggle';
 import { useNewSessionSimplePanelProps } from '@/components/sessions/new/hooks/useNewSessionSimplePanelProps';
@@ -51,7 +51,7 @@ import {
 } from '@/components/sessions/new/modules/newSessionAgentSelection';
 import type { OptionPickerProbeState } from '@/components/sessions/pickers/OptionPickerOverlay';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
-import { resolveNewSessionConnectedServicesBindingsForAgent } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
+import { resolveNewSessionAccountChoice } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 import { useNewSessionAccountAssignmentChip } from '@/components/sessions/new/modules/useNewSessionAccountAssignmentChip';
 import {
     buildNewSessionAuthoringDraftFromPersistedDraft,
@@ -68,7 +68,7 @@ import { useNewSessionMachinePathState } from '@/components/sessions/new/hooks/s
 import { useNewSessionPreflightModelsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState';
 import { useNewSessionPreflightConfigOptionsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPreflightConfigOptionsState';
 import { useNewSessionRepoScmSnapshot } from '@/components/sessions/new/hooks/screenModel/useNewSessionRepoScmSnapshot';
-import { buildAcpConfigOptionOverridesV1, buildBackendTargetKey, type AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
+import { buildAcpConfigOptionOverridesV1, buildBackendTargetKey, type AccountProfile, type AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import { useNewSessionAvailabilityState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAvailabilityState';
 import { useNewSessionMachineRefreshState } from '@/components/sessions/new/hooks/screenModel/useNewSessionMachineRefreshState';
 import { useNewSessionAuthoringState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAuthoringState';
@@ -94,7 +94,7 @@ import { NewSessionResumeSelectionContent } from '@/components/sessions/new/comp
 import type { AgentInputContentPopoverConfig } from '@/components/sessions/agentInput/components/AgentInputContentPopover';
 import { deferAgentInputPopoverClose } from '@/components/sessions/agentInput/selection/deferAgentInputPopoverClose';
 import { useServerScopedMachineOptions } from '@/components/sessions/new/hooks/machines/useServerScopedMachineOptions';
-import { useActiveServerAccountScope, useProfile as useAccountProfile } from '@/sync/store/hooks';
+import { useAccountDataIsCurrent, useActiveServerAccountScope, useProfile as useAccountProfile } from '@/sync/store/hooks';
 import { openDirectSessionsResumeIdPickerModal } from '@/components/sessions/directSessions/browse/openDirectSessionsResumeIdPickerModal';
 import { canBrowseDirectSessions, resolveDirectBrowseLockedSource } from '@/components/sessions/directSessions/browse/resolveDirectBrowseLockedSourceOption';
 import { deferOnWeb } from '@/utils/platform/deferOnWeb';
@@ -142,6 +142,7 @@ const NEW_SESSION_COMPOSER_SUGGESTION_KINDS: readonly ComposerSuggestionKindId[]
 const readAbsentComposerCatalogs = () => undefined;
 const subscribeAbsentComposerCatalogs = (_listener: () => void) => () => {};
 const styles = newSessionScreenStyles;
+const NO_ACCOUNTS: AccountProfile['connectedServicesV2'] = [];
 
 function buildNewSessionPopoverSignature(value: unknown): string {
     try {
@@ -555,6 +556,38 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         return resolvedBackendEntries.find((entry) => entry.targetKey === selectedBackendTargetKey) ?? null;
     }, [resolvedBackendEntries, selectedBackendTargetKey]);
     const agentLabel = selectedBackendEntry?.title ?? t(getAgentCore(agentType).displayNameKey);
+
+    const accountProfileConnectedServicesV2 = accountProfile?.connectedServicesV2 ?? NO_ACCOUNTS;
+    // The list is the open relay's: about the accounts of another one it says nothing.
+    const accountDataIsCurrent = useAccountDataIsCurrent() && draftScope?.serverId === targetServerId;
+    const profileChosen = useProfiles && selectedProfileId !== null;
+    const resumesConversation = resumeSessionId.trim() !== '';
+    const resolveAccountChoice = React.useCallback((agentId: AgentId, backendTargetKey: string) => resolveNewSessionAccountChoice({
+        agentId,
+        agentCore: getAgentCore(agentId),
+        agentOptionState: agentNewSessionOptionStateByAgentId[backendTargetKey] ?? null,
+        accountProfileConnectedServicesV2,
+        accountDataIsCurrent,
+        settings,
+        connectedServicesFeatureEnabled,
+        accountGroupsFeatureEnabled: connectedServicesAccountGroupsFeatureEnabled,
+        profileChosen,
+        resumesConversation,
+    }), [
+        accountDataIsCurrent,
+        accountProfileConnectedServicesV2,
+        agentNewSessionOptionStateByAgentId,
+        connectedServicesAccountGroupsFeatureEnabled,
+        connectedServicesFeatureEnabled,
+        profileChosen,
+        resumesConversation,
+        settings,
+    ]);
+    const accountChoice = React.useMemo(
+        () => resolveAccountChoice(agentType, selectedBackendTargetKey),
+        [agentType, resolveAccountChoice, selectedBackendTargetKey],
+    );
+
     const rememberedEngineSelection = React.useMemo(() => readRememberedEngineSelection({
         enabled: rememberLastEngineSelections,
         selectionsByScope: lastEngineSelectionsByScope,
@@ -598,11 +631,13 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         const hasAcpSessionModeId = Object.prototype.hasOwnProperty.call(selection, 'acpSessionModeId');
         const hasSessionConfigOptionOverrides = Object.prototype.hasOwnProperty.call(selection, 'sessionConfigOptionOverrides');
         rememberEngineSelection(backendTarget, {
-            modelId: hasModelId ? selection.modelId : modelMode,
+            // A third party's model is no choice for the agent's other accounts.
+            modelId: accountChoice.account?.billing === 'thirdParty' ? undefined : hasModelId ? selection.modelId : modelMode,
             acpSessionModeId: hasAcpSessionModeId ? selection.acpSessionModeId : acpSessionModeId,
             sessionConfigOptionOverrides: hasSessionConfigOptionOverrides ? selection.sessionConfigOptionOverrides : sessionConfigOptionOverrides,
         });
     }, [
+        accountChoice.account?.billing,
         acpSessionModeId,
         backendTarget,
         modelMode,
@@ -761,7 +796,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     }, [initialImplicitProfileId, selectedProfileId, useProfiles]);
 
     const agentOptionState = agentNewSessionOptionStateByAgentId[selectedBackendTargetKey] ?? null;
-    const agentCore = React.useMemo(() => getAgentCore(agentType), [agentType]);
 
     const setAgentOptionStateForCurrentAgent = React.useCallback((key: string, value: unknown) => {
         setAgentNewSessionOptionStateByAgentId((prev) => {
@@ -771,61 +805,33 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         });
     }, [selectedBackendTargetKey]);
 
-    const connectedServicesBindingsPayload = React.useMemo(() => resolveNewSessionConnectedServicesBindingsForAgent({
-        agentId: agentType,
-        agentCore,
-        agentOptionState,
-        accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
-        settings,
-        connectedServicesFeatureEnabled,
-        accountGroupsFeatureEnabled: connectedServicesAccountGroupsFeatureEnabled,
-    }), [
-        accountProfile?.connectedServicesV2,
-        agentCore,
-        agentOptionState,
-        agentType,
-        connectedServicesAccountGroupsFeatureEnabled,
-        connectedServicesFeatureEnabled,
-        settings,
-    ]);
-
-    const {
-        accountAssignmentChip,
-        agyAccountAssignmentV1,
-        terminalAccountAssignmentV1,
-        terminalConnectedServicesPayload,
-    } = useNewSessionAccountAssignmentChip({
+    const resetModelMode = React.useCallback(() => setModelMode('default'), [setModelMode]);
+    const { accountAssignmentChip, accountCostBadge, agyAccountAssignmentV1 } = useNewSessionAccountAssignmentChip({
         agentId: agentType,
         targetMachineId: selectedMachineId,
         connectedServicesFeatureEnabled,
-        defaultBindingsPayload: connectedServicesBindingsPayload,
+        accountProfileConnectedServicesV2,
+        accountChoice,
         agentOptionState,
         settings,
         router,
         setAgentOptionStateForCurrentAgent,
+        onThirdPartyLeft: resetModelMode,
     });
-
-    const effectiveConnectedServicesBindings = terminalAccountAssignmentV1
-        ? terminalConnectedServicesPayload
-        : connectedServicesBindingsPayload;
 
     const agentNewSessionOptions = React.useMemo(() => {
         const merged: Record<string, unknown> = {};
-        if (effectiveConnectedServicesBindings) {
-            merged.connectedServices = effectiveConnectedServicesBindings;
+        if (accountChoice.bindings) {
+            merged.connectedServices = accountChoice.bindings;
         }
         if (agyAccountAssignmentV1) {
             merged.agyAccountAssignmentV1 = agyAccountAssignmentV1;
         }
-        if (terminalAccountAssignmentV1) {
-            merged.terminalAccountAssignmentV1 = terminalAccountAssignmentV1;
+        if (accountChoice.assignment) {
+            merged.terminalAccountAssignmentV1 = accountChoice.assignment;
         }
         return Object.keys(merged).length > 0 ? merged : null;
-    }, [
-        agyAccountAssignmentV1,
-        effectiveConnectedServicesBindings,
-        terminalAccountAssignmentV1,
-    ]);
+    }, [accountChoice, agyAccountAssignmentV1]);
 
     const { preflightModels, preflightModelsTargetKey, modelOptions, probe: modelOptionsProbeState } = useNewSessionPreflightModelsState({
         backendTarget,
@@ -834,7 +840,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         cwd: selectedPath,
         profileId: useProfiles ? selectedProfileId : null,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
-        connectedServices: effectiveConnectedServicesBindings,
+        connectedServices: accountChoice.bindings,
     });
 
     const { configOptions: acpConfigOptions, probe: acpConfigOptionsProbeState } = useNewSessionPreflightConfigOptionsState({
@@ -843,7 +849,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         capabilityServerId,
         cwd: selectedPath,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
-        connectedServices: connectedServicesBindingsPayload,
+        connectedServices: accountChoice.bindings,
     });
 
     const allProfilesRequirementNames = React.useMemo(() => {
@@ -963,7 +969,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         defaultBindings: catalogDefaultSecrets, secrets: catalogSecrets, machineEnvReadyByName: catalogMachineEnv,
         environmentVariables: catalogProfile ? getProfileEnvironmentVariables(catalogProfile) : undefined,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
-        connectedServices: connectedServicesBindingsPayload,
+        connectedServices: accountChoice.bindings,
     };
     const catalogScope = useStableValueBySignature(catalogScopeValue, stableJsonStringify({
         ...catalogScopeValue,
@@ -1411,7 +1417,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     // Reset model mode when agent type changes to appropriate default
     React.useEffect(() => {
         const core = getAgentCore(agentType);
-        const next = coerceNewSessionModelMode({
+        const next = resolveModelModeForAccount(coerceNewSessionModelMode({
             modelMode: String(modelMode),
             modelConfig: {
                 defaultMode: core.model.defaultMode,
@@ -1427,11 +1433,11 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
                 }
                 : null,
             currentTargetKey: selectedBackendEntry?.targetKey ?? selectedBackendTargetKey,
-        });
+        }), accountChoice.account);
         if (next !== modelMode) {
             setModelMode(next as ModelMode);
         }
-    }, [agentType, modelMode, preflightModels, preflightModelsTargetKey, selectedBackendEntry?.targetKey, selectedBackendTargetKey]);
+    }, [accountChoice.account, agentType, modelMode, preflightModels, preflightModelsTargetKey, selectedBackendEntry?.targetKey, selectedBackendTargetKey]);
 
     const clearBackendTargetRouteParamsAfterExplicitSelection = React.useCallback(() => {
         if (
@@ -1481,10 +1487,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         capabilityServerId,
         selectedPath,
         settings,
-        accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
-        connectedServicesFeatureEnabled,
-        connectedServicesAccountGroupsFeatureEnabled,
-        agentNewSessionOptionStateByAgentId,
+        resolveAccountChoice,
         favoriteModelSelections,
         setFavoriteModelSelections,
         favoriteBackendTargetKeys,
@@ -1525,7 +1528,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
                             if (!selectedMachineId) return null;
                             const source = resolveDirectBrowseLockedSource({
                                 providerId: agentType as any,
-                                agentOptionState,
                                 profile: accountProfile,
                                 settings,
                                 directory: selectedPath,
@@ -1555,7 +1557,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         };
     }, [
         accountProfile,
-        agentOptionState,
         agentType,
         resumeSessionId,
         selectedMachineId,
@@ -1985,6 +1986,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     return buildNewSessionScreenVariantModel({
         useEnhancedSessionWizard,
         popoverBoundaryRef,
+        accountCostBadge,
         simplePanelProps,
         checkoutCreationDraft,
         setCheckoutCreationDraft,

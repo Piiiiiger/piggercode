@@ -2,7 +2,6 @@ import { INSTALLABLE_KEYS } from '@piggercode/protocol/installables';
 import { resolveCodexSpawnExtrasFromSettings } from '@piggercode/agents';
 import { resolveCodexBrowseSourceOptions } from '@/agents/providers/codex/directSessions/resolveCodexBrowseSourceOptions';
 import { resolveCodexLinkEnsureRequestExtras } from '@/agents/providers/codex/directSessions/resolveCodexLinkEnsureRequestExtras';
-import { resolveCodexLockedBrowseSourceOption } from '@/agents/providers/codex/directSessions/resolveCodexLockedBrowseSourceOption';
 
 import type { AgentUiBehavior } from '@/agents/registry/registryUiBehavior';
 
@@ -19,9 +18,6 @@ export const CODEX_UI_BEHAVIOR: AgentUiBehavior = {
         browse: {
             order: 10,
             getSourceOptions: ({ profile, settings }) => resolveCodexBrowseSourceOptions({ profile, settings }),
-            resolveLockedSourceOption: ({ sourceOptions, agentOptionState }) => (
-                resolveCodexLockedBrowseSourceOption({ sourceOptions, agentOptionState })
-            ),
             buildLinkEnsureRequestExtras: ({ candidate, source }) => (
                 source.kind === 'codexHome'
                     ? resolveCodexLinkEnsureRequestExtras({ candidate, source })

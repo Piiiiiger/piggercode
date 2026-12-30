@@ -289,6 +289,56 @@ describe('SessionHeaderAccountMenu', () => {
         expect(running.getCurrent().items.map((item) => item.id)).not.toContain('terminal:native');
     });
 
+    it('ticks the account a session was started with although nobody assigned it, and offers those of every service', async () => {
+        mockState.profile = {
+            connectedServicesV2: [
+                { serviceId: 'anthropic', profiles: [{ profileId: 'key', status: 'connected', kind: 'token' }] },
+                {
+                    serviceId: 'anthropic-compatible',
+                    profiles: [{
+                        profileId: 'other', status: 'connected', kind: 'token', providerAccountId: 'https://api.example.com/anthropic',
+                    }],
+                },
+            ],
+        };
+        const base = createSessionFixture({ id: 's-key', active: true });
+        const withMetadata = (metadata: Record<string, unknown>) => ({
+            ...base,
+            metadata: {
+                ...base.metadata!,
+                flavor: 'claude',
+                machineId: 'm1',
+                nativeTerminal: true,
+                connectedServices: {
+                    v: 1,
+                    bindingsByServiceId: {
+                        'claude-subscription': { source: 'native' },
+                        anthropic: { source: 'connected', selection: 'profile', profileId: 'key' },
+                    },
+                },
+                ...metadata,
+            },
+        });
+        const tickedIds = (model: ReturnType<typeof useSessionAccountMenuModel>) => model.items
+            .filter((item) => (item.icon as React.ReactElement<{ name: string }>).props.name === 'check-circle')
+            .map((item) => item.id);
+
+        mockState.session = withMetadata({});
+        const started = (await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-key' }))).getCurrent();
+        expect(started.pillLabel).toBe('key');
+        expect(tickedIds(started)).toEqual(['terminal:profile:anthropic:key']);
+        expect(started.selectedId).toBe('terminal:profile:anthropic:key');
+        expect(started.items.map((item) => [item.id, item.title])).toContainEqual(
+            ['terminal:profile:anthropic-compatible:other', 'api.example.com'],
+        );
+
+        mockState.session = withMetadata({
+            terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId: 'anthropic-compatible', profileId: 'other', assignedAtMs: 1 },
+        });
+        const reassigned = (await renderHook(() => useSessionAccountMenuModel({ sessionId: 's-key' }))).getCurrent();
+        expect(tickedIds(reassigned)).toEqual(['terminal:profile:anthropic-compatible:other']);
+    });
+
     it('renders SessionInfoAccountItem as an interactive dropdown when mutable and read-only Item when view-only', async () => {
         mockState.agyAccounts = [{ accountId: 'a', email: 'alice@x.com', meters: [] }];
         const base = createSessionFixture({ id: 's-info', active: true });

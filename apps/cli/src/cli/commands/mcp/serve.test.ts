@@ -23,8 +23,6 @@ describe('piggercode mcp serve (env hardening)', () => {
       readCredentials: async () => credentials,
       bootstrapAccountSettingsContext: vi.fn(async () => ({}) as any),
       ensureMachineIdForCredentials: vi.fn(async () => ({ machineId: 'machine-1' })),
-      randomUUID: () => 'id',
-      nowMs: () => 1,
       createExternalMcpServer: vi.fn(() => ({ mcp: { connect }, toolNames: [] }) as any),
       connectMcpStdio: vi.fn(async (_server) => {}),
     };
@@ -74,8 +72,6 @@ describe('piggercode mcp serve (env hardening)', () => {
         },
       }) as any),
       ensureMachineIdForCredentials: vi.fn(async () => ({ machineId: 'machine-1' })),
-      randomUUID: () => 'id',
-      nowMs: () => 1,
       createExternalMcpServer: vi.fn(() => ({ mcp: { connect }, toolNames: [] }) as any),
       connectMcpStdio: vi.fn(async (_server) => {}),
     };
@@ -106,8 +102,6 @@ describe('piggercode mcp serve (env hardening)', () => {
       readCredentials: async () => credentials,
       bootstrapAccountSettingsContext: vi.fn(async () => ({}) as any),
       ensureMachineIdForCredentials: vi.fn(async () => ({ machineId: 'machine-1' })),
-      randomUUID: () => 'id',
-      nowMs: () => 1,
       createExternalMcpServer: vi.fn(() => ({ mcp: { connect: vi.fn(async () => {}) }, toolNames: [] }) as any),
       connectMcpStdio: vi.fn(async (_server) => {}),
     };
@@ -154,8 +148,6 @@ describe('piggercode mcp serve (env hardening)', () => {
         }) as any,
         createExternalMcpServer: () => ({ mcp: { connect: async () => {} } as any, toolNames: [] }),
         connectMcpStdio: async () => {},
-        randomUUID: () => 'uuid',
-        nowMs: () => 0,
       }),
     ).resolves.toBeUndefined();
 
@@ -188,8 +180,6 @@ describe('piggercode mcp serve (env hardening)', () => {
         bootstrapAccountSettingsContext,
         createExternalMcpServer: () => ({ mcp: { connect: async () => {} } as any, toolNames: [] }),
         connectMcpStdio: async () => {},
-        randomUUID: () => 'uuid',
-        nowMs: () => 0,
       }),
     ).resolves.toBeUndefined();
 

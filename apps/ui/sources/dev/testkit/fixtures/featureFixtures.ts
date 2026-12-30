@@ -1,4 +1,5 @@
 import {
+    ConnectedServiceIdSchema,
     DEFAULT_PETS_CAPABILITIES,
     DEFAULT_SESSION_CAPABILITIES,
     RELEASED_CONNECTED_SERVICE_IDS,
@@ -483,6 +484,19 @@ export function createRootLayoutFeaturesResponse(overrides?: RootLayoutFeaturesO
             },
         },
     };
+}
+
+/** What a relay of this version answers: it keeps every kind of account. */
+export function createCurrentRelayFeaturesResponse(): RootLayoutFeatures {
+    return createRootLayoutFeaturesResponse({
+        capabilities: {
+            connectedServices: {
+                credentialDelete: { revisionGuard: true },
+                credentialWrite: { revisionGuard: true },
+                supportedServiceIds: [...ConnectedServiceIdSchema.options],
+            },
+        },
+    });
 }
 
 export function createOkFetchResponse<T>(payload: T): Promise<Response> {

@@ -2,24 +2,49 @@ import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { accountSettingsParse, type TerminalAccountSessionRequestV1 } from '@piggercode/protocol';
+import {
+  accountSettingsParse,
+  type TerminalAccountSessionRequestV1,
+  type TerminalAccountSessionResponseV1,
+} from '@piggercode/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AnthropicModelEntry } from '@/backends/claude/models/fetchAnthropicModels';
 import { configOptionOverrides, fakeServerSession, NO_CONTROLS } from '@/terminal/nativeTerminal/nativeTerminalSession.testkit';
+import type { OwnTerminalPane } from '@/terminal/nativeTerminal/ownTerminalPane';
+import type { NativeTerminalCliSpec } from '@/terminal/nativeTerminal/runNativeTerminalSession';
 
-const { fetchAnthropicModelsMock, readClaudeCodeNativeCredentialMock, toDaemon } = vi.hoisted(() => ({
+const { fetchAnthropicModelsMock, readClaudeCodeNativeCredentialMock, toDaemon, outside } = vi.hoisted(() => ({
   fetchAnthropicModelsMock: vi.fn<(...args: unknown[]) => Promise<AnthropicModelEntry[] | null>>(),
   readClaudeCodeNativeCredentialMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   /** What the terminal told the daemon, which is another process. */
   toDaemon: [] as TerminalAccountSessionRequestV1[],
+  outside: {
+    /** What the daemon answers. */
+    daemonReply: null as ((request: TerminalAccountSessionRequestV1) => TerminalAccountSessionResponseV1) | null,
+    /** What the tmux pane of the terminal shows; null for a terminal outside tmux. */
+    screen: null as string | null,
+  },
 }));
 
 vi.mock('@/daemon/controlClient', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/daemon/controlClient')>(),
   sendDaemonTerminalAccountSession: async (request: TerminalAccountSessionRequestV1) => {
     toDaemon.push(request);
-    return { ok: true };
+    return outside.daemonReply?.(request) ?? { ok: true };
+  },
+}));
+
+vi.mock('@/terminal/nativeTerminal/ownTerminalPane', () => ({
+  createOwnTerminalPane: (): OwnTerminalPane | null => {
+    const text = outside.screen;
+    return text === null ? null : {
+      readScreen: async () => text,
+      readCapture: async () => ({ text, styledText: text, hostKind: 'tmux', capturedAtMs: 1 }),
+      typeLine: async () => ({ success: true }),
+      pressEscape: async () => true,
+      clear: async () => true,
+    };
   },
 }));
 
@@ -55,6 +80,8 @@ const RENDERER = ['--settings', '{"tui":"fullscreen"}'];
 
 const dirs: string[] = [];
 afterEach(async () => {
+  outside.daemonReply = null;
+  outside.screen = null;
   vi.unstubAllEnvs();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
@@ -158,7 +185,6 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
   });
 
   it('reopens a conversation on the model and thinking level it last answered with, unless others were chosen', () => {
-    // claude's own --resume keeps neither: it would take the ones in its settings files.
     const reopen = (controls: Partial<typeof NO_CONTROLS>) => planClaudeNativeTerminalLaunch({
       resumeClaudeSessionId: 'old-id',
       firstPrompt: null,
@@ -172,6 +198,39 @@ describe('planClaudeNativeTerminalLaunch with the new-session screen\'s choices'
       .toEqual([...RENDERER, '--resume', 'old-id', '--model', 'claude-opus-5-5', '--effort', 'medium']);
     // A level goes only with the model it was used with.
     expect(reopen({ modelId: 'claude-fable-5-2' })).toEqual([...RENDERER, '--resume', 'old-id', '--model', 'claude-fable-5-2']);
+  });
+
+  it('takes no model of a third-party service along to Anthropic', () => {
+    const { args } = planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: 'old-id',
+      firstPrompt: null,
+      controls: { ...NO_CONTROLS, modelId: 'small-model' },
+      transcriptExists: () => true,
+      lastReplyChoices: { modelId: 'small-model', effort: 'max' },
+      modelNames: { of: 'anthropic' },
+      startModelNames: { of: 'third_party', models: ['big-model', 'small-model'] },
+      newClaudeSessionId: () => 'new-id',
+    });
+
+    expect(args).toEqual([...RENDERER, '--resume', 'old-id', '--model', 'default']);
+  });
+
+  it('names no Claude model and no thinking level to a third-party service', () => {
+    const launchOn = (controls: Partial<typeof NO_CONTROLS>, lastReply: string | null = null) => planClaudeNativeTerminalLaunch({
+      resumeClaudeSessionId: lastReply ? 'old-id' : null,
+      firstPrompt: null,
+      controls: { ...NO_CONTROLS, ...controls },
+      transcriptExists: () => lastReply !== null,
+      lastReplyChoices: lastReply ? { modelId: lastReply, effort: 'max' } : null,
+      modelNames: { of: 'third_party', models: ['big-model[1m]'] },
+      newClaudeSessionId: () => 'new-id',
+    }).args;
+    const choices = configOptionOverrides({ reasoning_effort: 'high', ultracode: 'true' });
+
+    expect(launchOn({ modelId: 'claude-opus-5-6', configOptionOverrides: choices })).toEqual([...RENDERER, '--session-id', 'new-id']);
+    expect(launchOn({ modelId: 'opus', configOptionOverrides: choices })).toEqual([...RENDERER, '--session-id', 'new-id', '--model', 'opus']);
+    expect(launchOn({}, 'big-model')).toEqual([...RENDERER, '--resume', 'old-id', '--model', 'big-model[1m]']);
+    expect(launchOn({}, 'claude-opus-5-6')).toEqual([...RENDERER, '--resume', 'old-id']);
   });
 
   it('starts claude at the thinking level chosen for the model, the model\'s usual one included', () => {
@@ -344,6 +403,78 @@ describe('claudeNativeTerminal', () => {
     expect(ambient).not.toHaveProperty('ANTHROPIC_BASE_URL');
   });
 
+  it('starts a third-party account on its own service without asking it for models', async () => {
+    fetchAnthropicModelsMock.mockClear();
+    const { planLaunch } = await installClaude();
+    const own = { ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic', ANTHROPIC_MODEL: 'big-model' };
+    for (const [name, value] of Object.entries(own)) vi.stubEnv(name, value);
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY, JSON.stringify([
+      { kind: 'profile', serviceId: 'anthropic-compatible', profileId: 'other', credentialRevision: null },
+    ]));
+    vi.stubEnv(PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY, JSON.stringify(Object.keys(own)));
+
+    const { cli, env } = await planLaunch({
+      controls: { ...NO_CONTROLS, modelId: 'typed-model', configOptionOverrides: configOptionOverrides({ reasoning_effort: 'high' }) },
+    });
+
+    expect(env).toMatchObject(own);
+    expect(cli.args.slice(cli.args.indexOf('--model'))).toEqual(['--model', 'typed-model']);
+    expect(fetchAnthropicModelsMock).not.toHaveBeenCalled();
+  });
+
+  it('moves from a third-party service to a Claude account without the model that was chosen there', async () => {
+    const { directory, configDir, planLaunch } = await installClaude();
+    const accountEnv = (serviceId: string, own: Record<string, string>) => ({
+      ...own,
+      [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId, profileId: 'work', credentialRevision: null }]),
+      [PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY]: JSON.stringify(Object.keys(own)),
+    });
+    for (const [name, value] of Object.entries(accountEnv('anthropic-compatible', {
+      ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
+      ANTHROPIC_MODEL: 'big-model', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'small-model',
+    }))) vi.stubEnv(name, value);
+    await mkdir(getProjectPath(directory, configDir), { recursive: true });
+    await writeFile(join(getProjectPath(directory, configDir), `${FIRST}.jsonl`), `${JSON.stringify({
+      type: 'assistant', requestedModel: 'small-model', message: { role: 'assistant', model: 'small-model' },
+    })}\n`);
+    const statusPath = claudeSessionStatusPath(configDir, 4242);
+    await mkdir(join(configDir, 'sessions'), { recursive: true });
+    await writeFile(statusPath, JSON.stringify({ sessionId: FIRST, cwd: directory, status: 'idle' }));
+    const line = '─'.repeat(20);
+    outside.screen = [line, '❯ ', line].join('\n');
+    outside.daemonReply = (request) => {
+      if (request.kind === 'signals') {
+        const toSelection = { kind: 'profile', serviceId: 'claude-subscription', profileId: 'work' } as const;
+        return { ok: true, decision: { action: 'switch', request: { requestId: 'move', toSelection, reason: 'manual' } } };
+      }
+      return { ok: true, preparedEnv: accountEnv('claude-subscription', { CLAUDE_CONFIG_DIR: configDir }) };
+    };
+    const modelOf = ({ cli }: Pick<NativeTerminalCliSpec, 'cli'>) => cli.args[cli.args.indexOf('--model') + 1];
+
+    const launch = await planLaunch({ resumeId: FIRST, controls: { ...NO_CONTROLS, modelId: 'small-model' } });
+    expect(modelOf(launch)).toBe('small-model');
+    const { session } = fakeServerSession();
+    const moved: NativeTerminalCliSpec[] = [];
+    const stopSwitcher = launch.switcher!.start({
+      session,
+      current: () => ({ exited: new Promise(() => undefined), started: Promise.resolve(true), isRunning: () => true, settle: () => undefined }),
+      replace: async (cli) => {
+        moved.push(cli);
+        return { kind: 'ended' };
+      },
+      readLastInputAt: async () => 0,
+      isEnding: () => false,
+    });
+    const stop = launch.follow({ session, childPid: 4242, reportActivity: () => undefined, reportStarted: () => undefined });
+    try {
+      await vi.waitFor(() => expect(moved).not.toEqual([]), { timeout: 10_000 });
+      expect(modelOf(moved[0]!)).toBe('default');
+    } finally {
+      await stop();
+      await stopSwitcher();
+    }
+  });
+
   it('starts claude with the subagent limit the account has', async () => {
     const { planLaunch } = await installClaude();
     const { args } = (await planLaunch({ getAccountSettings: () => accountSettingsParse({ sessionSubagentLimit: 2 }) })).cli;
@@ -467,8 +598,8 @@ describe('resolveClaudeNativeTerminalReportedEffortLevels', () => {
     }).args).not.toContain('--effort');
   });
 
-  it('makes no lookup for a model PiggerCode lists, or when no model was chosen', async () => {
-    for (const modelId of ['claude-opus-5-5', null]) {
+  it('makes no lookup for a model PiggerCode lists, or when Claude picks the model', async () => {
+    for (const modelId of ['claude-opus-5-5', 'default', null]) {
       await expect(resolveClaudeNativeTerminalReportedEffortLevels({ modelId, env: { ANTHROPIC_API_KEY: 'sk-ant-x' }, accountSettings: null }))
         .resolves.toBeNull();
     }

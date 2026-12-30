@@ -8,6 +8,7 @@ import {
     type ConnectedServiceBindingSelectionV1,
     type ConnectedServiceBindingsV1,
     type ConnectedServiceId,
+    type ConnectedServicesAdditionalDefaultAuthByAgentIdV2,
     type ConnectedServicesDefaultAuthByAgentIdV1,
 } from '@piggercode/protocol';
 
@@ -26,7 +27,6 @@ import {
     type NewSessionConnectedServicesAgentCore,
 } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 import type { ConnectedServicesSelectionOptionAvailability } from '@/components/sessions/new/components/buildNewSessionConnectedServicesSelectionListModel';
-import type { ConnectedServicesServiceBinding } from '@/sync/domains/connectedServices/connectedServicesAgentOptionStateBindings';
 import { resolveConnectedServiceDisplayName } from './model/resolveConnectedServiceDisplayName';
 import { Icon } from '@/components/ui/icons/Icon';
 import {
@@ -46,7 +46,7 @@ export type ConnectedServicesDefaultAuthRowProps = Readonly<{
         connectedServicesProfileLabelByKey: Record<string, string | undefined>;
         connectedServicesDefaultProfileByServiceId: Record<string, string | undefined>;
         connectedServicesDefaultAuthByAgentIdV1?: ConnectedServicesDefaultAuthByAgentIdV1;
-        connectedServicesAdditionalDefaultAuthByAgentIdV1?: ConnectedServicesDefaultAuthByAgentIdV1;
+        connectedServicesAdditionalDefaultAuthByAgentIdV2?: ConnectedServicesAdditionalDefaultAuthByAgentIdV2;
     };
     setDefaultAuthSettings: (next: ConnectedServicesDefaultAuthByAgentIdV1) => void;
     onOpenConnectedServiceSettings: (serviceId: string) => void;
@@ -60,13 +60,13 @@ export type ConnectedServicesDefaultAuthRowProps = Readonly<{
     onDismissPoolAdoptionSuggestion?: (key: string) => void;
 }>;
 
-const EMPTY_SERVICE_BINDINGS: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>> = {};
+const EMPTY_SERVICE_BINDINGS: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>> = {};
 const DEFAULT_AUTH_PICKER_MAX_HEIGHT = 520;
 
 function buildNextDefaultAuthSettings(params: Readonly<{
     agentId: string;
     current: ConnectedServicesDefaultAuthByAgentIdV1;
-    bindingsByServiceId: Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>;
+    bindingsByServiceId: Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>>;
 }>): ConnectedServicesDefaultAuthByAgentIdV1 {
     const normalizedBindingsByServiceId: Record<string, ConnectedServiceBindingSelectionV1> = {};
     for (const [serviceId, binding] of Object.entries(params.bindingsByServiceId)) {
@@ -131,7 +131,7 @@ type PoolAdoptionSuggestion = Readonly<{
  * used here: it drives a visible suggestion, never a silent resolution-time rewrite.
  */
 function resolveReadyAutoSwitchPoolForProfile(params: Readonly<{
-    binding: ConnectedServicesServiceBinding | undefined;
+    binding: ConnectedServiceBindingSelectionV1 | undefined;
     groupOptions: ReadonlyArray<ConnectedServicesAccountGroupOption>;
 }>): ConnectedServicesAccountGroupOption | null {
     const binding = params.binding;
@@ -182,11 +182,11 @@ export function ConnectedServicesDefaultAuthRow(props: ConnectedServicesDefaultA
 
     const defaultAuthSettings = React.useMemo(() => readConnectedServicesDefaultAuthSettings(props.settings), [
         props.settings.connectedServicesDefaultAuthByAgentIdV1,
-        props.settings.connectedServicesAdditionalDefaultAuthByAgentIdV1,
+        props.settings.connectedServicesAdditionalDefaultAuthByAgentIdV2,
     ]);
     const persistedBindingsByServiceId = defaultAuthSettings.bindingsByAgentId[props.agentId]?.bindingsByServiceId ?? EMPTY_SERVICE_BINDINGS;
     const [bindingsByServiceId, setBindingsByServiceId] = React.useState<
-        Readonly<Record<string, ConnectedServicesServiceBinding | undefined>>
+        Readonly<Record<string, ConnectedServiceBindingSelectionV1 | undefined>>
     >(persistedBindingsByServiceId);
 
     React.useEffect(() => {
@@ -207,11 +207,11 @@ export function ConnectedServicesDefaultAuthRow(props: ConnectedServicesDefaultA
     const warningCode = authLabelModel.warningCodes[0];
     const warningLabel = resolveDefaultAuthWarningLabel(warningCode);
 
-    const setBindingForService = React.useCallback((serviceId: string, binding: ConnectedServicesServiceBinding) => {
-        const nextBindingsByServiceId: Record<string, ConnectedServicesServiceBinding | undefined> = {
-            ...bindingsByServiceId,
-            [serviceId]: binding,
-        };
+    const setBindingForService = React.useCallback((serviceId: string, binding: ConnectedServiceBindingSelectionV1) => {
+        // An agent has one default account: another one takes its place, “automatic” only takes this service's away.
+        const nextBindingsByServiceId = binding.source === 'connected'
+            ? { [serviceId]: binding }
+            : { ...bindingsByServiceId, [serviceId]: undefined };
         setBindingsByServiceId(nextBindingsByServiceId);
         props.setDefaultAuthSettings(buildNextDefaultAuthSettings({
             agentId: props.agentId,

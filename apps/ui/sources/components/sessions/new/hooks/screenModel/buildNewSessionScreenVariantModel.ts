@@ -1,5 +1,6 @@
 import type { View } from 'react-native';
 
+import type { AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
 import type { NewSessionSimplePanelProps } from '@/components/sessions/new/components/NewSessionSimplePanel';
 import type { NewSessionWizardProfilesProps } from '@/components/sessions/new/components/NewSessionWizard';
 import type { NewSessionWizardSectionProps } from '@/components/sessions/new/hooks/useNewSessionWizardProps';
@@ -11,6 +12,7 @@ import type {
 export function buildNewSessionScreenVariantModel(params: Readonly<{
     useEnhancedSessionWizard: boolean;
     popoverBoundaryRef: React.RefObject<View>;
+    accountCostBadge: AgentInputStatusBadge | null;
     simplePanelProps: NewSessionSimplePanelProps;
     checkoutCreationDraft: NewSessionCheckoutCreationDraft | null;
     setCheckoutCreationDraft: React.Dispatch<React.SetStateAction<NewSessionCheckoutCreationDraft | null>>;
@@ -28,6 +30,7 @@ export function buildNewSessionScreenVariantModel(params: Readonly<{
         return {
             variant: 'simple',
             popoverBoundaryRef: params.popoverBoundaryRef,
+            accountCostBadge: params.accountCostBadge,
             simpleProps,
         };
     }
@@ -35,6 +38,7 @@ export function buildNewSessionScreenVariantModel(params: Readonly<{
     return {
         variant: 'wizard',
         popoverBoundaryRef: params.popoverBoundaryRef,
+        accountCostBadge: params.accountCostBadge,
         wizardProps: {
             layout: params.wizardSections.layout,
             sectionPresentation: params.wizardSections.sectionPresentation,

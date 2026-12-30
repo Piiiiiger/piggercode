@@ -17,6 +17,7 @@ import { shouldHideQuotaForCredentialStatus } from '@/sync/domains/connectedServ
 import { projectConnectedServiceQuotaSnapshotForLimitSelection } from '@/sync/domains/connectedServices/projectConnectedServiceQuotaSnapshotForLimitSelection';
 import {
     ConnectedServiceCredentialHealthStatusV1Schema,
+    isConnectedServiceSubscriptionLogin,
     type ConnectedServiceCredentialHealthStatusV1,
     type ConnectedServiceAuthGroupQuotaLimitSelectionV1,
     type ConnectedServiceId,
@@ -238,7 +239,12 @@ export const AccountBlock = React.memo(function AccountBlock(props: AccountBlock
     // Usage display fails OPEN: hide quota only for an EXPLICIT needs_reauth
     // credential (shared with the snapshot hook). Absent/unknown status still
     // shows usage so healthy accounts never blank their capacity avatar.
-    if ((!quotasEnabled && !subscriptionEnabled) || shouldHideQuotaForCredentialStatus(props.status)) {
+    // Only a subscription login has limits to read; the other accounts are billed by use.
+    if (
+        !isConnectedServiceSubscriptionLogin(props.serviceId)
+        || (!quotasEnabled && !subscriptionEnabled)
+        || shouldHideQuotaForCredentialStatus(props.status)
+    ) {
         return <AccountBlockView {...shared} quota={null} />;
     }
 

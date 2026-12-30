@@ -155,7 +155,7 @@ export function installProfileEditFormModuleMocks(
     }));
 
     vi.mock('@/sync/domains/profiles/profileDocumentation', () => ({
-        getBuiltInProfileDocumentation: () => null,
+        getBuiltInProfileSetupGuide: () => null,
     }));
 
     vi.mock('@/sync/domains/permissions/permissionTypes', () => ({

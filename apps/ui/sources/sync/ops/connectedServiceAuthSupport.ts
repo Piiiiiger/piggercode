@@ -1,4 +1,9 @@
-import { ConnectedServiceBindingsV1Schema, RELEASED_CONNECTED_SERVICE_IDS, type BackendTargetRefV1 } from '@piggercode/protocol';
+import {
+    ConnectedServiceBindingsV1Schema,
+    RELEASED_CONNECTED_SERVICE_IDS,
+    TerminalAccountAssignmentV1Schema,
+    type BackendTargetRefV1,
+} from '@piggercode/protocol';
 
 import { machineCapabilitiesInvoke } from './capabilities';
 import { machineRpcWithServerScope } from '@/sync/runtime/orchestration/serverScopedRpc/serverScopedMachineRpc';
@@ -6,6 +11,9 @@ import type { ServerScopedMachineRpcParams } from '@/sync/runtime/orchestration/
 import { t } from '@/text';
 
 const releasedServiceIds: ReadonlySet<string> = new Set(RELEASED_CONNECTED_SERVICE_IDS);
+
+/** Where a start names its account: as it stands in the session, or as it was last assigned. */
+type AccountSelection = Readonly<{ connectedServices: unknown; terminalAccountAssignmentV1?: unknown }>;
 
 export class ConnectedServiceAuthSelectionUnsupportedError extends Error {
     constructor() {
@@ -23,7 +31,7 @@ export async function requireMachineConnectedServiceAuthSelection(params: Parame
 /** Every session creator/adopter sends through the same connected-account admission boundary. */
 export async function machineRpcWithConnectedServiceAuthAdmission<A>(
     params: ServerScopedMachineRpcParams<A>,
-    auth: Readonly<{ backendTarget: BackendTargetRefV1; connectedServices: unknown }>,
+    auth: AccountSelection & Readonly<{ backendTarget: BackendTargetRefV1 }>,
 ): Promise<unknown> {
     await requireMachineConnectedServiceAuthSelection({
         machineId: params.machineId,
@@ -53,19 +61,20 @@ async function getMachineConnectedServiceAuthSupportedServiceIds(params: Readonl
 }
 
 /** The daemon's registered materializer owns launch support, independently of UI catalogs. */
-export async function machineSupportsConnectedServiceAuthSelection(params: Readonly<{
+export async function machineSupportsConnectedServiceAuthSelection(params: AccountSelection & Readonly<{
     machineId: string;
     serverId?: string | null;
     accountId?: string | null;
     backendTarget: BackendTargetRefV1;
-    connectedServices: unknown;
 }>): Promise<boolean> {
-    if (params.connectedServices === undefined || params.connectedServices === null) return true;
-    const parsed = ConnectedServiceBindingsV1Schema.safeParse(params.connectedServices);
-    if (!parsed.success) return false;
-    const requiredServiceIds = Object.entries(parsed.data.bindingsByServiceId)
-        .filter(([serviceId, binding]) => binding.source === 'connected' && !releasedServiceIds.has(serviceId))
-        .map(([serviceId]) => serviceId);
+    const bindings = ConnectedServiceBindingsV1Schema.nullish().safeParse(params.connectedServices);
+    const assignment = TerminalAccountAssignmentV1Schema.nullish().safeParse(params.terminalAccountAssignmentV1);
+    if (!bindings.success || !assignment.success) return false;
+    const requiredServiceIds = [
+        ...Object.entries(bindings.data?.bindingsByServiceId ?? {})
+            .flatMap(([serviceId, binding]) => (binding.source === 'connected' ? [serviceId] : [])),
+        ...(assignment.data?.mode === 'profile' ? [assignment.data.serviceId] : []),
+    ].filter((serviceId) => !releasedServiceIds.has(serviceId));
     if (requiredServiceIds.length === 0) return true;
     if (params.backendTarget.kind !== 'builtInAgent') return false;
     const supportedServiceIds = await getMachineConnectedServiceAuthSupportedServiceIds({

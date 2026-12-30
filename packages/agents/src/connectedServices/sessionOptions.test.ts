@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { AGENTS_CORE } from '../manifest.js';
 import type { AgentCore } from '../types.js';
 import {
     buildConnectedServiceAccountGroupOptionsByServiceId,
@@ -20,6 +21,23 @@ const agentCore = {
 } as AgentCore;
 
 describe('connected-service session options', () => {
+    it('names the address of a third-party account, and keeps the identity of any other account to itself', () => {
+        const options = buildConnectedServiceProfileOptionsByServiceId({
+            accountProfileConnectedServicesV2: [
+                { serviceId: 'anthropic', profiles: [{ profileId: 'key', status: 'connected', kind: 'token', providerAccountId: 'org-1' }] },
+                {
+                    serviceId: 'anthropic-compatible',
+                    profiles: [{ profileId: 'other', status: 'connected', kind: 'token', providerAccountId: 'https://api.example.com/anthropic' }],
+                },
+            ],
+            agentCore: AGENTS_CORE.claude,
+            supportedConnectedServiceIds: AGENTS_CORE.claude.connectedServices.supportedServiceIds,
+            labelsByKey: {},
+        });
+        expect(options['anthropic-compatible']).toEqual([expect.objectContaining({ profileId: 'other', address: 'https://api.example.com/anthropic' })]);
+        expect(JSON.stringify(options.anthropic)).not.toContain('org-1');
+    });
+
     it('projects supported profiles without exposing profile secrets', () => {
         const options = buildConnectedServiceProfileOptionsByServiceId({
             accountProfileConnectedServicesV2: [
@@ -205,6 +223,44 @@ describe('connected-service session options', () => {
                 'openai-codex': { source: 'connected', selection: 'group', groupId: 'group_1' },
                 github: { source: 'connected', selection: 'profile', profileId: 'gh_profile' },
             },
+        });
+    });
+
+    describe('for an agent with a service that released versions do not know', () => {
+        const params = {
+            supportedConnectedServiceIds: AGENTS_CORE.claude.connectedServices.supportedServiceIds,
+            connectedServiceProfileOptionsByServiceId: {
+                anthropic: [{ profileId: 'official', status: 'connected', kind: 'token' }],
+                'anthropic-compatible': [{ profileId: 'other', status: 'connected', kind: 'token' }],
+            },
+            defaultProfileByServiceId: {},
+        } as const;
+
+        it('does not name that service in the choice of another account', () => {
+            expect(buildConnectedServicesBindingsPayload({
+                ...params,
+                connectedServicesBindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'official' } },
+            })).toEqual({
+                v: 1,
+                bindingsByServiceId: {
+                    'claude-subscription': { source: 'native' },
+                    anthropic: { source: 'connected', selection: 'profile', profileId: 'official' },
+                },
+            });
+        });
+
+        it('names it when one of its accounts is chosen', () => {
+            expect(buildConnectedServicesBindingsPayload({
+                ...params,
+                connectedServicesBindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' } },
+            })).toEqual({
+                v: 1,
+                bindingsByServiceId: {
+                    'claude-subscription': { source: 'native' },
+                    anthropic: { source: 'native' },
+                    'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'other' },
+                },
+            });
         });
     });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE } from '@piggercode/agents';
+import { ConnectedServiceIdSchema } from '@piggercode/protocol';
 
 function buildJwt(payload: Record<string, unknown>): string {
   return [
@@ -141,6 +142,11 @@ describe('connected account descriptors', () => {
       providerAccountId: 'acct-from-token',
       providerEmail: 'codex-user@example.test',
     });
+  });
+
+  it('describes every service an account can be of', async () => {
+    const { getConnectedAccountDescriptor } = await import('./connectedAccountDescriptors');
+    expect(ConnectedServiceIdSchema.options.filter((serviceId) => !getConnectedAccountDescriptor(serviceId))).toEqual([]);
   });
 
   it('resolves provider-facing display names from the descriptor catalog', async () => {

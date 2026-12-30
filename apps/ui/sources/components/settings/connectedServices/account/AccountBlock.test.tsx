@@ -121,7 +121,7 @@ vi.mock('@/sync/store/hooks', async (importOriginal) => {
 function buildSnapshot(overrides: Partial<ConnectedServiceQuotaSnapshotV1> = {}): ConnectedServiceQuotaSnapshotV1 {
     return ConnectedServiceQuotaSnapshotV1Schema.parse({
         v: 1,
-        serviceId: 'anthropic',
+        serviceId: 'claude-subscription',
         profileId: 'work',
         fetchedAt: NOW_MS - 1000,
         staleAfterMs: 60_000,
@@ -190,7 +190,7 @@ async function renderAccountBlock(props: Partial<React.ComponentProps<typeof imp
     return renderScreen(
         <AccountBlock
             testID="acct"
-            serviceId="anthropic"
+            serviceId="claude-subscription"
             profileId="work"
             title="Work"
             status="connected"
@@ -209,7 +209,7 @@ describe('AccountBlock', () => {
         } };
         const consume = vi.fn(async () => {});
         const screen = await renderScreen(<AccountBlockView
-            serviceId="anthropic" profileId="work" title="Work" testID="facts-acct"
+            serviceId="claude-subscription" profileId="work" title="Work" testID="facts-acct"
             quota={{
                 loading: false, hasSnapshot: true, nowMs: NOW_MS, isStale: false,
                 canRefresh: true, isRefreshing: false, error: null, refresh: async () => {},
@@ -245,7 +245,7 @@ describe('AccountBlock', () => {
         } });
         const consume = vi.fn(async () => {});
         const screen = await renderScreen(<AccountBlockView
-            serviceId="anthropic" profileId="work" title="Work" status="connected" testID="saved-acct"
+            serviceId="claude-subscription" profileId="work" title="Work" status="connected" testID="saved-acct"
             quota={{
                 loading: false, hasSnapshot: true, nowMs: NOW_MS, isStale: false,
                 canRefresh: true, isRefreshing: false, error: null, refresh: async () => {},
@@ -270,7 +270,7 @@ describe('AccountBlock', () => {
     });
 
     it('renders a calm collapsed meta line (resets + pools counts) with capacity in the ring', async () => {
-        settingsState.collapsed = { 'anthropic:account:work': true };
+        settingsState.collapsed = { 'claude-subscription:account:work': true };
         const screen = await renderAccountBlock({ poolLabels: ['Team'] });
 
         // Per-limit usage now reads from the avatar's capacity rings (center number),
@@ -287,7 +287,7 @@ describe('AccountBlock', () => {
     });
 
     it('shows a non-renewing subscription end date beside the reset count when collapsed', async () => {
-        settingsState.collapsed = { 'anthropic:account:work': true };
+        settingsState.collapsed = { 'claude-subscription:account:work': true };
         quotaHookState.value = buildQuotaResult({
             snapshot: buildSnapshot({
                 subscription: {
@@ -342,7 +342,7 @@ describe('AccountBlock', () => {
     });
 
     it('shows a needs-re-auth badge in the header when the credential needs re-auth', async () => {
-        settingsState.collapsed = { 'anthropic:account:work': true };
+        settingsState.collapsed = { 'claude-subscription:account:work': true };
         const screen = await renderAccountBlock({ status: 'needs_reauth' });
 
         expect(screen.findByTestId('acct:reauth-badge')).toBeTruthy();
@@ -509,7 +509,7 @@ describe('AccountBlock', () => {
         // Account default is expanded -> toggling collapses it, persisting the deviation only.
         await screen.pressByTestIdAsync('acct:header');
 
-        expect(settingsState.writes).toContainEqual({ 'anthropic:account:work': true });
+        expect(settingsState.writes).toContainEqual({ 'claude-subscription:account:work': true });
     });
 
     it('toggles the pinned meter through the hook', async () => {
@@ -529,6 +529,14 @@ describe('AccountBlock', () => {
         expect(quotaHookState.callSpy).not.toHaveBeenCalled();
         expect(screen.getTextContent()).not.toContain('connectedServices.account.usageCaption');
         expect(screen.findAllByTestId('acct:meter:weekly').length).toBe(0);
+    });
+
+    it.each(['anthropic', 'openai', 'anthropic-compatible'] as const)('asks for no usage of an %s account, which is billed by use', async (serviceId) => {
+        const screen = await renderAccountBlock({ serviceId });
+
+        expect(quotaHookState.callSpy).not.toHaveBeenCalled();
+        expect(screen.findByTestId('acct:avatar:capacity')).toBeNull();
+        expect(screen.getTextContent()).not.toContain('connectedServices.account.usageCaption');
     });
 
     it('shows a loading skeleton before the first snapshot resolves', async () => {

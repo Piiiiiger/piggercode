@@ -3,22 +3,23 @@ import { useUnistyles } from 'react-native-unistyles';
 
 import {
     AgyAccountAssignmentV1Schema,
-    TerminalAccountAssignmentV1Schema,
+    type AccountProfile,
     type AgyAccountAssignmentV1,
-    type ConnectedServiceBindingsV1,
-    type ConnectedServiceId,
     type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 
-import { getAgentCore } from '@/agents/catalog/catalog';
-import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput/agentInputContracts';
-import type { AgentInputContentPopoverRenderArgs } from '@/components/sessions/agentInput/components/AgentInputContentPopover';
+import { getAgentCore, type AgentId } from '@/agents/catalog/catalog';
+import { listSessionAccounts } from '@/components/sessions/actions/listSessionAccounts';
+import type { AgentInputExtraActionChip, AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
+import {
+    AgentInputContentPopover,
+    type AgentInputContentPopoverRenderArgs,
+} from '@/components/sessions/agentInput/components/AgentInputContentPopover';
 import { createConnectedServicesAuthActionChip } from '@/components/sessions/agentInput/definitions/createConnectedServicesAuthActionChip';
 import { deferAgentInputPopoverClose } from '@/components/sessions/agentInput/selection/deferAgentInputPopoverClose';
 import {
-    buildConnectedServiceProfileOptionsByServiceId,
-    isConnectedServiceProfileOptionSelectable,
-    type ConnectedServicesProfileOption,
+    NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY,
+    type NewSessionAccountChoice,
 } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
 import { ConnectedServiceQuotaBadgesView } from '@/components/settings/connectedServices/ConnectedServiceQuotaBadgesView';
 import { Icon } from '@/components/ui/icons/Icon';
@@ -39,23 +40,23 @@ import {
 } from '@/sync/domains/connectedServices/agyAccountLabel';
 import {
     connectedServiceProfileKey,
-    resolveConnectedServiceProfilePriority,
+    resolveConnectedServiceProfileLabel,
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import {
-    formatConnectedProfileOptionLabel,
-    resolvePrimaryServiceIdForTerminalAgent,
-} from '@/sync/domains/connectedServices/terminalAccountSwitch';
-import { useProfile } from '@/sync/store/hooks';
+import { formatConnectedProfileOptionLabel } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { t } from '@/text';
 
 export const NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY = 'agyAccountAssignmentV1' as const;
-export const NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY = 'terminalAccountAssignmentV1' as const;
 
+const ACCOUNT_MENU_SIZE = { maxHeightCap: 480, maxWidthCap: 460, scrollEnabled: false } as const;
+
+/** The account of a new session: a button that shows and changes it, and what it costs while somebody sends a bill. */
 export function useNewSessionAccountAssignmentChip(params: Readonly<{
-    agentId: string;
+    agentId: AgentId;
     targetMachineId: string | null;
-    connectedServicesFeatureEnabled?: boolean;
-    defaultBindingsPayload?: ConnectedServiceBindingsV1 | null;
+    connectedServicesFeatureEnabled: boolean;
+    accountProfileConnectedServicesV2: AccountProfile['connectedServicesV2'];
+    /** What the page decided (`resolveNewSessionAccountChoice`). */
+    accountChoice: NewSessionAccountChoice;
     agentOptionState: Record<string, unknown> | null;
     settings: {
         connectedServicesProfileLabelByKey: Record<string, string | undefined>;
@@ -65,388 +66,228 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
         push: (path: string | { pathname: string; params?: Record<string, string> }) => void;
     };
     setAgentOptionStateForCurrentAgent: (key: string, value: unknown) => void;
+    /** The person leaves a third party's service, and with it the names of its models. */
+    onThirdPartyLeft: () => void;
 }>): Readonly<{
     accountAssignmentChip: AgentInputExtraActionChip | null;
+    accountCostBadge: AgentInputStatusBadge | null;
     agyAccountAssignmentV1: AgyAccountAssignmentV1 | null;
-    terminalAccountAssignmentV1: TerminalAccountAssignmentV1 | null;
-    terminalConnectedServicesPayload: ConnectedServiceBindingsV1 | null;
 }> {
     const { theme } = useUnistyles();
-    const accountProfile = useProfile();
-    const connectedServicesFeatureEnabled = params.connectedServicesFeatureEnabled !== false;
-    const normalizedAgentId = params.agentId.trim();
-    const isAgy = normalizedAgentId === 'agy';
-    const isTerminalConnectedAgent = normalizedAgentId === 'codex' || normalizedAgentId === 'claude';
+    const {
+        accountChoice,
+        accountProfileConnectedServicesV2,
+        agentId,
+        agentOptionState,
+        connectedServicesFeatureEnabled,
+        onThirdPartyLeft,
+        router,
+        setAgentOptionStateForCurrentAgent,
+        targetMachineId,
+    } = params;
+    const labelsByKey = params.settings.connectedServicesProfileLabelByKey;
+    const prioritiesByKey = params.settings.connectedServicesProfilePriorityByKey;
+    const isAgy = agentId === 'agy';
+    const subscriptionServiceId = getAgentCore(agentId).connectedServices?.subscriptionServiceId ?? null;
 
-    const agyAccounts = useMachineAgyAccounts(params.targetMachineId, isAgy);
+    const agyAccounts = useMachineAgyAccounts(targetMachineId, isAgy);
     const orderedAgyAccounts = React.useMemo(
         () => [...agyAccounts].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
         [agyAccounts],
     );
 
-    const terminalServices = React.useMemo<readonly ConnectedServiceId[]>(() => {
-        if (!connectedServicesFeatureEnabled) return [];
-        if (normalizedAgentId === 'codex') return ['openai-codex', 'openai'];
-        if (normalizedAgentId === 'claude') return ['claude-subscription', 'anthropic'];
-        return [];
-    }, [connectedServicesFeatureEnabled, normalizedAgentId]);
-
-    const profileOptionsByServiceId = React.useMemo(() => {
-        if (!isTerminalConnectedAgent) return {};
-        return buildConnectedServiceProfileOptionsByServiceId({
-            accountProfileConnectedServicesV2: accountProfile?.connectedServicesV2 ?? [],
-            agentCore: getAgentCore(normalizedAgentId as 'codex' | 'claude'),
-            supportedConnectedServiceIds: terminalServices,
-            labelsByKey: params.settings.connectedServicesProfileLabelByKey ?? {},
-        });
-    }, [accountProfile?.connectedServicesV2, isTerminalConnectedAgent, normalizedAgentId, params.settings.connectedServicesProfileLabelByKey, terminalServices]);
-
-    const selectableTerminalProfiles = React.useMemo(() => {
-        const list: Array<{ serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption }> = [];
-        for (const serviceId of terminalServices) {
-            const serviceOptions = (profileOptionsByServiceId[serviceId] ?? []).filter(isConnectedServiceProfileOptionSelectable);
-            serviceOptions.sort((a, b) => (
-                resolveConnectedServiceProfilePriority({
-                    prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
-                    serviceId,
-                    profileId: b.profileId,
-                }) - resolveConnectedServiceProfilePriority({
-                    prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
-                    serviceId,
-                    profileId: a.profileId,
-                })
-            ));
-            for (const option of serviceOptions) {
-                list.push({ serviceId, option });
-            }
-        }
-        return list;
-    }, [params.settings.connectedServicesProfilePriorityByKey, profileOptionsByServiceId, terminalServices]);
-
+    const sessionAccounts = React.useMemo(() => (connectedServicesFeatureEnabled
+        ? listSessionAccounts({ agentId, connectedServicesV2: accountProfileConnectedServicesV2, labelsByKey, prioritiesByKey })
+        : []
+    ), [accountProfileConnectedServicesV2, agentId, connectedServicesFeatureEnabled, labelsByKey, prioritiesByKey]);
     const quotaRequestProfiles = React.useMemo(
-        () => selectableTerminalProfiles.map(({ serviceId, option }) => ({
+        () => sessionAccounts.map(({ serviceId, option }) => ({
             serviceId,
             profileId: option.profileId,
             credentialHealthStatus: option.status,
         })),
-        [selectableTerminalProfiles],
+        [sessionAccounts],
     );
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(quotaRequestProfiles);
 
-    const storedAgyAssign = React.useMemo(() => {
+    const chosenAccount = accountChoice.account;
+    const chosenAccountName = React.useMemo(() => {
+        if (!chosenAccount) return null;
+        return chosenAccount.option
+            ? formatConnectedProfileOptionLabel(chosenAccount.option)
+            : resolveConnectedServiceProfileLabel({ labelsByKey, serviceId: chosenAccount.serviceId, profileId: chosenAccount.profileId })
+                ?? chosenAccount.profileId;
+    }, [chosenAccount, labelsByKey]);
+
+    const agyAssignment = React.useMemo<AgyAccountAssignmentV1 | null>(() => {
         if (!isAgy) return null;
-        const parsed = AgyAccountAssignmentV1Schema.safeParse(params.agentOptionState?.[NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY]);
-        return parsed.success ? parsed.data : null;
-    }, [isAgy, params.agentOptionState]);
-
-    const storedTerminalAssign = React.useMemo(() => {
-        if (!isTerminalConnectedAgent) return null;
-        const parsed = TerminalAccountAssignmentV1Schema.safeParse(params.agentOptionState?.[NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY]);
-        return parsed.success ? parsed.data : null;
-    }, [isTerminalConnectedAgent, params.agentOptionState]);
-
-    const effectiveAgyAssignment = React.useMemo<AgyAccountAssignmentV1 | null>(() => {
-        if (!isAgy) return null;
-        if (storedAgyAssign?.mode === 'account') {
-            if (agyAccounts.length === 0 || agyAccounts.some((a) => a.accountId === storedAgyAssign.accountId)) {
-                return storedAgyAssign;
-            }
-        }
-        return storedAgyAssign?.mode === 'auto' ? storedAgyAssign : null;
-    }, [agyAccounts, isAgy, storedAgyAssign]);
-
-    const effectiveTerminalAssignment = React.useMemo<TerminalAccountAssignmentV1 | null>(() => {
-        if (!isTerminalConnectedAgent) return null;
-        if (storedTerminalAssign?.mode === 'profile') {
-            const exists = selectableTerminalProfiles.some(
-                (p) => p.serviceId === storedTerminalAssign.serviceId && p.option.profileId === storedTerminalAssign.profileId,
-            );
-            if (exists) return storedTerminalAssign;
-        }
-        if (storedTerminalAssign?.mode === 'auto') {
-            return storedTerminalAssign;
-        }
-        return null;
-    }, [isTerminalConnectedAgent, selectableTerminalProfiles, storedTerminalAssign]);
-
-    const terminalConnectedServicesPayload = React.useMemo<ConnectedServiceBindingsV1 | null>(() => {
-        if (!isTerminalConnectedAgent || !effectiveTerminalAssignment) return null;
-        if (effectiveTerminalAssignment.mode === 'profile') {
-            return {
-                v: 1,
-                bindingsByServiceId: {
-                    [effectiveTerminalAssignment.serviceId]: {
-                        source: 'connected',
-                        selection: 'profile',
-                        profileId: effectiveTerminalAssignment.profileId,
-                    },
-                },
-            };
-        }
-        return null;
-    }, [effectiveTerminalAssignment, isTerminalConnectedAgent]);
-
-    const renderCheckIcon = React.useCallback((selected: boolean) => (
-        normalizeNodeForView(
-            <Icon
-                name={selected ? 'check-circle' : 'circle'}
-                size={20}
-                color={theme.colors.accent.blue}
-            />,
-        )
-    ), [theme.colors.accent.blue]);
-
-    const renderSettingsIcon = React.useCallback(() => (
-        normalizeNodeForView(<Icon name="sliders-horizontal" size={20} color={theme.colors.text.tertiary} />)
-    ), [theme.colors.text.tertiary]);
-
-    const resolvedTerminalDisplay = React.useMemo((): Readonly<{
-        mode: 'auto' | 'profile';
-        selectedProfile: { serviceId: ConnectedServiceId; option: ConnectedServicesProfileOption } | null;
-    }> => {
-        if (effectiveTerminalAssignment) {
-            if (effectiveTerminalAssignment.mode === 'profile') {
-                const match = selectableTerminalProfiles.find(
-                    (p) => p.serviceId === effectiveTerminalAssignment.serviceId && p.option.profileId === effectiveTerminalAssignment.profileId,
-                ) ?? null;
-                return { mode: 'profile', selectedProfile: match };
-            }
-            return { mode: effectiveTerminalAssignment.mode, selectedProfile: null };
-        }
-        const defaultByService = params.defaultBindingsPayload?.bindingsByServiceId;
-        if (defaultByService) {
-            for (const serviceId of terminalServices) {
-                const entry = defaultByService[serviceId];
-                if (entry?.source === 'connected' && entry.selection === 'profile' && typeof entry.profileId === 'string') {
-                    const match = selectableTerminalProfiles.find(
-                        (p) => p.serviceId === serviceId && p.option.profileId === entry.profileId,
-                    ) ?? null;
-                    if (match) return { mode: 'profile', selectedProfile: match };
-                }
-            }
-        }
-        // Sessions never run on the server's own CLI login: with no account chosen, PiggerCode chooses one.
-        return { mode: 'auto', selectedProfile: null };
-    }, [effectiveTerminalAssignment, params.defaultBindingsPayload, selectableTerminalProfiles, terminalServices]);
+        const stored = AgyAccountAssignmentV1Schema.safeParse(agentOptionState?.[NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY]).data ?? null;
+        if (stored?.mode !== 'account') return stored;
+        return agyAccounts.length === 0 || agyAccounts.some((account) => account.accountId === stored.accountId) ? stored : null;
+    }, [agentOptionState, agyAccounts, isAgy]);
 
     const formatAgyAccountTitle = React.useCallback((account: Readonly<{
         accountId: string;
         accountEntry?: string;
         email?: string | null;
-    }>): string => {
-        const remark = resolveAgyAccountRemark({
-            labelsByKey: params.settings.connectedServicesProfileLabelByKey,
-            machineId: params.targetMachineId,
+    }>): string => agyAccountLabel({
+        accountId: account.accountId,
+        email: account.email,
+        label: resolveAgyAccountRemark({
+            labelsByKey,
+            machineId: targetMachineId,
             accountId: account.accountId,
             accountEntry: account.accountEntry,
-        });
-        return agyAccountLabel({
-            accountId: account.accountId,
-            email: account.email,
-            label: remark,
-        });
-    }, [params.settings.connectedServicesProfileLabelByKey, params.targetMachineId]);
+        }),
+    }), [labelsByKey, targetMachineId]);
 
     const chipData = React.useMemo(() => {
         if (isAgy) {
             if (agyAccounts.length === 0) return null;
-            const selectedAccount = effectiveAgyAssignment?.mode === 'account'
-                ? agyAccounts.find((a) => a.accountId === effectiveAgyAssignment.accountId) ?? null
+            const selectedAccount = agyAssignment?.mode === 'account'
+                ? agyAccounts.find((a) => a.accountId === agyAssignment.accountId) ?? null
                 : null;
-            const label = selectedAccount
-                ? formatAgyAccountTitle(selectedAccount)
-                : t('sessionInfo.accountAuto');
-            const stabilityKey = JSON.stringify({
-                agent: 'agy',
-                sel: effectiveAgyAssignment?.mode === 'account' ? effectiveAgyAssignment.accountId : 'auto',
-                accounts: orderedAgyAccounts.map((a) => [
-                    a.accountId,
-                    a.email,
-                    formatAgyAccountTitle(a),
-                    a.priority ?? 0,
-                    formatAgyLowestRemainingPercent(a),
-                ]),
-            });
             return {
-                label,
+                label: selectedAccount ? formatAgyAccountTitle(selectedAccount) : t('sessionInfo.accountAuto'),
                 count: agyAccounts.length,
-                stabilityKey,
+                stabilityKey: JSON.stringify({
+                    agent: agentId,
+                    sel: agyAssignment?.mode === 'account' ? agyAssignment.accountId : 'auto',
+                    accounts: orderedAgyAccounts.map((a) => [
+                        a.accountId,
+                        a.email,
+                        formatAgyAccountTitle(a),
+                        a.priority ?? 0,
+                        formatAgyLowestRemainingPercent(a),
+                    ]),
+                }),
             };
         }
+        if (!subscriptionServiceId) return null;
 
-        if (isTerminalConnectedAgent) {
-            const { mode, selectedProfile } = resolvedTerminalDisplay;
-            const label = selectedProfile
-                ? formatConnectedProfileOptionLabel(selectedProfile.option)
-                : selectableTerminalProfiles.length > 0
-                    ? t('sessionInfo.accountAuto')
-                    : t('connectedServices.authModal.notConnectedTitle');
-            const stabilityKey = JSON.stringify({
-                agent: normalizedAgentId,
-                mode,
-                profile: selectedProfile ? `${selectedProfile.serviceId}:${selectedProfile.option.profileId}` : null,
-                options: selectableTerminalProfiles.map(({ serviceId, option }) => [
+        // Sessions never run on the server's own CLI login: with no account chosen, PiggerCode chooses one.
+        const label = chosenAccount?.unavailable ? t('sessionInfo.accountUnavailable')
+            : chosenAccountName ?? (sessionAccounts.length > 0
+                ? t('sessionInfo.accountAuto')
+                : t('connectedServices.authModal.notConnectedTitle'));
+        return {
+            label,
+            count: sessionAccounts.length,
+            stabilityKey: JSON.stringify({
+                agent: agentId,
+                label,
+                automatic: accountChoice.automatic,
+                chosen: chosenAccount && !accountChoice.automatic ? [chosenAccount.serviceId, chosenAccount.profileId] : null,
+                accounts: sessionAccounts.map(({ serviceId, option, title, subtitle }) => [
                     serviceId,
                     option.profileId,
-                    option.label,
-                    option.providerEmail,
-                    resolveConnectedServiceProfilePriority({
-                        prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
-                        serviceId,
-                        profileId: option.profileId,
-                    }),
+                    title,
+                    subtitle,
                     quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })]?.map((b) => b.text) ?? [],
                 ]),
-            });
-            return {
-                label,
-                count: selectableTerminalProfiles.length,
-                stabilityKey,
-            };
-        }
-
-        return null;
+            }),
+        };
     }, [
-        agyAccounts.length,
+        accountChoice.automatic,
+        agentId,
         agyAccounts,
-        effectiveAgyAssignment,
+        agyAssignment,
+        chosenAccount,
+        chosenAccountName,
         formatAgyAccountTitle,
         isAgy,
-        isTerminalConnectedAgent,
-        normalizedAgentId,
         orderedAgyAccounts,
-        params.settings.connectedServicesProfilePriorityByKey,
         quotaBadgesByKey,
-        resolvedTerminalDisplay,
-        selectableTerminalProfiles,
+        sessionAccounts,
+        subscriptionServiceId,
     ]);
 
     const popoverContent = React.useCallback(({ requestClose, maxHeight }: AgentInputContentPopoverRenderArgs) => {
         const options: SelectionListOption[] = [];
+        const renderCheckIcon = (selected: boolean) => normalizeNodeForView(
+            <Icon name={selected ? 'check-circle' : 'circle'} size={20} color={theme.colors.accent.blue} />,
+        );
+        const renderSettingsIcon = () => normalizeNodeForView(
+            <Icon name="sliders-horizontal" size={20} color={theme.colors.text.tertiary} />,
+        );
 
         if (isAgy) {
-            const autoSelected = effectiveAgyAssignment?.mode !== 'account';
+            const assign = (assignment: AgyAccountAssignmentV1) => {
+                setAgentOptionStateForCurrentAgent(NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY, assignment);
+            };
             options.push({
                 id: 'agy-account:auto',
                 label: t('sessionInfo.accountAuto'),
                 subtitle: t('sessionInfo.accountAutoSubtitle'),
-                icon: renderCheckIcon(autoSelected),
-                onSelect: () => {
-                        params.setAgentOptionStateForCurrentAgent(NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY, {
-                            v: 1,
-                            mode: 'auto',
-                            assignedAtMs: Date.now(),
-                        } satisfies AgyAccountAssignmentV1);
-                    },
-                });
-                const agyTitleCounts = new Map<string, number>();
-                for (const account of orderedAgyAccounts) {
-                    const title = formatAgyAccountTitle(account);
-                    agyTitleCounts.set(title, (agyTitleCounts.get(title) ?? 0) + 1);
-                }
-                for (const account of orderedAgyAccounts) {
-                    const selected = effectiveAgyAssignment?.mode === 'account' && effectiveAgyAssignment.accountId === account.accountId;
-                    const title = formatAgyAccountTitle(account);
-                    const pct = formatAgyLowestRemainingPercent(account);
-                    const prio = account.priority ?? 0;
-                    const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
-                    const disambiguator = (agyTitleCounts.get(title) ?? 0) > 1 && account.email && account.email !== title ? account.email : null;
-                    const subtitleParts = [
-                        disambiguator,
-                        prioBadge,
-                        pct ? t('connectedServices.quota.remaining', { percent: pct }) : null,
-                    ].filter(Boolean);
-                    const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined;
-                    options.push({
-                        id: `agy-account:${account.accountId}`,
-                        label: title,
-                        subtitle,
-                        icon: renderCheckIcon(selected),
-                        onSelect: () => {
-                            params.setAgentOptionStateForCurrentAgent(NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY, {
-                                v: 1,
-                                mode: 'account',
-                                accountId: account.accountId,
-                                assignedAtMs: Date.now(),
-                            } satisfies AgyAccountAssignmentV1);
-                        },
-                    });
-                }
+                icon: renderCheckIcon(agyAssignment?.mode !== 'account'),
+                onSelect: () => assign({ v: 1, mode: 'auto', assignedAtMs: Date.now() }),
+            });
+            const agyTitleCounts = new Map<string, number>();
+            for (const account of orderedAgyAccounts) {
+                const title = formatAgyAccountTitle(account);
+                agyTitleCounts.set(title, (agyTitleCounts.get(title) ?? 0) + 1);
+            }
+            for (const account of orderedAgyAccounts) {
+                const title = formatAgyAccountTitle(account);
+                const pct = formatAgyLowestRemainingPercent(account);
+                const prio = account.priority ?? 0;
+                const subtitle = [
+                    (agyTitleCounts.get(title) ?? 0) > 1 && account.email && account.email !== title ? account.email : null,
+                    prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null,
+                    pct ? t('connectedServices.quota.remaining', { percent: pct }) : null,
+                ].filter(Boolean).join(' · ');
                 options.push({
-                    id: 'agy-account:manage',
-                    label: t('sessionInfo.accountManage'),
-                    icon: renderSettingsIcon(),
-                    onSelect: () => {
-                        params.router.push('/settings/connected-services');
-                    },
-                });
-            } else if (isTerminalConnectedAgent) {
-                const { mode, selectedProfile } = resolvedTerminalDisplay;
-                if (selectableTerminalProfiles.length > 0) {
-                    options.push({
-                        id: 'terminal-account:auto',
-                        label: t('sessionInfo.accountAuto'),
-                        subtitle: t('sessionInfo.accountAutoSubtitle'),
-                        icon: renderCheckIcon(mode === 'auto'),
-                        onSelect: () => {
-                            params.setAgentOptionStateForCurrentAgent(NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY, {
-                                v: 1,
-                                mode: 'auto',
-                                assignedAtMs: Date.now(),
-                            } satisfies TerminalAccountAssignmentV1);
-                        },
-                    });
-                }
-                const terminalTitleCounts = new Map<string, number>();
-                for (const { option } of selectableTerminalProfiles) {
-                    const title = formatConnectedProfileOptionLabel(option);
-                    terminalTitleCounts.set(title, (terminalTitleCounts.get(title) ?? 0) + 1);
-                }
-                for (const { serviceId, option } of selectableTerminalProfiles) {
-                    const selected = mode === 'profile'
-                        && selectedProfile?.serviceId === serviceId
-                        && selectedProfile?.option.profileId === option.profileId;
-                    const title = formatConnectedProfileOptionLabel(option);
-                    const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
-                    const prio = resolveConnectedServiceProfilePriority({
-                        prioritiesByKey: params.settings.connectedServicesProfilePriorityByKey,
-                        serviceId,
-                        profileId: option.profileId,
-                    });
-                    const prioBadge = prio !== 0 ? t('connectedServices.overview.priorityBadge', { priority: String(prio) }) : null;
-                    const email = (option.providerEmail ?? '').trim();
-                    const disambiguator = (terminalTitleCounts.get(title) ?? 0) > 1 && email && email !== title ? email : null;
-                    const subtitleParts = [disambiguator, prioBadge].filter(Boolean);
-                    options.push({
-                        id: `terminal-account:${serviceId}:${option.profileId}`,
-                        label: title,
-                        subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
-                        icon: renderCheckIcon(selected),
-                        rightAccessory: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
-                        onSelect: () => {
-                            params.setAgentOptionStateForCurrentAgent(NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY, {
-                                v: 1,
-                                mode: 'profile',
-                                serviceId,
-                                profileId: option.profileId,
-                                assignedAtMs: Date.now(),
-                            } satisfies TerminalAccountAssignmentV1);
-                        },
-                    });
-                }
-                const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(normalizedAgentId as 'codex' | 'claude');
-                options.push({
-                    id: 'terminal-account:manage',
-                    label: t('sessionInfo.accountManage'),
-                    icon: renderSettingsIcon(),
-                    onSelect: () => {
-                        params.router.push({
-                            pathname: '/settings/connected-services/[serviceId]',
-                            params: { serviceId: primaryServiceId },
-                        });
-                    },
+                    id: `agy-account:${account.accountId}`,
+                    label: title,
+                    subtitle: subtitle || undefined,
+                    icon: renderCheckIcon(agyAssignment?.mode === 'account' && agyAssignment.accountId === account.accountId),
+                    onSelect: () => assign({ v: 1, mode: 'account', accountId: account.accountId, assignedAtMs: Date.now() }),
                 });
             }
+            options.push({
+                id: 'agy-account:manage',
+                label: t('sessionInfo.accountManage'),
+                icon: renderSettingsIcon(),
+                onSelect: () => router.push('/settings/connected-services'),
+            });
+        } else if (subscriptionServiceId) {
+            const assign = (assignment: TerminalAccountAssignmentV1, address?: string) => {
+                if (chosenAccount?.option?.address && chosenAccount.option.address !== address) onThirdPartyLeft();
+                setAgentOptionStateForCurrentAgent(NEW_SESSION_TERMINAL_ASSIGNMENT_OPTION_KEY, assignment);
+            };
+            if (sessionAccounts.length > 0) {
+                options.push({
+                    id: 'terminal-account:auto',
+                    label: t('sessionInfo.accountAuto'),
+                    subtitle: t('sessionInfo.accountAutoSubtitle'),
+                    icon: renderCheckIcon(accountChoice.automatic),
+                    onSelect: () => assign({ v: 1, mode: 'auto', assignedAtMs: Date.now() }),
+                });
+            }
+            for (const { serviceId, option, title, subtitle } of sessionAccounts) {
+                const badges = quotaBadgesByKey[connectedServiceProfileKey({ serviceId, profileId: option.profileId })] ?? [];
+                options.push({
+                    id: `terminal-account:${serviceId}:${option.profileId}`,
+                    label: title,
+                    subtitle,
+                    icon: renderCheckIcon(!accountChoice.automatic
+                        && chosenAccount?.serviceId === serviceId && chosenAccount.profileId === option.profileId),
+                    rightAccessory: badges.length > 0 ? <ConnectedServiceQuotaBadgesView badges={badges} /> : undefined,
+                    onSelect: () => assign({
+                        v: 1, mode: 'profile', serviceId, profileId: option.profileId, assignedAtMs: Date.now(),
+                    }, option.address),
+                });
+            }
+            options.push({
+                id: 'terminal-account:manage',
+                label: t('sessionInfo.accountManage'),
+                icon: renderSettingsIcon(),
+                onSelect: () => router.push({
+                    pathname: '/settings/connected-services/[serviceId]',
+                    params: { serviceId: subscriptionServiceId },
+                }),
+            });
+        }
 
         return (
             <SelectionList
@@ -468,17 +309,20 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             />
         );
     }, [
-        effectiveAgyAssignment,
+        accountChoice.automatic,
+        agyAssignment,
+        chosenAccount,
         formatAgyAccountTitle,
         isAgy,
-        isTerminalConnectedAgent,
+        onThirdPartyLeft,
         orderedAgyAccounts,
-        params,
         quotaBadgesByKey,
-        renderCheckIcon,
-        renderSettingsIcon,
-        resolvedTerminalDisplay,
-        selectableTerminalProfiles,
+        router,
+        sessionAccounts,
+        setAgentOptionStateForCurrentAgent,
+        subscriptionServiceId,
+        theme.colors.accent.blue,
+        theme.colors.text.tertiary,
     ]);
 
     const accountAssignmentChip = React.useMemo<AgentInputExtraActionChip | null>(() => {
@@ -488,15 +332,36 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
             stabilityKey: chipData.stabilityKey,
             connectedCount: chipData.count,
             popoverContent,
-            maxHeightCap: 480,
-            maxWidthCap: 460,
+            ...ACCOUNT_MENU_SIZE,
         });
     }, [chipData, popoverContent]);
 
+    const billing = chosenAccount?.unavailable ? null : chosenAccount?.billing ?? null;
+    const accountCostBadge = React.useMemo<AgentInputStatusBadge | null>(() => {
+        if (!billing || chosenAccountName === null) return null;
+        return {
+            key: 'account-cost',
+            testID: 'new-session-account-cost',
+            label: t(
+                billing === 'thirdParty' ? 'sessionInfo.accountBilledByThirdParty' : 'sessionInfo.accountBilledByUse',
+                { account: chosenAccountName },
+            ),
+            icon: (tint) => <Icon name="currency-dollar" size={14} color={tint} />,
+            renderPopover: ({ open, anchorRef, onRequestClose }) => (
+                <AgentInputContentPopover
+                    open={open}
+                    anchorRef={anchorRef}
+                    content={popoverContent}
+                    onRequestClose={onRequestClose}
+                    {...ACCOUNT_MENU_SIZE}
+                />
+            ),
+        };
+    }, [billing, chosenAccountName, popoverContent]);
+
     return {
         accountAssignmentChip,
-        agyAccountAssignmentV1: effectiveAgyAssignment,
-        terminalAccountAssignmentV1: effectiveTerminalAssignment,
-        terminalConnectedServicesPayload,
+        accountCostBadge,
+        agyAccountAssignmentV1: agyAssignment,
     };
 }

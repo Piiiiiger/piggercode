@@ -876,6 +876,48 @@ describe('materializeClaudeConnectedServiceRuntimeAuthSelection', () => {
     });
   });
 
+  it('takes a session over to an account of a third-party service', async () => {
+    const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-server-'));
+    const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-home-'));
+    const serviceId = 'anthropic-compatible' as const;
+    const record = buildConnectedServiceCredentialRecord({
+      now: 1_000, serviceId, profileId: 'other', kind: 'token',
+      token: {
+        token: 'other-key', providerAccountId: null, providerEmail: null,
+        endpoint: { baseUrl: 'https://api.example.test/anthropic', model: 'big-model' },
+      },
+    });
+    const binding = { source: 'connected', selection: 'profile', profileId: 'other' } as const;
+    const normalizedBindings: ConnectedServiceBindingsV1 = { v: 1, bindingsByServiceId: { [serviceId]: binding } };
+
+    const result = await materializeClaudeConnectedServiceRuntimeAuthSelection({
+      credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } } satisfies Credentials,
+      api: currentGroupApi({ record, activeProfileId: 'other', generation: 0 }),
+      activeServerDir,
+      input: {
+        mode: 'apply',
+        tracked: null,
+        sessionId: 'sess_3',
+        agentId: 'claude',
+        serviceId,
+        previous: { source: 'native', selection: 'native', serviceId, profileId: null, groupId: null },
+        next: { source: 'connected', selection: 'profile', serviceId, profileId: 'other', groupId: null },
+        previousBindings: { v: 1, bindingsByServiceId: {} },
+        normalizedBindings,
+      },
+      baseSelection: { serviceId, binding, profileId: 'other', credentialRevision: CURRENT_CREDENTIAL_REVISION, record },
+      processEnv: { HOME: homeDir },
+    });
+
+    expect(result).toMatchObject({
+      targetMaterializedEnv: {
+        ANTHROPIC_AUTH_TOKEN: 'other-key',
+        ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
+        CLAUDE_CONFIG_DIR: expect.stringContaining(join(serviceId, 'other')),
+      },
+    });
+  });
+
   it('falls back to persisted session metadata for continuity hints when hooks have not reported', async () => {
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-server-'));
     const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-home-'));

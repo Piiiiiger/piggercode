@@ -37,7 +37,9 @@ export {
 
 export {
   ConnectedServicesDefaultAuthByAgentIdV1Schema,
-  ConnectedServicesAdditionalDefaultAuthByAgentIdV1Schema,
+  ConnectedServicesAdditionalDefaultAuthByAgentIdV2Schema,
+  DEFAULT_CONNECTED_SERVICES_ADDITIONAL_DEFAULT_AUTH_BY_AGENT_ID_V2,
+  type ConnectedServicesAdditionalDefaultAuthByAgentIdV2,
   readConnectedServicesDefaultAuthSettings,
   buildConnectedServicesDefaultAuthSettingsPatch,
   type ConnectedServicesDefaultAuthSettings,

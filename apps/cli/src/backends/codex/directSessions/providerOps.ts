@@ -1,6 +1,7 @@
 import { configuration } from '@/configuration';
 import { AGENTS_CORE, buildCodexSpawnRuntimeAffinityCompatFields } from '@piggercode/agents';
 import {
+  buildUnusedConnectedServiceBindings,
   ConnectedServiceIdSchema,
   type ConnectedServiceBindingsV1,
   type DirectSessionsSource,
@@ -59,12 +60,7 @@ function resolveCodexTakeoverSourceAuth(params: Readonly<{
   if (!params.adoptExistingDaemon) return null;
   return {
     v: 1,
-    bindingsByServiceId: Object.fromEntries(
-      (AGENTS_CORE.codex.connectedServices?.supportedServiceIds ?? []).map((serviceId) => [
-        serviceId,
-        { source: 'native' as const },
-      ]),
-    ),
+    bindingsByServiceId: buildUnusedConnectedServiceBindings(AGENTS_CORE.codex.connectedServices?.supportedServiceIds ?? []),
   };
 }
 

@@ -131,6 +131,29 @@ describe('sanitizeClaudeAccountSettingsJson', () => {
       .toEqual({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6' } });
   });
 
+  it('drops the user\'s models and whatever else the account brings itself', () => {
+    const settings = {
+      model: 'opus',
+      env: {
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-6',
+        CLAUDE_CODE_SUBAGENT_MODEL: 'haiku',
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400000',
+        KEPT: '1',
+      },
+    };
+
+    const content = sanitizeClaudeAccountSettingsJson(
+      JSON.stringify(settings),
+      ['ANTHROPIC_BASE_URL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'],
+    );
+
+    expect(JSON.parse(content)).toEqual({ model: 'opus', env: { KEPT: '1' } });
+  });
+
+  it('has Claude go on with a conversation of another account, also when the user has it ask', () => {
+    expect(sanitize({ env: { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '0', KEPT: '1' } })).toEqual({ env: { KEPT: '1' } });
+  });
+
   it('reads a file that begins with a byte order mark, as Claude does', () => {
     const content = `\uFEFF${JSON.stringify({ theme: 'dark', env: { ANTHROPIC_BASE_URL: 'https://gateway.example.test' } })}`;
     expect(JSON.parse(sanitizeClaudeAccountSettingsJson(content))).toEqual({ theme: 'dark' });

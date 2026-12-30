@@ -1,9 +1,9 @@
 import { ProviderSessionInfoV1Schema, type ConnectedServiceBindingsV1 } from '@piggercode/protocol';
 
-import { resolveClaudeProbeBinding } from '@/backends/claude/models/resolveClaudeModelProbeTarget';
 import { findClaudeTranscript } from '@/backends/claude/utils/findClaudeTranscript';
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
 
+import { readClaudeConnectedServiceBinding } from './claudeConnectedServiceIds';
 import { resolveClaudeConnectedServiceStableConfigDir } from './resolveClaudeConnectedServiceStableAuthDir';
 
 /**
@@ -23,7 +23,7 @@ export async function hasClaudeConversationBegun(params: Readonly<{
 }>): Promise<boolean> {
   if (isTitled(params.conversationId, params.metadata)) return true;
 
-  const account = resolveClaudeProbeBinding(params.connectedServices);
+  const account = readClaudeConnectedServiceBinding(params.connectedServices);
   const configDirs = [
     resolveConfiguredClaudeConfigDir({ env: params.processEnv }),
     account && resolveClaudeConnectedServiceStableConfigDir({ ...account, activeServerDir: params.activeServerDir, fallbackProfileId: '' }),

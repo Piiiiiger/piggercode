@@ -19,7 +19,7 @@ You need Linux (x64, glibc) or macOS, and tmux (`sudo apt install tmux` on Debia
    ```
 
 2. Open a new terminal, run `piggercode setup` and choose "On this computer". It installs the relay and the background service and then prints a link: open it in a browser, create your account and approve this computer. If no agent is installed yet, it asks which one to install.
-3. Add your Claude or Codex account under Settings → Accounts & usage, go back to the start page and create a session. "Auto assign" uses subscription accounts only; to use an API key, choose it with the account button below the input box of a new session.
+3. Add an account under Settings → Accounts & usage: a Claude or Codex subscription, an API key, or another provider's Anthropic-compatible API. Then go back to the start page and create a session. "Auto assign" uses subscription accounts. If you have none, the web app uses your API key account instead, billed by use, and says so above the input box. Sessions started in a terminal and background tasks use a key account only if you made it the agent's default on the same page.
 
 On a server without a browser, first run `ssh -L 3005:127.0.0.1:3005 user@server` on your own computer, then open the link.
 

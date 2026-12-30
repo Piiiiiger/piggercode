@@ -1,4 +1,5 @@
 import {
+    AGENTS_CORE,
     buildConnectedServiceProfileOptionsByServiceId,
     type ConnectedServicesProfileOption,
 } from '@piggercode/agents';
@@ -15,16 +16,12 @@ import {
     type TerminalRuntimeAccountSelectionV1,
 } from '@piggercode/protocol';
 
+import { readAddressHost } from './connectedServiceProfilePreferences';
+
 export type { TerminalAccountAssignmentV1, TerminalAccountSwitchStateV1, TerminalRuntimeAccountSelectionV1 };
 
 export const TERMINAL_ACCOUNT_ASSIGN_METHOD = TERMINAL_ACCOUNT_ASSIGN_RPC_METHOD;
 export const TERMINAL_ACCOUNT_SWITCH_CONFIRM_METHOD = TERMINAL_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD;
-
-export function resolvePrimaryServiceIdForTerminalAgent(
-    agentId: 'codex' | 'claude',
-): Extract<ConnectedServiceId, 'openai-codex' | 'claude-subscription'> {
-    return agentId === 'codex' ? 'openai-codex' : 'claude-subscription';
-}
 
 export function readTerminalAccountAssignment(metadata: unknown): TerminalAccountAssignmentV1 | null {
     if (!metadata || typeof metadata !== 'object') return null;
@@ -42,6 +39,7 @@ export function readTerminalAccountSwitch(metadata: unknown): TerminalAccountSwi
     return parsed.success ? parsed.data : null;
 }
 
+/** The account a session runs on, as its machine last wrote it down. */
 export function readActiveTerminalConnectedSelection(
     metadata: unknown,
     agentId: 'codex' | 'claude',
@@ -51,32 +49,26 @@ export function readActiveTerminalConnectedSelection(
         (metadata as Record<string, unknown>).connectedServices,
     );
     if (!parsed.success) return null;
-    const primaryServiceId = resolvePrimaryServiceIdForTerminalAgent(agentId);
-    const secondaryServiceId: ConnectedServiceId = agentId === 'codex' ? 'openai' : 'anthropic';
 
-    for (const serviceId of [primaryServiceId, secondaryServiceId]) {
+    const { supportedServiceIds } = AGENTS_CORE[agentId].connectedServices;
+    // The services a session does not use may stand beside its account as “native”.
+    for (const serviceId of supportedServiceIds) {
         const entry = parsed.data.bindingsByServiceId[serviceId];
-        if (!entry) continue;
-        if (entry.source === 'native') return { kind: 'native' };
-        if (entry.source === 'connected' && typeof entry.profileId === 'string' && entry.profileId.trim()) {
-            return {
-                kind: 'profile',
-                serviceId,
-                profileId: entry.profileId.trim(),
-            };
-        }
+        const profileId = entry?.source === 'connected' ? entry.profileId?.trim() : undefined;
+        if (profileId) return { kind: 'profile', serviceId, profileId };
     }
-    return null;
+    return supportedServiceIds.some((serviceId) => parsed.data.bindingsByServiceId[serviceId]?.source === 'native')
+        ? { kind: 'native' }
+        : null;
 }
 
 export function formatConnectedProfileOptionLabel(
-    option: Pick<ConnectedServicesProfileOption, 'profileId' | 'label' | 'providerEmail'>,
+    option: Pick<ConnectedServicesProfileOption, 'profileId' | 'label' | 'providerEmail' | 'address'>,
 ): string {
-    const label = (option.label ?? '').trim();
-    if (label) return label;
-    const email = (option.providerEmail ?? '').trim();
-    if (email) return email;
-    return option.profileId;
+    return option.label?.trim()
+        || option.providerEmail?.trim()
+        || (option.address && readAddressHost(option.address))
+        || option.profileId;
 }
 
 export function resolveTerminalConnectedProfileLabel(params: Readonly<{
@@ -87,7 +79,7 @@ export function resolveTerminalConnectedProfileLabel(params: Readonly<{
 }>): string {
     const supportedServiceIds: readonly ConnectedServiceId[] = params.serviceId
         ? [params.serviceId]
-        : ['openai-codex', 'openai', 'claude-subscription', 'anthropic'];
+        : Object.values(AGENTS_CORE).flatMap((core) => core.connectedServices?.supportedServiceIds ?? []);
     const byService = buildConnectedServiceProfileOptionsByServiceId({
         accountProfileConnectedServicesV2: params.connectedServicesV2 ?? [],
         agentCore: { connectedServices: { supportedServiceIds } },

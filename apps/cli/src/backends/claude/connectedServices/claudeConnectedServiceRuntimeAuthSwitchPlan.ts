@@ -1,23 +1,25 @@
 import type { ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
+import { materializeClaudeKeyAuth } from './materializeClaudeKeyAuth';
+
 export type ClaudeConnectedServiceRuntimeAuthSwitchPlan = Readonly<{
   supportsHotApply: boolean;
   recovery: 'restart_rematerialize' | 'shared_group_auth_surface_rewrite';
-  envKeys: ReadonlyArray<'ANTHROPIC_API_KEY' | 'CLAUDE_CONFIG_DIR'>;
+  envKeys: readonly string[];
   materialization:
-    | 'anthropic_api_key'
+    | 'key_in_environment'
     | 'claude_code_native_credentials_file';
 }>;
 
 export function resolveClaudeConnectedServiceRuntimeAuthSwitchPlan(
   record: ConnectedServiceCredentialRecordV1,
 ): ClaudeConnectedServiceRuntimeAuthSwitchPlan {
-  if (record.serviceId === 'anthropic') {
+  if (record.serviceId !== 'claude-subscription') {
     return {
       supportsHotApply: false,
       recovery: 'restart_rematerialize',
-      envKeys: ['ANTHROPIC_API_KEY'],
-      materialization: 'anthropic_api_key',
+      envKeys: Object.keys(materializeClaudeKeyAuth({ record })),
+      materialization: 'key_in_environment',
     };
   }
   return {

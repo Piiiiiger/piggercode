@@ -1,10 +1,11 @@
-import type { ConnectedServiceId } from '@piggercode/protocol';
+import { THIRD_PARTY_CONNECTED_SERVICE_ID, type ConnectedServiceId } from '@piggercode/protocol';
 
 export type ConnectedServiceDisplayNameKey =
     | 'connectedServices.serviceNames.claudeSubscription'
     | 'connectedServices.serviceNames.openaiCodex'
     | 'connectedServices.serviceNames.openai'
     | 'connectedServices.serviceNames.anthropic'
+    | 'connectedServices.serviceNames.thirdParty'
     | 'connectedServices.serviceNames.github'
     | 'connectedServices.fallbackName';
 
@@ -18,6 +19,8 @@ export function resolveConnectedServiceDisplayNameKey(serviceId: ConnectedServic
             return 'connectedServices.serviceNames.openai';
         case 'anthropic':
             return 'connectedServices.serviceNames.anthropic';
+        case THIRD_PARTY_CONNECTED_SERVICE_ID:
+            return 'connectedServices.serviceNames.thirdParty';
         case 'github':
             return 'connectedServices.serviceNames.github';
         default:

@@ -14,10 +14,14 @@ import type { StoreGet, StoreSet } from './_shared';
 export type ProfileDomain = {
     profile: Profile;
     profileScope: ServerAccountScope | null;
+    /** The relay's last answer about this account arrived. Otherwise the profile is only what this device remembers. */
+    profileIsCurrent: boolean;
     activateProfileScope: (scope: ServerAccountScope, legacyScopes?: readonly ServerAccountScope[]) => void;
     clearProfileScope: () => void;
     applyProfile: (profile: Profile) => void;
+    /** Takes in what the relay answered when it was asked for the account. */
     applyProfileForScope: (scope: ServerAccountScope, profile: Profile) => void;
+    noteProfileReadFailed: () => void;
 };
 
 export function createProfileDomain<S extends ProfileDomain>({
@@ -31,6 +35,7 @@ export function createProfileDomain<S extends ProfileDomain>({
     return {
         profile,
         profileScope: null,
+        profileIsCurrent: false,
         activateProfileScope: (scope, legacyScopes = []) =>
             set((state) => {
                 prepareAccountProfileScopeForActivation(scope, legacyScopes);
@@ -38,6 +43,7 @@ export function createProfileDomain<S extends ProfileDomain>({
                     ...state,
                     profile: loadAccountProfile(scope),
                     profileScope: scope,
+                    profileIsCurrent: false,
                 };
             }),
         clearProfileScope: () =>
@@ -45,6 +51,7 @@ export function createProfileDomain<S extends ProfileDomain>({
                 ...state,
                 profile: { ...profileDefaults },
                 profileScope: null,
+                profileIsCurrent: false,
             })),
         applyProfile: (nextProfile) =>
             set((state) => {
@@ -67,7 +74,9 @@ export function createProfileDomain<S extends ProfileDomain>({
                 return {
                     ...state,
                     profile: nextProfile,
+                    profileIsCurrent: true,
                 };
             }),
+        noteProfileReadFailed: () => set((state) => ({ ...state, profileIsCurrent: false })),
     };
 }

@@ -187,6 +187,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             accountId: profileScope.accountId,
             backendTarget: options.backendTarget,
             connectedServices: options.connectedServices,
+            terminalAccountAssignmentV1: options.terminalAccountAssignmentV1,
         });
         const accountSettingsPreparation = typeof options.accountSettingsVersionHint === 'number'
             ? {}
@@ -326,6 +327,7 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
             }, {
                 backendTarget: preparedOptions.backendTarget,
                 connectedServices: preparedOptions.connectedServices,
+                terminalAccountAssignmentV1: preparedOptions.terminalAccountAssignmentV1,
             })
         );
         const result = await (async () => {

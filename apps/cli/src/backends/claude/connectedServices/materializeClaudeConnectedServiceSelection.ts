@@ -1,10 +1,6 @@
 import { join } from 'node:path';
 
-import type {
-  AccountSettings,
-  ConnectedServiceCredentialRecordV1,
-  ConnectedServiceId,
-} from '@piggercode/protocol';
+import type { AccountSettings, ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
 import { isConnectedServiceAccountHome } from '@/daemon/connectedServices/homes/isConnectedServiceAccountHome';
 import type { ConnectedServicesMaterializationDiagnostic } from '@/daemon/connectedServices/materialize/providerMaterializerTypes';
@@ -13,8 +9,9 @@ import type { ConnectedServiceResolvedSelection } from '@/daemon/connectedServic
 import { withConnectedServiceStateSharingDestinationLock } from '@/daemon/connectedServices/stateSharing/connectedServiceStateSharingLock';
 
 import { resolveConfiguredClaudeConfigDir } from '@/backends/claude/utils/resolveConfiguredClaudeConfigDir';
-import { reconcileClaudeApiKeyRootConfigFile } from './claudeRootConfig';
-import { materializeClaudeAnthropicApiKeyAuth } from './materializeClaudeAnthropicApiKeyAuth';
+import type { ClaudeConnectedServiceId } from './claudeConnectedServiceIds';
+import { reconcileClaudeKeyAccountRootConfigFile } from './claudeRootConfig';
+import { materializeClaudeKeyAuth } from './materializeClaudeKeyAuth';
 import {
   materializeClaudeSubscriptionNativeAuthHome,
   type ClaudeSubscriptionNativeAuthIdentityDiagnostic,
@@ -22,11 +19,6 @@ import {
 } from './nativeAuth/materializeClaudeCodeNativeAuth';
 import { resolveClaudeConnectedServiceStableConfigDir } from './resolveClaudeConnectedServiceStableAuthDir';
 import { syncClaudeConnectedServiceHome } from './syncClaudeConnectedServiceHome';
-
-export type ClaudeConnectedServiceMaterializationServiceId = Extract<
-  ConnectedServiceId,
-  'claude-subscription' | 'anthropic'
->;
 
 export type ClaudeConnectedServiceSelectionMaterialization = Readonly<{
   env: Record<string, string>;
@@ -105,7 +97,7 @@ function dedupeDiagnostics<T extends Readonly<{
 export async function materializeClaudeConnectedServiceSelection(params: Readonly<{
   activeServerDir: string;
   probeConfigDir?: string;
-  serviceId: ClaudeConnectedServiceMaterializationServiceId;
+  serviceId: ClaudeConnectedServiceId;
   record: ConnectedServiceCredentialRecordV1;
   fallbackProfileId: string;
   selection?: ConnectedServiceResolvedSelection | null | undefined;
@@ -201,19 +193,20 @@ export async function materializeClaudeConnectedServiceSelection(params: Readonl
     };
   }
 
-  const { env } = materializeClaudeAnthropicApiKeyAuth({ record: params.record });
+  const env = materializeClaudeKeyAuth({ record: params.record });
   const { diagnostics } = await withConnectedServiceStateSharingDestinationLock(claudeConfigDir, async () => {
     const synced = await syncClaudeConnectedServiceHome({
       sourceEnv: configurationSourceEnv,
       targetDir: claudeConfigDir,
+      accountEnvNames: Object.keys(env),
       accountSettings: params.accountSettings ?? null,
       sessionDirectory: params.sessionDirectory ?? null,
       sessionStateMode: params.sessionStateMode,
       destinationLockAlreadyHeld: true,
     });
-    await reconcileClaudeApiKeyRootConfigFile({
+    await reconcileClaudeKeyAccountRootConfigFile({
       path: join(claudeConfigDir, '.claude.json'),
-      apiKey: env.ANTHROPIC_API_KEY,
+      keyToAccept: env.ANTHROPIC_API_KEY ?? null,
     });
     return synced;
   }, { providerId: 'claude' });

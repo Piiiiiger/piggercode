@@ -3,6 +3,11 @@ import {
   isNoToolsExecutionRun,
   permissionModeForExecutionRunPolicy,
 } from '@/agent/executionRuns/policy/permissionModeForExecutionRunPolicy';
+import {
+  claudeModelsHaveThinkingLevels,
+  readClaudeModelNames,
+  resolveClaudeLaunchModelId,
+} from '@/backends/claude/models/claudeLaunchModel';
 import { ClaudeSdkAgentBackend } from '@/backends/claude/sdkAgentBackend/ClaudeSdkAgentBackend';
 import { buildClaudeEffortCliArgs } from '@/backends/claude/utils/claudeEffort';
 import type {
@@ -49,18 +54,22 @@ function permissionArgs(opts: ExecutionRunBackendFactoryOptions): string[] {
 }
 
 export const executionRunBackendFactory: ExecutionRunBackendFactory = (opts) => {
-  const modelId = opts.modelId ?? 'default';
-  const reasoningEffort = readSpawnConfigOptionOverrideValue(
-    opts.sessionConfigOptionOverrides,
-    'reasoning_effort',
-  );
-  const effortArgs = buildClaudeEffortCliArgs({
-    modelId,
-    effort: reasoningEffort,
-  });
+  const inheritedEnv = opts.isolation?.env ?? process.env;
+  const modelNames = readClaudeModelNames(inheritedEnv);
+  const chosenModelId = opts.modelId?.trim() ?? '';
+  const modelId = resolveClaudeLaunchModelId({
+    names: modelNames,
+    chosen: chosenModelId === 'default' ? null : chosenModelId || null,
+    lastReply: null,
+  }) ?? 'default';
+  const effortArgs = claudeModelsHaveThinkingLevels(modelNames)
+    ? buildClaudeEffortCliArgs({
+      modelId,
+      effort: readSpawnConfigOptionOverrideValue(opts.sessionConfigOptionOverrides, 'reasoning_effort'),
+    })
+    : [];
   const historyArgs = opts.start?.leavesNoConversation ? ['--no-session-persistence'] : [];
   const extraArgs = [...effortArgs, ...permissionArgs(opts), ...historyArgs];
-  const inheritedEnv = opts.isolation?.env ?? process.env;
 
   return new ClaudeSdkAgentBackend({
     cwd: opts.cwd,

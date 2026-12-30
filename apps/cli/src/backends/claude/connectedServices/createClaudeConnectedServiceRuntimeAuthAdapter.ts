@@ -148,11 +148,11 @@ export function createClaudeConnectedServiceRuntimeAuthAdapter(): ConnectedServi
           reason: 'missing_connected_service_record',
         };
       }
-      if (record.serviceId === 'anthropic') {
+      if (record.serviceId !== 'claude-subscription') {
         return {
           status: 'verified',
           providerAccountId: record.kind === 'token' ? record.token.providerAccountId : record.oauth.providerAccountId,
-          reason: 'anthropic_api_key_materialized',
+          reason: 'claude_key_materialized',
         };
       }
       const recordHealth = classifyClaudeCodeCredentialHealth(record);

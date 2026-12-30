@@ -318,6 +318,7 @@ async function runResumeSession(
         }, {
             backendTarget,
             connectedServices: parsedConnectedServices,
+            terminalAccountAssignmentV1,
         });
         const normalizedResult = normalizeSpawnSessionResult(result);
         if (shouldPresentAsResuming) {

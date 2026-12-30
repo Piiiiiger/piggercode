@@ -11,7 +11,6 @@ import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibil
 import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
 import {
     buildAcpConfigOptionOverridesV1,
-    type AccountProfile,
     type BackendTargetRefV1,
     type ConnectedServiceBindingsV1,
 } from '@piggercode/protocol';
@@ -32,7 +31,8 @@ import {
     type FavoriteModelBackendIdentity,
     type FavoriteModelSelectionV1,
 } from '@/sync/domains/models/favoriteModelSelections';
-import { resolveNewSessionConnectedServicesBindingsForAgent } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
+import type { NewSessionAccountChoice } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
+import { resolveModelModeForAccount } from '@/components/sessions/new/hooks/newSessionModelModePolicy';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 import { Icon } from '@/components/ui/icons/Icon';
 import {
@@ -258,10 +258,8 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
     capabilityServerId: string;
     selectedPath: string | null;
     settings: Settings;
-    accountProfileConnectedServicesV2?: AccountProfile['connectedServicesV2'];
-    connectedServicesFeatureEnabled?: boolean;
-    connectedServicesAccountGroupsFeatureEnabled?: boolean;
-    agentNewSessionOptionStateByAgentId?: Readonly<Record<string, Record<string, unknown> | null | undefined>>;
+    /** The account a new session of this agent starts with. */
+    resolveAccountChoice: (agentId: AgentId, backendTargetKey: string) => NewSessionAccountChoice;
     favoriteModelSelections?: readonly FavoriteModelSelectionV1[];
     setFavoriteModelSelections?: (favorites: FavoriteModelSelectionV1[]) => void;
     favoriteBackendTargetKeys?: ReadonlyArray<string>;
@@ -279,7 +277,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
     onRememberEngineSelection?: (
         backendTarget: BackendTargetRefV1,
         selection: Readonly<{
-            modelId: string;
+            modelId?: string;
             acpSessionModeId: string | null;
             sessionConfigOptionOverrides: ReturnType<typeof buildAcpConfigOptionOverridesV1> | null;
         }>,
@@ -292,30 +290,15 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
     handleAgentClick: () => void;
 }> {
     const params = useShallowStableObject(rawParams);
-    const resolveConnectedServicesForEntry = React.useCallback((entry: ResolvedBackendCatalogEntry): ConnectedServiceBindingsV1 | null => {
-        const providerAgentId = resolveProviderAgentIdForPickerEntry(entry);
-        if (!providerAgentId) return null;
-        return resolveNewSessionConnectedServicesBindingsForAgent({
-            agentId: providerAgentId,
-            agentCore: getAgentCore(providerAgentId),
-            agentOptionState: params.agentNewSessionOptionStateByAgentId?.[entry.targetKey] ?? null,
-            accountProfileConnectedServicesV2: params.accountProfileConnectedServicesV2 ?? [],
-            settings: {
-                connectedServicesProfileLabelByKey: params.settings.connectedServicesProfileLabelByKey ?? {},
-                connectedServicesDefaultProfileByServiceId: params.settings.connectedServicesDefaultProfileByServiceId ?? {},
-                connectedServicesDefaultAuthByAgentIdV1: params.settings.connectedServicesDefaultAuthByAgentIdV1,
-                connectedServicesAdditionalDefaultAuthByAgentIdV1: params.settings.connectedServicesAdditionalDefaultAuthByAgentIdV1,
-            },
-            connectedServicesFeatureEnabled: params.connectedServicesFeatureEnabled === true,
-            accountGroupsFeatureEnabled: params.connectedServicesAccountGroupsFeatureEnabled === true,
-        });
-    }, [
-        params.accountProfileConnectedServicesV2,
-        params.agentNewSessionOptionStateByAgentId,
-        params.connectedServicesAccountGroupsFeatureEnabled,
-        params.connectedServicesFeatureEnabled,
-        params.settings,
-    ]);
+    const { resolveAccountChoice } = params;
+    const resolveAccountChoiceForEntry = React.useCallback((entry: ResolvedBackendCatalogEntry) => {
+        const agentId = resolveProviderAgentIdForPickerEntry(entry);
+        return agentId ? resolveAccountChoice(agentId, entry.targetKey) : null;
+    }, [resolveAccountChoice]);
+    const resolveConnectedServicesForEntry = React.useCallback(
+        (entry: ResolvedBackendCatalogEntry) => resolveAccountChoiceForEntry(entry)?.bindings ?? null,
+        [resolveAccountChoiceForEntry],
+    );
     const profileForAgentSelection = React.useMemo(() => {
         if (!params.useProfiles || params.selectedProfileId === null) return null;
         return params.profileMap.get(params.selectedProfileId) || getBuiltInProfile(params.selectedProfileId);
@@ -382,7 +365,10 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
             : null;
 
         return {
-            modelId: remembered?.modelId ?? 'default',
+            modelId: resolveModelModeForAccount(
+                remembered?.modelId ?? 'default',
+                entry ? resolveAccountChoiceForEntry(entry)?.account ?? null : null,
+            ),
             sessionModeId: normalizeSessionModeIdForEntry(entry, remembered?.acpSessionModeId),
             configOverrides: Object.fromEntries(
                 Object.entries(remembered?.sessionConfigOptionOverrides?.overrides ?? {})
@@ -403,6 +389,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         params.selectedBackendEntry,
         params.selectedBackendTargetKey,
         params.sessionConfigOptionOverrides?.overrides,
+        resolveAccountChoiceForEntry,
     ]);
 
     React.useEffect(() => {
@@ -446,7 +433,8 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         const updatedAt = Date.now();
         const sessionConfigOptionOverrides = buildSessionConfigOptionOverrides(nextConfigOverrides, updatedAt);
         params.onRememberEngineSelection?.(entry.target, {
-            modelId: selection.modelId,
+            // A third party's model is no choice for the agent's other accounts.
+            modelId: resolveAccountChoiceForEntry(entry)?.account?.billing === 'thirdParty' ? undefined : selection.modelId,
             acpSessionModeId: nextSessionModeId,
             sessionConfigOptionOverrides,
         });
@@ -462,6 +450,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         params.setBackendTarget,
         params.setModelMode,
         params.setSessionConfigOptionOverrides,
+        resolveAccountChoiceForEntry,
     ]);
 
     const handleToggleFavoriteBackendTarget = React.useCallback((targetKey: string) => {

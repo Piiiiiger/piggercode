@@ -264,6 +264,13 @@ export const CONNECTED_ACCOUNT_DESCRIPTORS = [
     ui: { iconName: 'anthropic', oauthAddActionModes: [] },
   },
   {
+    id: 'anthropic-compatible',
+    displayName: 'Third-party API',
+    providerDisplayName: 'Third-party API',
+    credentialKind: 'token',
+    ui: { iconName: 'anthropic', oauthAddActionModes: [] },
+  },
+  {
     id: 'claude-subscription',
     displayName: 'Claude subscription',
     providerDisplayName: 'Claude',

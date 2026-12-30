@@ -43,7 +43,7 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
       ]),
     });
 
-    expect(env).toEqual({ CLAUDE_CONFIG_DIR: '/tmp/connected-claude' });
+    expect(env).toEqual({ CLAUDE_CONFIG_DIR: '/tmp/connected-claude', CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' });
   });
 
   it('preserves the connected Anthropic API key but strips stale Claude subscription auth', () => {
@@ -64,6 +64,9 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
     expect(env.CLAUDE_CODE_SETUP_TOKEN).toBeUndefined();
   });
 
+  // Whichever account a conversation was begun on, Claude Code goes on with it here without asking.
+  const goesOnUnasked = { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' };
+
   const otherProvider = {
     ANTHROPIC_BASE_URL: 'https://gateway.example.test/anthropic',
     ANTHROPIC_UNIX_SOCKET: '/run/gateway.sock',
@@ -72,7 +75,10 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
     CLAUDE_CODE_USE_FOUNDRY: '1',
     CLAUDE_CODE_USE_GATEWAY: '1',
     ANTHROPIC_MODEL: 'glm-4.7',
+    ANTHROPIC_DEFAULT_MODEL: 'glm-4.7',
     ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-4.7',
+    ANTHROPIC_DEFAULT_FABLE_MODEL: 'glm-4.7',
+    ANTHROPIC_CUSTOM_MODEL_OPTION: 'glm-4.7-air',
     CLAUDE_CODE_SUBAGENT_MODEL: 'glm-4.7-air',
     ANTHROPIC_CUSTOM_HEADERS: 'x-tenant: 1',
   };
@@ -80,24 +86,24 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
   it('sends an account\'s login to its own provider, whatever address the computer is set to', () => {
     const own = { HTTPS_PROXY: 'http://127.0.0.1:7890', API_TIMEOUT_MS: '600000' };
 
-    expect(accountEnv('claude-subscription', { ...otherProvider, ...own })).toEqual(own);
-    expect(accountEnv('anthropic', { ...otherProvider, ...own })).toEqual({ ...own, ANTHROPIC_API_KEY: 'account-key' });
+    expect(accountEnv('claude-subscription', { ...otherProvider, ...own })).toEqual({ ...own, ...goesOnUnasked });
+    expect(accountEnv('anthropic', { ...otherProvider, ...own })).toEqual({ ...own, ...goesOnUnasked, ANTHROPIC_API_KEY: 'account-key' });
   });
 
   it('sends an API key to the address its start names, but a subscription login never', () => {
     const named = { ANTHROPIC_BASE_URL: 'https://relay.example.test/anthropic', ANTHROPIC_MODEL: 'relay-opus' };
 
-    expect(accountEnv('anthropic', named, ['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL'])).toEqual({ ...named, ANTHROPIC_API_KEY: 'account-key' });
+    expect(accountEnv('anthropic', named, ['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL'])).toEqual({ ...named, ...goesOnUnasked, ANTHROPIC_API_KEY: 'account-key' });
     expect(accountEnv('claude-subscription', named, ['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL'])).not.toHaveProperty('ANTHROPIC_BASE_URL');
   });
 
   it('keeps the model a start names while it drops the address and the models the computer is set to', () => {
     expect(accountEnv('anthropic', { ...otherProvider, ANTHROPIC_MODEL: 'claude-opus-5-6' }, ['ANTHROPIC_MODEL']))
-      .toEqual({ ANTHROPIC_MODEL: 'claude-opus-5-6', ANTHROPIC_API_KEY: 'account-key' });
+      .toEqual({ ...goesOnUnasked, ANTHROPIC_MODEL: 'claude-opus-5-6', ANTHROPIC_API_KEY: 'account-key' });
   });
 
   it('keeps the user\'s own model choices when no other provider is set', () => {
-    expect(accountEnv('claude-subscription', { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })).toEqual({ CLAUDE_CODE_SUBAGENT_MODEL: 'opus' });
+    expect(accountEnv('claude-subscription', { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })).toEqual({ ...goesOnUnasked, CLAUDE_CODE_SUBAGENT_MODEL: 'opus' });
   });
 
   it('leaves the address alone without an account and never hands on PiggerCode\'s own markers', () => {
@@ -105,6 +111,34 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
       ...otherProvider,
       [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: '["PATH"]',
     })).toEqual(otherProvider);
+  });
+
+  describe('on an account of a third-party service', () => {
+    const own = {
+      ANTHROPIC_AUTH_TOKEN: 'account-key',
+      ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
+      ANTHROPIC_MODEL: 'big-model',
+      CLAUDE_CONFIG_DIR: '/accounts/other',
+    };
+    const isolate = (env: Record<string, string>, materialized: readonly string[] = Object.keys(own)) => isolateClaudeRuntimeAuthEnv({
+      ...env,
+      ...own,
+      [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId: 'anthropic-compatible', profileId: 'other' }]),
+      [PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY]: JSON.stringify(materialized),
+      [PIGGERCODE_SPAWN_EXPLICIT_ENV_KEYS_JSON_ENV_VAR]: JSON.stringify([...Object.keys(env), ...Object.keys(own)]),
+    });
+
+    it('sends its key only to its own address, also when the start names another', () => {
+      expect(isolate({ ...otherProvider, ANTHROPIC_API_KEY: 'other-key', CLAUDE_CODE_OAUTH_TOKEN: 'other-login', KEPT: '1' }))
+        .toEqual({ ...own, KEPT: '1', CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' });
+    });
+
+    it('hands out no key when nothing says that the address is its own', () => {
+      const env = isolate({}, []);
+
+      expect(env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
+      expect(env).not.toHaveProperty('ANTHROPIC_BASE_URL');
+    });
   });
 
   it('keeps native Claude auth behavior except refresh-only runtime secrets', () => {

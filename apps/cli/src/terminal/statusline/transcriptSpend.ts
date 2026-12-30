@@ -19,7 +19,7 @@ import { basename, dirname, join } from 'node:path';
 import { expandHomeDirPath } from '@piggercode/cli-common/expandHomeDirPath';
 
 import { readClaudeUsageTokens } from './claudeTranscriptCache';
-import { estimateTokenCost, PRICING_SCHEMA_VERSION, resolveModelFamily } from './pricing';
+import { estimateTokenCost, isClaudeModelName, PRICING_SCHEMA_VERSION, resolveModelFamily } from './pricing';
 
 export type StatuslineProviderKind = 'claude' | 'codex' | 'agy';
 
@@ -427,6 +427,7 @@ function ingestClaudeLine(
 
   const model = typeof message?.model === 'string' ? message.model : state.lastModel ?? 'claude-sonnet-5-5';
   state.lastModel = model;
+  if (!isClaudeModelName(model)) return;
   // A write without the TTL split is priced as 5m.
   const unsplit = usage.cacheWrite > 0 && usage.cacheWrite5m + usage.cacheWrite1h === 0;
 

@@ -16,13 +16,14 @@ const alertSpy = vi.fn(async () => {});
 const storeCredentialSpy = vi.fn(async () => {});
 const applySettingsSpy = vi.fn(async () => {});
 const openExternalUrlSpy = vi.fn(async (_url: string) => true);
-const activeServiceState = { serviceId: 'claude-subscription' as 'claude-subscription' | 'github' };
+const activeServiceState = { serviceId: 'claude-subscription' as 'claude-subscription' | 'github' | 'anthropic-compatible' };
 const connectedProfilesState = {
     profiles: [] as Array<{
         profileId: string;
         status: 'connected' | 'needs_reauth' | 'refresh_failed_retryable';
         kind?: 'oauth' | 'token' | null;
         providerEmail?: string | null;
+        providerAccountId?: string | null;
     }>,
 };
 installConnectedServicesCommonModuleMocks({
@@ -52,6 +53,14 @@ installConnectedServicesCommonModuleMocks({
     searchParams: { serviceId: 'claude-subscription' },
 });
 installConnectedServiceDetailShellMocks();
+
+vi.mock('@/sync/domains/features/featureDecisionRuntime', async (importOriginal) => {
+  const { createCurrentRelayFeaturesResponse } = await import('@/dev/testkit/fixtures/featureFixtures');
+  return {
+    ...await importOriginal<typeof import('@/sync/domains/features/featureDecisionRuntime')>(),
+    useServerFeaturesRuntimeSnapshot: () => ({ status: 'ready', features: createCurrentRelayFeaturesResponse() }),
+  };
+});
 
 vi.mock('@/utils/url/openExternalUrl', () => ({
   openExternalUrl: (url: string) => openExternalUrlSpy(url),
@@ -173,6 +182,36 @@ describe('ConnectedServiceDetailView token kind copy', () => {
       }),
     );
     expect(applySettingsSpy).not.toHaveBeenCalled();
+  });
+
+  it('adds and changes a third-party account on its own page, and offers no key prompt for it', async () => {
+    activeServiceState.serviceId = 'anthropic-compatible';
+    connectedServicesModuleState.searchParams = { serviceId: 'anthropic-compatible' };
+    connectedServicesModuleState.routerPushSpy.mockReset();
+    connectedProfilesState.profiles = [{
+      profileId: 'a', status: 'connected', kind: 'token', providerAccountId: 'https://api.example.com/anthropic',
+    }];
+    promptSpy.mockReset();
+    const { ConnectedServiceDetailView } = await import('./ConnectedServiceDetailView');
+
+    const { tree } = await renderScreen(<ConnectedServiceDetailView />);
+    const [block] = tree.root.findAll((node) => node.props?.profileId === 'a' && Array.isArray(node.props.actions));
+    expect(block?.props.title).toBe('api.example.com');
+    expect(block?.props.onToggleDefault).toBeUndefined();
+    const actionIds = block?.props.actions.map((action: { id: string }) => action.id);
+    expect(actionIds).toEqual(['open', 'label', 'disconnect']);
+    await act(async () => { block?.props.actions[0].onPress(); });
+    expect(connectedServicesModuleState.routerPushSpy).toHaveBeenLastCalledWith({
+      pathname: '/settings/connected-services/profile', params: { serviceId: 'anthropic-compatible', profileId: 'a' },
+    });
+
+    await act(async () => {
+      await pressTestInstanceAsync(tree.find((node) => node.props?.testID === 'connected-services-action:connect-token'));
+    });
+    expect(connectedServicesModuleState.routerPushSpy).toHaveBeenLastCalledWith({
+      pathname: '/settings/connected-services/profile', params: { serviceId: 'anthropic-compatible' },
+    });
+    expect(promptSpy).not.toHaveBeenCalled();
   });
 
   it('uses setup-token copy for claude-subscription', async () => {

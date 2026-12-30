@@ -43,9 +43,33 @@ describe('fetchAndApplyProfile', () => {
         await fetchAndApplyProfile({
             credentials: { token: 'token-a', secret: 'secret-a' },
             applyProfile,
+            noteReadFailed: vi.fn(),
             shouldContinue: () => false,
         } as Parameters<typeof fetchAndApplyProfile>[0] & { shouldContinue: () => boolean });
 
         expect(applyProfile).not.toHaveBeenCalled();
+    });
+
+    it('says when a read failed, for the scope that is still open', async () => {
+        const { fetchAndApplyProfile } = await import('./syncAccount');
+        const read = async (scopeIsOpen: () => boolean) => {
+            const noteReadFailed = vi.fn();
+            const applyProfile = vi.fn();
+            const outcome = await fetchAndApplyProfile({
+                credentials: { token: 'token-a', secret: 'secret-a' }, applyProfile, noteReadFailed, shouldContinue: scopeIsOpen,
+            }).then(() => 'done', () => 'failed');
+            return { outcome, noted: noteReadFailed.mock.calls.length, applied: applyProfile.mock.calls.length };
+        };
+
+        serverFetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
+        expect(await read(() => true)).toEqual({ outcome: 'failed', noted: 1, applied: 0 });
+        serverFetchMock.mockRejectedValueOnce(new Error('offline'));
+        expect(await read(() => true)).toEqual({ outcome: 'failed', noted: 1, applied: 0 });
+        serverFetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'account-a' }), { status: 200 }));
+        expect(await read(() => true)).toEqual({ outcome: 'done', noted: 0, applied: 1 });
+
+        let open = true;
+        serverFetchMock.mockImplementationOnce(async () => { open = false; throw new Error('offline'); });
+        expect(await read(() => open)).toEqual({ outcome: 'failed', noted: 0, applied: 0 });
     });
 });
