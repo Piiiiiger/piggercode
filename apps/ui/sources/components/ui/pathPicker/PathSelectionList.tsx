@@ -160,6 +160,11 @@ export type PathSelectionListProps = Readonly<{
     onChangeDraftPath?: (path: string) => void;
     onRequestClose: () => void;
     /**
+     * Whether the input takes the focus on web when the list appears, as a picker that was just opened should.
+     * `false` for a list that stands inside a longer page: the browser would scroll the page to it.
+     */
+    autoFocusInputOnWeb?: boolean;
+    /**
      * Pre-existing escape-hatch hook from PathSelector — must still fire (and
      * be awaited) before the tree-browser modal opens.
      */
@@ -770,7 +775,7 @@ export function PathSelectionList(props: PathSelectionListProps): React.ReactEle
             inputBehavior={inputBehavior}
             inputSuffix={inputSuffix}
             inputValueEllipsizeMode="head"
-            autoFocusInputOnWeb
+            autoFocusInputOnWeb={props.autoFocusInputOnWeb ?? true}
             maxHeight={maxHeight}
             heightBehavior={props.heightBehavior ?? (
                 maxHeight !== undefined ? 'stabilizedContentHeight' : undefined

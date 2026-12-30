@@ -66,3 +66,15 @@ export function resolveNewSessionRoutePresentation(
     // The wizard is a scrolling form and keeps the native sheet it has today, unchanged.
     return input.platformOs === 'ios' ? 'pageSheet' : 'modal';
 }
+
+/**
+ * The size of the route's dialog in a browser window as wide as a computer's.
+ *
+ * The dialog is as high as its content. That fits the bare composer; the wizard scrolls inside the
+ * dialog and would get no height at all, so it asks for all there is and `theme.css` caps it.
+ */
+export function resolveNewSessionWebModalStyle(
+    input: NewSessionPresentationInput,
+): Readonly<{ height: string }> | undefined {
+    return input.variant === 'wizard' && input.platformOs === 'web' ? { height: '100dvh' } : undefined;
+}

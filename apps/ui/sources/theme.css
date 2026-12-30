@@ -116,9 +116,11 @@ html[data-happy-pixel-art] svg {
     [data-vaul-drawer][data-vaul-drawer-direction="bottom"] [data-presentation="modal"] {
         /*
         Desktop web "modal" drawers should size to content by default (no giant empty
-        panel), but still be extensible up to a safe viewport cap.
+        panel), but still be extensible up to a safe viewport cap. A route whose content
+        scrolls inside the drawer has no height of its own: it asks for one with
+        `webModalStyle.height`, which Expo Router puts into this variable.
         */
-        height: auto !important;
+        height: var(--expo-router-modal-height, auto) !important;
         min-height: 0 !important;
         max-height: min(820px, calc(100vh - 96px)) !important;
         filter: none !important;

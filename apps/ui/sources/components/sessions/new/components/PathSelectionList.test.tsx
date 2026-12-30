@@ -201,6 +201,29 @@ describe('PathSelectionList', () => {
         expect(focus).toHaveBeenCalled();
     });
 
+    it('leaves the focus alone where the list stands inside a longer page', async () => {
+        const focus = vi.fn();
+        const { PathSelectionList } = await import('./PathSelectionList');
+
+        await renderScreen(
+            <PathSelectionList
+                initialValue=""
+                favorites={[]}
+                recents={[]}
+                machineHomeDir="/Users/leeroy"
+                machineId="m-1"
+                serverId={null}
+                machinePlatform="unix"
+                onCommit={() => {}}
+                onRequestClose={() => {}}
+                autoFocusInputOnWeb={false}
+            />,
+            { createNodeMock: createInputNodeMock(focus) },
+        );
+
+        expect(focus).not.toHaveBeenCalled();
+    });
+
     it('does not render the IN THIS FOLDER section when the input is empty (idle state)', async () => {
         const { PathSelectionList } = await import('./PathSelectionList');
         const screen = await renderScreen(

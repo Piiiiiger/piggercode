@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     isNewSessionFloatingComposerPresentation,
     resolveNewSessionRoutePresentation,
+    resolveNewSessionWebModalStyle,
 } from './newSessionPresentation';
 
 describe('resolveNewSessionRoutePresentation', () => {
@@ -45,6 +46,15 @@ describe('resolveNewSessionRoutePresentation', () => {
             .toBe('modal');
         expect(resolveNewSessionRoutePresentation({ variant: 'wizard', platformOs: 'web' }))
             .toBe('modal');
+    });
+});
+
+describe('resolveNewSessionWebModalStyle', () => {
+    it('gives only the wizard in a browser a height; the bare composer keeps the height of its content', () => {
+        expect(resolveNewSessionWebModalStyle({ variant: 'wizard', platformOs: 'web' })).toEqual({ height: '100dvh' });
+        expect(resolveNewSessionWebModalStyle({ variant: 'simple', platformOs: 'web' })).toBeUndefined();
+        expect(resolveNewSessionWebModalStyle({ variant: 'wizard', platformOs: 'ios' })).toBeUndefined();
+        expect(resolveNewSessionWebModalStyle({ variant: 'wizard', platformOs: 'android' })).toBeUndefined();
     });
 });
 

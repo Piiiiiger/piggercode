@@ -30,6 +30,7 @@ import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayout
 import {
     isNewSessionFloatingComposerPresentation,
     resolveNewSessionRoutePresentation,
+    resolveNewSessionWebModalStyle,
 } from '@/components/sessions/new/navigation/newSessionPresentation';
 import { useSetting } from '@/sync/domains/state/storage';
 
@@ -128,6 +129,10 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
         platformOs: Platform.OS,
     });
     const newSessionRendersFloatingComposer = isNewSessionFloatingComposerPresentation({
+        variant: newSessionVariant,
+        platformOs: Platform.OS,
+    });
+    const newSessionWebModalStyle = resolveNewSessionWebModalStyle({
         variant: newSessionVariant,
         platformOs: Platform.OS,
     });
@@ -437,6 +442,7 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                         headerShown: true,
                         headerBackTitle: t('common.cancel'),
                         presentation: newSessionPresentation,
+                        webModalStyle: newSessionWebModalStyle,
                         // Expo Router's web modal closes its Vaul drawer before calling goBack().
                         // With a direct /new entry there is no route to pop, so keep the drawer open
                         // and use the explicit close affordance's deterministic fallback instead.

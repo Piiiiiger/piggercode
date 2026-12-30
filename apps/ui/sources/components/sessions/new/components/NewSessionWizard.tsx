@@ -813,6 +813,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                 }}
                                                 onChangeDraftPath={setDraftSelectedPath}
                                                 onRequestClose={() => {}}
+                                                autoFocusInputOnWeb={false}
                                                 isFavorite={(absolutePath) => {
                                                     const homeDir = selectedMachine?.metadata?.homeDir || '/home';
                                                     const targetKey = resolveDirectoryFavoriteComparisonKey(absolutePath, homeDir);
