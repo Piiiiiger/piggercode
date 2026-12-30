@@ -31,6 +31,7 @@ import { bugReportDiagnosticsRoutes } from "./routes/diagnostics/bugReportDiagno
 import { automationRoutes } from "./routes/automations/automationRoutes";
 import { V2_SESSION_LIST_SERVER_TIMING_REQUEST_HEADER } from "./routes/session/v2SessionListServerTiming";
 import { resolveApiRateLimitPluginOptions, resolveApiTrustProxy } from "./utils/apiRateLimitPolicy";
+import { requestLog } from "./utils/requestLog";
 
 /** Only this machine unless an address is named: whoever reaches a new relay first gets its one account. */
 export function resolveApiListenHost(env: Record<string, string | undefined>): string {
@@ -87,6 +88,7 @@ export async function startApi() {
     const trustProxy = resolveApiTrustProxy(process.env);
     const app = fastify({
         loggerInstance: logger,
+        logController: requestLog,
         bodyLimit: 1024 * 1024 * 100, // 100MB
         forceCloseConnections: 'idle',
         ...(typeof trustProxy !== "undefined" ? { trustProxy } : null),

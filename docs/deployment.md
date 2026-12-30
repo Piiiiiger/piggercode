@@ -144,6 +144,7 @@ Write secrets, such as `GITHUB_CLIENT_SECRET`, into the file: what you pass with
 | `PIGGERCODE_WEBAPP_URL` | The address of the web pages, needed only when the relay does not serve them itself. The browser then returns there; it must be `https`, or `http` on this machine. Without either address it is sent to `http://localhost:<PORT>`. |
 | `METRICS_ENABLED`, `METRICS_PORT` | `true` opens a second port (`9090`) with Prometheus figures, `/health` and `/ready`. It is off by default and listens on every interface. An update turns it off again unless the variable is given once more. |
 | `PIGGERCODE_SERVER_LOG_FORMAT` | `json` writes structured logs. |
+| `PIGGERCODE_SERVER_LOG_LEVEL` | `info` by default: of the requests, only those that end with an error are logged. `debug` logs every request, some 25 MB a day for one person. |
 
 `piggercode relay host status` shows whether the relay runs, and its logs are in `~/.piggercode/self-host/logs`. `--mode system`, as root, installs the relay for the whole machine instead of one user, with its files outside the home folder.
 

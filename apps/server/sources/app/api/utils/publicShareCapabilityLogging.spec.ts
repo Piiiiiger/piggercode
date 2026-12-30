@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { logger, serializeHttpRequestForLog } from '@/utils/logging/log';
 import { enableErrorHandlers } from './enableErrorHandlers';
+import { requestLog } from './requestLog';
 
 function render(value: unknown): string {
     if (typeof value === 'string') return value;
@@ -26,11 +27,11 @@ describe('public-share capability logging', () => {
             },
         });
         const requestLogger = pino({
-            level: 'info',
+            level: 'debug',
             serializers: { req: serializeHttpRequestForLog },
         }, destination);
         const infoSpy = vi.spyOn(logger, 'info').mockImplementation(() => logger);
-        const app = Fastify({ loggerInstance: requestLogger });
+        const app = Fastify({ loggerInstance: requestLogger, logController: requestLog });
         enableErrorHandlers(app as any);
         app.get('/v1/public-share/:token', async () => ({ ok: true }));
         app.get('/v1/public-share/:token/messages', async () => {
