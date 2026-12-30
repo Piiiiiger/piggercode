@@ -14,11 +14,6 @@ import { createSessionFixture } from '@/dev/testkit';
 
 import { fetchAndApplySessions, type SessionListEncryption } from './sessionSnapshot';
 
-/**
- * Voice announcements are a genuine side-effect boundary reached by the hydrated
- * apply path; the session-list logic under test runs unchanged beneath it.
- */
-
 vi.mock('@/sync/domains/server/serverRuntime', () => ({
     getActiveServerSnapshot: () => ({
         serverId: 'test',

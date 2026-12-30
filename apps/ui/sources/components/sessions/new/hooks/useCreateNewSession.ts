@@ -51,7 +51,6 @@ import { resolveSessionOrganizationMutationScope } from '@/sync/domains/session/
 import { setSessionFolderAssignment } from '@/sync/ops/sessionOrganization/setSessionFolderAssignment';
 import { useMountedRef } from '@/hooks/ui/useMountedRef';
 import { buildScopedSessionRouteHref } from '@/hooks/session/sessionRouteServerScope';
-import type { SessionMcpSelectionV1 } from '@piggercode/protocol';
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
 import { materializeNewSessionCheckout } from '@/components/sessions/new/modules/materializeNewSessionCheckout';
 import { rollbackNewSessionArtifacts } from '@/components/sessions/new/modules/rollbackNewSessionArtifacts';
@@ -221,7 +220,6 @@ export function useCreateNewSession(params: Readonly<{
     agentNewSessionOptions?: Record<string, unknown> | null;
     authoringDraft?: SessionAuthoringDraft | null;
     automationEditId?: string | null;
-    mcpSelection?: SessionMcpSelectionV1 | null;
 
     machineEnvPresence: UseMachineEnvPresenceResult;
     secrets: SavedSecret[];
@@ -494,7 +492,6 @@ export function useCreateNewSession(params: Readonly<{
                 permissionModeUpdatedAt: spawnPermissionModeUpdatedAt,
                 modelId: spawnModelId ?? null,
                 modelUpdatedAt: spawnModelUpdatedAt ?? null,
-                mcpSelection: current.mcpSelection ?? null,
                 connectedServices: connectedServices ?? null,
                 connectedServicesUpdatedAt: connectedServices ? spawnPermissionModeUpdatedAt : null,
                 terminal: terminal ?? null,

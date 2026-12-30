@@ -6,8 +6,6 @@ import {
 
 import {
     getActionSettingsTargetSelected,
-    isMcpTarget,
-    isVoiceTargetId,
     listActionSettingsTargetDefinitions,
     type ActionSettingsTargetCategory,
     type ActionSettingsTargetDefinition,
@@ -17,10 +15,7 @@ import type { TranslationKey } from '@/text';
 import { actionTextKeys } from '@/sync/domains/settings/actionTexts';
 
 export type ActionSettingsAvailability = Readonly<{
-    memorySearchEnabled: boolean;
-    voiceEnabled: boolean;
     sessionHandoffEnabled: boolean;
-    mcpServersEnabled: boolean;
 }>;
 
 export type ActionSettingsTargetState = 'on' | 'off' | 'unavailable';
@@ -91,27 +86,9 @@ function getActionAvailabilityReasonKey(
     actionId: ActionId,
     availability: ActionSettingsAvailability,
 ): ActionSettingsReasonKey | null {
-    if (!availability.memorySearchEnabled && actionId === 'memory.search') {
-        return 'settingsActions.reasons.memorySearchFeature';
-    }
     if (!availability.sessionHandoffEnabled && actionId === 'session.handoff') {
         return 'settingsActions.reasons.sessionHandoffFeature';
     }
-    return null;
-}
-
-function getTargetAvailabilityReasonKey(params: Readonly<{
-    targetId: ActionSettingsTargetId;
-    availability: ActionSettingsAvailability;
-}>): ActionSettingsReasonKey | null {
-    if (isVoiceTargetId(params.targetId) && !params.availability.voiceEnabled) {
-        return 'settingsActions.reasons.voiceFeature';
-    }
-
-    if (isMcpTarget(params.targetId) && !params.availability.mcpServersEnabled) {
-        return 'settingsActions.reasons.mcpFeature';
-    }
-
     return null;
 }
 
@@ -120,7 +97,7 @@ function buildTargetEntries(params: Readonly<{
     settings: ActionsSettingsV1;
     availability: ActionSettingsAvailability;
 }>): readonly ActionSettingsTargetEntry[] {
-    const actionLevelReasonKey = getActionAvailabilityReasonKey(params.actionId, params.availability);
+    const reasonKey = getActionAvailabilityReasonKey(params.actionId, params.availability) ?? undefined;
 
     return listActionSettingsTargetDefinitions(listActionSpecs().find((spec) => spec.id === params.actionId)!)
         .map((target) => {
@@ -129,12 +106,6 @@ function buildTargetEntries(params: Readonly<{
                 actionId: params.actionId,
                 targetId: target.id,
             });
-            const targetLevelReasonKey = getTargetAvailabilityReasonKey({
-                targetId: target.id,
-                availability: params.availability,
-            });
-            const reasonKey = actionLevelReasonKey ?? targetLevelReasonKey ?? undefined;
-
             return {
                 id: target.id,
                 titleKey: target.titleKey,

@@ -348,13 +348,6 @@ export type EphemeralEvent = {
     active: boolean;
     activeAt: number;
 } | {
-    type: 'usage';
-    id: string;
-    key: string;
-    tokens: Record<string, number>;
-    cost: Record<string, number>;
-    timestamp: number;
-} | {
     type: 'machine-status';
     machineId: string;
     online: boolean;

@@ -4,7 +4,7 @@ import type { ACPProvider } from '@/api/session/sessionMessageTypes';
 import type { AcpSendFn } from '@/agent/acp/bridge/acpSessionForwarding';
 import type { StreamedTranscriptWriterSession } from '@/api/session/streamedTranscriptWriter';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
-import { resetExecutionRunBackendOutput, type ExecutionRunBackendController, type ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import { resetExecutionRunBackendOutput, type ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { FinishExecutionRun } from '@/agent/executionRuns/runtime/executionRunFinishRun';
 import { resumeBackendControllerForResumableRun, type ResumedExecutionRunBackend } from '@/agent/executionRuns/runtime/resumeBackendController';
 import { disposeExecutionRunBackendController } from './settleExecutionRunControllerOccurrence';
@@ -18,7 +18,7 @@ type BackendLongLivedRunSendArgs = Readonly<{
   runId: string;
   params: Readonly<{ message: string; resume?: boolean; delivery?: unknown }>;
   runs: Map<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
+  controllers: Map<string, ExecutionRunBackendController>;
   budgetRegistry: ExecutionBudgetRegistry | null;
   createBackend: () => Promise<ResumedExecutionRunBackend>;
   isSessionClosing?: () => boolean;
@@ -42,7 +42,7 @@ type PreparedBackendLongLivedRunResult =
 
 function readPreparedBackendController(args: BackendLongLivedRunSendArgs): PreparedBackendLongLivedRunResult {
   const controller = args.controllers.get(args.runId) ?? null;
-  if (!controller || controller.kind !== 'backend' || !controller.childSessionId || controller.cancelled) {
+  if (!controller || !controller.childSessionId || controller.cancelled) {
     return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not running' };
   }
   return { ok: true, controller };
@@ -62,16 +62,11 @@ export async function prepareBackendLongLivedRunResume(
   }
 
   const ctrl = args.controllers.get(args.runId) ?? null;
-  if (ctrl && ctrl.kind === 'voice_agent') {
-    return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not supported' };
-  }
-
-  const backendCtrl = ctrl && ctrl.kind === 'backend' ? ctrl : null;
 
   // Public terminal state can precede native teardown and controller removal.
   // Resume must acquire a fresh occurrence, as Ensure does, rather than send into
   // the terminal occurrence while its disposal is still pending.
-  if (run.status !== 'running' || !backendCtrl || !backendCtrl.childSessionId) {
+  if (run.status !== 'running' || !ctrl || !ctrl.childSessionId) {
     if (wantsResume && run.retentionPolicy === 'resumable') {
       const resumed = await resumeBackendControllerForResumableRun({
         runId: args.runId,
@@ -110,7 +105,7 @@ export async function sendBackendLongLivedRun(
   const admittedController = args.controllers.get(args.runId) ?? null;
   if (
     args.params.resume !== true
-    && admittedController?.kind === 'backend'
+    && admittedController
     && !admittedController.childSessionId
     && admittedController.provisioningPromise
   ) {

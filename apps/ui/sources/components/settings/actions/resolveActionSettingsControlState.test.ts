@@ -79,20 +79,6 @@ describe('resolveActionSettingsTargetControlState', () => {
         });
     });
 
-    it('offers voice only as on or off', () => {
-        const resolveControlState = expectResolveControlStateExport();
-        const settings = actionSettingsTargets.setActionTargetSelected({
-            settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'voice_tool',
-            selected: false,
-        });
-        const state = (of: ActionsSettingsV1) => resolveControlState({ settings: of, actionId: 'review.start', targetId: 'voice_tool' });
-
-        expect(state(DEFAULT_ACTIONS_SETTINGS_V1)).toEqual({ kind: 'switch', value: 'on' });
-        expect(state(settings)).toEqual({ kind: 'switch', value: 'off' });
-    });
-
     it('does not expose approval controls for approval actions', () => {
         const resolveControlState = expectResolveControlStateExport();
 

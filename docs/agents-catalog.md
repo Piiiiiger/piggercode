@@ -208,8 +208,8 @@ Whether a provider's model list is resolved at runtime is one catalog fact:
   screen and on demand in an existing session's engine details, and consumes the session's
   `sessionModelsV1` list. These readers share this flag. All three agents use it.
 
-Model discovery is owned by `apps/ui/sources/sync/ops/modelDiscovery.ts`, shared by the picker
-hook and voice catalog requests. Its existing persistent probe cache serves stale choices while
+Model discovery is owned by `apps/ui/sources/sync/ops/modelDiscovery.ts`, which the picker
+hook uses. Its existing persistent probe cache serves stale choices while
 revalidating; failed refreshes retain the last successful observation and its timestamp. Discovery
 is scoped to the machine/server, backend target, working directory, profile, runtime and connected
 service context. Existing-session details probe only while mounted, including inactive sessions;

@@ -71,9 +71,6 @@ const ALLOW_SAME_KEY_PREFIXES: ReadonlyArray<string> = [
 
 const ALLOW_SAME_STRING_KEYS = new Set<string>([
     // Literal protocol / command placeholders should remain unchanged.
-    'settings.mcpServersHeaderKeyPlaceholder',
-    'settings.mcpServersArgsPlaceholder',
-    'settings.mcpServersFieldCommandLinePlaceholder',
     'settingsNotifications.webhooks.signingSecretPromptPlaceholder',
 ]);
 

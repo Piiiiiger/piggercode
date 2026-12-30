@@ -43,7 +43,6 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
         permissionModeUpdatedAt: null,
         modelId: authoring.modelId ?? null,
         modelUpdatedAt: null,
-        mcpSelection: authoring.mcpSelection ?? null,
         connectedServices: authoring.connectedServices ?? null,
         terminal: authoring.terminal ?? null,
         experimentalCodexAcp: null,

@@ -31,13 +31,10 @@ function createDeps(overrides: Partial<ActionExecutorDeps> = {}): ActionExecutor
     sessionModeSet: vi.fn(async () => ({})),
     sessionModesList: vi.fn(async () => ({ items: [] })),
 
-    sessionTargetPrimarySet: vi.fn(async () => ({})),
-    sessionTargetTrackedSet: vi.fn(async () => ({})),
     sessionList: vi.fn(async () => ({})),
     sessionActivityGet: vi.fn(async () => ({})),
     sessionRecentMessagesGet: vi.fn(async () => ({})),
 
-    resetGlobalVoiceAgent: vi.fn(),
     ...overrides,
   };
 }

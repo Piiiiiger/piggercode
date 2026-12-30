@@ -120,7 +120,7 @@ export function applyActionSettingsTargetControlState(params: ApplyActionSetting
             targetId: params.targetId,
             selected: true,
         });
-        if (isActionSettingsApprovalAction(params.actionId) || !resolveActionSettingsApprovalSurface(params.actionId, params.targetId)) {
+        if (isActionSettingsApprovalAction(params.actionId)) {
             return selected;
         }
         return setActionTargetApprovalRequired({

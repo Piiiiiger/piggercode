@@ -12,12 +12,6 @@ describe('automationTemplateCodec', () => {
             permissionMode: 'default',
             permissionModeUpdatedAt: 123,
             windowsTerminalWindowName: 'happier-qa',
-            mcpSelection: {
-                v: 1,
-                managedServersEnabled: false,
-                forceIncludeServerIds: ['server-portable'],
-                forceExcludeServerIds: [],
-            },
         });
 
         const decoded = decodeAutomationTemplate(encoded);
@@ -28,14 +22,18 @@ describe('automationTemplateCodec', () => {
                 prompt: 'Ship it',
                 transcriptStorage: 'direct',
                 windowsTerminalWindowName: 'happier-qa',
-                mcpSelection: {
-                    v: 1,
-                    managedServersEnabled: false,
-                    forceIncludeServerIds: ['server-portable'],
-                    forceExcludeServerIds: [],
-                },
             }),
         );
+    });
+
+    it('reads a template that still names a selection of MCP servers, and drops it', () => {
+        const decoded = decodeAutomationTemplate(JSON.stringify({
+            directory: '/tmp/project',
+            mcpSelection: { v: 1, managedServersEnabled: false, forceIncludeServerIds: ['server-a'], forceExcludeServerIds: [] },
+        }));
+
+        expect(decoded).toEqual({ directory: '/tmp/project' });
+        expect(JSON.parse(encodeAutomationTemplate(decoded!))).toEqual({ directory: '/tmp/project' });
     });
 
     it('returns null when payload is not valid JSON or schema-compatible', () => {

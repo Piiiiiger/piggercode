@@ -14,7 +14,6 @@ import { resolve } from 'node:path';
 import { computeNextMetadataConfigOptionOverrideV1 } from '@piggercode/agents';
 import {
     AcpConfigOptionOverridesV1Schema,
-    parseSessionMcpSelectionV1Json,
     SESSION_AUDIT_DISCUSSION_MODE_METADATA_KEY,
     SessionAuditModeSchema,
 } from '@piggercode/protocol';
@@ -71,7 +70,6 @@ export interface CreateSessionMetadataOptions {
 function consumeSessionEnv(
     name:
         | 'PIGGERCODE_SESSION_CONFIG_OPTION_OVERRIDES_JSON'
-        | 'PIGGERCODE_SESSION_MCP_SELECTION_JSON'
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICE_BROKER_SELECTION_IDENTITY_ENV_KEY
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICE_MATERIALIZATION_IDENTITY_ENV_KEY
         | typeof PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY
@@ -155,7 +153,6 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
 
     const profileIdEnv = process.env.PIGGERCODE_SESSION_PROFILE_ID;
     const profileId = profileIdEnv === undefined ? undefined : (profileIdEnv.trim() || null);
-    const mcpSelection = parseSessionMcpSelectionV1Json(consumeSessionEnv('PIGGERCODE_SESSION_MCP_SELECTION_JSON'));
     const connectedServices = parseSessionConnectedServicesBindingsJson(
         consumeSessionEnv(PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY),
     );
@@ -205,7 +202,6 @@ export function createSessionMetadata(opts: CreateSessionMetadataOptions): Sessi
         lifecycleState: 'running',
         lifecycleStateSince: Date.now(),
         flavor: opts.flavor,
-        ...(mcpSelection ? { mcpSelectionV1: mcpSelection } : {}),
         ...(connectedServices ? { connectedServices } : {}),
         ...(connectedServicesUpdatedAt !== null ? { connectedServicesUpdatedAt } : {}),
         ...(connectedServiceMaterializationIdentityV1

@@ -14,7 +14,6 @@ import { createPlainSessionFixture } from '@/testkit/backends/sessionFixtures';
 import { createTestMetadata } from '@/testkit/backends/sessionMetadata';
 import { ApiSessionClient } from '@/api/session/sessionClient';
 import { reloadConfiguration } from '@/configuration';
-import { VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
 
 import { ExecutionRunManager } from './ExecutionRunManager';
 
@@ -182,7 +181,7 @@ describe('ExecutionRunManager process lifecycle', () => {
       const primary = createProcessBackend(root, executable, 'primary');
       const children: ReturnType<typeof createProcessBackend>[] = [];
       const manager = new ExecutionRunManager({
-        parentProvider: 'codex', cwd: root, sendAcp: () => {},
+        parentProvider: 'codex', sendAcp: () => {},
         createBackend: () => {
           const child = createProcessBackend(root, executable, `child-${children.length}`);
           children.push(child);
@@ -249,7 +248,7 @@ describe('ExecutionRunManager process lifecycle', () => {
       const children: ReturnType<typeof createProcessBackend>[] = [];
       const messages: string[] = [];
       const manager = new ExecutionRunManager({
-        parentProvider: 'claude', cwd: root,
+        parentProvider: 'claude',
         sendAcp: (_provider, body) => { if (body.type === 'message') messages.push(body.message); },
         createBackend: () => {
           const child = createProcessBackend(root, executable, `child-${children.length}`);
@@ -296,7 +295,7 @@ describe('ExecutionRunManager process lifecycle', () => {
       let cancellationAfterDisposal = false;
       let cancellationWork: Promise<void> | null = null;
       const manager = new ExecutionRunManager({
-        parentProvider: 'codex', cwd: root, sendAcp: () => {},
+        parentProvider: 'codex', sendAcp: () => {},
         createBackend: () => ({
           ...child.backend,
           async startSession() {
@@ -346,7 +345,7 @@ describe('ExecutionRunManager process lifecycle', () => {
       let releaseDisposal!: () => void;
       const disposalGate = new Promise<void>((resolve) => { releaseDisposal = resolve; });
       const manager = new ExecutionRunManager({
-        parentProvider: 'claude', cwd: root, sendAcp: () => {},
+        parentProvider: 'claude', sendAcp: () => {},
         createBackend: () => ({
           ...child.backend,
           // The process-boundary teardown is held; the canonical host stop still settles.
@@ -372,86 +371,6 @@ describe('ExecutionRunManager process lifecycle', () => {
         await manager.dispose();
         await child.backend.dispose();
         await removeExecutionRunMarker(started.runId);
-      }
-    });
-  });
-
-  it.each(['stop', 'dispose'] as const)('releases an active child process during Voice manager %s', async (operation) => {
-    await withTempDir('happier-voice-process-shutdown-', async (root) => {
-      const executable = await writeLifecycleExecutable(root);
-      const child = createProcessBackend(root, executable, 'voice');
-      const manager = new VoiceAgentManager({ createBackend: () => child.backend });
-      const started = await manager.start({
-        agentId: 'codex', chatModelId: 'default', commitModelId: 'default',
-        permissionPolicy: 'read_only', idleTtlSeconds: 60, initialContext: '',
-      });
-      const turn = manager.sendTurn({ voiceAgentId: started.voiceAgentId, userText: 'HOLD_PROCESS_TURN' });
-      void turn.catch(() => {});
-      try {
-        await expect.poll(async () => (await child.backend.probeTurnLiveness()).activeProviderTurn, { timeout: 10_000 }).toBe(true);
-        const pid = await child.readPid();
-        const disposal = operation === 'dispose' ? manager.dispose() : manager.stop({ voiceAgentId: started.voiceAgentId });
-        await expect.poll(() => isProcessAlive(pid), { timeout: 10_000 }).toBe(false);
-        await disposal;
-      } finally {
-        await child.backend.dispose();
-        await turn.catch(() => {});
-        await manager.dispose();
-      }
-    });
-  });
-
-  it.each(['chat', 'commit'] as const)('releases a Voice %s backend while its native-open acknowledgement is pending', async (phase) => {
-    await withTempDir('happier-voice-opening-process-shutdown-', async (root) => {
-      const executable = await writeLifecycleExecutable(root);
-      const children: ReturnType<typeof createProcessBackend>[] = [];
-      let releaseOpen!: () => void;
-      const openGate = new Promise<void>((resolve) => { releaseOpen = resolve; });
-      let nativeOpened = false;
-      const manager = new VoiceAgentManager({
-        createBackend: () => {
-          const index = children.length;
-          const child = createProcessBackend(root, executable, `opening-${index}`);
-          children.push(child);
-          if ((phase === 'chat' && index === 0) || (phase === 'commit' && index === 1)) {
-            return {
-              ...child.backend,
-              // Hold only the external process-open acknowledgement after native allocation.
-              async startSession() {
-                const result = await child.backend.startSession();
-                nativeOpened = true;
-                await openGate;
-                return result;
-              },
-            };
-          }
-          return child.backend;
-        },
-      });
-      const start = manager.start({
-        agentId: 'codex', chatModelId: 'chat', commitModelId: 'commit', commitIsolation: true,
-        permissionPolicy: 'read_only', idleTtlSeconds: 60, initialContext: '',
-      });
-      void start.catch(() => {});
-      let pending: Promise<unknown> = start;
-      try {
-        if (phase === 'commit') {
-          const started = await start;
-          pending = manager.commit({ voiceAgentId: started.voiceAgentId });
-          void pending.catch(() => {});
-        }
-        await expect.poll(() => nativeOpened, { timeout: 10_000 }).toBe(true);
-        const pid = await children[phase === 'chat' ? 0 : 1]!.readPid();
-        const disposal = manager.dispose();
-        await expect.poll(() => isProcessAlive(pid), { timeout: 10_000 }).toBe(false);
-        releaseOpen();
-        await expect(pending).rejects.toMatchObject({ code: 'VOICE_AGENT_START_FAILED' });
-        await disposal;
-      } finally {
-        releaseOpen();
-        await pending.catch(() => {});
-        await Promise.all(children.map(({ backend }) => backend.dispose()));
-        await manager.dispose();
       }
     });
   });

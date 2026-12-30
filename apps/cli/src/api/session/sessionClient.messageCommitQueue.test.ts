@@ -259,53 +259,6 @@ describe('ApiSessionClient message commit queue', () => {
     }
   });
 
-  it('redacts usage report errors before logging', async () => {
-    vi.resetModules();
-    supervisorStartCount = 0;
-    sessionSocketStub = createApiSessionSocketStub({
-      connected: true,
-      emit: (event: string) => {
-        if (event === 'usage-report') {
-          throw new Error(
-            'usage failed for https://alice:SUPER_SECRET_PASSWORD@api.example.test/v1/usage?token=secret Authorization: Bearer USAGE_SECRET',
-          );
-        }
-      },
-      emitWithAck: async (_event: string, payload: any) => {
-        return { ok: true, id: 'm1', seq: 1, localId: payload?.localId ?? 'l1' };
-      },
-    });
-    userSocketStub = createApiSessionSocketStub({ connected: true, emitWithAckResult: { ok: true } });
-
-    const { logger: runtimeLogger } = await import('@/ui/logger');
-    const debugSpy = vi.spyOn(runtimeLogger, 'debug').mockImplementation(() => {});
-
-    try {
-      const { ApiSessionClient } = await import('./sessionClient');
-      const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
-
-      client.sendAgentMessage('codex' as any, { type: 'token_count', tokens: { total: 1 } } as any, { localId: 'usage-redaction-1' });
-
-      await expect.poll(() => debugSpy.mock.calls.some(([message]) =>
-        message === '[SOCKET] Failed to send token_count usage report (non-fatal)'
-      )).toBe(true);
-      const [, logged] = debugSpy.mock.calls.find(([message]) =>
-        message === '[SOCKET] Failed to send token_count usage report (non-fatal)'
-      ) ?? [];
-      expect(logged).toEqual(expect.objectContaining({
-        name: 'Error',
-        message: 'usage failed for https://api.example.test/v1/usage Authorization: <redacted>',
-      }));
-      expect(JSON.stringify(logged)).not.toContain('SUPER_SECRET_PASSWORD');
-      expect(JSON.stringify(logged)).not.toContain('token=secret');
-      expect(JSON.stringify(logged)).not.toContain('USAGE_SECRET');
-      expect(JSON.stringify(logged)).not.toContain('stack');
-      await client.close();
-    } finally {
-      debugSpy.mockRestore();
-    }
-  });
-
   it('preserves computed event roles for queued reconnect commits', async () => {
     vi.resetModules();
     supervisorStartCount = 0;

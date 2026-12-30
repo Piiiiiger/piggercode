@@ -20,7 +20,6 @@ const BASE_DRAFT: SessionAuthoringDraft = {
     permissionModeUpdatedAt: null,
     modelId: 'gpt-5',
     modelUpdatedAt: null,
-    mcpSelection: null,
     connectedServices: null,
     terminal: { mode: 'integrated' },
     experimentalCodexAcp: null,

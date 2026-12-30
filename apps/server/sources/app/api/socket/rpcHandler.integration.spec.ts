@@ -147,19 +147,19 @@ describe("rpcHandler", () => {
       } as any);
 
       setTimeout(() => {
-        userRpcListeners.set("sess_1:execution.run.stream.start", targetSocket as any);
+        userRpcListeners.set("sess_1:execution.run.start", targetSocket as any);
       }, 20);
 
       const handler = getSocketHandler(callerSocket, SOCKET_RPC_EVENTS.CALL);
       const callback = vi.fn();
-      const pending = handler({ method: "sess_1:execution.run.stream.start", params: { runId: "run-1" } }, callback);
+      const pending = handler({ method: "sess_1:execution.run.start", params: { runId: "run-1" } }, callback);
 
       await vi.advanceTimersByTimeAsync(30);
       await pending;
 
       expect(targetTimeout).toHaveBeenCalledWith(2_147_483_647);
       expect(targetEmitWithAck).toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REQUEST, {
-        method: "sess_1:execution.run.stream.start",
+        method: "sess_1:execution.run.start",
         params: { runId: "run-1" },
       });
       expect(callback).toHaveBeenCalledWith(
@@ -210,7 +210,7 @@ describe("rpcHandler", () => {
 
       const handler = getSocketHandler(callerSocket, SOCKET_RPC_EVENTS.CALL);
       const callback = vi.fn();
-      const pending = handler({ method: "sess_1:execution.run.stream.start", params: { runId: "run-1" } }, callback);
+      const pending = handler({ method: "sess_1:execution.run.start", params: { runId: "run-1" } }, callback);
 
       await vi.advanceTimersByTimeAsync(30);
       await pending;
@@ -218,7 +218,7 @@ describe("rpcHandler", () => {
       expect(timeout).toHaveBeenCalledWith(2_147_483_647);
       expect(to).toHaveBeenCalledWith(targetSocketId);
       expect(emitWithAck).toHaveBeenCalledWith(SOCKET_RPC_EVENTS.REQUEST, {
-        method: "sess_1:execution.run.stream.start",
+        method: "sess_1:execution.run.start",
         params: { runId: "run-1" },
       });
       expect(callback).toHaveBeenCalledWith(

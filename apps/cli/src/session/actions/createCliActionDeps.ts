@@ -55,7 +55,6 @@ import {
 } from '@/session/actions/options/spawnTargetDiscovery';
 import { listSpawnProfileItems } from '@/session/actions/options/spawnProfileDiscovery';
 import { listSpawnConnectedServiceItems } from '@/session/actions/options/spawnConnectedServiceDiscovery';
-import { previewSpawnMcpServers } from '@/session/actions/options/spawnMcpServerDiscovery';
 import { getSessionEvents } from '@/session/services/getSessionEvents';
 import { getSessionHistory } from '@/session/services/getSessionHistory';
 import { getSessionStatus } from '@/session/services/getSessionStatus';
@@ -1312,10 +1311,6 @@ export function createCliActionDeps(params: Readonly<{
       return await callResolvedSessionRpc(sessionId, SESSION_RPC_METHODS.SESSION_REVIEW_START_INLINE, input);
     },
 
-    daemonMemorySearch: async () => notSupported(),
-    daemonMemoryGetWindow: async () => notSupported(),
-    daemonMemoryEnsureUpToDate: async () => notSupported(),
-
     sessionOpen: async () => notSupported(),
     sessionFork: async () => notSupported(),
     sessionRollback: async () => notSupported(),
@@ -1394,7 +1389,6 @@ export function createCliActionDeps(params: Readonly<{
       environmentVariables,
       connectedServices,
       connectedServicesUpdatedAt,
-      mcpSelection,
       transcriptStorage,
       terminal,
       windowsRemoteSessionLaunchMode,
@@ -1453,7 +1447,6 @@ export function createCliActionDeps(params: Readonly<{
           environmentVariables,
           connectedServices,
           connectedServicesUpdatedAt,
-          mcpSelection,
           transcriptStorage,
           terminal,
           windowsRemoteSessionLaunchMode,
@@ -1580,26 +1573,6 @@ export function createCliActionDeps(params: Readonly<{
         accountGroupsFeatureEnabled,
         includeUnavailable: includeUnavailable === true,
         ...(typeof limit === 'number' ? { limit } : {}),
-      });
-    },
-    sessionsSpawnMcpServersPreview: async ({ agentId, machineId, path, directory, mcpSelection, selection, limit }) => {
-      if (!params.credentials) {
-        return { ok: false, errorCode: 'internal_error', error: 'missing_credentials' };
-      }
-      const currentMachine = await readCurrentMachineControlIdentity();
-      const resolvedMachineId = normalizeString(machineId) ?? currentMachine.machineId;
-      const resolvedDirectory = normalizeString(directory) ?? normalizeString(path) ?? await resolveCurrentSessionValue('path') ?? process.cwd();
-      if (!resolvedMachineId) {
-        return { ok: false, errorCode: 'invalid_request', error: 'invalid_request' };
-      }
-      return await previewSpawnMcpServers({
-        accountSettings: await readActionAccountSettings(),
-        machineId: resolvedMachineId,
-        directory: resolvedDirectory,
-        ...(agentId ? { agentId } : {}),
-        selection: selection ?? mcpSelection ?? null,
-        ...(typeof limit === 'number' ? { limit } : {}),
-        env: process.env,
       });
     },
     ...(approvalsStore ?? {}),
@@ -2196,17 +2169,6 @@ export function createCliActionDeps(params: Readonly<{
       }
       return { ok: true, sessionId: res.sessionId, modeId: normalizedModeId, updatedAt };
     },
-    sessionTargetPrimarySet: async ({ sessionId }) => {
-      const normalized = typeof sessionId === 'string' && sessionId.trim().length > 0 ? sessionId.trim() : null;
-      return { ok: true, sessionId: normalized };
-    },
-    sessionTargetTrackedSet: async ({ sessionIds }) => {
-      const trackedSessionIds = Array.isArray(sessionIds)
-        ? sessionIds.map((id) => String(id ?? '').trim()).filter(Boolean)
-        : [];
-      return { ok: true, sessionIds: trackedSessionIds };
-    },
-
     sessionList: async (args) => {
       if (!params.credentials) {
         return { ok: false, errorCode: 'not_authenticated', error: 'not_authenticated' };
@@ -2253,7 +2215,5 @@ export function createCliActionDeps(params: Readonly<{
           : 0,
       };
     },
-
-    resetGlobalVoiceAgent: () => {},
   };
 }

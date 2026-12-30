@@ -542,12 +542,6 @@ describe('daemon control client (HTTP error responses)', () => {
         existingSessionId: 'sess-existing',
         spawnNonce: 'spawn-nonce-1',
         transcriptStorage: 'direct',
-        mcpSelection: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['server-portable'],
-          forceExcludeServerIds: ['server-disabled'],
-        },
         connectedServices: {
           v: 1,
           bindingsByServiceId: {
@@ -619,12 +613,6 @@ describe('daemon control client (HTTP error responses)', () => {
           localId: 'spawn-first:legacy-compat',
         },
         transcriptStorage: 'direct',
-        mcpSelection: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['server-portable'],
-          forceExcludeServerIds: ['server-disabled'],
-        },
         connectedServices: {
           v: 1,
           bindingsByServiceId: {

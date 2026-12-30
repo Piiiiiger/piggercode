@@ -30,7 +30,7 @@ function listSourceFiles(root: string): string[] {
 describe('setup ownership guards', () => {
     it('keeps every daemon decision out of the active-server switch (INV7)', () => {
         // 13 non-test callers switch the active server with scope `device` — notification routing,
-        // session navigation, voice, machine detail — so the switch itself can never tell an
+        // session navigation, machine detail — so the switch itself can never tell an
         // intentional Relay/Home preference change from incidental navigation. Reconciliation is
         // decided by the desktop setup gate from the durable direct preference, never here.
         const imports = readImportLines('sync/domains/server/activeServerSwitch.ts');
@@ -70,7 +70,7 @@ describe('setup ownership guards', () => {
      * (profile pick, Add — including a notification-prefilled form the person still submits — and a
      * confirmed Reset), and a background-service relay chosen from the desktop tray.
      * Deep-link auto-add, group selection,
-     * notification routing, voice and session navigation keep the raw switch and arm nothing.
+     * notification routing and session navigation keep the raw switch and arm nothing.
      */
     it('keeps the direct-selection operation to the explicit relay-choice surfaces (R8/INV7)', () => {
         const callers = listSourceFiles(SOURCES_ROOT)

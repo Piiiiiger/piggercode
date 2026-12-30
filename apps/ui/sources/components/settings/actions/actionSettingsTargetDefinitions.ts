@@ -1,7 +1,5 @@
-import { isActionInLocalVoiceAgentPrompt } from '@piggercode/agents';
 import {
     getActionSpec,
-    MEMORY_RECALL_GUIDANCE_REQUIRED_ACTION_IDS,
     type ActionId,
     type ActionSpec,
     type ActionSurfaces,
@@ -9,11 +7,9 @@ import {
 
 import type { TranslationKey } from '@/text';
 
-export type ActionSettingsTargetCategory = 'app' | 'voice' | 'integrations';
+export type ActionSettingsTargetCategory = 'app' | 'integrations';
 export type ActionSettingsTargetId =
     | 'contextual_ui'
-    | 'voice_tool'
-    | 'voice_action_block'
     | 'session_agent'
     | 'mcp'
     | 'cli';
@@ -25,33 +21,11 @@ export type ActionSettingsTargetDefinition = Readonly<{
     subtitleKey: Extract<TranslationKey, `settingsActions.targets.${string}.subtitle`>;
     icon: string;
     category: ActionSettingsTargetCategory;
-    /** Whether an action can wait for approval there; elsewhere it is only on or off. */
-    asksForApproval: boolean;
     /** For which of the actions with this surface something reads the setting; without it, for all of them. */
     isObeyedFor?: (actionId: ActionId) => boolean;
 }>;
 
 const TARGETS: readonly ActionSettingsTargetDefinition[] = [
-    {
-        id: 'voice_tool',
-        surface: 'voice_tool',
-        titleKey: 'settingsActions.targets.voice_tool.title',
-        subtitleKey: 'settingsActions.targets.voice_tool.subtitle',
-        icon: 'microphone',
-        category: 'voice',
-        asksForApproval: false,
-        isObeyedFor: isActionInLocalVoiceAgentPrompt,
-    },
-    {
-        id: 'voice_action_block',
-        surface: 'voice_action_block',
-        titleKey: 'settingsActions.targets.voice_action_block.title',
-        subtitleKey: 'settingsActions.targets.voice_action_block.subtitle',
-        icon: 'chat-circle-dots',
-        category: 'voice',
-        asksForApproval: false,
-        isObeyedFor: (actionId) => MEMORY_RECALL_GUIDANCE_REQUIRED_ACTION_IDS.some((id) => id === actionId),
-    },
     {
         id: 'session_agent',
         surface: 'session_agent',
@@ -59,7 +33,6 @@ const TARGETS: readonly ActionSettingsTargetDefinition[] = [
         subtitleKey: 'settingsActions.targets.session_agent.subtitle',
         icon: 'sparkle',
         category: 'integrations',
-        asksForApproval: true,
     },
     {
         id: 'mcp',
@@ -68,7 +41,6 @@ const TARGETS: readonly ActionSettingsTargetDefinition[] = [
         subtitleKey: 'settingsActions.targets.mcp.subtitle',
         icon: 'cube',
         category: 'integrations',
-        asksForApproval: true,
     },
     {
         id: 'cli',
@@ -77,7 +49,6 @@ const TARGETS: readonly ActionSettingsTargetDefinition[] = [
         subtitleKey: 'settingsActions.targets.cli.subtitle',
         icon: 'terminal',
         category: 'integrations',
-        asksForApproval: true,
     },
     {
         id: 'contextual_ui',
@@ -86,7 +57,6 @@ const TARGETS: readonly ActionSettingsTargetDefinition[] = [
         subtitleKey: 'settingsActions.targets.contextual_ui.subtitle',
         icon: 'lightning',
         category: 'app',
-        asksForApproval: true,
         // The archive buttons ask resolveSessionArchiveActionPolicy; no other button asks anything.
         isObeyedFor: (actionId) => actionId === 'session.archive' || actionId === 'session.unarchive',
     },
@@ -104,8 +74,4 @@ export function getActionSettingsTargetDefinition(actionId: ActionId, targetId: 
         throw new Error(`Unsupported action settings target: ${actionId}:${targetId}`);
     }
     return target;
-}
-
-export function isVoiceTargetId(targetId: ActionSettingsTargetId): boolean {
-    return targetId === 'voice_tool' || targetId === 'voice_action_block';
 }

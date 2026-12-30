@@ -143,36 +143,6 @@ describe("resolveServerFeaturePayload", () => {
         expect(payload.features.pets.sync.enabled).toBe(true);
     });
 
-    it("annotates capabilities when build policy denies Happier Voice", () => {
-        const env = {
-            PIGGERCODE_BUILD_FEATURES_DENY: "voice.happierVoice",
-        } as NodeJS.ProcessEnv;
-
-        const buildPolicy = resolveServerFeatureBuildPolicy(env);
-        expect(evaluateFeatureBuildPolicy(buildPolicy, "voice.happierVoice")).toBe("deny");
-
-        const payload = resolveServerFeaturePayload(
-            env,
-            [
-                fromPartial({
-                    features: {
-                        voice: { enabled: true, happierVoice: { enabled: true } },
-                    },
-                    capabilities: {
-                        voice: {
-                            configured: false,
-                            provider: null,
-                        },
-                    },
-                }),
-            ],
-        );
-
-        expect(payload.features.voice.enabled).toBe(true);
-        expect(payload.features.voice.happierVoice.enabled).toBe(false);
-        expect(payload.capabilities.voice.disabledByBuildPolicy).toBe(true);
-    });
-
     it("enables terminal embedded PTY by default so the UI toggle can appear", () => {
         const payload = resolveServerFeaturePayload({} as NodeJS.ProcessEnv, [resolveTerminalFeature]);
         expect(payload.features.terminal.embeddedPty.enabled).toBe(true);

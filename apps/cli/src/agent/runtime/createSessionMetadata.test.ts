@@ -121,37 +121,6 @@ describe('createSessionMetadata', () => {
         expect((metadata as any).sessionLogPath).toContain('.log');
     });
 
-    it('seeds mcpSelectionV1 from the daemon-provided environment override', () => {
-        const previous = process.env.PIGGERCODE_SESSION_MCP_SELECTION_JSON;
-        process.env.PIGGERCODE_SESSION_MCP_SELECTION_JSON = JSON.stringify({
-            v: 1,
-            managedServersEnabled: false,
-            forceIncludeServerIds: ['server-a'],
-            forceExcludeServerIds: ['server-b'],
-        });
-
-        try {
-            const { metadata } = createSessionMetadata({
-                flavor: 'codex',
-                machineId: 'machine-1',
-            } as any);
-
-            expect((metadata as any).mcpSelectionV1).toEqual({
-                v: 1,
-                managedServersEnabled: false,
-                forceIncludeServerIds: ['server-a'],
-                forceExcludeServerIds: ['server-b'],
-            });
-            expect(process.env.PIGGERCODE_SESSION_MCP_SELECTION_JSON).toBeUndefined();
-        } finally {
-            if (previous === undefined) {
-                delete process.env.PIGGERCODE_SESSION_MCP_SELECTION_JSON;
-            } else {
-                process.env.PIGGERCODE_SESSION_MCP_SELECTION_JSON = previous;
-            }
-        }
-    });
-
     it('seeds connected service bindings from the daemon-provided environment override', () => {
         const previous = process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY];
         process.env[PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY] = JSON.stringify({

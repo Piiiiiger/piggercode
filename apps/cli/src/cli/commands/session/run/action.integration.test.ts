@@ -88,8 +88,7 @@ describe('piggercode session run action (integration)', () => {
         expect(decrypted.runId).toBe('run_1');
         if (decrypted.actionId === 'review.triage') {
           expect(decrypted).toMatchObject({ actionId: 'review.triage', input: { accept: ['f1'] } });
-        } else if (decrypted.actionId === 'voice_agent.welcome') {
-          expect(decrypted.actionId).toBe('voice_agent.welcome');
+        } else if (decrypted.actionId === 'action.without_input') {
           expect(decrypted).not.toHaveProperty('input');
         } else {
           throw new Error(`Unexpected actionId in test harness: ${String(decrypted.actionId)}`);
@@ -100,8 +99,8 @@ describe('piggercode session run action (integration)', () => {
             encrypt(
               dek,
               'dataKey',
-              decrypted.actionId === 'voice_agent.welcome'
-                ? { ok: true, assistantText: 'Hello from welcome' }
+              decrypted.actionId === 'action.without_input'
+                ? { ok: true, result: { note: 'done' } }
                 : { ok: true, updatedToolResult: { ok: true } },
             ),
             'base64',
@@ -164,7 +163,7 @@ describe('piggercode session run action (integration)', () => {
     try {
       const machineKeySeed = new Uint8Array(32).fill(8);
       await handleSessionCommand(
-        ['run', 'action', 'sess_integration_run_action_123', 'run_1', 'voice_agent.welcome', '--json'],
+        ['run', 'action', 'sess_integration_run_action_123', 'run_1', 'action.without_input', '--json'],
         {
           readCredentialsFn: async () => ({
             token: 'token_test',
@@ -178,8 +177,8 @@ describe('piggercode session run action (integration)', () => {
       expect(parsed.kind).toBe('session_run_action');
       expect(parsed.data?.sessionId).toBe('sess_integration_run_action_123');
       expect(parsed.data?.runId).toBe('run_1');
-      expect(parsed.data?.actionId).toBe('voice_agent.welcome');
-      expect(parsed.data?.assistantText).toBe('Hello from welcome');
+      expect(parsed.data?.actionId).toBe('action.without_input');
+      expect(parsed.data?.result).toEqual({ note: 'done' });
     } finally {
       output.restore();
     }

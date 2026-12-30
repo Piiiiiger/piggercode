@@ -8,8 +8,6 @@ export const ACTION_TOOL_EXPOSURE_SURFACES = ['session_agent', 'mcp', 'cli'] as 
 const ACTION_SURFACES = [
   'ui_button',
   'ui_slash_command',
-  'voice_tool',
-  'voice_action_block',
   'session_agent',
   'mcp',
   'cli',

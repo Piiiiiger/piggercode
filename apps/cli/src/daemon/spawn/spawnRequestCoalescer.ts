@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import {
   AcpConfigOptionOverridesV1Schema,
   readAgentRuntimeDescriptorV1,
-  SessionMcpSelectionV1Schema,
   SPAWN_SESSION_ERROR_CODES,
 } from '@piggercode/protocol';
 
@@ -56,20 +55,6 @@ function hashRecordValues(record: Record<string, string> | undefined): Record<st
     out[k] = sha256Hex(String(record[k] ?? ''));
   }
   return out;
-}
-
-function normalizeMcpSelectionForFingerprint(value: SpawnSessionOptions['mcpSelection']): Json {
-  if (value === undefined) return null;
-  const parsed = SessionMcpSelectionV1Schema.safeParse(value);
-  if (!parsed.success) return null;
-
-  const { v, managedServersEnabled, forceIncludeServerIds, forceExcludeServerIds } = parsed.data;
-  return {
-    v,
-    managedServersEnabled,
-    forceIncludeServerIds: [...forceIncludeServerIds].sort(),
-    forceExcludeServerIds: [...forceExcludeServerIds].sort(),
-  };
 }
 
 function normalizeSessionConfigOptionOverridesForFingerprint(
@@ -150,7 +135,6 @@ function buildSpawnSemanticFingerprint(options: SpawnSessionOptions): Json {
     connectedServiceMaterializationIdentity: options.connectedServiceMaterializationIdentityV1 === undefined
       ? null
       : toStableJson(options.connectedServiceMaterializationIdentityV1, new WeakSet()),
-    mcpSelection: normalizeMcpSelectionForFingerprint(options.mcpSelection),
     sessionConfigOptionOverrides: normalizeSessionConfigOptionOverridesForFingerprint(
       options.sessionConfigOptionOverrides,
     ),

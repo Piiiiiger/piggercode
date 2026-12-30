@@ -36,7 +36,6 @@ import {
     copyCallableSessionRuntimeControls,
 } from './sessionRuntimeControls';
 import { registerExecutionRunHandlers } from '@/rpc/handlers/executionRuns';
-import { createExecutionRunTranscriptWriter } from '@/api/session/executionRunTranscriptWriter';
 import { registerEphemeralTaskHandlers } from '@/rpc/handlers/ephemeralTasks';
 import { emitSocketWithAck } from '@/session/transport/shared/socketAck';
 import { createExecutionRunBackend } from '@/agent/executionRuns/runtime/createExecutionRunBackend';
@@ -172,7 +171,6 @@ import {
     resolveCodexSessionMessageRole,
     resolveSessionEventMessageRole,
 } from './messageRole';
-import { buildUsageReportFromAcpTokenCount } from './acpTokenCountUsageReport';
 import {
     enqueuePendingQueueV2MessageViaHttp,
     listPendingQueueV2DeliveryStatusesFromServer,
@@ -841,19 +839,6 @@ export class ApiSessionClient extends EventEmitter {
                 await notifyDaemonConnectedServiceUsageLimitWaitResumeCancel(request),
         }));
 
-        const transcriptWriter = createExecutionRunTranscriptWriter({
-            parentProvider,
-            randomId: randomUUID,
-            sendUserTextMessage: (text, options) => this.sendUserTextMessage(text, options),
-            sendAgentMessage: (provider, body, options) => this.sendAgentMessage(provider, body, options),
-            sendUserTextMessageCommitted: async (text, options) => {
-                await this.sendUserTextMessageCommitted(text, options);
-            },
-            sendAgentMessageCommitted: async (provider, body, options) => {
-                await this.sendAgentMessageCommitted(provider, body, options);
-            },
-        });
-
         const hasBudgetCaps =
             configuration.executionRunsMaxConcurrentPerSession !== null
             || configuration.ephemeralTasksMaxConcurrentPerSession !== null
@@ -924,7 +909,6 @@ export class ApiSessionClient extends EventEmitter {
             sessionId: this.sessionId,
             cwd: this.resolveWorkingDirectory(),
             resolveCwd: () => this.resolveWorkingDirectory(),
-            serverUrl: configuration.serverUrl,
             parentProvider,
             createBackend: ({ runId, backendId, backendTarget, permissionMode, modelId, sessionConfigOptionOverrides, accountSettings, start, connectedServicesEnv, connectedServicesCleanup }) =>
                 createExecutionRunBackend({
@@ -943,7 +927,6 @@ export class ApiSessionClient extends EventEmitter {
                 }),
             sendAcp: (provider, body, opts) => this.sendAgentMessage(provider as any, body as any, opts),
             streamedTranscriptSession,
-            transcriptWriter,
             runtimeActivityContributionHandle: runtimeActivity?.executionRunContributionHandle ?? null,
             enqueueParentSessionInput: async (input) => {
                 await this.enqueueSessionUserMessage({
@@ -3341,7 +3324,6 @@ export class ApiSessionClient extends EventEmitter {
         messageRole?: SessionMessageRole;
         sessionEventType?: 'ready';
         logErrorMessage: string;
-        markAsUserMessage?: boolean;
     }): void {
         void this.enqueueMessageCommit('best-effort', {
             operation: 'best-effort-commit',
@@ -3360,7 +3342,6 @@ export class ApiSessionClient extends EventEmitter {
                 messageRole: params.messageRole,
                 sessionEventType: params.sessionEventType,
                 requireCommit: false,
-                markAsUserMessage: params.markAsUserMessage,
             }),
         ).catch((error) => {
             logger.debug(params.logErrorMessage, {
@@ -3487,22 +3468,6 @@ export class ApiSessionClient extends EventEmitter {
             messageRole: resolveCodexSessionMessageRole(normalizedBody),
             logErrorMessage: '[SOCKET] Failed to commit Codex message (non-fatal)',
         });
-
-        // Best-effort: allow ACP providers to report token usage via a token_count message.
-        if (normalizedBody?.type === 'token_count') {
-            try {
-                const report = buildUsageReportFromAcpTokenCount({
-                    provider: 'codex',
-                    sessionId: this.sessionId,
-                    body: normalizedBody,
-                });
-                if (report && this.socket.connected) {
-                    this.socket.emit('usage-report', report);
-            }
-            } catch (error) {
-                logger.debug('[SOCKET] Failed to send token_count usage report (non-fatal)', serializeAxiosErrorForLog(error));
-            }
-        }
     }
 
     async sendCodexMessageCommitted(
@@ -3624,22 +3589,6 @@ export class ApiSessionClient extends EventEmitter {
             messageRole: resolveAcpSessionMessageRole(normalizedBody),
             logErrorMessage: '[SOCKET] Failed to commit agent message (non-fatal)',
         });
-
-        // Best-effort: allow ACP providers to report token usage via a token_count message.
-        if (normalizedBody.type === 'token_count') {
-            try {
-                const report = buildUsageReportFromAcpTokenCount({
-                    provider,
-                    sessionId: this.sessionId,
-                    body: normalizedBody,
-                });
-                if (report && this.socket.connected) {
-                    this.socket.emit('usage-report', report);
-            }
-            } catch (error) {
-                logger.debug('[SOCKET] Failed to send token_count usage report (non-fatal)', serializeAxiosErrorForLog(error));
-            }
-        }
     }
 
     sendAgentMessageEphemeral(
@@ -3769,33 +3718,6 @@ export class ApiSessionClient extends EventEmitter {
 
     getEphemeralStreamConnectionEpoch(): number {
         return this.sessionConnectionEpoch;
-    }
-
-    sendUserTextMessage(text: string, opts?: { localId?: string; meta?: Record<string, unknown> }) {
-        const content = this.buildUserTextMessageContent(text, opts?.meta);
-
-        this.logSendWhileDisconnected('User text message', { length: text.length });
-        const payload = this.buildOutboundSessionMessagePayload(content);
-        const localId = typeof opts?.localId === 'string' && opts.localId.length > 0 ? opts.localId : randomUUID();
-        const meta = opts?.meta ?? null;
-        const metaSource = typeof (meta as any)?.source === 'string' ? String((meta as any).source) : null;
-        const metaSentFrom = typeof (meta as any)?.sentFrom === 'string' ? String((meta as any).sentFrom) : null;
-        const shouldSuppressAgentQueueEcho =
-            metaSource === 'cli'
-            || metaSentFrom === 'cli';
-        if (shouldSuppressAgentQueueEcho) {
-            // Prevent our own CLI-originating outbound user messages from being treated as inbound prompts
-            // if/when the server echoes the transcript update back to this runner.
-            this.markAgentQueueEchoSuppressedLocalId(localId);
-        }
-        this.commitSessionMessageBestEffort({
-            message: payload,
-            localId,
-            sidechainId: null,
-            messageRole: 'user',
-            markAsUserMessage: true,
-            logErrorMessage: '[SOCKET] Failed to commit user message (non-fatal)',
-        });
     }
 
     async sendUserTextMessageCommitted(

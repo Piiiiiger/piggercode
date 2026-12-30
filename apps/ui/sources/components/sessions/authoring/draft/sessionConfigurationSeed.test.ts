@@ -27,12 +27,6 @@ describe('sessionConfigurationSeed', () => {
                             effort: { updatedAt: 101, value: 'high' },
                         },
                     },
-                    mcpSelectionV1: {
-                        v: 1,
-                        managedServersEnabled: false,
-                        forceIncludeServerIds: ['portable'],
-                        forceExcludeServerIds: ['disabled'],
-                    },
                     connectedServices: {
                         v: 1,
                         bindingsByServiceId: {
@@ -66,12 +60,6 @@ describe('sessionConfigurationSeed', () => {
                 overrides: {
                     effort: { updatedAt: 101, value: 'high' },
                 },
-            },
-            mcpSelection: {
-                v: 1,
-                managedServersEnabled: false,
-                forceIncludeServerIds: ['portable'],
-                forceExcludeServerIds: ['disabled'],
             },
             agentNewSessionOptionStateByAgentId: {
                 'agent:codex': {

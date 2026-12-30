@@ -22,7 +22,7 @@ async function renderField(props: Partial<React.ComponentProps<typeof SessionLis
     const onQueryChange = vi.fn();
     const onClose = vi.fn();
     const screen = await renderScreen(
-        <SessionListSearchField query="" onQueryChange={onQueryChange} onClose={onClose} autoFocus searching={false} noMatch={false} {...props} />,
+        <SessionListSearchField query="" onQueryChange={onQueryChange} onClose={onClose} autoFocus noMatch={false} {...props} />,
     );
     return { screen, onQueryChange, onClose };
 }
@@ -37,10 +37,9 @@ describe('SessionListSearchField', () => {
         expect(onQueryChange).toHaveBeenCalledWith('build log');
     });
 
-    it('closes from its button and with Escape, also while the sessions are still being searched', async () => {
-        const { screen, onClose } = await renderField({ query: 'build', searching: true });
+    it('closes from its button and with Escape', async () => {
+        const { screen, onClose } = await renderField({ query: 'build' });
 
-        expect(screen.findByTestId('session-list-memory-search-loading-indicator')).not.toBeNull();
         expect(screen.findByTestId('session-list-search-clear')?.props.accessibilityLabel).toBe('common.clearSearch');
         await screen.pressByTestIdAsync('session-list-search-clear');
         expect(onClose).toHaveBeenCalledTimes(1);

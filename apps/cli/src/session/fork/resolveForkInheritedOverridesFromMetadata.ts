@@ -9,7 +9,7 @@ import {
 
 type ForkInheritedSpawnOverrides = Omit<
   ChildSessionInheritedSpawnOverrides,
-  'mcpSelection' | 'profileId'
+  'profileId'
 >;
 
 type ForkInheritedMetadataOverrides = Pick<

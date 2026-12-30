@@ -49,7 +49,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     vi.useFakeTimers();
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createNeverProvisioningBackend(),
       sendAcp: () => {},
     });
@@ -74,7 +73,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     process.env[PROVISION_TIMEOUT_ENV_KEY] = '200';
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createNeverProvisioningBackend(),
       sendAcp: () => {},
     });
@@ -110,7 +108,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     const dispose = vi.fn(async () => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => ({
         startSession: () => session,
         async sendPrompt() {},
@@ -144,7 +141,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     process.env[PROVISION_TIMEOUT_ENV_KEY] = '200';
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createNeverProvisioningBackend(),
       sendAcp: () => {},
     });
@@ -180,7 +176,6 @@ describe('ExecutionRunManager backend provisioning bound (QA2-F04)', () => {
     let backendCount = 0;
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => {
         backendCount += 1;
         if (backendCount === 2) return createNeverProvisioningBackend();

@@ -7,7 +7,7 @@
  *  1. No mounted transcript consumer — SessionView anywhere in the nav stack (including
  *     hidden-but-mounted back-swipe targets) and detail routes hold mount-lifetime
  *     registrations in `sync/runtime/sessionRealtimeTranscriptConsumers.ts`.
- *  2. Not a live full-content consumer (visible / voice / SCM / explicit) per
+ *  2. Not a live full-content consumer (visible / SCM / explicit) per
  *     `resolveSessionLiveConsumption`.
  *  3. Not among the `recentKeepCount` most-recently-viewed unprotected sessions (LRU by
  *     `sessionLastViewed`; protected sessions do not consume keep slots).

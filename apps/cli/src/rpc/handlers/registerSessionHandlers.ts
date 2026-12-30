@@ -12,7 +12,6 @@ import {
     BackendTargetRefV1,
     type ConnectedServiceMaterializationIdentityV1,
     type SessionAttachMetadataIdentityPolicy,
-    SessionMcpSelectionV1,
     SpawnSessionErrorCode,
     type SpawnSessionErrorDetail,
 } from '@piggercode/protocol';
@@ -206,12 +205,6 @@ export interface SpawnSessionOptions {
      * Internal-only: this never comes from RPC transport payloads.
      */
     materializationDiagnostics?: readonly ConnectedServicesMaterializationDiagnostic[];
-    /**
-     * Optional per-session MCP selection overlay for Happier-managed MCP servers.
-     * This is stored in session metadata and applied at runner startup.
-     */
-    mcpSelection?: SessionMcpSelectionV1;
-
     /**
      * Controls whether the session transcript is committed to Happier server storage ("persisted")
      * or treated as provider-backed only ("direct").

@@ -15,7 +15,7 @@ import { t } from '@/text';
 import { describeFailure, knownFailureReasonText } from '@/utils/errors/describeFailure';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 
-/** Shared discovery lifecycle for model pickers and voice catalog requests. */
+/** Shared discovery lifecycle for model pickers. */
 export async function discoverMachineModels(params: Readonly<{
     cacheKey: string;
     agentType: AgentId;

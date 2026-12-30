@@ -574,7 +574,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setAcpSessionModeId,
         sessionConfigOptionOverrides,
         setSessionConfigOptionOverrides,
-        mcpSelection,
     } = useNewSessionAgentAuthoringOptionsState({
         agentType,
         backendTarget,
@@ -1593,7 +1592,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         resumeSessionId,
         permissionMode,
         modelMode,
-        mcpSelection,
         agentNewSessionOptions,
         settings,
         targetServerId: targetServerId ?? null,
@@ -1728,7 +1726,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         resumeSessionId,
         agentNewSessionOptions,
         authoringDraft: currentAuthoringDraft,
-        mcpSelection,
         machineEnvPresence,
         secrets,
         secretBindingsByProfileId,

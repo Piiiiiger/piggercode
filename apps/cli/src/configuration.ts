@@ -20,8 +20,6 @@ import {
 import { CANONICAL_DAEMON_STATE_BASENAME } from '@/daemon/ownership/daemonOwnershipPaths'
 import {
   createServerUrlComparableKey,
-  PIGGERCODE_REPLAY_SEED_MAX_CHARS,
-  PIGGERCODE_REPLAY_SEED_MIN_CHARS,
   type ClientEncryptionRequirement,
 } from '@piggercode/protocol'
 import packageJson from '../package.json'
@@ -269,20 +267,11 @@ class Configuration {
   public readonly ephemeralTasksMaxConcurrentPerSession: number | null
   public readonly executionRunsBoundedTimeoutMs: number | null
   public readonly executionRunsReviewBoundedTimeoutMs: number | null
-  public readonly voiceAgentResponseTimeoutMs: number
   public readonly executionRunsMaxTurns: number | null
   public readonly executionRunsMaxDepth: number
   public readonly executionBudgetMaxConcurrentTotalPerSession: number | null
   public readonly executionBudgetMaxConcurrentByClass: Readonly<Record<string, number>>
 
-  // Memory search (daemon-local indexing) limits.
-  public readonly memoryMaxTranscriptWindowMessages: number
-  public readonly memoryEmbeddingsRemoteRequestTimeoutMs: number
-
-  // Replay seed prompt budget (prevents oversized provider prompts).
-  public readonly replaySeedMaxChars: number
-  // Replay transcript fetch size for seed hydration (best-effort; bounded by server /v1/messages limit).
-  public readonly replaySeedCandidateLimit: number
 
   // Shell-bridge command context env policy (default: off).
   public readonly shellBridgeContextEnvMode: ShellBridgeContextEnvMode
@@ -650,10 +639,6 @@ class Configuration {
       Number.isFinite(boundedTimeoutRaw) && boundedTimeoutRaw >= 1_000 ? boundedTimeoutRaw : null;
     this.executionRunsReviewBoundedTimeoutMs =
       Number.isFinite(reviewBoundedTimeoutRaw) && reviewBoundedTimeoutRaw >= 1_000 ? reviewBoundedTimeoutRaw : null;
-    this.voiceAgentResponseTimeoutMs = resolveIntEnvWithBounds('PIGGERCODE_VOICE_AGENT_RESPONSE_TIMEOUT_MS', {
-      min: 1_000,
-      default: 120_000,
-    });
     // Intentionally unlimited by default: long-lived execution runs should not stop unexpectedly.
     this.executionRunsMaxTurns = Number.isFinite(maxTurnsRaw) && maxTurnsRaw >= 1 ? Math.trunc(maxTurnsRaw) : null;
     // Depth 0 means "no nested runs allowed". Default 1 allows one nested hop when explicitly linked.
@@ -685,36 +670,7 @@ class Configuration {
     }
     this.executionBudgetMaxConcurrentByClass = Object.freeze(parsedBudgetByClass);
 
-    // Default: 250 messages. Hard bounds protect daemon from excessive replay windows.
-    // Min 50 ensures meaningful windows; max 500 matches server enforcement.
-    this.memoryMaxTranscriptWindowMessages = resolveIntEnvWithBounds(
-      'PIGGERCODE_MEMORY_MAX_TRANSCRIPT_WINDOW_MESSAGES',
-      { min: 50, max: 500, default: 250 },
-    );
-    this.memoryEmbeddingsRemoteRequestTimeoutMs = resolveIntEnvWithBounds(
-      'PIGGERCODE_MEMORY_EMBEDDINGS_REMOTE_REQUEST_TIMEOUT_MS',
-      { min: 1_000, default: 15_000 },
-    );
-
     // Default: 120k chars. Hard bounds protect providers from oversized replay seeds.
-    // Max 200k is a safety cap. The min is not a round number for its own sake:
-    // the builder's frame floor is 814 characters after the container
-    // restructure (pinned in `happierReplayPrompt.spec.ts`), and below the floor
-    // it correctly returns NO seed rather than a frame with no transcript under
-    // it. A clamp beneath that floor therefore promises an operator a prompt it
-    // cannot deliver — the old min of 500 did exactly that. 1024 sits above the
-    // measured floor with room for the frame to grow; if the frame text grows
-    // past it, that spec's floor assertion fails first and names this clamp.
-    // Caller-supplied `maxSeedChars` on the wire is NOT clamped here and may be
-    // lower; the builder owns its contract at every budget.
-    this.replaySeedMaxChars = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_MAX_SEED_CHARS', {
-      min: PIGGERCODE_REPLAY_SEED_MIN_CHARS, max: PIGGERCODE_REPLAY_SEED_MAX_CHARS, default: 120_000,
-    });
-    // Default: 500 (server max). Min 50 ensures meaningful context; max 500 matches server enforcement.
-    this.replaySeedCandidateLimit = resolveIntEnvWithBounds('PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT', {
-      min: 50, max: 500, default: 500,
-    });
-
     this.currentCliVersion = packageJson.version
 
     // Variant configuration is handled by caller/UX; configuration must not write to stdout/stderr.

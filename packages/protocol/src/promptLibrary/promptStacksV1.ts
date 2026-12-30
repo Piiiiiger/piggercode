@@ -33,11 +33,10 @@ export const PromptStacksV1Schema = z
     surfaces: z
       .object({
         coding: z.array(PromptStackEntryV1Schema).default([]),
-        voice: z.array(PromptStackEntryV1Schema).default([]),
         profilesById: z.record(z.string(), z.array(PromptStackEntryV1Schema)).default({}),
       })
-      .default({ coding: [], voice: [], profilesById: {} }),
+      .default({ coding: [], profilesById: {} }),
   })
-  .catch({ v: 1, surfaces: { coding: [], voice: [], profilesById: {} } });
+  .catch({ v: 1, surfaces: { coding: [], profilesById: {} } });
 
 export type PromptStacksV1 = z.infer<typeof PromptStacksV1Schema>;

@@ -23,11 +23,9 @@ const LOCAL_POLICY_BY_FEATURE: Readonly<Partial<Record<FeatureId, FeatureLocalPo
     'files.editor': (settings) => resolveUiFeatureToggleEnabled(settings, 'files.editor'),
     'files.markdownRichEditor': (settings) => resolveUiFeatureToggleEnabled(settings, 'files.markdownRichEditor'),
     'files.syntaxHighlighting.advanced': (settings) => resolveUiFeatureToggleEnabled(settings, 'files.syntaxHighlighting.advanced'),
-    'memory.search': (settings) => resolveUiFeatureToggleEnabled(settings, 'memory.search'),
     'terminal.embeddedPty': (settings) => resolveUiFeatureToggleEnabled(settings, 'terminal.embeddedPty'),
     'sessions.folders': (settings) => resolveUiFeatureToggleEnabled(settings, 'sessions.folders'),
     'sessions.direct': (settings) => resolveUiFeatureToggleEnabled(settings, 'sessions.direct'),
-    'usage.reporting': (settings) => resolveUiFeatureToggleEnabled(settings, 'usage.reporting'),
 };
 
 export function resolveLocalFeaturePolicyEnabled(featureId: FeatureId, settings: FeatureLocalPolicySettings): boolean {

@@ -19,10 +19,9 @@ import { logger } from '@/ui/logger';
 import { ensureRuntimeInstallablesForLaunch } from './ensureRuntimeInstallablesForLaunch';
 import type { RuntimeInstallableAdapter, RuntimeInstallableInstallResult } from './runtimeInstallablesRegistry';
 
-export type OptionalRuntimeKey = typeof INSTALLABLE_KEYS.LOCAL_EMBEDDINGS | typeof INSTALLABLE_KEYS.DIFFTASTIC;
+export type OptionalRuntimeKey = typeof INSTALLABLE_KEYS.DIFFTASTIC;
 
 const components = {
-  [INSTALLABLE_KEYS.LOCAL_EMBEDDINGS]: 'happier-memory-runtime',
   [INSTALLABLE_KEYS.DIFFTASTIC]: 'happier-difftastic',
 } as const satisfies Record<OptionalRuntimeKey, FirstPartyComponentId>;
 
@@ -37,14 +36,13 @@ function installParameters(key: OptionalRuntimeKey) {
 
 function resolveEntryPath(key: OptionalRuntimeKey, root: string): string {
   const component = getFirstPartyComponentCatalogEntry(components[key]);
-  if (component.nodeEntrypointRelativePath) return join(root, component.nodeEntrypointRelativePath);
   return join(root, `${component.binaryRelativePath}${process.platform === 'win32' ? '.exe' : ''}`);
 }
 
 export async function resolveInstalledOptionalRuntime(key: OptionalRuntimeKey): Promise<string | null> {
   const path = resolveEntryPath(key, resolveFirstPartyVersionInstallPath(installParameters(key)));
   try {
-    await access(path, key === INSTALLABLE_KEYS.DIFFTASTIC && process.platform !== 'win32' ? constants.X_OK : constants.F_OK);
+    await access(path, process.platform !== 'win32' ? constants.X_OK : constants.F_OK);
     return path;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'EACCES') return null;
@@ -59,24 +57,6 @@ function installLogPath(key: OptionalRuntimeKey): string {
 // The same explicit install and first-use callers share the existing installable operation.
 // Scope includes the home and CLI version because independent runtimes can coexist.
 const installs = new Map<string, Promise<RuntimeInstallableInstallResult>>();
-const installSuccessListeners = new Set<(key: OptionalRuntimeKey) => void>();
-
-export function subscribeOptionalRuntimeInstallSuccess(
-  listener: (key: OptionalRuntimeKey) => void,
-): () => void {
-  installSuccessListeners.add(listener);
-  return () => installSuccessListeners.delete(listener);
-}
-
-function publishOptionalRuntimeInstallSuccess(key: OptionalRuntimeKey): void {
-  for (const listener of installSuccessListeners) {
-    try {
-      listener(key);
-    } catch (error) {
-      logger.warn(`[optional-runtime] ${key} install-success listener failed: ${String(error)}`);
-    }
-  }
-}
 
 function operationKey(key: OptionalRuntimeKey): string {
   return JSON.stringify([key, configuration.happyHomeDir, configuration.currentCliVersion, configuration.publicReleaseRing]);
@@ -104,7 +84,6 @@ export function installOptionalRuntime(key: OptionalRuntimeKey): Promise<Runtime
       }
       if (!await resolveInstalledOptionalRuntime(key)) throw new Error(`Installed ${key} has no usable runtime entry point`);
       await writeFile(logPath, `Installed ${key} for CLI ${configuration.currentCliVersion}\n`);
-      publishOptionalRuntimeInstallSuccess(key);
       return { ok: true, logPath };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);

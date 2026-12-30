@@ -6,7 +6,6 @@ import {
   ExecutionRunPublicStateSchema,
   ExecutionRunSendRequestSchema,
   ExecutionRunStartRequestSchema,
-  ExecutionRunStartResponseSchema,
   ExecutionRunTransportErrorCodeSchema,
   isExecutionRunActive,
 } from './executionRuns.js';
@@ -31,10 +30,32 @@ describe('executionRuns protocol', () => {
     expect(isExecutionRunActive({ status: 'running', turnInFlight: false })).toBe(true);
     expect(isExecutionRunActive({ status: 'cancelled', runClass: 'long_lived', turnInFlight: true })).toBe(false);
   });
-  it('parses supported intents', () => {
-    expect(ExecutionRunIntentSchema.parse('review')).toBe('review');
-    expect(ExecutionRunIntentSchema.parse('voice_agent')).toBe('voice_agent');
-    expect(ExecutionRunIntentSchema.parse('memory_hints')).toBe('memory_hints');
+  it.each(['review', 'plan', 'delegate', 'voice_agent', 'memory_hints'])('reads the purpose %s, also of a run that an older program started', (intent) => {
+    expect(ExecutionRunIntentSchema.parse(intent)).toBe(intent);
+  });
+
+  it('reads the state of a voice conversation that an older program still runs', () => {
+    const resumeHandle = {
+      kind: 'voice_agent_sessions.v1',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      chatVendorSessionId: 'chat_1',
+      commitVendorSessionId: 'commit_1',
+    };
+    const parsed = ExecutionRunPublicStateSchema.parse({
+      runId: 'run_1',
+      callId: 'subagent_run_1',
+      sidechainId: 'subagent_run_1',
+      intent: 'voice_agent',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      permissionMode: 'read_only',
+      retentionPolicy: 'resumable',
+      runClass: 'long_lived',
+      ioMode: 'streaming',
+      status: 'running',
+      startedAtMs: 1,
+      resumeHandle,
+    });
+    expect(parsed).toMatchObject({ intent: 'voice_agent', resumeHandle });
   });
 
   it('validates public state shape', () => {
@@ -139,44 +160,6 @@ describe('executionRuns protocol', () => {
       runClass: 'bounded',
       ioMode: 'request_response',
       connectedServices: { v: 1, bindingsByServiceId: { 'openai-codex': { source: 'connected' } } },
-    })).toThrow();
-  });
-
-  it('validates optional voice replay seed requests on start requests', () => {
-    const parsed = ExecutionRunStartRequestSchema.parse({
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      initialContextMode: 'first_turn',
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sess_voice',
-        transcriptEpoch: 3,
-        strategy: 'summary_plus_recent',
-        recentMessagesCount: 16,
-      },
-    }) as any;
-    expect(parsed.replay).toMatchObject({
-      kind: 'voice_session.v1',
-      previousSessionId: 'sess_voice',
-      transcriptEpoch: 3,
-    });
-    expect((parsed as any).initialContextMode).toBe('first_turn');
-
-    expect(() => ExecutionRunStartRequestSchema.parse({
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sess_voice',
-      },
     })).toThrow();
   });
 
@@ -467,7 +450,6 @@ describe('executionRuns protocol', () => {
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_not_found')).toBe('execution_run_not_found');
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_action_not_supported')).toBe('execution_run_action_not_supported');
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_invalid_action_input')).toBe('execution_run_invalid_action_input');
-    expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_stream_not_found')).toBe('execution_run_stream_not_found');
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_busy')).toBe('execution_run_busy');
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_failed')).toBe('execution_run_failed');
     expect(ExecutionRunTransportErrorCodeSchema.parse('execution_run_send_outcome_unknown')).toBe('execution_run_send_outcome_unknown');

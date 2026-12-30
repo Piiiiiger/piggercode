@@ -14,7 +14,6 @@ import {
     isRpcMethodNotFoundError,
 } from '@piggercode/protocol/rpcErrors';
 
-import { configuration } from '@/configuration';
 import { listExecutionRunMarkers } from '@/daemon/executionRunRegistry';
 import { fingerprintExecutionRunStartRequest } from '@/agent/executionRuns/executionRunStartFingerprint';
 import {
@@ -272,6 +271,9 @@ function toExecutionRunFallbackExhaustedError(
     };
 }
 
+// A run that ended is read back from the newest part of the session's history.
+const RUN_HISTORY_ROWS = 250;
+
 async function listTranscriptBackedExecutionRuns(
     params: ExecutionRunRpcContext,
 ): Promise<readonly ExecutionRunPublicState[]> {
@@ -279,7 +281,7 @@ async function listTranscriptBackedExecutionRuns(
         token: params.token,
         sessionId: params.sessionId,
         ctx: params.ctx,
-        limit: configuration.memoryMaxTranscriptWindowMessages,
+        limit: RUN_HISTORY_ROWS,
     });
     return listExecutionRunPublicStatesFromHistoryRows(rows);
 }
@@ -291,7 +293,7 @@ async function getTranscriptBackedExecutionRun(
         token: params.token,
         sessionId: params.sessionId,
         ctx: params.ctx,
-        limit: configuration.memoryMaxTranscriptWindowMessages,
+        limit: RUN_HISTORY_ROWS,
     });
     return findExecutionRunPublicStateInHistoryRows(rows, params.runId);
 }
@@ -667,35 +669,6 @@ export async function executeExecutionRunAction(
     return await callExecutionRunRpc({
         ...params,
         methodSuffix: SESSION_RPC_METHODS.EXECUTION_RUN_ACTION,
-        timeoutMs: null,
-    });
-}
-
-export async function startExecutionRunStream(
-    params: ExecutionRunRpcContext & Readonly<{ request: unknown }>,
-): Promise<ExecutionRunServiceResult<unknown>> {
-    return await callExecutionRunRpc({
-        ...params,
-        methodSuffix: SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START,
-        timeoutMs: null,
-    });
-}
-
-export async function readExecutionRunStream(
-    params: ExecutionRunRpcContext & Readonly<{ request: unknown }>,
-): Promise<ExecutionRunServiceResult<unknown>> {
-    return await callExecutionRunRpc({
-        ...params,
-        methodSuffix: SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ,
-    });
-}
-
-export async function cancelExecutionRunStream(
-    params: ExecutionRunRpcContext & Readonly<{ request: unknown }>,
-): Promise<ExecutionRunServiceResult<unknown>> {
-    return await callExecutionRunRpc({
-        ...params,
-        methodSuffix: SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_CANCEL,
         timeoutMs: null,
     });
 }

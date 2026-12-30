@@ -1,4 +1,4 @@
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import { readBackendResumableChildSessionId } from '@/agent/executionRuns/controllers/types';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
 import { areExecutionRunBackendTargetsEqual } from '@/agent/executionRuns/runtime/backendTargets';
@@ -32,7 +32,7 @@ export async function writeExecutionRunActivityMarker(args: Readonly<{
   nowMs: number;
   opts?: Readonly<{ force?: boolean; resumed?: boolean }>;
   runs: Map<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
+  controllers: Map<string, ExecutionRunBackendController>;
   enqueueMarkerWrite: (runId: string, write: () => Promise<void>) => Promise<void>;
 }>): Promise<void> {
   const run = args.runs.get(args.runId);

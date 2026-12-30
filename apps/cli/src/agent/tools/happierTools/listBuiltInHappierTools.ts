@@ -9,7 +9,6 @@ export function listBuiltInHappierTools(params?: Readonly<{
   surface?: BuiltInHappierToolsSurface;
   isActionEnabled?: (id: ActionId) => boolean;
   actionsSettings?: ActionsSettingsV1 | null;
-  requiredDirectActionIds?: readonly ActionId[];
 }>) {
   const surface = params?.surface ?? 'session_agent';
   const actionsSettings = params?.actionsSettings ?? readActionsSettingsFromEnv();
@@ -21,7 +20,6 @@ export function listBuiltInHappierTools(params?: Readonly<{
         surface,
         isActionEnabled,
         actionsSettings,
-        requiredDirectActionIds: params?.requiredDirectActionIds,
       },
     ),
   ];

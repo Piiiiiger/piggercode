@@ -3,7 +3,7 @@ import { AGENTS } from '@/backends/catalog';
 import { executionRunsCapability } from './toolExecutionRuns';
 import type { DetectCliEntry, DetectCliSnapshot } from '../snapshots/cliSnapshot';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
-import { ExecutionRunIntentSchema } from '@piggercode/protocol';
+import { ExecutionRunStartIntentSchema } from '@piggercode/protocol';
 
 function makeUnavailableCliEntry(): DetectCliEntry {
   return { available: false };
@@ -109,7 +109,7 @@ describe('executionRunsCapability', () => {
     expect(res.backends.agy).toBeUndefined();
   });
 
-  it('returns only protocol-defined execution-run intents', async () => {
+  it('names what a run can be started for', async () => {
     const res = await executionRunsCapability.detect({
       context: {
         cliSnapshot: makeCliSnapshot({ claude: { available: true }, codex: { available: true } }),
@@ -121,13 +121,9 @@ describe('executionRunsCapability', () => {
       backends: Record<string, { intents: readonly string[] }>;
     };
 
-    for (const intent of res.intents) {
-      expect(ExecutionRunIntentSchema.safeParse(intent).success).toBe(true);
-    }
+    expect(res.intents).toEqual(ExecutionRunStartIntentSchema.options);
     for (const backend of Object.values(res.backends)) {
-      for (const intent of backend.intents) {
-        expect(ExecutionRunIntentSchema.safeParse(intent).success).toBe(true);
-      }
+      expect(backend.intents).toEqual(ExecutionRunStartIntentSchema.options);
     }
   });
 });

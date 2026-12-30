@@ -70,7 +70,6 @@ describe('ExecutionRunManager execution-run registry integration', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () =>
         createStaticBackend(
           JSON.stringify({
@@ -123,7 +122,6 @@ describe('ExecutionRunManager execution-run registry integration', () => {
     let nowMs = 1_700_000_000_000;
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createStaticBackend('ok'),
       sendAcp: () => {},
       getNowMs: () => nowMs,
@@ -159,7 +157,6 @@ describe('ExecutionRunManager execution-run registry integration', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createInactiveTimeoutBackend(),
       sendAcp: () => {},
       getNowMs: () => Date.now(),

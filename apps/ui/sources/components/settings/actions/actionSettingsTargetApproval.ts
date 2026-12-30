@@ -12,9 +12,8 @@ export function isActionSettingsApprovalAction(actionId: ActionId): boolean {
     return actionId === 'approval.request.create' || actionId === 'approval.request.decide';
 }
 
-export function resolveActionSettingsApprovalSurface(actionId: ActionId, targetId: ActionSettingsTargetId): keyof ActionSurfaces | null {
-    const target = getActionSettingsTargetDefinition(actionId, targetId);
-    return target.asksForApproval ? target.surface : null;
+export function resolveActionSettingsApprovalSurface(actionId: ActionId, targetId: ActionSettingsTargetId): keyof ActionSurfaces {
+    return getActionSettingsTargetDefinition(actionId, targetId).surface;
 }
 
 export function getActionTargetApprovalRequired(params: Readonly<{
@@ -29,10 +28,6 @@ export function getActionTargetApprovalRequired(params: Readonly<{
     }
 
     const surface = resolveActionSettingsApprovalSurface(params.actionId, params.targetId);
-    if (!surface) {
-        return false;
-    }
-
     return entry.approvalRequiredSurfaces?.includes(surface) === true;
 }
 
@@ -45,9 +40,6 @@ export function setActionTargetApprovalRequired(params: Readonly<{
     const normalizedSettings = normalizeActionsSettings(params.settings);
     const entry = getMutableActionSettingsEntry(normalizedSettings, params.actionId);
     const surface = resolveActionSettingsApprovalSurface(params.actionId, params.targetId);
-    if (!surface) {
-        return normalizedSettings;
-    }
 
     entry.approvalRequiredSurfaces = params.approvalRequired
         ? sortUniqueActionSettingsValues([...entry.approvalRequiredSurfaces, surface])

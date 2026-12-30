@@ -458,60 +458,6 @@ describe('computeDaemonSpawnRequestKey', () => {
     }
   });
 
-  it('includes mcpSelection in the new-session key while ignoring list order noise', () => {
-    const a = computeDaemonSpawnRequestKey({
-      directory: '/tmp/repo',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['portable-b', 'portable-a'],
-        forceExcludeServerIds: ['workspace-a'],
-      },
-    } satisfies SpawnSessionOptions);
-    const b = computeDaemonSpawnRequestKey({
-      directory: '/tmp/repo',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['portable-a', 'portable-b'],
-        forceExcludeServerIds: ['workspace-a'],
-      },
-    } satisfies SpawnSessionOptions);
-
-    expect(a.kind).toBe('new');
-    expect(b.kind).toBe('new');
-    expect(a.key).toBe(b.key);
-  });
-
-  it('changes the new-session key when mcpSelection changes', () => {
-    const a = computeDaemonSpawnRequestKey({
-      directory: '/tmp/repo',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['portable-a'],
-        forceExcludeServerIds: [],
-      },
-    } satisfies SpawnSessionOptions);
-    const b = computeDaemonSpawnRequestKey({
-      directory: '/tmp/repo',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: true,
-        forceIncludeServerIds: ['portable-a'],
-        forceExcludeServerIds: [],
-      },
-    } satisfies SpawnSessionOptions);
-
-    expect(a.kind).toBe('new');
-    expect(b.kind).toBe('new');
-    expect(a.key).not.toBe(b.key);
-  });
-
   it('changes the new-session key when session config option overrides change', () => {
     const base = {
       directory: '/tmp/repo',

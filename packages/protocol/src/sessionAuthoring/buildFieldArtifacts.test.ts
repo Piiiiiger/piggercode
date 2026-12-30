@@ -7,7 +7,6 @@ import {
   SyncedSessionAuthoringValueV1Schema,
   SessionAuthoringValueV1Schema,
   type SessionAuthoringFieldId,
-  type SessionAuthoringValueV1,
   type SyncedSessionAuthoringFieldIdV1,
   type SyncedSessionAuthoringValueV1,
 } from './index.js';
@@ -63,7 +62,6 @@ describe('sessionAuthoring field artifacts', () => {
       'profileId',
       'permissionMode',
       'modelId',
-      'mcpSelection',
       'connectedServices',
       'terminal',
       'automation',

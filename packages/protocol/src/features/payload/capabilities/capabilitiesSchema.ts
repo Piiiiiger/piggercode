@@ -5,7 +5,6 @@ import {
   BugReportsCapabilitiesSchema,
   DEFAULT_BUG_REPORTS_CAPABILITIES,
 } from './bugReportsCapabilities.js';
-import { DEFAULT_VOICE_CAPABILITIES, VoiceCapabilitiesSchema } from './voiceCapabilities.js';
 import {
   DEFAULT_SOCIAL_FRIENDS_CAPABILITIES,
   SocialFriendsCapabilitiesSchema,
@@ -49,7 +48,6 @@ import {
 
 export const CapabilitiesSchema = z.object({
   bugReports: BugReportsCapabilitiesSchema.optional().default(DEFAULT_BUG_REPORTS_CAPABILITIES),
-  voice: VoiceCapabilitiesSchema.optional().default(DEFAULT_VOICE_CAPABILITIES),
   pets: PetsCapabilitiesSchema.optional().default(DEFAULT_PETS_CAPABILITIES),
   encryption: EncryptionCapabilitiesSchema.optional().default(DEFAULT_ENCRYPTION_CAPABILITIES),
   server: ServerCapabilitiesSchema.optional().default(DEFAULT_SERVER_CAPABILITIES),

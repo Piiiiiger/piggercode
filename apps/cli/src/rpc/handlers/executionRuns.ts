@@ -14,11 +14,6 @@ import {
   ExecutionRunEnsureRequestSchema,
   ExecutionRunEnsureOrStartRequestSchema,
   ExecutionRunActionRequestSchema,
-  ExecutionRunTurnStreamStartRequestSchema,
-  ExecutionRunTurnStreamStartV2RequestSchema,
-  ExecutionRunUserTranscriptCommitRequestSchema,
-  ExecutionRunTurnStreamReadRequestSchema,
-  ExecutionRunTurnStreamCancelRequestSchema,
 } from '@piggercode/protocol';
 
 import { ExecutionRunManager } from '@/agent/executionRuns/runtime/ExecutionRunManager';
@@ -34,15 +29,12 @@ import {
   resolveExecutionRunPolicy,
   resolveExecutionRunStartBoundedTimeoutMs,
 } from '@/agent/executionRuns/policy/executionRunPolicy';
-import { VoiceAgentError } from '@/agent/voice/agent/VoiceAgentManager';
 import { resolveCliFeatureDecision } from '@/features/featureDecisionService';
-import { fetchServerFeaturesSnapshot, type CliServerFeaturesSnapshot } from '@/features/serverFeaturesClient';
 import { resolveExecutionRunRuntimeBackendId } from '@/agent/executionRuns/runtime/backendTargets';
 import { resolveReviewExecutionRunIntentInput } from '@/agent/reviews/resolveReviewExecutionRunIntentInput';
 import { applyExecutionRunListRequest } from '@/session/services/applyExecutionRunListRequest';
 import { readCredentials } from '@/persistence';
 import { configuration } from '@/configuration';
-import { resolveReplaySeedDraft } from '@/session/replay/resolveReplaySeedDraft';
 import { fingerprintExecutionRunStartRequest } from '@/agent/executionRuns/executionRunStartFingerprint';
 
 function invalidParams(): { ok: false; error: string; errorCode: string } {
@@ -59,7 +51,6 @@ export function registerExecutionRunHandlers(
     sessionId: string;
     cwd: string;
     resolveCwd?: () => string;
-    serverUrl?: string;
     parentProvider: ACPProvider;
     createBackend: (opts: {
       runId?: string;
@@ -81,16 +72,6 @@ export function registerExecutionRunHandlers(
         opts: { localId: string; meta?: Record<string, unknown> },
       ) => Promise<void>;
     }>;
-    transcriptWriter?: Readonly<{
-      appendUserText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-      appendAssistantText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-      appendUserTextCommitted?: (
-        text: string,
-        options: Readonly<{ localId: string; meta: Record<string, unknown> }>,
-      ) => Promise<void>;
-      appendAssistantTextCommitted?: (text: string, meta: Record<string, unknown>) => Promise<void>;
-    }>;
-    getServerFeaturesSnapshot?: () => CliServerFeaturesSnapshot | undefined;
     policy?: Readonly<{
       maxConcurrentRuns?: number | null;
       boundedTimeoutMs?: number | null;
@@ -122,12 +103,9 @@ export function registerExecutionRunHandlers(
 
   const manager = new ExecutionRunManager({
     parentProvider: ctx.parentProvider,
-    cwd: ctx.cwd,
-    resolveCwd,
     createBackend: ctx.createBackend,
     sendAcp: ctx.sendAcp,
     streamedTranscriptSession: ctx.streamedTranscriptSession,
-    transcriptWriter: ctx.transcriptWriter,
     onPublicStateUpdated: ctx.onExecutionRunPublicStateUpdated,
     boundedTimeoutMs: policy.boundedTimeoutMs ?? undefined,
     maxTurns: policy.maxTurns ?? undefined,
@@ -150,8 +128,6 @@ export function registerExecutionRunHandlers(
         ...(params.previousMaterializedRoot ? { previousMaterializedRoot: params.previousMaterializedRoot } : {}),
       }),
   });
-
-  let cachedServerSnapshot: CliServerFeaturesSnapshot | undefined;
 
   function readRunResult(runId: string, includeStructured: boolean): Readonly<Record<string, unknown>> | null {
     const run = manager.getPublic(runId);
@@ -212,24 +188,6 @@ export function registerExecutionRunHandlers(
         hasNormalizedReviewIntentInput = true;
       }
     }
-    if (parsed.data.intent === 'voice_agent') {
-      const serverSnapshot = ctx.getServerFeaturesSnapshot?.() ?? cachedServerSnapshot;
-      let voiceDecision = resolveCliFeatureDecision({ featureId: 'voice', env: process.env, serverSnapshot });
-
-      if (
-        voiceDecision.state === 'unknown'
-        && voiceDecision.blockedBy === 'server'
-        && ctx.serverUrl
-      ) {
-        cachedServerSnapshot = await fetchServerFeaturesSnapshot({ serverUrl: ctx.serverUrl });
-        const nextSnapshot = ctx.getServerFeaturesSnapshot?.() ?? cachedServerSnapshot;
-        voiceDecision = resolveCliFeatureDecision({ featureId: 'voice', env: process.env, serverSnapshot: nextSnapshot });
-      }
-
-      if (voiceDecision.state !== 'enabled') {
-        return { ok: false, error: 'Voice feature disabled', errorCode: 'execution_run_not_allowed' };
-      }
-    }
     if (!ctx.budgetRegistry) {
       if (typeof policy.maxConcurrentRuns === 'number' && manager.getRunningCount() >= policy.maxConcurrentRuns) {
         return { ok: false, error: 'Execution run budget exceeded', errorCode: 'execution_run_budget_exceeded' };
@@ -240,16 +198,6 @@ export function registerExecutionRunHandlers(
     }
     if (!policy.allowIoModes.has(parsed.data.ioMode)) {
       return { ok: false, error: 'Unsupported ioMode', errorCode: 'execution_run_not_allowed' };
-    }
-    if (parsed.data.intent === 'voice_agent') {
-      // Voice agent uses a dedicated streaming turn protocol; enforce it so we don't accidentally
-      // treat voice_agent like a generic bounded execution run.
-      if (parsed.data.ioMode !== 'streaming') {
-        return { ok: false, error: 'Unsupported ioMode', errorCode: 'execution_run_not_allowed' };
-      }
-      if (parsed.data.runClass !== 'long_lived') {
-        return { ok: false, error: 'Unsupported runClass', errorCode: 'execution_run_not_allowed' };
-      }
     }
 
     const parentRunId = typeof (raw as any)?.parentRunId === 'string' ? String((raw as any).parentRunId).trim() : '';
@@ -314,41 +262,8 @@ export function registerExecutionRunHandlers(
         startParams.connectedServicesRegistration = preparedConnectedServices.registration;
       }
       delete startParams.connectedServices;
-      if (parsed.data.intent === 'voice_agent' && parsed.data.replay?.kind === 'voice_session.v1') {
-        const credentials = await readCredentials().catch(() => null);
-        if (credentials) {
-          const replayStrategy =
-            parsed.data.replay.strategy === 'summary_plus_recent' ? 'summary_plus_recent' : 'recent_messages';
-          const replaySeedDraft = await resolveReplaySeedDraft({
-            credentials,
-            cwd: resolveCwd(),
-            previousSessionId: parsed.data.replay.previousSessionId,
-            transcriptEpoch: parsed.data.replay.transcriptEpoch,
-            strategy: replayStrategy,
-            recentMessagesCount: parsed.data.replay.recentMessagesCount ?? 16,
-            maxSeedChars:
-              typeof parsed.data.replay.maxSeedChars === 'number'
-                ? parsed.data.replay.maxSeedChars
-                : configuration.replaySeedMaxChars,
-            candidateLimit: configuration.replaySeedCandidateLimit,
-            summaryRunner: parsed.data.replay.summaryRunner ?? null,
-          }).catch(() => null);
-          if (replaySeedDraft) {
-            startParams.initialContext = [String(parsed.data.initialContext ?? '').trim(), replaySeedDraft]
-              .filter((value) => value.length > 0)
-              .join('\n\n');
-            if (
-              parsed.data.bootstrapMode === 'ready_handshake'
-              && typeof startParams.initialContextMode !== 'string'
-            ) {
-              startParams.initialContextMode = 'first_turn';
-            }
-          }
-        }
-      }
-      delete startParams.replay;
 
-      // Preserve passthrough fields for intent-specific configuration (e.g. voice_agent model IDs).
+      // Preserve passthrough fields for intent-specific configuration.
       const started = await manager.start({
         sessionId: ctx.sessionId,
         ...(accountSettings ? { accountSettings } : {}),
@@ -374,9 +289,6 @@ export function registerExecutionRunHandlers(
       }
       if (code === 'execution_run_start_conflict') {
         return { ok: false, error: 'Execution run start request conflict', errorCode: 'execution_run_start_conflict' };
-      }
-      if (error instanceof VoiceAgentError) {
-        return { ok: false, error: error.message, errorCode: error.code };
       }
       return {
         ok: false,
@@ -525,68 +437,6 @@ export function registerExecutionRunHandlers(
     const started = await startRun(parsed.data.start);
     if (!started.ok) return started;
     return { ok: true, runId: started.runId, created: true };
-  });
-
-  rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, async (raw: unknown) => {
-    if (!isExecutionRunsEnabled()) return executionRunsDisabled();
-    const parsed = ExecutionRunTurnStreamStartRequestSchema.safeParse(raw);
-    if (!parsed.success) return invalidParams();
-    const started = await manager.startTurnStream(parsed.data.runId, {
-      message: parsed.data.message,
-      ...(typeof parsed.data.displayMessage === 'string' ? { displayMessage: parsed.data.displayMessage } : {}),
-      resume: parsed.data.resume,
-    });
-    if (!started.ok) return { ok: false, error: started.error, errorCode: started.errorCode };
-    return { streamId: started.streamId };
-  });
-
-  rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, async (raw: unknown) => {
-    if (!isExecutionRunsEnabled()) return executionRunsDisabled();
-    const parsed = ExecutionRunTurnStreamStartV2RequestSchema.safeParse(raw);
-    if (!parsed.success) return invalidParams();
-    const started = await manager.startTurnStream(parsed.data.runId, {
-      message: parsed.data.message,
-      ...(typeof parsed.data.displayMessage === 'string' ? { displayMessage: parsed.data.displayMessage } : {}),
-      userTranscript: parsed.data.userTranscript,
-      resume: parsed.data.resume,
-    });
-    if (!started.ok) return { ok: false, error: started.error, errorCode: started.errorCode };
-    return { streamId: started.streamId };
-  });
-
-  rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_USER_TRANSCRIPT_COMMIT_V1, async (raw: unknown) => {
-    if (!isExecutionRunsEnabled()) return executionRunsDisabled();
-    const parsed = ExecutionRunUserTranscriptCommitRequestSchema.safeParse(raw);
-    if (!parsed.success) return invalidParams();
-    const committed = await manager.commitUserTranscript(parsed.data.runId, {
-      message: parsed.data.message,
-      ...(typeof parsed.data.displayMessage === 'string' ? { displayMessage: parsed.data.displayMessage } : {}),
-      localId: parsed.data.localId,
-    });
-    if (!committed.ok) return { ok: false, error: committed.error, errorCode: committed.errorCode };
-    return { ok: true };
-  });
-
-  rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, async (raw: unknown) => {
-    if (!isExecutionRunsEnabled()) return executionRunsDisabled();
-    const parsed = ExecutionRunTurnStreamReadRequestSchema.safeParse(raw);
-    if (!parsed.success) return invalidParams();
-    const read = await manager.readTurnStream(parsed.data.runId, {
-      streamId: parsed.data.streamId,
-      cursor: parsed.data.cursor,
-      maxEvents: parsed.data.maxEvents,
-    });
-    if (!read.ok) return { ok: false, error: read.error, errorCode: read.errorCode };
-    return { streamId: read.streamId, events: read.events, nextCursor: read.nextCursor, done: read.done };
-  });
-
-  rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_CANCEL, async (raw: unknown) => {
-    if (!isExecutionRunsEnabled()) return executionRunsDisabled();
-    const parsed = ExecutionRunTurnStreamCancelRequestSchema.safeParse(raw);
-    if (!parsed.success) return invalidParams();
-    const cancelled = await manager.cancelTurnStream(parsed.data.runId, { streamId: parsed.data.streamId });
-    if (!cancelled.ok) return { ok: false, error: cancelled.error, errorCode: cancelled.errorCode };
-    return { ok: true };
   });
 
   rpc.registerHandler(SESSION_RPC_METHODS.EXECUTION_RUN_STOP, async (raw: unknown) => {

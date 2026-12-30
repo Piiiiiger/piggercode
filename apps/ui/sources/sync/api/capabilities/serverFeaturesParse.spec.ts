@@ -14,7 +14,6 @@ function createValidFeaturesResponse() {
                 pendingQueueV2: { enabled: false },
                 pendingDeliveryState: { enabled: false },
             },
-            voice: { enabled: false },
             social: { friends: { enabled: true } },
             auth: {
                 recovery: { providerReset: { enabled: false } },
@@ -29,7 +28,6 @@ function createValidFeaturesResponse() {
                 uploadTimeoutMs: 120000,
                 contextWindowMs: 30 * 60 * 1000,
             },
-            voice: { configured: false, provider: null, requested: false, disabledByBuildPolicy: false },
             server: {
                 retention: {
                     policyVersion: 1,
@@ -86,14 +84,6 @@ function createValidFeaturesResponse() {
 }
 
 describe('serverFeaturesParse', () => {
-    it('parses server voice support from /v1/features', () => {
-        const payload = createValidFeaturesResponse();
-        payload.features.voice.enabled = false;
-
-        const out = parseServerFeatures(payload);
-        expect(out?.features.voice.enabled).toBe(false);
-    });
-
     it('rejects /v1/features responses missing required sharing keys', () => {
         const base = createValidFeaturesResponse();
         const payload = {

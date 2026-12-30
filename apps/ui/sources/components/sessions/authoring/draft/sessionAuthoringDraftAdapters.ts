@@ -123,7 +123,6 @@ function buildNewSessionAuthoringDraftInternal(
         permissionModeUpdatedAt: normalizeOptionalNumber(params.permissionModeUpdatedAt),
         modelId: normalizeOptionalString(params.modelId),
         modelUpdatedAt: normalizeOptionalNumber(params.modelUpdatedAt),
-        mcpSelection: params.mcpSelection ?? null,
         connectedServices: params.connectedServices,
         connectedServicesUpdatedAt: normalizeOptionalNumber(params.connectedServicesUpdatedAt),
         terminal: params.terminal ?? null,
@@ -160,7 +159,6 @@ type ResolvedNewSessionAuthoringDraftInputs = Readonly<{
     permissionModeUpdatedAt?: SessionAuthoringDraft['permissionModeUpdatedAt'];
     modelId?: SessionAuthoringDraft['modelId'];
     modelUpdatedAt?: SessionAuthoringDraft['modelUpdatedAt'];
-    mcpSelection?: SessionAuthoringDraft['mcpSelection'];
     connectedServices: SessionAuthoringDraft['connectedServices'];
     connectedServicesUpdatedAt?: SessionAuthoringDraft['connectedServicesUpdatedAt'];
     terminal?: SessionAuthoringDraft['terminal'];
@@ -188,7 +186,6 @@ export function buildNewSessionAuthoringDraftFromResolvedInputs(
         permissionModeUpdatedAt: params.permissionModeUpdatedAt ?? null,
         modelId: params.modelId ?? null,
         modelUpdatedAt: params.modelUpdatedAt ?? null,
-        mcpSelection: params.mcpSelection ?? null,
         connectedServices: params.connectedServices,
         connectedServicesUpdatedAt: params.connectedServicesUpdatedAt ?? null,
         terminal: params.terminal ?? null,
@@ -220,7 +217,6 @@ export function buildLiveNewSessionAuthoringDraftFromResolvedInputs(
         permissionModeUpdatedAt: params.permissionModeUpdatedAt ?? null,
         modelId: params.modelId ?? null,
         modelUpdatedAt: params.modelUpdatedAt ?? null,
-        mcpSelection: params.mcpSelection ?? null,
         connectedServices: params.connectedServices,
         connectedServicesUpdatedAt: params.connectedServicesUpdatedAt ?? null,
         terminal: params.terminal ?? null,
@@ -286,7 +282,6 @@ function buildNewSessionAuthoringDraftFromSource(source: NewSessionAuthoringDraf
         permissionModeUpdatedAt: null,
         modelId: resolveNewSessionSourceModelId(source),
         modelUpdatedAt: null,
-        mcpSelection: source.source.mcpSelection ?? null,
         connectedServices: normalizeSessionAuthoringConnectedServices(resolveConnectedServicesFromAgentOptionState({
             backendTarget,
             agentOptionStateByAgentId: source.source.agentNewSessionOptionStateByAgentId ?? null,
@@ -368,7 +363,6 @@ export function buildSpawnSessionOptionsFromAuthoringDraft(params: Readonly<{
         ...(typeof params.draft.connectedServicesUpdatedAt === 'number'
             ? { connectedServicesUpdatedAt: params.draft.connectedServicesUpdatedAt }
             : {}),
-        ...(params.draft.mcpSelection ? { mcpSelection: params.draft.mcpSelection } : {}),
     };
 }
 
@@ -412,7 +406,6 @@ export function buildNewSessionTempDataFromAuthoringDraft(params: Readonly<{
         acpSessionModeId: params.draft.acpSessionModeId ?? null,
         sessionConfigOptionOverrides: params.draft.sessionConfigOptionOverrides ?? null,
         codexBackendMode,
-        mcpSelection: params.draft.mcpSelection,
         ...(params.draft.automation ? { automationDraft: params.draft.automation } : {}),
         agentNewSessionOptionStateByAgentId: agentOptionStateByAgentId,
         resumeSessionId: params.draft.resumeSessionId ?? undefined,
@@ -466,7 +459,6 @@ export function buildPersistedNewSessionDraftFromAuthoringDraft(params: Readonly
         acpSessionModeId: normalizeOptionalString(params.draft.acpSessionModeId),
         ...(params.draft.sessionConfigOptionOverrides ? { sessionConfigOptionOverrides: params.draft.sessionConfigOptionOverrides } : {}),
         ...(codexBackendMode ? { codexBackendMode } : {}),
-        ...(params.draft.mcpSelection ? { mcpSelection: params.draft.mcpSelection } : {}),
         ...(normalizeOptionalString(params.draft.resumeSessionId) ? { resumeSessionId: normalizeOptionalString(params.draft.resumeSessionId)! } : {}),
         ...(params.agentNewSessionOptionStateByAgentId ? {
             agentNewSessionOptionStateByAgentId: params.agentNewSessionOptionStateByAgentId,

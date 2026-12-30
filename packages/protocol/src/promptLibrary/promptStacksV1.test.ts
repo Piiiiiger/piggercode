@@ -9,7 +9,6 @@ describe('PromptStacksV1Schema', () => {
       v: 1,
       surfaces: {
         coding: [],
-        voice: [],
         profilesById: {},
       },
     });
@@ -35,5 +34,16 @@ describe('PromptStacksV1Schema', () => {
       placement: 'system_append',
       editPolicy: 'user_only',
     });
+  });
+
+  it('keeps the other stacks of an account that also stored stacks for voice', () => {
+    const entry = { id: 'e1', ref: { kind: 'doc', artifactId: 'a1' } };
+    const parsed = PromptStacksV1Schema.parse({
+      v: 1,
+      surfaces: { coding: [entry], voice: [entry], profilesById: { p1: [entry] } },
+    });
+
+    expect(parsed.surfaces).toMatchObject({ coding: [entry], profilesById: { p1: [entry] } });
+    expect(parsed.surfaces).not.toHaveProperty('voice');
   });
 });

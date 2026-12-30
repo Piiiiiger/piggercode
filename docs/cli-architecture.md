@@ -866,7 +866,7 @@ by the next in-app quit, `piggercode daemon service stop`, or the settings contr
 
 Moving an already-configured background service to a different relay originates from the **direct
 Relay/Home action** and nowhere else. The user's durable selection target cannot carry that
-meaning — it names their *default* relay, so any navigation-, notification-, deep-link-, voice- or
+meaning — it names their *default* relay, so any navigation-, notification-, deep-link- or
 focus-driven server change that lands back on it is indistinguishable from the user choosing it.
 So every direct choice goes through one operation, `selectRelayDirectly`
 (`apps/ui/sources/setup/directRelaySelectionIntent.ts`), which records a one-shot in-memory intent
@@ -874,7 +874,7 @@ and then switches the connection. Its callers are the connection status control'
 saved-relay pick and custom-relay add, and Settings › Server's profile pick, Add (including a notification-prefilled form the person submits)
 and confirmed Reset. The desktop setup lifecycle spends that intent exactly once — after the sign-in
 detour when the chosen relay is signed out. Nothing is persisted: an unconsumed intent is simply
-forgotten when the app run ends. Deep-link auto-add, notification routing, voice and session
+forgotten when the app run ends. Deep-link auto-add, notification routing and session
 navigation keep the raw switch and record nothing, and so does group selection — a group names
 several relays and cannot name one daemon target.
 
@@ -1153,10 +1153,6 @@ bounded stderr diagnostics without including stdout.
 Configuration lives in `src/configuration.ts`:
 - `PIGGERCODE_SERVER_URL` and `PIGGERCODE_WEBAPP_URL` override defaults.
 - `PIGGERCODE_VARIANT` and `PIGGERCODE_DISABLE_CAFFEINATE` control behavior.
-- `PIGGERCODE_REPLAY_MAX_SEED_CHARS` (default 120000) and
-  `PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT` (default 500 messages) bound how much of an earlier
-  voice session a voice run that goes on from it is given
-  (`session/replay/resolveReplaySeedDraft.ts`).
 
 ### Connected Agent storage (0.2 development)
 
@@ -1583,7 +1579,7 @@ graph TB
 graph LR
     subgraph "ApiSessionClient"
         S_In[Receive: update]
-        S_Out[Emit: message, update-metadata,<br/>update-state, session-alive, usage-report]
+        S_Out[Emit: message, update-metadata,<br/>update-state, session-alive]
     end
 
     subgraph "ApiMachineClient"
@@ -1597,7 +1593,7 @@ graph LR
 
 `ApiSessionClient` (`src/api/session/sessionClient.ts`) connects to Socket.IO as a **session-scoped** client:
 - Receives `update` events and decrypts message content.
-- Emits `message`, `update-metadata`, `update-state`, `session-alive`, and `usage-report`.
+- Emits `message`, `update-metadata`, `update-state` and `session-alive`.
 
 `ApiMachineClient` (`src/api/apiMachine.ts`) connects as a **machine-scoped** client:
 - Sends `machine-alive` heartbeats.
@@ -2444,7 +2440,7 @@ install has neither.
   started, moved or attached to a machine:
   - new-session targets: `useLaunchSelectionMachines`, the picker's per-server options, the selector
     buckets and the default pick;
-  - `canAttemptMachineSpawn`, handoff targets and voice targets;
+  - `canAttemptMachineSpawn` and handoff targets;
   - the session explorer (which lists such a computer in neither its Sessions nor its Files view: the
     folders it shares show on the server), provider-history browsing and the primary machine of
     settings screens.
@@ -2600,9 +2596,8 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   some folders hears which computer is away only for a path within them. A folder that holds a shared folder is
   listed as usual, the shared one by its name alone and a link without following it; a tree stops at it, and an
   archive that would leave it out fails. The mount table and `authorized_keys` are read for a request, never for
-  each of its paths (`readSharedFolders`). Outside that authorization, a project's MCP servers and prompt assets
-  are asked for first too (both are read synchronously): the servers of the user are still listed, with a
-  warning for the project's, and a model probe runs in the closest folder that is not away.
+  each of its paths (`readSharedFolders`). Outside that authorization, a project's prompt assets are asked for
+  first too (they are read synchronously), and a model probe runs in the closest folder that is not away.
 - **A place with nothing mounted is the computer away, not an empty folder.** While a computer is not
   connected, the place it may mount a folder at (its line in `authorized_keys`, read with
   `listAcceptedComputers`) is a plain folder of the server. The same check counts a path there as that

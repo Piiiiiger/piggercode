@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentBackend, SessionId } from '@/agent/core/AgentBackend';
-import type {
-  ExecutionRunBackendController,
-  ExecutionRunController,
-  ExecutionRunVoiceAgentController,
-} from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
 import { stopExecutionRun } from '@/agent/executionRuns/runtime/executionRunStop';
-import type { VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
 
 function createRunningRun(): ExecutionRunState {
   return {
@@ -42,7 +37,6 @@ function createTerminalSignal() {
 function createBackendController(backend: AgentBackend): ExecutionRunBackendController {
   const terminal = createTerminalSignal();
   return {
-    kind: 'backend',
     backend,
     backendSupportsResume: false,
     childSessionId: 'child-1' as SessionId,
@@ -64,25 +58,8 @@ function createBackendController(backend: AgentBackend): ExecutionRunBackendCont
   };
 }
 
-function createVoiceController(): ExecutionRunVoiceAgentController {
-  const terminal = createTerminalSignal();
-  return {
-    kind: 'voice_agent',
-    voiceAgentId: 'voice-1',
-    cancelled: false,
-    lastMarkerWriteAtMs: 0,
-    terminalMarkerWritePromise: Promise.resolve(),
-    transcript: { persistenceMode: 'ephemeral', epoch: 0 },
-    externalStreamIdByInternal: new Map(),
-    internalStreamIdByExternal: new Map(),
-    persistedDoneByExternalStreamId: new Set(),
-    ...terminal,
-  };
-}
-
 async function stopWithController(args: Readonly<{
-  controller: ExecutionRunController;
-  voiceAgentManager?: VoiceAgentManager;
+  controller: ExecutionRunBackendController;
 }>) {
   const run = createRunningRun();
   const runs = new Map([[run.runId, run]]);
@@ -95,7 +72,6 @@ async function stopWithController(args: Readonly<{
     runId: run.runId,
     runs,
     controllers,
-    voiceAgentManager: args.voiceAgentManager ?? ({} as VoiceAgentManager),
     getNowMs: () => 200,
     finishRun,
   });
@@ -127,20 +103,5 @@ describe('stopExecutionRun', () => {
     expect(stopped.controllers.has('run-1')).toBe(false);
     expect(cancel).toHaveBeenCalledWith('child-1');
     expect(dispose).toHaveBeenCalledOnce();
-  });
-
-  it('publishes and settles cancellation without waiting for voice-agent stop', async () => {
-    const stop = vi.fn(() => new Promise<void>(() => {}));
-    const controller = createVoiceController();
-    const voiceAgentManager = { stop } as unknown as VoiceAgentManager;
-
-    const stopped = await stopWithController({ controller, voiceAgentManager });
-
-    expect(stopped.result).toEqual({ ok: true });
-    expect(stopped.runs.get('run-1')?.status).toBe('cancelled');
-    expect(controller.cancelled).toBe(true);
-    await expect(controller.terminalPromise).resolves.toBeUndefined();
-    expect(stopped.controllers.has('run-1')).toBe(false);
-    expect(stop).toHaveBeenCalledWith({ voiceAgentId: 'voice-1' });
   });
 });

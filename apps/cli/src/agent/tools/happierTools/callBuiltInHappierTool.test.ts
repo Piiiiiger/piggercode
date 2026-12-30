@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const resolveSessionTransportContext = vi.fn();
 const updateSessionMetadataWithRetry = vi.fn();
 const startExecutionRun = vi.fn();
-const callMachineRpc = vi.fn();
 const createCliActionExecutor = vi.fn((..._args: unknown[]) => ({
   execute,
 }));
@@ -23,11 +22,6 @@ vi.mock('@/session/actions/createCliActionExecutor', () => ({
 
 vi.mock('@/session/services/executionRuns', () => ({
   startExecutionRun,
-}));
-
-vi.mock('@/session/transport/rpc/machineRpc', () => ({
-  // Replace only the account machine-RPC boundary; the Agent bridge remains real.
-  callMachineRpc,
 }));
 
 vi.mock('@/session/transport/rpc/sessionRpc', () => ({
@@ -82,7 +76,7 @@ describe('callBuiltInHappierTool', () => {
     );
   });
 
-  it('dispatches trusted session-agent bridge calls on the agent surface with session machine context', async () => {
+  it('dispatches trusted session-agent bridge calls on the agent surface for the current session', async () => {
     resolveSessionTransportContext.mockResolvedValueOnce({
       ok: true,
       sessionId: 'sess-1',
@@ -94,7 +88,7 @@ describe('callBuiltInHappierTool', () => {
       ctx: { type: 'plain' as const },
       mode: 'plain' as const,
     });
-    execute.mockResolvedValueOnce({ ok: true, result: { matches: [] } });
+    execute.mockResolvedValueOnce({ ok: true, result: { isActive: true } });
 
     const { callBuiltInHappierTool } = await import('./callBuiltInHappierTool');
     const result = await callBuiltInHappierTool({
@@ -102,20 +96,19 @@ describe('callBuiltInHappierTool', () => {
       sessionId: 'sess-1',
       toolName: 'action_execute',
       args: {
-        actionId: 'memory.search',
-        input: { query: { v: 1, query: 'bridge', scope: { type: 'global' }, mode: 'hints' } },
+        actionId: 'session.status.get',
+        input: { live: true },
       },
       invocation: 'session_agent_bridge',
       toolCallId: 'pi-tool-call-1',
     });
 
-    expect(result).toEqual({ ok: true, result: { matches: [] } });
+    expect(result).toEqual({ ok: true, result: { isActive: true } });
     expect(execute).toHaveBeenCalledWith(
-      'memory.search',
-      expect.objectContaining({ machineId: 'machine-1' }),
+      'session.status.get',
+      { live: true, sessionId: 'sess-1' },
       expect.objectContaining({
         defaultSessionId: 'sess-1',
-        defaultSessionMachineId: 'machine-1',
         surface: 'session_agent',
         callerPermissionMode: 'safe-yolo',
         actionRequestId: 'pi-tool-call-1',
@@ -127,21 +120,6 @@ describe('callBuiltInHappierTool', () => {
         },
       }),
     );
-
-    callMachineRpc.mockResolvedValueOnce({ v: 1, ok: true, hits: [] });
-    const memoryDeps = createCliActionExecutor.mock.calls.at(-1)?.[1] as {
-      daemonMemorySearch: (args: unknown) => Promise<unknown>;
-    };
-    await expect(memoryDeps.daemonMemorySearch({
-      machineId: 'machine-1',
-      query: { v: 1, query: 'bridge', scope: { type: 'global' }, mode: 'hints' },
-    })).resolves.toEqual({ v: 1, ok: true, hits: [] });
-    expect(callMachineRpc).toHaveBeenCalledWith({
-      credentials: expect.objectContaining({ token: 'token' }),
-      machineId: 'machine-1',
-      method: 'daemon.memory.search',
-      request: { v: 1, query: 'bridge', scope: { type: 'global' }, mode: 'hints' },
-    });
   });
 
   it('rejects session-agent bridge calls when session permission metadata cannot be decrypted', async () => {
@@ -210,11 +188,6 @@ describe('callBuiltInHappierTool', () => {
           id: 'sess-1',
           metadata: { summary: { text: 'Old title' } },
         },
-      }),
-      expect.objectContaining({
-        daemonMemorySearch: expect.any(Function),
-        daemonMemoryGetWindow: expect.any(Function),
-        daemonMemoryEnsureUpToDate: expect.any(Function),
       }),
     );
   });
@@ -327,11 +300,8 @@ describe('callBuiltInHappierTool', () => {
     const result = await callBuiltInHappierTool({
       credentials: { token: 'token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(1) } },
       sessionId: 'sess-1',
-      toolName: 'memory_ensure_up_to_date',
-      args: {
-        machineId: 'machine-1',
-        sessionId: 'sess-1',
-      },
+      toolName: 'action_spec_get',
+      args: { id: 'review.start' },
     });
 
     expect(result).toEqual({
@@ -339,7 +309,7 @@ describe('callBuiltInHappierTool', () => {
       errorCode: 'action_disabled',
       error: 'Action is disabled',
       details: expect.objectContaining({
-        actionId: 'memory.ensure_up_to_date',
+        actionId: 'action.spec.get',
         surface: 'cli',
         reason: 'unsupported_surface',
         settingsState: 'enabled',

@@ -2,19 +2,19 @@ import { z } from 'zod';
 
 import { BackendTargetRefSchema } from './backendTargets/backendTargetRef.js';
 import { ConnectedServiceBindingsV1Schema } from './connect/connectedServiceBindings.js';
-import { HappierReplayStrategySchema } from './sessionContinueWithReplay.js';
-import { LlmTaskRunnerConfigV1Schema } from './llmTasks/llmTaskRunnerConfigV1.js';
 import { AcpConfigOptionOverridesV1Schema } from './sessionMetadata/metadataOverridesV1.js';
 import { ExecutionRunRequestedConfigurationSchema } from './executionRunRequestedConfiguration.js';
-import {
-  HappierReplayRecentMessagesCountSchema,
-  HappierReplayWireMaxSeedCharsSchema,
-} from './replaySeedBudget.js';
 
+/** What a run can be started for. */
+export const ExecutionRunStartIntentSchema = z.enum(['review', 'plan', 'delegate']);
+export type ExecutionRunStartIntent = z.infer<typeof ExecutionRunStartIntentSchema>;
+
+/**
+ * What a run that is read back can be for. Programs up to CLI 0.3.88 also started `voice_agent` and
+ * `memory_hints` runs; the public states and markers they leave behind stay readable.
+ */
 export const ExecutionRunIntentSchema = z.enum([
-  'review',
-  'plan',
-  'delegate',
+  ...ExecutionRunStartIntentSchema.options,
   'voice_agent',
   'memory_hints',
 ]);
@@ -55,11 +55,12 @@ const ExecutionRunResumeHandleVendorSessionV1SchemaCore = z.object({
   backendTarget: BackendTargetRefSchema,
   vendorSessionId: z.string().min(1),
 }).passthrough();
-export const ExecutionRunResumeHandleVendorSessionV1Schema = z.preprocess(
+/** What a run can be started on: a session of the agent itself. */
+export const ExecutionRunStartResumeHandleSchema = z.preprocess(
   normalizeLegacyExecutionRunBackendTargetInput,
   ExecutionRunResumeHandleVendorSessionV1SchemaCore,
 );
-export type ExecutionRunResumeHandleVendorSessionV1 = z.infer<typeof ExecutionRunResumeHandleVendorSessionV1Schema>;
+export type ExecutionRunStartResumeHandle = z.infer<typeof ExecutionRunStartResumeHandleSchema>;
 
 const ExecutionRunResumeHandleVoiceAgentSessionsV1SchemaCore = z.object({
   kind: z.literal('voice_agent_sessions.v1'),
@@ -67,16 +68,12 @@ const ExecutionRunResumeHandleVoiceAgentSessionsV1SchemaCore = z.object({
   chatVendorSessionId: z.string().min(1),
   commitVendorSessionId: z.string().min(1),
 }).passthrough();
-export const ExecutionRunResumeHandleVoiceAgentSessionsV1Schema = z.preprocess(
-  normalizeLegacyExecutionRunBackendTargetInput,
-  ExecutionRunResumeHandleVoiceAgentSessionsV1SchemaCore,
-);
-export type ExecutionRunResumeHandleVoiceAgentSessionsV1 = z.infer<typeof ExecutionRunResumeHandleVoiceAgentSessionsV1Schema>;
 
 const ExecutionRunResumeHandleSchemaCore = z.discriminatedUnion('kind', [
   ExecutionRunResumeHandleVendorSessionV1SchemaCore,
   ExecutionRunResumeHandleVoiceAgentSessionsV1SchemaCore,
 ]);
+/** What a run that is read back can hold; the second kind only comes from an old `voice_agent` run. */
 export const ExecutionRunResumeHandleSchema = z.preprocess(
   normalizeLegacyExecutionRunBackendTargetInput,
   ExecutionRunResumeHandleSchemaCore,
@@ -111,28 +108,13 @@ export const ExecutionRunLaunchOriginSchema = z.discriminatedUnion('kind', [
 ]);
 export type ExecutionRunLaunchOrigin = z.infer<typeof ExecutionRunLaunchOriginSchema>;
 
-export const ExecutionRunReplaySeedRequestSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('voice_session.v1'),
-    previousSessionId: z.string().min(1),
-    transcriptEpoch: z.number().int().min(0),
-    strategy: HappierReplayStrategySchema.optional(),
-    recentMessagesCount: HappierReplayRecentMessagesCountSchema.optional(),
-    maxSeedChars: HappierReplayWireMaxSeedCharsSchema.optional(),
-    summaryRunner: LlmTaskRunnerConfigV1Schema.optional(),
-    // CL-2: passthrough like every sibling wire schema in this file — a newer peer adding a replay
-    // field must not make an older daemon reject the ENTIRE run-start request.
-  }).passthrough(),
-]);
-export type ExecutionRunReplaySeedRequest = z.infer<typeof ExecutionRunReplaySeedRequestSchema>;
-
 export const ExecutionRunStartRequestSchema = z.object({
   /**
    * Stable caller-owned identity for one retryable start attempt. Hosts use it only for exact
    * reconciliation/idempotency; it is not launch provenance and is never shown as user-facing state.
    */
   startRequestId: z.string().trim().min(1).max(1000).optional(),
-  intent: ExecutionRunIntentSchema,
+  intent: ExecutionRunStartIntentSchema,
   backendTarget: BackendTargetRefSchema,
   instructions: z.string().optional(),
   display: ExecutionRunDisplaySchema.optional(),
@@ -141,7 +123,6 @@ export const ExecutionRunStartRequestSchema = z.object({
   retentionPolicy: ExecutionRunRetentionPolicySchema,
   runClass: ExecutionRunClassSchema,
   ioMode: ExecutionRunIoModeSchema,
-  initialContextMode: z.enum(['bootstrap', 'first_turn']).optional(),
   /**
    * Optional model selection for the run's backend, using the SAME canonical shape as session
    * spawn (`session.spawn_new`'s `modelId`). Threaded to the spawned backend exactly like a
@@ -155,8 +136,7 @@ export const ExecutionRunStartRequestSchema = z.object({
    * action boundary. Omit to keep the backend's configured defaults.
    */
   sessionConfigOptionOverrides: AcpConfigOptionOverridesV1Schema.optional(),
-  resumeHandle: ExecutionRunResumeHandleSchema.nullable().optional(),
-  replay: ExecutionRunReplaySeedRequestSchema.optional(),
+  resumeHandle: ExecutionRunStartResumeHandleSchema.nullable().optional(),
   /**
    * Optional per-target connected-services selection for the run (profile|group per serviceId).
    * Absent means the run defaults exactly like session spawn defaulting (account defaults). Null is

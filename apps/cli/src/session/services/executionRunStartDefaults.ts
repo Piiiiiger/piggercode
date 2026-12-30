@@ -1,16 +1,9 @@
-import type { ExecutionRunIntent } from '@piggercode/protocol';
+import type { ExecutionRunStartIntent } from '@piggercode/protocol';
 
-export function defaultPermissionModeForExecutionRunIntent(intent: ExecutionRunIntent): string {
+export const DEFAULT_EXECUTION_RUN_CLASS = 'bounded';
+export const DEFAULT_EXECUTION_RUN_IO_MODE = 'request_response';
+
+export function defaultPermissionModeForExecutionRunIntent(intent: ExecutionRunStartIntent): string {
   if (intent === 'delegate') return 'workspace_write';
   return 'read_only';
-}
-
-export function defaultRunClassForExecutionRunIntent(intent: ExecutionRunIntent): 'bounded' | 'long_lived' {
-  if (intent === 'voice_agent') return 'long_lived';
-  return 'bounded';
-}
-
-export function defaultIoModeForExecutionRunIntent(intent: ExecutionRunIntent): 'request_response' | 'streaming' {
-  if (intent === 'voice_agent') return 'streaming';
-  return 'request_response';
 }

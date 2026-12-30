@@ -14,7 +14,6 @@ import { startSocket } from "./socket";
 import { machinesRoutes } from "./routes/machines/machinesRoutes";
 import { devRoutes } from "./routes/dev/devRoutes";
 import { versionRoutes } from "./routes/version/versionRoutes";
-import { voiceRoutes } from "./routes/voice/voiceRoutes";
 import { artifactsRoutes } from "./routes/artifacts/artifactsRoutes";
 import { accessKeysRoutes } from "./routes/accessKeys/accessKeysRoutes";
 import { enableMonitoring } from "./utils/enableMonitoring";
@@ -123,7 +122,6 @@ export async function startApi() {
     featuresRoutes(typed);
     bugReportDiagnosticsRoutes(typed);
     sessionPendingRoutes(typed);
-    voiceRoutes(typed);
     userRoutes(typed);
     feedRoutes(typed);
     kvRoutes(typed);

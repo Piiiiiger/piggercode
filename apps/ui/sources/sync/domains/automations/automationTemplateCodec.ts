@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import {
     BackendTargetRefSchema,
-    SessionMcpSelectionV1Schema,
     WindowsRemoteSessionLaunchModeSchema,
     WindowsTerminalWindowNameSchema,
 } from '@piggercode/protocol';
@@ -47,7 +46,8 @@ const AutomationTemplateSchema: z.ZodType<AutomationTemplate> = z.object({
     permissionModeUpdatedAt: z.number().int().optional(),
     modelId: z.string().optional(),
     modelUpdatedAt: z.number().int().optional(),
-    mcpSelection: SessionMcpSelectionV1Schema.optional(),
+    // Written by older apps: which MCP servers a session got. Nothing reads it any more.
+    mcpSelection: z.unknown().optional(),
     terminal: z.unknown().optional(),
     windowsRemoteSessionLaunchMode: WindowsRemoteSessionLaunchModeSchema.optional(),
     windowsRemoteSessionConsole: z.enum(['hidden', 'visible']).optional(),
@@ -59,7 +59,7 @@ const AutomationTemplateSchema: z.ZodType<AutomationTemplate> = z.object({
     sessionEncryptionMode: z.enum(['e2ee', 'plain']).optional(),
     sessionEncryptionKeyBase64: z.string().optional(),
     sessionEncryptionVariant: z.literal('dataKey').optional(),
-}).strict().transform(({ experimentalCodexAcp: _experimentalCodexAcp, codexBackendMode, ...template }) => ({
+}).strict().transform(({ experimentalCodexAcp: _experimentalCodexAcp, mcpSelection: _mcpSelection, codexBackendMode, ...template }) => ({
     ...template,
     ...(codexBackendMode ? { codexBackendMode } : _experimentalCodexAcp === true ? { codexBackendMode: 'acp' as const } : {}),
 }));

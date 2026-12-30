@@ -90,7 +90,7 @@ describe('ExecutionRunManager start request idempotency', () => {
     const replacement = { ...createStaticJsonBackend('{"summary":"Continued","deliverables":[]}'), loadSession };
     let acquired = 0;
     const manager = new ExecutionRunManager({
-      parentProvider: 'claude', cwd: process.cwd(), sendAcp: () => {},
+      parentProvider: 'claude', sendAcp: () => {},
       createBackend: () => acquired++ === 0 ? initial : replacement,
     });
     const started = await manager.start({
@@ -124,7 +124,6 @@ describe('ExecutionRunManager start request idempotency', () => {
     let waiterSettled = false;
     manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       onPublicStateUpdated: (run) => {
@@ -161,7 +160,6 @@ describe('ExecutionRunManager start request idempotency', () => {
     backend.waitForResponseComplete = async () => await new Promise<void>(() => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
     });
@@ -210,7 +208,6 @@ describe('ExecutionRunManager start request idempotency', () => {
     backend.waitForResponseComplete = async () => await new Promise<void>(() => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       runtimeActivityContributionHandle: {
@@ -251,7 +248,6 @@ describe('ExecutionRunManager start request idempotency', () => {
     backend.waitForResponseComplete = async () => await new Promise<void>(() => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       runtimeActivityContributionHandle: {
@@ -288,7 +284,6 @@ describe('ExecutionRunManager start request idempotency', () => {
     const createBackend = vi.fn(() => createStaticJsonBackend('{"summary":"ok","findings":[]}'));
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend,
       sendAcp: () => {},
     });
@@ -315,7 +310,6 @@ describe('ExecutionRunManager start request idempotency', () => {
   it('rejects conflicting reuse of a correlated start request id', async () => {
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createStaticJsonBackend('{"summary":"ok","findings":[]}'),
       sendAcp: () => {},
     });
@@ -422,7 +416,6 @@ describe('ExecutionRunManager (review intent)', () => {
     let lastPrompt = '';
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (_opts: { backendId: string; permissionMode: string }) =>
         ({
           async startSession() {
@@ -557,7 +550,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const parentInputs: Array<{ text: string; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createDelayedJsonBackend(JSON.stringify({ findings: [], summary: 'done' }), 1),
       sendAcp: (_provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ body, meta: opts?.meta });
@@ -614,7 +606,6 @@ describe('ExecutionRunManager (review intent)', () => {
   it('prefers a per-run bounded timeout over the manager default for bounded review runs', async () => {
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createDelayedJsonBackend(JSON.stringify({ findings: [], summary: 'late' }), 30),
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,
@@ -674,7 +665,6 @@ describe('ExecutionRunManager (review intent)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -740,7 +730,6 @@ describe('ExecutionRunManager (review intent)', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend,
       sendAcp: () => {},
       getNowMs: () => 20_000,
@@ -779,7 +768,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const createBackend = vi.fn(() => createStaticJsonBackend('{"summary":"should not run","findings":[]}'));
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend,
       sendAcp: () => {},
       runtimeActivityContributionHandle: contribution.handle,
@@ -832,7 +820,6 @@ describe('ExecutionRunManager (review intent)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -905,7 +892,6 @@ describe('ExecutionRunManager (review intent)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -937,7 +923,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const sent: Array<{ provider: string; body: unknown; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (_opts: { backendId: string; permissionMode: string }) =>
         createStaticJsonBackend(
           JSON.stringify({
@@ -991,7 +976,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const commits: Array<{ provider: string; body: unknown; localId: string; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (_opts: { backendId: string; permissionMode: string }) =>
         createStaticJsonBackend(
           JSON.stringify({
@@ -1061,7 +1045,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const commits: Array<{ provider: string; body: unknown; localId: string; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (_opts: { backendId: string; permissionMode: string }) =>
         createStaticJsonBackend(
           JSON.stringify({
@@ -1127,7 +1110,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const { backend, prompts, loadSessionCalls, vendorSessionId } = createReviewResumeBackend();
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -1173,7 +1155,6 @@ describe('ExecutionRunManager (review intent)', () => {
     let handler: AgentMessageHandler | null = null;
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () =>
         ({
           async startSession() {
@@ -1257,7 +1238,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const sent: Array<{ provider: string; body: unknown; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (_opts: { backendId: string; permissionMode: string }) =>
         createDelayedJsonBackend(JSON.stringify({ summary: 'late', findings: [] }), 50_000),
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
@@ -1308,7 +1288,6 @@ describe('ExecutionRunManager (review intent)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,
@@ -1330,37 +1309,6 @@ describe('ExecutionRunManager (review intent)', () => {
     const finished = manager.get(started.runId);
     expect(finished?.status).toBe('succeeded');
     expect(finished?.resumeHandle ?? null).toBeNull();
-  });
-});
-
-describe('ExecutionRunManager (memory_hints intent)', () => {
-  it('does not materialize tool-call/tool-result or sidechain messages in the carrier transcript', async () => {
-    const sent: Array<{ provider: string; body: unknown; meta?: Record<string, unknown> }> = [];
-    const manager = new ExecutionRunManager({
-      parentProvider: 'claude',
-      cwd: process.cwd(),
-      createBackend: () => createStaticJsonBackend('{"ok":true}'),
-      sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
-        sent.push({ provider, body, meta: opts?.meta });
-      },
-      getNowMs: () => 1_700_000_000_000,
-    });
-
-    const started = await manager.start({
-      sessionId: 'parent_session_1',
-      intent: 'memory_hints',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      instructions: 'Return JSON only.',
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'bounded',
-      ioMode: 'request_response',
-    });
-
-    await manager.waitForTerminal(started.runId);
-    const final = manager.get(started.runId);
-    expect(final?.status).toBe('succeeded');
-    expect(sent).toEqual([]);
   });
 });
 
@@ -1403,7 +1351,6 @@ describe('ExecutionRunManager (streaming sidechain)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -1485,7 +1432,6 @@ describe('ExecutionRunManager (streaming sidechain)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -1552,7 +1498,6 @@ describe('ExecutionRunManager (long-lived runs)', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend,
       sendAcp: () => {},
       runtimeActivityContributionHandle: contribution.handle,
@@ -1650,7 +1595,6 @@ describe('ExecutionRunManager (long-lived runs)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -1692,7 +1636,6 @@ describe('ExecutionRunManager (long-lived runs)', () => {
     const sent: Array<{ provider: string; body: unknown; meta?: Record<string, unknown> }> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createPromptEchoBackend(),
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -1705,7 +1648,7 @@ describe('ExecutionRunManager (long-lived runs)', () => {
       intent: 'delegate',
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       instructions: 'hello',
-      display: { title: 'Global Voice', participantLabel: 'Voice', groupId: 'group_1' },
+      display: { title: 'Second reader', participantLabel: 'Reader', groupId: 'group_1' },
       permissionMode: 'read_only',
       retentionPolicy: 'ephemeral',
       runClass: 'long_lived',
@@ -1738,142 +1681,9 @@ describe('ExecutionRunManager (long-lived runs)', () => {
       .toBe(1);
   });
 
-  it('publishes Voice current work independently of an unread completed stream', async () => {
-    const contribution = createRuntimeActivityContributionHarness();
-    let completeTurn: (() => void) | undefined;
-    const backend = createPromptEchoBackend();
-    const sendPrompt = backend.sendPrompt.bind(backend);
-    let response = Promise.resolve();
-    backend.sendPrompt = async (sessionId, prompt) => {
-      await sendPrompt(sessionId, prompt);
-      response = new Promise<void>((resolve) => { completeTurn = resolve; });
-    };
-    backend.waitForResponseComplete = async () => { await response; };
-    backend.cancel = async () => { completeTurn?.(); };
-    const observedTurns: Array<boolean | undefined> = [];
-    const manager = new ExecutionRunManager({
-      parentProvider: 'claude',
-      cwd: process.cwd(),
-      createBackend: () => backend,
-      sendAcp: () => {},
-      runtimeActivityContributionHandle: contribution.handle,
-      onPublicStateUpdated: (run) => { observedTurns.push(run.turnInFlight); },
-    });
-    const started = await manager.start({
-      sessionId: 'parent_session_1',
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-    });
-    try {
-      expect(manager.getPublic(started.runId)?.turnInFlight).toBe(false);
-      expect(contribution.reports.at(-1)).toEqual({ state: 'idle', activeCount: 0 });
-      const stream = await manager.startTurnStream(started.runId, { message: 'Next Voice turn.' });
-      expect(stream.ok).toBe(true);
-      if (!stream.ok) throw new Error('Expected Voice stream admission');
-      await expect.poll(() => contribution.reports.at(-1)).toEqual({ state: 'active', activeCount: 1 });
-      expect(manager.getPublic(started.runId)?.turnInFlight).toBe(true);
-      expect(observedTurns.at(-1)).toBe(true);
-      await expect.poll(() => typeof completeTurn).toBe('function');
-      completeTurn?.();
-      await expect.poll(() => contribution.reports.at(-1)).toEqual({ state: 'idle', activeCount: 0 });
-      expect(manager.getPublic(started.runId)?.status).toBe('running');
-      expect(observedTurns.at(-1)).toBe(false);
-      await expect(manager.readTurnStream(started.runId, { streamId: stream.streamId, cursor: 0, maxEvents: 128 }))
-        .resolves.toMatchObject({ ok: true, done: true });
-      expect(contribution.reports.at(-1)).toEqual({ state: 'idle', activeCount: 0 });
-    } finally {
-      await manager.stop(started.runId);
-    }
-  });
-
-  it('surfaces transcript persistence in public state for voice_agent runs', async () => {
-    const manager = new ExecutionRunManager({
-      parentProvider: 'claude',
-      cwd: process.cwd(),
-      createBackend: () => createPromptEchoBackend(),
-      sendAcp: () => {},
-      getNowMs: () => 1_700_000_000_000,
-    });
-
-    const started = await manager.start({
-      sessionId: 'parent_session_1',
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      transcript: { persistenceMode: 'persistent', epoch: 3 },
-    });
-
-    expect((manager.getPublic(started.runId) as any)?.transcript).toMatchObject({
-      persistenceMode: 'persistent',
-      epoch: 3,
-    });
-  });
-
-  it('builds voice-agent prompts from resolved account settings instead of local CLI settings', async () => {
-    const sent: Array<{ provider: string; body: unknown; meta?: Record<string, unknown> }> = [];
-    const seenCalls: Array<{ settings?: unknown; profileId?: string | null; sessionId?: string | null; workingDirectory?: string | null }> = [];
-
-    const manager = new ExecutionRunManager({
-      parentProvider: 'claude',
-      cwd: process.cwd(),
-      createBackend: () => createPromptEchoBackend(),
-      sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
-        sent.push({ provider, body, meta: opts?.meta });
-      },
-      resolveAccountSettings: async () => ({ promptStacksSource: 'account-settings' }),
-      resolveVoicePromptStackBlocks: async ({ settings, profileId, sessionId, workingDirectory }) => {
-        seenCalls.push({ settings, profileId, sessionId, workingDirectory });
-        return ['Voice stack block'];
-      },
-      getNowMs: () => 1_700_000_000_000,
-    });
-
-    const started = await manager.start({
-      sessionId: 'parent_session_1',
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      instructions: 'initial context',
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      profileId: 'work',
-    });
-
-    const streamStart = await manager.startTurnStream(started.runId, { message: 'hello' });
-    expect(streamStart.ok).toBe(true);
-    const read = await manager.readTurnStream(started.runId, {
-      streamId: (streamStart as { streamId: string }).streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read.ok).toBe(true);
-    expect(JSON.stringify((read as { events: unknown[] }).events)).toContain('Voice stack block');
-    expect(seenCalls).toEqual([{
-      settings: { promptStacksSource: 'account-settings' },
-      profileId: 'work',
-      sessionId: 'parent_session_1',
-      workingDirectory: process.cwd(),
-    }]);
-
-    const stopped = await manager.stop(started.runId);
-    expect(stopped.ok).toBe(true);
-    await manager.waitForTerminal(started.runId);
-  });
-
   it('surfaces turnInFlight in public state for running bounded runs', async () => {
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createDelayedJsonBackend('{"ok":true}', 50_000),
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,
@@ -1902,11 +1712,10 @@ describe('ExecutionRunManager (long-lived runs)', () => {
     await manager.waitForTerminal(started.runId);
   });
 
-  it('passes the voice_agent start intent through to the backend factory', async () => {
+  it('passes the start intent through to the backend factory, and no model the start did not name', async () => {
     const seen: Array<Record<string, unknown>> = [];
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: (opts) => {
         seen.push(opts as Record<string, unknown>);
         return createPromptEchoBackend();
@@ -1917,42 +1726,7 @@ describe('ExecutionRunManager (long-lived runs)', () => {
 
     await manager.start({
       sessionId: 'parent_session_1',
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      transcript: { persistenceMode: 'ephemeral', epoch: 1 },
-    });
-
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({
-      backendId: 'codex',
-      modelId: 'chat',
-      permissionMode: 'read_only',
-      start: { intent: 'voice_agent' },
-    });
-  });
-
-  it('does not force literal default model ids for voice_agent runs when start params omit them', async () => {
-    const seen: Array<Record<string, unknown>> = [];
-    const manager = new ExecutionRunManager({
-      parentProvider: 'claude',
-      cwd: process.cwd(),
-      createBackend: (opts) => {
-        seen.push(opts as Record<string, unknown>);
-        return createPromptEchoBackend();
-      },
-      sendAcp: () => {},
-      getNowMs: () => 1_700_000_000_000,
-    });
-
-    await manager.start({
-      sessionId: 'parent_session_1',
-      intent: 'voice_agent',
+      intent: 'delegate',
       backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
       permissionMode: 'read_only',
       retentionPolicy: 'resumable',
@@ -1963,10 +1737,10 @@ describe('ExecutionRunManager (long-lived runs)', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
       backendId: 'codex',
-      modelId: '',
       permissionMode: 'read_only',
-      start: { intent: 'voice_agent' },
+      start: { intent: 'delegate' },
     });
+    expect(seen[0]).not.toHaveProperty('modelId');
   });
 
   it('streams sidechain output for long-lived runs when ioMode=streaming and avoids emitting a duplicate non-streaming message', async () => {
@@ -1997,7 +1771,6 @@ describe('ExecutionRunManager (long-lived runs)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: (provider: string, body: ACPMessageData, opts?: { meta?: Record<string, unknown> }) => {
         sent.push({ provider, body, meta: opts?.meta });
@@ -2068,7 +1841,6 @@ describe('ExecutionRunManager (bounded external send)', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,
@@ -2142,7 +1914,6 @@ describe('ExecutionRunManager (bounded external send)', () => {
       };
       const manager = new ExecutionRunManager({
         parentProvider: 'claude',
-        cwd: process.cwd(),
         createBackend: () => backend,
         sendAcp: () => {},
         getNowMs: () => 1_700_000_000_000,
@@ -2249,7 +2020,6 @@ describe('ExecutionRunManager (bounded external send)', () => {
 
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,

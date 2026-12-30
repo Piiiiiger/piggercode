@@ -91,12 +91,7 @@ async function ensureSignedInAndConnected(params: Readonly<{
     return daemon;
 }
 
-async function selectDirectoryFromPathBrowser(
-    page: Page,
-    options?: Readonly<{
-        allowRootFallback?: boolean;
-    }>,
-): Promise<string> {
+async function selectDirectoryFromPathBrowser(page: Page): Promise<string> {
     const inlinePathTextbox = page.getByRole('textbox', { name: 'Enter a path…' }).first();
     if (await inlinePathTextbox.count()) {
         const inlineCandidates = ['/Users/leeroy/Documents', '/Users/leeroy/Desktop', '/Users/leeroy'] as const;
@@ -151,20 +146,7 @@ async function selectDirectoryFromPathBrowser(
             .toBe(true);
     }
     if (!visiblePath) {
-        if (!options?.allowRootFallback) {
-            throw new Error('expected a machine root child directory to become visible');
-        }
-
-        const rootRow = page.getByTestId('path-browser-row:/').first();
-        await rootRow.scrollIntoViewIfNeeded();
-        await rootRow.click({ force: true });
-
-        const confirmButton = page.getByTestId('path-browser-confirm').first();
-        await expect(confirmButton).toBeEnabled({ timeout: 30_000 });
-        await confirmButton.scrollIntoViewIfNeeded();
-        await confirmButton.click({ force: true });
-        await expect(page.getByTestId('path-browser-modal')).toHaveCount(0, { timeout: 30_000 });
-        return '/';
+        throw new Error('expected a machine root child directory to become visible');
     }
 
     const visibleRow = page.getByTestId(`path-browser-row:${visiblePath}`).first();
@@ -306,33 +288,5 @@ test.describe('ui e2e: directory path browser reuse', () => {
         } else {
             await expect(page.getByTestId('agent-input-path-chip')).toContainText(selectedPath, { timeout: 30_000 });
         }
-    });
-
-    test('uses the shared path browser from the MCP detected-directory settings input', async ({ page }) => {
-        test.setTimeout(180_000);
-        if (!server || !uiBaseUrl) throw new Error('missing server/ui fixtures');
-
-        await daemon?.stop().catch(() => {});
-        daemon = null;
-
-        await page.setViewportSize({ width: 1440, height: 900 });
-        daemon = await ensureSignedInAndConnected({
-            page,
-            server,
-            uiBaseUrl,
-            suiteDir,
-            cliHomeDir,
-            flowDirName: 'connect-daemon-mcp-settings',
-        });
-
-        await gotoDomContentLoadedWithRetries(page, `${uiBaseUrl}/settings/mcp`);
-        await expect(page.getByTestId('settings.mcpServers.segment:detected')).toHaveCount(1, { timeout: 180_000 });
-        await page.getByTestId('settings.mcpServers.segment:detected').click();
-        await expect(page.getByTestId('settings.mcpServers.detect.directoryInput')).toHaveCount(1, { timeout: 60_000 });
-        const settingsPathBrowserTrigger = page.getByTestId('path-browser-trigger').first();
-        await expect(settingsPathBrowserTrigger).toHaveCount(1, { timeout: 60_000 });
-        await settingsPathBrowserTrigger.click();
-        const selectedPath = await selectDirectoryFromPathBrowser(page, { allowRootFallback: true });
-        await expect(page.getByTestId('settings.mcpServers.detect.directoryInput')).toHaveValue(selectedPath, { timeout: 30_000 });
     });
 });

@@ -110,7 +110,6 @@ export function createWelcomeFeaturesResponse(
                 contentKeys: { enabled: true },
                 pendingQueueV2: { enabled: true },
             },
-            voice: { enabled: false, happierVoice: { enabled: false } },
             social: {
                 friends: {
                     enabled: false,
@@ -128,7 +127,6 @@ export function createWelcomeFeaturesResponse(
             },
         },
         capabilities: {
-            voice: { configured: false, provider: null, requested: false, disabledByBuildPolicy: false },
             social: {
                 friends: {
                     allowUsername: false,

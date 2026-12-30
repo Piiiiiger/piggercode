@@ -134,7 +134,6 @@ import { useThemeSkin } from '@/theme/skins/ThemeSkinContext';
 import { useSessionListSearchHost, type OpenSessionListSearch } from './sessionListSearchHost';
 import { SessionExplorerAgentSelect, SessionListAgentDataContext } from './explorer/SessionExplorerAgentSelect';
 import { useSessionListSearchTextByKey } from './useSessionListSearchTextByKey';
-import { useSessionListMemorySearchAugmentation } from './search/useSessionListMemorySearchAugmentation';
 import { useSessionListHeaderFilterRetention } from './search/useSessionListHeaderFilterRetention';
 import { isSessionListPrimaryHeaderKind } from './sessionListPrimaryHeader';
 import { useSessionListScrollRetention } from './scroll/useSessionListScrollRetention';
@@ -235,7 +234,6 @@ const EMPTY_COLLAPSED_GROUP_KEYS: Readonly<Record<string, boolean>> = Object.fre
 const EMPTY_SESSION_LIST_VIEW_ITEMS: ReadonlyArray<SessionListViewItem> = Object.freeze([]);
 const EMPTY_SESSION_LIST_ROW_STORE_SCOPES: ReadonlyArray<{ sessionId: string; serverId?: string | null }> = Object.freeze([]);
 const EMPTY_SESSION_ROW_STORE_KEY_SET: ReadonlySet<string> = Object.freeze(new Set<string>());
-const EMPTY_MEMORY_MATCHED_SESSION_KEYS: ReadonlySet<string> = Object.freeze(new Set<string>());
 const EMPTY_SESSION_TAGS_BY_KEY: Readonly<Record<string, readonly string[]>> = Object.freeze({});
 const SESSION_LIST_IDLE_MOVE_RESULT = Object.freeze({
     instruction: Object.freeze({ kind: 'idle' as const }),
@@ -291,20 +289,6 @@ function buildPrioritySessionRowReasonCounts(
         if (sessionItem.selected === true) incrementPriorityReasonCount(counts, 'selected');
     }
     return counts;
-}
-
-function buildSessionCandidateKeySet(items: ReadonlyArray<SessionListViewItem>): ReadonlySet<string> {
-    if (items.length === 0) return EMPTY_MEMORY_MATCHED_SESSION_KEYS;
-    const keys = new Set<string>();
-    for (const item of items) {
-        if (item.type !== 'session') continue;
-        const serverId = String(item.serverId ?? '').trim();
-        const sessionId = String(item.session?.id ?? '').trim();
-        if (serverId && sessionId) {
-            keys.add(sessionTagKey(serverId, sessionId));
-        }
-    }
-    return keys.size > 0 ? keys : EMPTY_MEMORY_MATCHED_SESSION_KEYS;
 }
 
 function buildStringRecordSignature(value: Readonly<Record<string, string>> | null | undefined): string {
@@ -548,22 +532,6 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
     const [searchOpen, setSearchOpen] = React.useState(false);
     const [refreshingSessions, setRefreshingSessions] = React.useState(false);
     const refreshingSessionsRef = React.useRef(false);
-    const getSessionListMemoryCandidateKeys = React.useCallback(
-        () => buildSessionCandidateKeySet(data ?? EMPTY_SESSION_LIST_VIEW_ITEMS),
-        [data],
-    );
-    const memorySearch = useSessionListMemorySearchAugmentation({
-        searchQuery,
-        getCandidateSessionKeys: getSessionListMemoryCandidateKeys,
-        enabled: surfaceOwnership.dataActive,
-    });
-    const activeMemoryMatchedSessionKeys = React.useMemo(() => {
-        const query = searchQuery.trim();
-        if (!query || memorySearch.lastSuccessfulQuery !== query) {
-            return EMPTY_MEMORY_MATCHED_SESSION_KEYS;
-        }
-        return memorySearch.memoryMatchedSessionKeys;
-    }, [memorySearch.lastSuccessfulQuery, memorySearch.memoryMatchedSessionKeys, searchQuery]);
     const searchableTextBySessionKey = useSessionListSearchTextByKey(
         data ?? EMPTY_SESSION_LIST_VIEW_ITEMS,
         searchQuery.trim().length > 0,
@@ -572,8 +540,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
         searchQuery,
         selectedTags: selectedHeaderTags,
         searchableTextBySessionKey,
-        memoryMatchedSessionKeys: activeMemoryMatchedSessionKeys,
-    }), [activeMemoryMatchedSessionKeys, searchQuery, searchableTextBySessionKey, selectedHeaderTags]);
+    }), [searchQuery, searchableTextBySessionKey, selectedHeaderTags]);
 
     const stopScrollEventPropagationOnWeb = React.useCallback((event: any) => {
         // Expo Router (Vaul/Radix) modals on web often install document-level scroll-lock listeners
@@ -2701,8 +2668,7 @@ export const SessionsListContent = React.memo(function SessionsListContent(props
                         onQueryChange={setSearchQuery}
                         onClose={closeSearch}
                         autoFocus={searchOpen}
-                        searching={memorySearch.isSearchingMemory}
-                        noMatch={searchQuery.trim().length > 0 && !memorySearch.isSearchingMemory && !listItems.some((item) => item.type === 'session')}
+                        noMatch={searchQuery.trim().length > 0 && !listItems.some((item) => item.type === 'session')}
                         inputRef={searchInputRef}
                     />
                 ) : null}

@@ -99,13 +99,6 @@ export const sessionMessageRoleMismatchCounter = getOrCreateMetric('session_mess
     registers: [register]
 }));
 
-export const usageReportWritesCounter = getOrCreateMetric('usage_report_writes_total', () => new Counter({
-    name: 'usage_report_writes_total',
-    help: 'Total usage report write attempts by scope and result',
-    labelNames: ['scope', 'result'] as const,
-    registers: [register]
-}));
-
 export const dbReadinessChecksCounter = getOrCreateMetric('db_readiness_checks_total', () => new Counter({
     name: 'db_readiness_checks_total',
     help: 'Total database readiness checks by result and reason',

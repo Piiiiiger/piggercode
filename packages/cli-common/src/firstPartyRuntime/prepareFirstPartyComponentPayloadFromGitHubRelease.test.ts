@@ -151,7 +151,8 @@ describe('optional runtime release pinning', () => {
     }
   });
 
-  it.each(['happier-memory-runtime', 'happier-difftastic'] as const)('pins %s to the exact CLI tag and rejects different asset versions', async (componentId) => {
+  it('pins an optional component to the exact CLI tag and rejects different asset versions', async () => {
+    const componentId = 'happier-difftastic';
     const version = '0.2.12-preview.2';
     fetchGitHubReleaseByTagMock.mockResolvedValue({ assets: [
       `checksums-${componentId}-v${version}.txt`,

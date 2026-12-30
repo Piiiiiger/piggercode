@@ -34,7 +34,6 @@ vi.mock('@/sync/api/capabilities/getReadyServerFeatures', () => ({
     getReadyServerFeatures: async () => ({
         features: {
             sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-            voice: { enabled: false, configured: false, provider: null },
             social: { friends: { enabled: false, allowUsername: false, requiredIdentityProviderId: null } },
             oauth: { providers: { github: { enabled: true, configured: true } } },
             auth: {
@@ -60,7 +59,6 @@ vi.mock('@/sync/api/capabilities/serverFeaturesClient', () => ({
         features: {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, happierVoice: { enabled: false } },
                 social: { friends: { enabled: false } },
                 auth: { login: { keyChallenge: { enabled: true } }, recovery: { providerReset: { enabled: false } } },
             },

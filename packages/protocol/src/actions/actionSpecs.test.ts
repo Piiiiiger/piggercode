@@ -9,7 +9,7 @@ import {
   SessionUsageLimitWaitResumeEnableRequestV1Schema,
 } from '../sessionWorkState/sessionWorkStateRpc.js';
 import { serializeActionSpec } from './actionCatalog.js';
-import { ActionApprovalSchema, ActionOperationDeclarationV1Schema, ActionSpecSchema, ActionSurfaceSchema, getActionSpec, isActionSpecSurfacedOn, listActionSpecs, listActionSpecsForSurface, listVoicePromptHotPathSpecs, resolveActionApprovalFlow } from './actionSpecs.js';
+import { ActionApprovalSchema, ActionOperationDeclarationV1Schema, ActionSpecSchema, ActionSurfaceSchema, getActionSpec, isActionSpecSurfacedOn, listActionSpecs, listActionSpecsForSurface, resolveActionApprovalFlow } from './actionSpecs.js';
 
 it('accepts the existing empty mode id to clear a native override', () => {
   expect(getActionSpec('session.mode.set').inputSchema.safeParse({ modeId: '' }).success).toBe(true);
@@ -45,15 +45,10 @@ const RESULT_REQUIRED_BLOCKING_ACTION_IDS = [
   'agents.config_options.list',
   'sessions.spawn.profiles.list',
   'sessions.spawn.connected_services.list',
-  'sessions.spawn.mcp_servers.preview',
   'paths.list_recent',
   'machines.list',
   'machine.command.run',
   'servers.list',
-  'review.engines.list',
-  'memory.search',
-  'memory.get_window',
-  'memory.ensure_up_to_date',
 ] as const;
 
 const RESULT_NONE_DEFERRED_ACTION_IDS = [
@@ -70,7 +65,6 @@ const RESULT_NONE_DEFERRED_ACTION_IDS = [
   'session.archive',
   'session.unarchive',
   'session.stop',
-  'ui.voice_global.reset',
   'ui.pet.choose',
   'approval.request.create',
   'approval.request.decide',
@@ -80,7 +74,6 @@ const RESULT_OPTIONAL_DEFERRED_ACTION_IDS = [
   'review.start',
   'subagents.plan.start',
   'subagents.delegate.start',
-  'voice_agent.start',
   'execution.run.start',
   'execution.run.send',
   'execution.run.stop',
@@ -95,19 +88,13 @@ const RESULT_OPTIONAL_DEFERRED_ACTION_IDS = [
   'session.permission.respond',
   'session.user_action.answer',
   'session.mode.set',
-  'session.target.primary.set',
-  'session.target.tracked.set',
-  'ui.voice_agent.teleport',
 ] as const;
 
 const EXTERNALLY_CONTROLLABLE_SESSION_AGENT_UNSUPPORTED_ACTIONS = {
   'session.handoff': 'moving the current session between machines stays an external orchestration decision.',
-  'voice_agent.start': 'voice-agent launches are a separate user-facing runtime surface, not an in-session self-control primitive.',
   'session.spawn_picker': 'the interactive spawn picker remains UI/external-client only; in-session agents use session.spawn_new.',
   'session.terminalComposer.clear': 'clearing a human terminal composer is an explicit human/UI decision.',
   'session.pendingInput.interruptAndRun': 'interrupting a human-visible live provider turn is an explicit human/UI decision.',
-  'session.target.primary.set': 'target-state mutation changes the human-visible workspace target and stays external by default.',
-  'session.target.tracked.set': 'target-state mutation changes tracked workspace state and stays external by default.',
   'approval.request.decide': 'agents must not approve or reject approval requests on their own behalf.',
 } as const satisfies Record<string, string>;
 
@@ -127,7 +114,6 @@ describe('Action Spec Registry', () => {
       'review.start',
       'subagents.plan.start',
       'subagents.delegate.start',
-      'voice_agent.start',
       'execution.run.start',
     ] as const) {
       const example = getActionSpec(actionId).examples;
@@ -139,8 +125,6 @@ describe('Action Spec Registry', () => {
     const parsed = ActionSurfaceSchema.parse({
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       mcp: false,
       cli: false,
       session_agent: true,
@@ -302,7 +286,7 @@ describe('Action Spec Registry', () => {
   it('finds known action specs by id', () => {
     const spec = getActionSpec('execution.run.list');
     expect(spec.id).toBe('execution.run.list');
-    expect(spec.surfaces.voice_tool).toBe(true);
+    expect(spec.surfaces.cli).toBe(true);
   });
 
   it('surfaces action discovery tools on both session_agent and external mcp', () => {
@@ -311,9 +295,7 @@ describe('Action Spec Registry', () => {
     expect(spec.surfaces.mcp).toBe(true);
   });
 
-  it('surfaces session targeting + listing tools on external mcp', () => {
-    expect(getActionSpec('session.target.primary.set').surfaces.mcp).toBe(true);
-    expect(getActionSpec('session.target.tracked.set').surfaces.mcp).toBe(true);
+  it('surfaces session listing tools on external mcp', () => {
     expect(getActionSpec('session.list').surfaces.mcp).toBe(true);
     expect(getActionSpec('session.activity.get').surfaces.mcp).toBe(true);
     expect(getActionSpec('session.transcript.get').bindings?.mcpToolName).toBe('session_transcript_get');
@@ -460,11 +442,9 @@ describe('Action Spec Registry', () => {
 
     expect(transcript.description).toBe('Read the semantic transcript for a session as clean user/assistant messages with optional tool/reasoning/event flags.');
     expect(transcript.bindings).toEqual({
-      voiceClientToolName: 'getSessionTranscript',
       mcpToolName: 'session_transcript_get',
     });
     expect(transcript.examples?.mcp?.argsExample).toBe('{"sessionId":"{{sessionId}}","limit":20,"roles":["user","assistant"],"maxCharsPerMessage":null}');
-    expect(transcript.examples?.voice?.argsExample).toBe('{"sessionId":"{{sessionId}}","limit":20,"roles":["user","assistant"],"maxCharsPerMessage":null}');
     expect(transcript.inputHints?.fields.find((field) => field.path === 'maxCharsPerMessage')).toEqual({
       path: 'maxCharsPerMessage',
       title: 'Message truncation chars',
@@ -474,14 +454,10 @@ describe('Action Spec Registry', () => {
     expect(transcript.surfaces).toEqual({
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
     });
-    expect(recent.surfaces.voice_tool).toBe(false);
-    expect(recent.surfaces.voice_action_block).toBe(false);
     expect(transcript.approval).toEqual(recent.approval);
     expect(transcript.inputSchema.parse({
       sessionId: 's1',
@@ -863,7 +839,6 @@ describe('Action Spec Registry', () => {
       'servers.list',
       'sessions.spawn.profiles.list',
       'sessions.spawn.connected_services.list',
-      'sessions.spawn.mcp_servers.preview',
     ] as const) {
       const spec = getActionSpec(actionId);
       expect(spec.surfaces.session_agent).toBe(true);
@@ -884,17 +859,12 @@ describe('Action Spec Registry', () => {
     expect(fields.sessionConfigOptionOverrides?.optionsSourceId).toBe('agents.config_options.available');
     expect(fields.profileId?.optionsSourceId).toBe('sessions.spawn.profiles.available');
     expect(fields.connectedServices?.optionsSourceId).toBe('sessions.spawn.connected_services.available');
-    expect(fields.mcpSelection?.optionsSourceId).toBe('sessions.spawn.mcp_servers.preview');
+    expect(fields).not.toHaveProperty('mcpSelection');
   });
 
   it('does not expose legacy voice_mediator intent in ExecutionRunIntentSchema', () => {
     expect(ExecutionRunIntentSchema.safeParse('voice_agent').success).toBe(true);
     expect(ExecutionRunIntentSchema.safeParse('voice_mediator').success).toBe(false);
-  });
-
-  it('binds global voice reset to resetGlobalVoiceAgent', () => {
-    const spec = getActionSpec('ui.voice_global.reset');
-    expect(spec.bindings?.voiceClientToolName).toBe('resetGlobalVoiceAgent');
   });
 
   it('registers pet chooser slash aliases as a UI-only action', () => {
@@ -906,37 +876,12 @@ describe('Action Spec Registry', () => {
     expect(spec.surfaces.cli).toBe(false);
   });
 
-  it('binds voice teleport to teleportVoiceAgentToSessionRoot', () => {
-    const spec = getActionSpec('ui.voice_agent.teleport');
-    expect(spec.bindings?.voiceClientToolName).toBe('teleportVoiceAgentToSessionRoot');
-    expect(spec.surfaces.voice_tool).toBe(true);
-    expect(spec.surfaces.voice_action_block).toBe(true);
-  });
-
-  it('exposes memory action specs', () => {
-    const spec = getActionSpec('memory.search');
-    expect(spec.id).toBe('memory.search');
-    expect(spec.surfaces.voice_tool).toBe(true);
-    expect(spec.surfaces.session_agent).toBe(true);
-    expect(spec.surfaces.cli).toBe(false);
-  });
-
   it('declares only semantically valid session-bound contextual defaults', () => {
     expect(getActionSpec('session.title.set').contextualDefaults).toEqual({
       sessionId: 'current_session',
     });
     expect(getActionSpec('session.status.get').contextualDefaults).toEqual({
       sessionId: 'current_session',
-    });
-    expect(getActionSpec('memory.search').contextualDefaults).toEqual({
-      machineId: 'current_session_machine',
-    });
-    expect(getActionSpec('memory.get_window').contextualDefaults).toEqual({
-      machineId: 'current_session_machine',
-    });
-    expect(getActionSpec('memory.get_window').contextualDefaults).not.toHaveProperty('sessionId');
-    expect(serializeActionSpec(getActionSpec('memory.get_window')).contextualDefaults).toEqual({
-      machineId: 'current_session_machine',
     });
   });
 
@@ -1043,8 +988,6 @@ describe('Action Spec Registry', () => {
         surfaces: {
           ui_button: true,
           ui_slash_command: true,
-          voice_tool: true,
-          voice_action_block: true,
           session_agent: false,
           mcp: true,
           cli: true,
@@ -1073,8 +1016,6 @@ describe('Action Spec Registry', () => {
       surfaces: {
         ui_button: true,
         ui_slash_command: true,
-        voice_tool: true,
-        voice_action_block: true,
         session_agent: false,
         mcp: true,
         cli: true,
@@ -1111,8 +1052,6 @@ describe('Action Spec Registry', () => {
         surfaces: {
           ui_button: true,
           ui_slash_command: true,
-          voice_tool: true,
-          voice_action_block: true,
           mcp: true,
           cli: true,
         },
@@ -1138,8 +1077,6 @@ describe('Action Spec Registry', () => {
         surfaces: {
           ui_button: true,
           ui_slash_command: true,
-          voice_tool: true,
-          voice_action_block: true,
           mcp: true,
           cli: true,
         },
@@ -1167,8 +1104,6 @@ describe('Action Spec Registry', () => {
         surfaces: {
           ui_button: true,
           ui_slash_command: true,
-          voice_tool: true,
-          voice_action_block: true,
           mcp: true,
           cli: true,
         },
@@ -1281,77 +1216,29 @@ describe('Action Spec Registry', () => {
     }).success).toBe(false);
   });
 
-  it('defaults voice agent start to long-lived streaming', () => {
-    const spec = getActionSpec('voice_agent.start');
-    const parsed = (spec.inputSchema as any).parse({
-      backendTargetKeys: ['agent:codex'],
-      instructions: 'Voice.',
-    });
-    expect(parsed.runClass).toBe('long_lived');
-    expect(parsed.ioMode).toBe('streaming');
-  });
-
 	  it('filters action specs by surfaced availability', () => {
-	    expect(isActionSpecSurfacedOn(getActionSpec('session.mode.set'), 'voice_tool')).toBe(true);
 	    expect(isActionSpecSurfacedOn(getActionSpec('session.mode.set'), 'mcp')).toBe(true);
 	    expect(listActionSpecsForSurface('mcp').some((spec) => spec.id === 'session.mode.set')).toBe(true);
-	    expect(listActionSpecsForSurface('voice_tool').some((spec) => spec.id === 'session.mode.set')).toBe(true);
+	    expect(isActionSpecSurfacedOn(getActionSpec('session.mode.set'), 'ui_slash_command')).toBe(false);
+	    expect(listActionSpecsForSurface('ui_slash_command').some((spec) => spec.id === 'session.mode.set')).toBe(false);
 	  });
 
-  it('derives the voice prompt hot-path inventory from ActionSpec metadata', () => {
-    const hotPathIds = listVoicePromptHotPathSpecs().map((spec) => spec.id);
-
-    expect(hotPathIds).toContain('action.spec.search');
-    expect(hotPathIds).toContain('session.mode.set');
-    expect(hotPathIds).toContain('subagents.plan.start');
-    expect(hotPathIds).toContain('subagents.delegate.start');
-    expect(hotPathIds).not.toContain('memory.get_window');
-  });
-
-  it('exposes core voice session controls as voice surfaces', () => {
-    const all = listActionSpecs();
-    const byVoiceToolName = new Map(
-      all
-        .filter((spec) => spec.surfaces.voice_tool && Boolean(spec.bindings?.voiceClientToolName))
-        .map((spec) => [spec.bindings!.voiceClientToolName!, spec] as const),
-    );
-
-    // Baseline expectations: these must exist so local voice and realtime voice can share one tool surface.
-    expect(byVoiceToolName.has('sendSessionMessage')).toBe(true);
-    expect(byVoiceToolName.has('processPermissionRequest')).toBe(true);
-    expect(byVoiceToolName.has('answerUserActionRequest')).toBe(true);
-    expect(byVoiceToolName.has('setPrimaryActionSession')).toBe(true);
-    expect(byVoiceToolName.has('setTrackedSessions')).toBe(true);
-    expect(byVoiceToolName.has('listSessions')).toBe(true);
-    expect(byVoiceToolName.has('getSessionActivity')).toBe(true);
-    expect(byVoiceToolName.has('getSessionTranscript')).toBe(true);
-    expect(byVoiceToolName.has('getSessionRecentMessages')).toBe(false);
-    expect(byVoiceToolName.has('teleportVoiceAgentToSessionRoot')).toBe(true);
-
-    // Inventory + discovery tools (safe by default; may be gated by user settings in the UI).
-    expect(byVoiceToolName.has('spawnSessionPicker')).toBe(true);
-    expect(byVoiceToolName.has('listRecentPaths')).toBe(true);
-    expect(byVoiceToolName.has('listMachines')).toBe(true);
-    expect(byVoiceToolName.has('listServers')).toBe(true);
-    expect(byVoiceToolName.has('listReviewEngines')).toBe(true);
-    expect(byVoiceToolName.has('listAgentBackends')).toBe(true);
-    expect(byVoiceToolName.has('listAgentModels')).toBe(true);
-  });
-
-  it('uses concrete schema-shaped voice args examples for all voice surfaces', () => {
+  it('uses concrete schema-shaped args examples', () => {
     const placeholderFragments = ['...optional...', '"..."', 'allow|deny', '...|null'];
 
-    for (const spec of listActionSpecs().filter((entry) => entry.surfaces.voice_tool || entry.surfaces.voice_action_block)) {
-      const argsExample = spec.examples?.voice?.argsExample;
-      expect(typeof argsExample).toBe('string');
-      const exampleText = String(argsExample ?? '').trim();
-      expect(exampleText.length).toBeGreaterThan(0);
+    const examples = listActionSpecs().flatMap((spec) => {
+      const exampleText = spec.examples?.mcp?.argsExample;
+      return exampleText ? [{ spec, exampleText }] : [];
+    });
+    expect(examples.length).toBeGreaterThan(0);
+
+    for (const { spec, exampleText } of examples) {
       for (const fragment of placeholderFragments) {
         expect(exampleText).not.toContain(fragment);
       }
 
       const parsedJson = JSON.parse(exampleText);
-      expect((spec.inputSchema as any).safeParse(parsedJson).success).toBe(true);
+      expect((spec.inputSchema as any).safeParse(parsedJson).success, spec.id).toBe(true);
     }
   });
 });

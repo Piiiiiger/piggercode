@@ -6,7 +6,6 @@ import type {
     SessionAuthoringCodexBackendMode,
     SessionAuthoringTerminalV1,
     SessionAuthoringValueV1,
-    SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import type { CodexBackendMode } from '@piggercode/agents';
 
@@ -14,12 +13,11 @@ import type { AutomationTargetType } from '@/sync/domains/automations/automation
 
 type SessionAuthoringDraftBase = Readonly<Omit<
     SessionAuthoringValueV1,
-    'targetType' | 'checkoutCreationDraft' | 'backendTarget' | 'mcpSelection' | 'connectedServicesUpdatedAt' | 'windowsRemoteSessionLaunchMode' | 'windowsRemoteSessionConsole' | 'windowsTerminalWindowName' | 'codexBackendMode' | 'sessionConfigOptionOverrides' | 'automation'
+    'targetType' | 'checkoutCreationDraft' | 'backendTarget' | 'connectedServicesUpdatedAt' | 'windowsRemoteSessionLaunchMode' | 'windowsRemoteSessionConsole' | 'windowsTerminalWindowName' | 'codexBackendMode' | 'sessionConfigOptionOverrides' | 'automation'
 > & {
     targetType: AutomationTargetType;
     checkoutCreationDraft: SessionAuthoringCheckoutCreationDraftV1 | null;
     backendTarget: BackendTargetRefV1 | null;
-    mcpSelection: SessionMcpSelectionV1 | null;
     connectedServicesUpdatedAt?: SessionAuthoringValueV1['connectedServicesUpdatedAt'];
     codexBackendMode?: SessionAuthoringCodexBackendMode | CodexBackendMode | null;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;

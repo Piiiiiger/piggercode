@@ -33,16 +33,6 @@
         "default": "./dist/mcp/bridges/remoteMcpStdioBridge.mjs"
       }
     },
-    "./mcp/launchers/stdioMcpServerLauncher": {
-      "require": {
-        "types": "./dist/mcp/launchers/stdioMcpServerLauncher.d.cts",
-        "default": "./dist/mcp/launchers/stdioMcpServerLauncher.cjs"
-      },
-      "import": {
-        "types": "./dist/mcp/launchers/stdioMcpServerLauncher.d.mts",
-        "default": "./dist/mcp/launchers/stdioMcpServerLauncher.mjs"
-      }
-    },
     "./terminal/statusline/cliStatuslineEntrypoint": {
       "require": {
         "types": "./dist/terminal/statusline/cliStatuslineEntrypoint.d.cts",
@@ -100,7 +90,6 @@
     "@piggercode/protocol": "0.0.0",
     "@piggercode/transfers": "0.0.0",
     "@piggercode/release-runtime": "0.0.0",
-    "@huggingface/transformers": "^3.8.1",
     "@modelcontextprotocol/sdk": "^1.26.0",
     "archiver": "^7.0.1",
     "axios": "^1.13.2",

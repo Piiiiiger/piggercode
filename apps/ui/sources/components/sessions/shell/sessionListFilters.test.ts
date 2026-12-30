@@ -170,66 +170,6 @@ describe('filterSessionListItemsForHeaderControls', () => {
         ]);
     });
 
-    it('keeps a memory-matched session when local searchable text does not match', () => {
-        const result = filterSessionListItemsForHeaderControls([
-            activeHeader,
-            sessionItem('alpha', {
-                name: 'Deploy fix',
-                summaryText: null,
-                path: '/repo/api',
-                host: 'api-host',
-            }),
-            sessionItem('beta', {
-                name: 'Draft docs',
-                summaryText: null,
-                path: '/repo/docs',
-                host: 'docs-host',
-            }),
-        ], {
-            searchQuery: 'vector cache',
-            selectedTags: [],
-            sessionTags: {},
-            searchableTextBySessionKey: {},
-            memoryMatchedSessionKeys: new Set(['server-a:beta']),
-        });
-
-        expect(result.map((item) => item.type === 'session' ? item.session.id : item.title)).toEqual([
-            'Active',
-            'beta',
-        ]);
-    });
-
-    it('keeps non-query filters conjunctive for memory-matched sessions', () => {
-        const result = filterSessionListItemsForHeaderControls([
-            activeHeader,
-            sessionItem('alpha', {
-                name: 'Deploy fix',
-                summaryText: null,
-                path: '/repo/api',
-                host: 'api-host',
-            }),
-            sessionItem('beta', {
-                name: 'Draft docs',
-                summaryText: null,
-                path: '/repo/docs',
-                host: 'docs-host',
-            }),
-        ], {
-            searchQuery: 'vector cache',
-            selectedTags: ['release'],
-            sessionTags: {
-                'server-a:alpha': ['release'],
-                'server-a:beta': ['later'],
-            },
-            searchableTextBySessionKey: {},
-            memoryMatchedSessionKeys: new Set(['server-a:beta']),
-        });
-
-        expect(result.map((item) => item.type === 'session' ? item.session.id : item.title)).toEqual([
-            'Active',
-        ]);
-    });
-
     it('keeps sessions that match any selected tag', () => {
         const result = filterSessionListItemsForHeaderControls([
             activeHeader,

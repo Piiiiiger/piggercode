@@ -23,9 +23,6 @@ export type AgentUiBehavior = Readonly<{
     guidance?: Readonly<{
         includeInSessionGettingStartedCliExamples?: boolean;
     }>;
-    mcpServers?: Readonly<{
-        supportsDetectedConfigScan?: boolean;
-    }>;
     newSession?: Readonly<{
         /** Optional programs that are installed in the background when the agent is chosen for a new session. */
         getInstallableDepKeys?: (settings: Settings) => readonly string[];
@@ -71,8 +68,4 @@ export function getNewSessionInstallableDepKeys(agentId: AgentId, settings: Sett
 
 export function buildSpawnSessionExtrasFromUiState(agentId: AgentId, settings: Settings): Record<string, unknown> {
     return AGENTS_UI_BEHAVIOR[agentId].payload?.buildSpawnSessionExtras?.(settings) ?? {};
-}
-
-export function supportsDetectedMcpConfigScan(agentId: AgentId): boolean {
-    return AGENTS_UI_BEHAVIOR[agentId]?.mcpServers?.supportsDetectedConfigScan === true;
 }

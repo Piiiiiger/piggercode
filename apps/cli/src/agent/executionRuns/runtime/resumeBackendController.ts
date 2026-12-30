@@ -1,15 +1,16 @@
+import { ExecutionRunStartIntentSchema } from '@piggercode/protocol';
+
 import type { AgentBackend } from '@/agent/core/AgentBackend';
 import type { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
 
 import { ExecutionRunConnectedServicesUnavailableError } from '@/agent/executionRuns/runtime/prepareExecutionRunConnectedServices';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
-import type { ExecutionRunBackendController, ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import { areExecutionRunBackendTargetsEqual } from '@/agent/executionRuns/runtime/backendTargets';
 import type { ACPProvider } from '@/api/session/sessionMessageTypes';
 import type { AcpSendFn } from '@/agent/acp/bridge/acpSessionForwarding';
 import { createBackendControllerMessageHandler } from '@/agent/executionRuns/runtime/createBackendControllerMessageHandler';
 import { disposeExecutionRunBackendController } from './settleExecutionRunControllerOccurrence';
-import { resolveExecutionRunIntentProfile } from '@/agent/executionRuns/profiles/intentRegistry';
 import { createStreamedTranscriptWriter, type StreamedTranscriptWriterSession } from '@/api/session/streamedTranscriptWriter';
 
 export type ResumedExecutionRunBackend = Readonly<{
@@ -21,7 +22,7 @@ export async function resumeBackendControllerForResumableRun(args: Readonly<{
   runId: string;
   run: ExecutionRunState;
   runs: Map<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
+  controllers: Map<string, ExecutionRunBackendController>;
   budgetRegistry: ExecutionBudgetRegistry | null;
   /**
    * Async backend factory owned by the caller. It performs launch rehydration (re-resolve account
@@ -48,6 +49,9 @@ export async function resumeBackendControllerForResumableRun(args: Readonly<{
 > {
   if (args.isSessionClosing?.()) {
     return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Session is closing' };
+  }
+  if (!ExecutionRunStartIntentSchema.safeParse(args.run.intent).success) {
+    return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Runs of this kind can no longer be started' };
   }
   if (args.run.retentionPolicy !== 'resumable') {
     return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not resumable' };
@@ -129,23 +133,19 @@ export async function resumeBackendControllerForResumableRun(args: Readonly<{
   });
 
   const resumeCtrl: ExecutionRunBackendController = {
-    kind: 'backend',
     backend,
     backendSupportsResume: canResume,
     childSessionId: null,
     buffer: '',
     sidechainStreamBuffer: '',
     sidechainStreamKey: '',
-    streamWriter: (() => {
-      const profile = resolveExecutionRunIntentProfile(args.run.intent);
-      const shouldMaterializeInTranscript = profile.transcriptMaterialization !== 'none';
-      return shouldMaterializeInTranscript && args.streamedTranscriptSession && args.run.ioMode === 'streaming'
+    streamWriter:
+      args.streamedTranscriptSession && args.run.ioMode === 'streaming'
         ? createStreamedTranscriptWriter({
             provider: args.parentProvider,
             session: args.streamedTranscriptSession,
           })
-        : null;
-    })(),
+        : null,
     cancelled: false,
     turnCount: typeof args.run.turnCount === 'number' && Number.isFinite(args.run.turnCount) && args.run.turnCount >= 0
       ? Math.floor(args.run.turnCount)
@@ -177,17 +177,13 @@ export async function resumeBackendControllerForResumableRun(args: Readonly<{
   const isCurrentController = () => args.controllers.get(args.runId) === resumeCtrl
     && !resumeCtrl.cancelled && !resumeCtrl.disposalPromise && !args.isSessionClosing?.();
 
-  const profile = resolveExecutionRunIntentProfile(args.run.intent);
-  const shouldMaterializeInTranscript = profile.transcriptMaterialization !== 'none';
-  const sendAcp = shouldMaterializeInTranscript ? args.sendAcp : (() => {});
-
   const onMessage = createBackendControllerMessageHandler({
     ctrl: resumeCtrl,
     runId: args.runId,
     sidechainId: args.run.sidechainId,
     intent: args.run.intent,
     ioMode: args.run.ioMode,
-    sendAcp,
+    sendAcp: args.sendAcp,
     parentProvider: args.parentProvider,
     runs: args.runs,
     backendSupportsResume: true,

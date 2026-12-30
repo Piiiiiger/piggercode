@@ -30,8 +30,6 @@ const API_HOT_ENDPOINT_RATE_LIMIT_DEFAULTS = {
     "session.pending": { defaultMax: 600, defaultWindow: "1 minute", keyMode: "user" },
     "session.pending.materialize": { defaultMax: 120, defaultWindow: "1 minute", keyMode: "user" },
     "diagnostics.bugReportSnapshot": { defaultMax: 30, defaultWindow: "1 minute", keyMode: "user" },
-    "voice.token": { defaultMax: 10, defaultWindow: "1 minute", keyMode: "user" },
-    "voice.sessionComplete": { defaultMax: 60, defaultWindow: "1 minute", keyMode: "user" },
     "auth.pairing.start": { defaultMax: 60, defaultWindow: "1 minute", keyMode: "user" },
     "auth.pairing.status": { defaultMax: 240, defaultWindow: "1 minute", keyMode: "user" },
     "auth.pairing.consume": { defaultMax: 60, defaultWindow: "1 minute", keyMode: "user" },

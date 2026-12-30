@@ -16,12 +16,7 @@ import type {
   ExecutionRunStartResult,
   ExecutionRunState,
 } from '@/agent/executionRuns/runtime/executionRunTypes';
-import type {
-  ExecutionRunBackendController,
-  ExecutionRunController,
-  ExecutionRunVoiceAgentController,
-} from '@/agent/executionRuns/controllers/types';
-import { VoiceAgentError, type VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
 import { writeExecutionRunMarker } from '@/daemon/executionRunRegistry';
 import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
@@ -29,7 +24,6 @@ import { createStreamedTranscriptWriter, type StreamedTranscriptWriterSession } 
 import { createBackendControllerMessageHandler } from '@/agent/executionRuns/runtime/createBackendControllerMessageHandler';
 import {
   areExecutionRunBackendTargetsEqual,
-  resolveExecutionRunBuiltInAgentId,
   resolveExecutionRunRuntimeBackendId,
 } from '@/agent/executionRuns/runtime/backendTargets';
 import { disposeExecutionRunBackendController, settleExecutionRunControllerOccurrence } from '@/agent/executionRuns/runtime/settleExecutionRunControllerOccurrence';
@@ -64,12 +58,6 @@ type FinishRun = (
   toolResult: { output: any; isError?: boolean; meta?: Record<string, unknown> },
   structuredMeta?: ExecutionRunStructuredMeta,
 ) => void | Promise<void>;
-
-function normalizeVoiceAgentModelId(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  return trimmed === 'default' ? '' : trimmed;
-}
 
 /**
  * Backend session provisioning owns process spawn plus the complete provider handshake. The
@@ -163,7 +151,7 @@ export async function startExecutionRun(args: Readonly<{
   rollbackRuntimeActivityAfterFailedAdmission: (reason: string) => Promise<void>;
   waitForRuntimeActivityTerminal: (runId: string) => Promise<void>;
   runs: Map<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
+  controllers: Map<string, ExecutionRunBackendController>;
   isSessionClosing?: () => boolean;
   enqueueMarkerWrite: (runId: string, write: () => Promise<void>) => Promise<void>;
   writeActivityMarker: (runId: string, nowMs: number, opts?: Readonly<{ force?: boolean }>) => Promise<void>;
@@ -173,14 +161,10 @@ export async function startExecutionRun(args: Readonly<{
     runId: string,
     params: Readonly<{ message: string; resume?: boolean; delivery?: unknown }>,
   ) => Promise<{ ok: boolean; errorCode?: string; error?: string }>;
-  voiceAgentManager: VoiceAgentManager;
   getDepthByCallId: (callId: string) => number | null;
   onPublicStateUpdated?: (runId: string) => void;
 }>): Promise<ExecutionRunStartResult> {
   const startRequestId = typeof args.params.startRequestId === 'string' ? args.params.startRequestId.trim() : '';
-  const profile = resolveExecutionRunIntentProfile(args.params.intent);
-  const shouldMaterializeInTranscript = profile.transcriptMaterialization !== 'none';
-  const sendAcp = shouldMaterializeInTranscript ? args.sendAcp : (() => {});
 
   const runId = `run_${randomUUID()}`;
   const callId = `subagent_run_${randomUUID()}`;
@@ -307,135 +291,29 @@ export async function startExecutionRun(args: Readonly<{
   await args.enqueueMarkerWrite(runId, () => writeExecutionRunMarker(startMarkerPayload)).catch(() => {});
 
   // Materialize the run in transcript (tool-call).
-  if (shouldMaterializeInTranscript) {
-    sendAcp(args.parentProvider, {
-      type: 'tool-call',
-      callId,
-      name: 'SubAgentRun',
-      input: {
-        runId,
-        intent: args.params.intent,
-        backendTarget: args.params.backendTarget,
-        instructions: args.params.instructions ?? '',
-        ...(typeof args.params.intentInput !== 'undefined' ? { intentInput: args.params.intentInput } : {}),
-        ...(args.params.display ? { display: args.params.display } : {}),
-        ...(args.params.launchOrigin ? { launchOrigin: args.params.launchOrigin } : {}),
-        ...(requestedConfiguration ? { requestedConfiguration } : {}),
-        permissionMode: args.params.permissionMode,
-        retentionPolicy: args.params.retentionPolicy,
-        runClass: args.params.runClass,
-        ioMode: args.params.ioMode,
-      },
-      id: randomUUID(),
-    });
-  }
+  args.sendAcp(args.parentProvider, {
+    type: 'tool-call',
+    callId,
+    name: 'SubAgentRun',
+    input: {
+      runId,
+      intent: args.params.intent,
+      backendTarget: args.params.backendTarget,
+      instructions: args.params.instructions ?? '',
+      ...(typeof args.params.intentInput !== 'undefined' ? { intentInput: args.params.intentInput } : {}),
+      ...(args.params.display ? { display: args.params.display } : {}),
+      ...(args.params.launchOrigin ? { launchOrigin: args.params.launchOrigin } : {}),
+      ...(requestedConfiguration ? { requestedConfiguration } : {}),
+      permissionMode: args.params.permissionMode,
+      retentionPolicy: args.params.retentionPolicy,
+      runClass: args.params.runClass,
+      ioMode: args.params.ioMode,
+    },
+    id: randomUUID(),
+  });
 
-  let controllerOccurrence: ExecutionRunController | null = null;
+  let controllerOccurrence: ExecutionRunBackendController | null = null;
   try {
-    if (args.params.intent === 'voice_agent' && args.params.ioMode === 'streaming') {
-      let resolveTerminal!: () => void;
-      const terminalPromise = new Promise<void>((resolve) => {
-        resolveTerminal = resolve;
-      });
-
-      const epochRaw = Number(args.params.transcript?.epoch ?? 0);
-      const epoch = Number.isFinite(epochRaw) && epochRaw >= 0 ? Math.floor(epochRaw) : 0;
-      const persistenceMode = args.params.transcript?.persistenceMode === 'persistent' ? 'persistent' : 'ephemeral';
-
-      const permissionPolicy = args.params.permissionMode === 'no_tools' ? 'no_tools' : 'read_only';
-      const profileId =
-        typeof args.params.profileId === 'string' && args.params.profileId.trim().length > 0
-          ? args.params.profileId.trim()
-          : null;
-      const initialContext = [String(args.params.initialContext ?? '').trim(), String(args.params.instructions ?? '').trim()]
-        .filter((t) => t.length > 0)
-        .join('\n\n');
-
-      const chatModelId = normalizeVoiceAgentModelId(args.params.chatModelId);
-      const commitModelId = normalizeVoiceAgentModelId(args.params.commitModelId);
-      const commitIsolation = args.params.commitIsolation === true;
-      const idleTtlSeconds = typeof args.params.idleTtlSeconds === 'number' ? args.params.idleTtlSeconds : 600;
-      const initialContextMode = args.params.initialContextMode === 'first_turn' ? 'first_turn' : 'bootstrap';
-      const verbosity = args.params.verbosity === 'balanced' ? 'balanced' : 'short';
-      const bootstrapMode = args.params.bootstrapMode === 'ready_handshake' ? 'ready_handshake' : 'none';
-      const bootstrapTimeoutMs =
-        typeof args.params.bootstrapTimeoutMs === 'number' && Number.isFinite(args.params.bootstrapTimeoutMs) && args.params.bootstrapTimeoutMs > 0
-          ? Math.floor(args.params.bootstrapTimeoutMs)
-          : undefined;
-      const disabledActionIds = Array.isArray(args.params.disabledActionIds)
-        ? args.params.disabledActionIds.map((value) => String(value ?? '').trim()).filter(Boolean)
-        : [];
-
-      const builtInAgentId = resolveExecutionRunBuiltInAgentId(args.params.backendTarget);
-      if (!builtInAgentId) {
-        throw new VoiceAgentError('VOICE_AGENT_UNSUPPORTED', 'Voice agent runs require a built-in backend');
-      }
-
-      const startedVoice = await args.voiceAgentManager.start({
-        agentId: builtInAgentId as any,
-        ...(profileId ? { profileId } : {}),
-        contextSessionId: args.params.sessionId,
-        chatModelId,
-        commitModelId,
-        commitIsolation,
-        permissionPolicy,
-        idleTtlSeconds,
-        initialContext,
-        initialContextMode,
-        verbosity,
-        bootstrapMode,
-        ...(typeof bootstrapTimeoutMs === 'number' ? { bootstrapTimeoutMs } : {}),
-        disabledActionIds,
-        // R3-2: consume the daemon-materialized CS env (else voice runs execute native = fail-closed
-        // violation) and own the run-scoped release exactly once at voice-agent dispose (else the
-        // materialized run root leaks).
-        ...(args.params.connectedServicesEnv ? { connectedServicesEnv: args.params.connectedServicesEnv } : {}),
-        ...(args.params.connectedServicesCleanup ? { connectedServicesCleanup: args.params.connectedServicesCleanup } : {}),
-      });
-
-      const resumeHandle = args.voiceAgentManager.getResumeHandle(startedVoice.voiceAgentId);
-      const existing = args.runs.get(runId);
-      if (existing) {
-        args.runs.set(runId, {
-          ...existing,
-          resumeHandle: resumeHandle ?? existing.resumeHandle ?? null,
-          voiceAgentConfig: {
-            ...(profileId ? { profileId } : {}),
-            chatModelId,
-            commitModelId,
-            commitIsolation,
-            permissionPolicy,
-            idleTtlSeconds,
-            initialContext,
-            initialContextMode,
-            verbosity,
-            ...(typeof bootstrapTimeoutMs === 'number' ? { bootstrapTimeoutMs } : {}),
-            disabledActionIds,
-            transcript: { persistenceMode, epoch },
-          },
-        });
-        args.onPublicStateUpdated?.(runId);
-      }
-
-      const ctrl: ExecutionRunVoiceAgentController = {
-        kind: 'voice_agent',
-        voiceAgentId: startedVoice.voiceAgentId,
-        cancelled: false,
-        lastMarkerWriteAtMs: 0,
-        terminalPromise,
-        resolveTerminal,
-        transcript: { persistenceMode, epoch },
-        externalStreamIdByInternal: new Map(),
-        internalStreamIdByExternal: new Map(),
-        persistedDoneByExternalStreamId: new Set(),
-      };
-      args.controllers.set(runId, ctrl);
-      controllerOccurrence = ctrl;
-      args.onPublicStateUpdated?.(runId);
-      await args.writeActivityMarker(runId, args.getNowMs(), { force: true }).catch(() => {});
-      return startResult;
-    }
-
     const backend = args.createBackend({
       runId,
       backendId,
@@ -456,7 +334,6 @@ export async function startExecutionRun(args: Readonly<{
     });
     const backendSupportsResume = Boolean(backend.loadSessionWithReplayCapture || backend.loadSession);
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume,
       childSessionId: null,
@@ -464,7 +341,7 @@ export async function startExecutionRun(args: Readonly<{
       sidechainStreamBuffer: '',
       sidechainStreamKey: '',
       streamWriter:
-        shouldMaterializeInTranscript && args.streamedTranscriptSession && args.params.ioMode === 'streaming'
+        args.streamedTranscriptSession && args.params.ioMode === 'streaming'
           ? createStreamedTranscriptWriter({
               provider: args.parentProvider,
               session: args.streamedTranscriptSession,
@@ -491,7 +368,7 @@ export async function startExecutionRun(args: Readonly<{
       sidechainId,
       intent: args.params.intent,
       ioMode: args.params.ioMode,
-      sendAcp,
+      sendAcp: args.sendAcp,
       parentProvider: args.parentProvider,
       runs: args.runs,
       backendSupportsResume,
@@ -563,11 +440,9 @@ export async function startExecutionRun(args: Readonly<{
     const failBackendProvisioning = async (error: unknown): Promise<void> => {
       const message = error instanceof Error ? error.message : 'Execution failed';
       const finishedAtMs = args.getNowMs();
-      const code = error instanceof VoiceAgentError
+      const code = error instanceof ExecutionRunBackendProvisionTimeoutError
         ? error.code
-        : error instanceof ExecutionRunBackendProvisionTimeoutError
-          ? error.code
-          : 'execution_run_failed';
+        : 'execution_run_failed';
       try {
         await args.finishRun(
           runId,
@@ -662,11 +537,9 @@ export async function startExecutionRun(args: Readonly<{
   } catch (e: any) {
     const message = e instanceof Error ? e.message : 'Execution failed';
     const finishedAtMs = args.getNowMs();
-    const code = e instanceof VoiceAgentError
+    const code = e instanceof ExecutionRunBackendProvisionTimeoutError
       ? e.code
-      : e instanceof ExecutionRunBackendProvisionTimeoutError
-        ? e.code
-        : 'execution_run_failed';
+      : 'execution_run_failed';
     try {
       await args.finishRun(
         runId,
@@ -692,7 +565,7 @@ export async function startExecutionRun(args: Readonly<{
     }
     if (controllerOccurrence) {
       try {
-        if (controllerOccurrence.kind === 'backend') await disposeExecutionRunBackendController(controllerOccurrence);
+        await disposeExecutionRunBackendController(controllerOccurrence);
       } catch {
         // best effort
       }

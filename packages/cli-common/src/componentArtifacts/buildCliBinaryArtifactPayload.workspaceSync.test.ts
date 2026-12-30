@@ -150,7 +150,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
             bundledDependencies: ['@piggercode/cli-common'],
             dependencies: {
                 '@piggercode/cli-common': '0.0.0',
-                '@huggingface/transformers': '0.0.0',
                 sharp: '0.0.0',
             },
         }, null, 2)}\n`, older);
@@ -165,7 +164,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
             // On-disk launchers still need this packaged sidecar even when CLI consumers embed it.
             ['apps', 'cli', 'scripts', 'process_tree.cjs'],
             ...staticRuntimeScriptAssets.map((segments) => ['apps', 'cli', 'scripts', ...segments]),
-            ['apps', 'cli', 'scripts', 'runtime', 'placeholder.txt'],
         ];
         for (const sidecarPath of new Map(sidecarPaths.map((path) => [path.join('/'), path])).values()) {
             await writeRepoFile(join(repoRoot, ...sidecarPath), 'placeholder\n', older);
@@ -210,7 +208,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
         await writeRepoFile(join(repoRoot, 'apps', 'cli', 'node_modules', '@piggercode', 'cli-common', 'dist', 'firstPartyRuntime', 'index.js'), 'export {};\n', older);
         await writeRepoFile(bundledWorkspaceInstallPath, staleBundledContent, older);
         for (const packageName of [
-            '@huggingface/transformers',
             'node-pty',
             '@homebridge/node-pty-prebuilt-multiarch',
             'sharp',
@@ -271,8 +268,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
         const requireFromPayload = createRequire(join(payloadDir, 'scripts', 'ripgrep_launcher.cjs'));
         expect(requireFromPayload('./terminal_launch_spec_runner.cjs')).toHaveProperty('runLaunchSpec', expect.any(Function));
         expect(await readdir(join(payloadDir, 'node_modules', 'node-pty', 'prebuilds'))).toEqual(['darwin-arm64']);
-        await expect(readFile(join(payloadDir, 'node_modules', '@huggingface', 'transformers', 'index.js'), 'utf8'))
-            .rejects.toMatchObject({ code: 'ENOENT' });
         await expect(readFile(join(payloadDir, 'tools', 'unpacked', 'difft'), 'utf8'))
             .rejects.toMatchObject({ code: 'ENOENT' });
         await expect(readFile(join(payloadDir, 'node_modules', '@piggercode', 'cli-common', 'dist', 'firstPartyRuntime', 'installVersionedPayload.js'), 'utf8'))

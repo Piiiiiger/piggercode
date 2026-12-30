@@ -120,12 +120,11 @@ describe('resolveCliFeatureDecision', () => {
     expect(decision.blockedBy).toBe('server');
   });
 
-  it('disables voice.agent when execution.runs dependency is locally disabled', () => {
+  it('disables a feature when what it depends on is disabled', () => {
     const decision = resolveCliFeatureDecision({
-      featureId: 'voice.agent',
+      featureId: 'providers.claude.unifiedTerminal.tuiRuntimeControl',
       env: {
-        PIGGERCODE_FEATURE_EXECUTION_RUNS__ENABLED: '0',
-        PIGGERCODE_FEATURE_VOICE__ENABLED: '1',
+        PIGGERCODE_BUILD_FEATURES_DENY: 'providers.claude.unifiedTerminal',
       } as NodeJS.ProcessEnv,
     });
 

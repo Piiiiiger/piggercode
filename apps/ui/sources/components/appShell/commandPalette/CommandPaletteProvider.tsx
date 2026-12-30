@@ -54,7 +54,6 @@ function WebCommandPaletteProvider({ children }: { children: React.ReactNode }) 
     })));
     const navigateToSession = useNavigateToSession();
     const segments = useSegments();
-    const memorySearchEnabled = useFeatureEnabled('memory.search');
     const petsCompanionEnabled = useFeatureEnabled('pets.companion');
     const applySettings = useApplySettings();
     const applyLocalSettings = useApplyLocalSettings();
@@ -125,7 +124,7 @@ function WebCommandPaletteProvider({ children }: { children: React.ReactNode }) 
         return buildCommandPaletteCommands({
             sessionsById: sessions as any,
             isDev: __DEV__ === true,
-            features: { memorySearchEnabled, petsCompanionEnabled },
+            features: { petsCompanionEnabled },
             shortcutLabels,
             petControls,
             nav: {
@@ -135,7 +134,7 @@ function WebCommandPaletteProvider({ children }: { children: React.ReactNode }) 
             },
             auth: { logout },
         });
-    }, [memorySearchEnabled, petsCompanionEnabled, shortcutLabels, petControls, router, openNewSession, navigateToSession, logout]);
+    }, [petsCompanionEnabled, shortcutLabels, petControls, router, openNewSession, navigateToSession, logout]);
 
     const showCommandPalette = useCallback(() => {
         if (Platform.OS !== 'web' || !commandPaletteEnabled) return;

@@ -1,4 +1,4 @@
-import type { AcpConfigOptionOverridesV1, BackendTargetRefV1, ConnectedServiceBindingsV1, ExecutionRunDisplay, ExecutionRunIntent, ExecutionRunLaunchOrigin, ExecutionRunRequestedConfiguration, ExecutionRunResumeHandle } from '@piggercode/protocol';
+import type { AcpConfigOptionOverridesV1, BackendTargetRefV1, ConnectedServiceBindingsV1, ExecutionRunDisplay, ExecutionRunLaunchOrigin, ExecutionRunRequestedConfiguration, ExecutionRunStartIntent, ExecutionRunStartResumeHandle } from '@piggercode/protocol';
 
 import type { ExecutionRunStructuredMeta } from '@/agent/executionRuns/profiles/ExecutionRunIntentProfile';
 import type { ExecutionRunConnectedServiceRegistrationV1 } from '@/daemon/connectedServices/runsBridge/contract';
@@ -8,7 +8,7 @@ export type ExecutionRunManagerStartParams = Readonly<{
   startRequestId?: string;
   /** Host-computed digest of the effective wire start request; never supplied by callers directly. */
   startRequestFingerprint?: string;
-  intent: ExecutionRunIntent;
+  intent: ExecutionRunStartIntent;
   backendTarget: BackendTargetRefV1;
   accountSettings?: Readonly<Record<string, unknown>> | null;
   notifyParentOnCompletion?: boolean;
@@ -35,7 +35,6 @@ export type ExecutionRunManagerStartParams = Readonly<{
   retentionPolicy: 'ephemeral' | 'resumable';
   runClass: 'bounded' | 'long_lived';
   ioMode: 'request_response' | 'streaming';
-  profileId?: string | null;
   /**
    * Daemon-materialized connected-services env for this run (e.g. `CODEX_HOME`), resolved at the
    * RPC start layer via the ER-CS daemon bridge. Merged generically into the run backend's isolation
@@ -53,21 +52,9 @@ export type ExecutionRunManagerStartParams = Readonly<{
   connectedServicesRegistration?: ExecutionRunConnectedServiceRegistrationV1 | null;
   // Internal runtime override for bounded-run timeouts. Not part of the public RPC contract.
   boundedTimeoutMs?: number;
-  resumeHandle?: ExecutionRunResumeHandle | null;
+  resumeHandle?: ExecutionRunStartResumeHandle | null;
   parentRunId?: string;
   parentCallId?: string;
-  // voice_agent-specific configuration (used when intent='voice_agent').
-  chatModelId?: string;
-  commitModelId?: string;
-  commitIsolation?: boolean;
-  idleTtlSeconds?: number;
-  initialContext?: string;
-  initialContextMode?: 'bootstrap' | 'first_turn';
-  verbosity?: 'short' | 'balanced';
-  bootstrapMode?: 'ready_handshake' | 'none';
-  bootstrapTimeoutMs?: number;
-  disabledActionIds?: readonly string[];
-  transcript?: Readonly<{ persistenceMode?: 'ephemeral' | 'persistent'; epoch?: number }>;
 }>;
 
 export type ExecutionRunStartResult = Readonly<{
@@ -121,21 +108,7 @@ export type ExecutionRunState = Readonly<{
   summary?: string;
   structuredMeta?: ExecutionRunStructuredMeta;
   latestToolResult?: unknown;
-  resumeHandle?: ExecutionRunResumeHandle | null;
-  voiceAgentConfig?: Readonly<{
-    profileId?: string | null;
-    chatModelId: string;
-    commitModelId: string;
-    commitIsolation: boolean;
-    permissionPolicy: 'no_tools' | 'read_only';
-    idleTtlSeconds: number;
-    initialContext: string;
-    initialContextMode: 'bootstrap' | 'first_turn';
-    verbosity: 'short' | 'balanced';
-    bootstrapTimeoutMs?: number;
-    disabledActionIds: readonly string[];
-    transcript: Readonly<{ persistenceMode: 'ephemeral' | 'persistent'; epoch: number }>;
-  }>;
+  resumeHandle?: ExecutionRunStartResumeHandle | null;
 }>;
 
 export type ExecutionRunActionParams = Readonly<{

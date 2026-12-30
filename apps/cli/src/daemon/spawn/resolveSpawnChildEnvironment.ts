@@ -176,9 +176,6 @@ export async function resolveSpawnChildEnvironment(params: {
   if (params.options.attachMetadataIdentityPolicy) {
     extraEnvForChild.PIGGERCODE_SESSION_ATTACH_METADATA_IDENTITY_POLICY = params.options.attachMetadataIdentityPolicy;
   }
-  if (params.options.mcpSelection) {
-    extraEnvForChild.PIGGERCODE_SESSION_MCP_SELECTION_JSON = JSON.stringify(params.options.mcpSelection);
-  }
   if (params.options.sessionConfigOptionOverrides) {
     extraEnvForChild.PIGGERCODE_SESSION_CONFIG_OPTION_OVERRIDES_JSON = JSON.stringify(params.options.sessionConfigOptionOverrides);
   }

@@ -174,7 +174,7 @@ describe('parseAutomationTemplateExecution', () => {
     expect(parsed.value.prompt).toBe('Hello');
   });
 
-  it('parses mcpSelection from plaintext templates', () => {
+  it('reads a template that still names a selection of MCP servers, and drops it', () => {
     const parsed = parseAutomationTemplateExecution(
       buildClaimedRun({
         automation: {
@@ -198,12 +198,8 @@ describe('parseAutomationTemplateExecution', () => {
     );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.value.mcpSelection).toEqual({
-      v: 1,
-      managedServersEnabled: false,
-      forceIncludeServerIds: ['server-portable'],
-      forceExcludeServerIds: ['server-disabled'],
-    });
+    expect(parsed.value).toMatchObject({ directory: '/tmp/project' });
+    expect(parsed.value).not.toHaveProperty('mcpSelection');
   });
 
   it('parses agent mode from plaintext templates', () => {

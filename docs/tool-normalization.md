@@ -6,7 +6,7 @@ brought into one shape, so that no reader has to know which agent they came from
 
 ## Where tool calls come from
 
-- **Background runs** (reviews, plans, delegation, voice, audits): Claude through its Agent SDK, Codex through its app server
+- **Background runs** (reviews, plans, delegation, audits): Claude through its Agent SDK, Codex through its app server
   (or its ACP or MCP program), Antigravity through ACP. The host session stores their tool calls in the shape below.
 - **Conversations found on a computer** are read from the agent's own files and are not stored: Codex's rollouts are mapped by
   `apps/cli/src/backends/codex/rollout/**`, with the tool names of `backends/codex/localControl/rolloutToolNameMapping.ts`;

@@ -18,10 +18,8 @@ import {
 } from './actionSpecs.js';
 import { resolveActionSurfaceAvailability, type ActionSurfaceAvailability } from './actionSurfaceAvailability.js';
 import { resolveActionApprovalFlow } from './actionApprovalMetadata.js';
-import type { ActionId } from './actionIds.js';
+import { ActionIdSchema, normalizeLegacyActionId, type ActionId } from './actionIds.js';
 import type { ActionUiPlacement } from './actionUiPlacements.js';
-import type { MemorySearchQueryV1, MemorySearchResultV1 } from '../memory/memorySearch.js';
-import type { MemoryWindowV1 } from '../memory/memoryWindow.js';
 import { ApprovalRequestOriginV1Schema, ApprovalRequestV1Schema, type ApprovalRequestOriginV1, type ApprovalRequestV1 } from '../approvals/approvalRequestV1.js';
 import type { PromptRegistryConfiguredSourceV1 } from '../promptLibrary/promptRegistriesV1.js';
 import { BackendTargetKeySchema, BackendTargetRefSchema, buildBackendTargetKey, parseBackendTargetKey, type BackendTargetRefV1 } from '../backendTargets/backendTargetRef.js';
@@ -49,7 +47,6 @@ import {
   type PendingRequestedActionV1,
 } from '../sessionMessages/pendingRequestedActionV1.js';
 import { normalizeConnectedServiceSelectionInput } from '../connect/normalizeConnectedServiceSelectionInput.js';
-import type { SessionMcpSelectionV1 } from '../mcpServers/sessionSelectionV1.js';
 import {
   mergeSpawnConfigOptionAliases,
   type SpawnConfigOptionValue,
@@ -122,9 +119,6 @@ export type ActionExecutorContext = Readonly<{
    */
   defaultSessionId?: string | null;
 
-  /** Machine authoritatively bound to the current session, for explicitly declared contextual defaults. */
-  defaultSessionMachineId?: string | null;
-
   /**
    * Optional explicit server routing hint. When omitted, deps may resolve serverId
    * from local caches given a sessionId.
@@ -132,7 +126,7 @@ export type ActionExecutorContext = Readonly<{
   serverId?: string | null;
 
   /**
-   * Invocation surface (UI / voice / MCP / CLI). Used for fail-closed per-surface gating.
+   * Invocation surface (UI / MCP / CLI). Used for fail-closed per-surface gating.
    */
   surface?: keyof ActionSurfaces | null;
 
@@ -230,7 +224,7 @@ export type ActionExecutorDeps = Readonly<{
   sessionSpawnNew: (args: SessionSpawnNewActionExecutionInput) => Promise<unknown>;
   sessionSpawnPicker: (args: Readonly<{ tag?: string; agentId?: string; modelId?: string; initialMessage?: string }>) => Promise<unknown>;
 
-  // Local inventory + discovery (voice)
+  // Local inventory + discovery
   pathsListRecent: (args: Readonly<{ machineId?: string; limit?: number }>) => Promise<unknown>;
   machinesList: (args: Readonly<{ limit?: number }>) => Promise<unknown>;
   machineCommandRun: (args: Readonly<{ machineId: string; command: string; cwd?: string; timeoutMs?: number }>) => Promise<unknown>;
@@ -251,17 +245,6 @@ export type ActionExecutorDeps = Readonly<{
     backendTargetKey?: string;
     includeDisabled?: boolean;
     includeUnavailable?: boolean;
-    limit?: number;
-  }>) => Promise<unknown>;
-  sessionsSpawnMcpServersPreview?: (args: Readonly<{
-    agentId?: string;
-    backendTargetKey?: string;
-    machineId?: string;
-    serverId?: string;
-    path?: string;
-    directory?: string;
-    mcpSelection?: SessionMcpSelectionV1;
-    selection?: SessionMcpSelectionV1;
     limit?: number;
   }>) => Promise<unknown>;
 
@@ -410,9 +393,7 @@ export type ActionExecutorDeps = Readonly<{
   sessionModeSet: (args: Readonly<{ sessionId: string; modeId: string }>) => Promise<unknown>;
   sessionModesList: (args: Readonly<{ sessionId: string }>) => Promise<unknown>;
 
-  // Voice panel targeting + session query tools
-  sessionTargetPrimarySet: (args: Readonly<{ sessionId: string | null }>) => Promise<unknown>;
-  sessionTargetTrackedSet: (args: Readonly<{ sessionIds: readonly string[] }>) => Promise<unknown>;
+  // Session query tools
   sessionList: (args: Readonly<{
     limit?: number;
     cursor?: string | null;
@@ -425,20 +406,6 @@ export type ActionExecutorDeps = Readonly<{
   }>) => Promise<unknown>;
   sessionActivityGet: (args: Readonly<{ sessionId: string; windowSeconds?: number }>) => Promise<unknown>;
 
-  // Global voice controls
-  resetGlobalVoiceAgent: () => Promise<void> | void;
-  teleportVoiceAgentToSessionRoot?: (args: Readonly<{ sessionId: string }>) => Promise<unknown>;
-
-  // Daemon-local memory (machine-scoped RPC)
-  daemonMemorySearch: (args: Readonly<{ machineId: string; query: MemorySearchQueryV1; serverId?: string | null }>) => Promise<MemorySearchResultV1>;
-  daemonMemoryGetWindow: (args: Readonly<{
-    machineId: string;
-    sessionId: string;
-    seqFrom: number;
-    seqTo: number;
-    serverId?: string | null;
-  }>) => Promise<MemoryWindowV1>;
-  daemonMemoryEnsureUpToDate: (args: Readonly<{ machineId: string; sessionId?: string; serverId?: string | null }>) => Promise<unknown>;
 
   // Approval queue (optional)
   approvalsCreate?: (args: Readonly<{ request: ApprovalRequestV1; serverId?: string | null }>) => Promise<{ artifactId: string }>;
@@ -665,7 +632,6 @@ function resolveSessionIdFromInput(input: any, ctx: ActionExecutorContext): stri
 }
 
 function mapApprovalCreatedBySurface(surface: ActionExecutorContext['surface']): ApprovalRequestV1['createdBy']['surface'] {
-  if (surface === 'voice_tool' || surface === 'voice_action_block') return 'voice';
   if (surface === 'session_agent') return 'session_agent';
   if (surface === 'mcp') return 'mcp';
   if (surface === 'cli') return 'cli';
@@ -685,7 +651,7 @@ function buildApprovalMetadata(spec: ActionSpec): NonNullable<ApprovalRequestV1[
   };
 }
 
-function isApprovalActionId(actionId: ActionId): boolean {
+function isApprovalActionId(actionId: string): boolean {
   return actionId === 'approval.request.create' || actionId === 'approval.request.decide';
 }
 
@@ -896,8 +862,6 @@ type SpawnDiscoveryRequest =
         includeDisabled?: boolean;
         includeUnavailable?: boolean;
         limit?: number;
-        mcpSelection?: SessionMcpSelectionV1;
-        selection?: SessionMcpSelectionV1;
       }>;
     }>
   | Readonly<{ ok: false }>;
@@ -922,8 +886,6 @@ function resolveSpawnDiscoveryRequest(input: Record<string, unknown>): SpawnDisc
       ...(typeof input.includeDisabled === 'boolean' ? { includeDisabled: input.includeDisabled } : {}),
       ...(typeof input.includeUnavailable === 'boolean' ? { includeUnavailable: input.includeUnavailable } : {}),
       ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
-      ...((input.mcpSelection) ? { mcpSelection: input.mcpSelection as SessionMcpSelectionV1 } : {}),
-      ...((input.selection) ? { selection: input.selection as SessionMcpSelectionV1 } : {}),
     },
   };
 }
@@ -1185,10 +1147,10 @@ function buildActionExecuteResultFromRecordedApprovalExecution(request: Approval
   return { ok: false, errorCode, error };
 }
 
+/** Null when the request came from a surface that does not run actions (any more). */
 function resolveApprovalRequestExecutionSurface(createdBySurface: ApprovalRequestV1['createdBy']['surface']): keyof ActionSurfaces | null {
   if (createdBySurface === 'session_agent') return 'session_agent';
   if (createdBySurface === 'mcp') return 'mcp';
-  if (createdBySurface === 'voice') return 'voice_tool';
   if (createdBySurface === 'cli') return 'cli';
   return null;
 }
@@ -1297,18 +1259,25 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
     const requestSurface = parseActionSurfaceKey((args.request as any).requestedSurface)
       ?? resolveApprovalRequestExecutionSurface(args.request.createdBy.surface);
     const requestDefaultSessionId = typeof args.request.createdBy.sessionId === 'string' ? args.request.createdBy.sessionId.trim() : '';
-    const exec = requestSurface
-      ? args.runApprovedAction
-        ? await args.runApprovedAction()
-        : await execute(args.request.actionId, args.request.actionArgs, {
-            ...args.ctx,
-            ...(args.effectiveServerId ? { serverId: args.effectiveServerId } : {}),
-            ...(requestDefaultSessionId ? { defaultSessionId: requestDefaultSessionId } : {}),
-            surface: requestSurface,
-            placement: null,
-            bypassApprovals: true,
-          })
-      : { ok: false as const, errorCode: 'approval_execution_surface_invalid', error: 'approval_execution_surface_invalid' };
+    const runApprovedAction = async (): Promise<ActionExecuteResult> => {
+      const actionId = ActionIdSchema.safeParse(normalizeLegacyActionId(args.request.actionId));
+      if (!actionId.success) {
+        return { ok: false, errorCode: 'action_unavailable', error: `This version has no action ${args.request.actionId}` };
+      }
+      if (!requestSurface) {
+        return { ok: false, errorCode: 'approval_execution_surface_invalid', error: 'approval_execution_surface_invalid' };
+      }
+      if (args.runApprovedAction) return await args.runApprovedAction();
+      return await execute(actionId.data, args.request.actionArgs, {
+        ...args.ctx,
+        ...(args.effectiveServerId ? { serverId: args.effectiveServerId } : {}),
+        ...(requestDefaultSessionId ? { defaultSessionId: requestDefaultSessionId } : {}),
+        surface: requestSurface,
+        placement: null,
+        bypassApprovals: true,
+      });
+    };
+    const exec = await runApprovedAction();
     const executedAtMs = Date.now();
     const nextExecuted: ApprovalRequestV1 = {
       ...args.request,
@@ -1643,7 +1612,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
         return { ok: true, result: { intent: 'review', sessionId, results } };
       }
 
-      if (actionId === 'subagents.plan.start' || actionId === 'subagents.delegate.start' || actionId === 'voice_agent.start') {
+      if (actionId === 'subagents.plan.start' || actionId === 'subagents.delegate.start') {
         const sessionId = resolveSessionIdFromInput(parsed.data, ctx);
         if (!sessionId) return { ok: false, errorCode: 'session_not_selected', error: 'session_not_selected' };
         const serverId = resolveServerIdForSession(deps, ctx, sessionId);
@@ -1653,8 +1622,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
           ? (parsed.data as any).backendTargetKeys
           : [];
         const instructions = String((parsed.data as any).instructions ?? '').trim();
-        const intent: 'plan' | 'delegate' | 'voice_agent' =
-          actionId === 'subagents.plan.start' ? 'plan' : actionId === 'subagents.delegate.start' ? 'delegate' : 'voice_agent';
+        const intent: 'plan' | 'delegate' = actionId === 'subagents.plan.start' ? 'plan' : 'delegate';
         const permissionModeDefault = intent === 'delegate' ? 'workspace_write' : 'read_only';
         const requestedPermissionMode = (parsed.data as any).permissionMode;
         const permissionDecision = resolveSessionAgentPermission(
@@ -2094,7 +2062,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
         }
 
         if (actionId === 'session.spawn_new') {
-          const spawnInput = parsed.data as SessionSpawnNewInput;
+          const { mcpSelection: _retired, ...spawnInput } = parsed.data as SessionSpawnNewInput;
           const permissionDecision = typeof spawnInput.permissionMode === 'string' && spawnInput.permissionMode.trim().length > 0
             ? assertSessionAgentPermission(ctx, spawnInput.permissionMode)
             : null;
@@ -2160,16 +2128,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
           return { ok: true, result: res };
         }
 
-        if (actionId === 'review.engines.list') {
-          const sessionId = resolveSessionIdFromInput(parsed.data, ctx);
-          if (!sessionId) return { ok: false, errorCode: 'session_not_selected', error: 'session_not_selected' };
-          const res = await deps.reviewEnginesList({
-            sessionId,
-            ...(typeof (parsed.data as any).includeDisabled === 'boolean' ? { includeDisabled: (parsed.data as any).includeDisabled } : {}),
-          });
-          return { ok: true, result: res };
-        }
-
         if (actionId === 'agents.backends.list') {
           const res = await deps.agentsBackendsList({
             ...(typeof (parsed.data as any).includeDisabled === 'boolean' ? { includeDisabled: (parsed.data as any).includeDisabled } : {}),
@@ -2214,14 +2172,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
           const resolved = resolveSpawnDiscoveryRequest(parsed.data as Record<string, unknown>);
           if (!resolved.ok) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
           const res = await deps.sessionsSpawnConnectedServicesList(resolved.value);
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'sessions.spawn.mcp_servers.preview') {
-          if (!deps.sessionsSpawnMcpServersPreview) return { ok: false, errorCode: 'unsupported_action', error: 'unsupported_action:sessions.spawn.mcp_servers.preview' };
-          const resolved = resolveSpawnDiscoveryRequest(parsed.data as Record<string, unknown>);
-          if (!resolved.ok) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
-          const res = await deps.sessionsSpawnMcpServersPreview(resolved.value);
           return { ok: true, result: res };
         }
 
@@ -2731,29 +2681,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
           return { ok: true, result: res };
         }
 
-        if (actionId === 'session.target.primary.set') {
-          const raw = (parsed.data as any).sessionId;
-          const explicitSessionId = raw === null ? null : normalizeId(raw);
-          const titleResolution =
-            raw === null || explicitSessionId ? null : await resolveSessionIdByTitle(deps, (parsed.data as any).sessionTitle);
-          if (titleResolution?.kind === 'ambiguous') {
-            return { ok: false, errorCode: 'session_id_ambiguous', error: 'session_id_ambiguous' };
-          }
-          const sessionId =
-            raw === null
-              ? null
-              : explicitSessionId || (titleResolution?.kind === 'resolved' ? titleResolution.sessionId : null);
-          const res = await deps.sessionTargetPrimarySet({ sessionId: sessionId || null });
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'session.target.tracked.set') {
-          const res = await deps.sessionTargetTrackedSet({
-            sessionIds: Array.isArray((parsed.data as any).sessionIds) ? (((parsed.data as any).sessionIds as unknown[]).map((v) => String(v))) : [],
-          });
-          return { ok: true, result: res };
-        }
-
         if (actionId === 'session.list') {
           const res = await deps.sessionList({
             ...(typeof (parsed.data as any).limit === 'number' ? { limit: (parsed.data as any).limit } : {}),
@@ -2797,59 +2724,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): Readonly<{
             ...(Object.prototype.hasOwnProperty.call(parsed.data, 'maxCharsPerMessage') ? { maxCharsPerMessage: (((parsed.data as any).maxCharsPerMessage ?? null) as any) } : {}),
           });
           return { ok: true, result: res };
-        }
-
-        if (actionId === 'memory.search') {
-          const machineId = normalizeId((parsed.data as any).machineId);
-          if (!machineId) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
-          const query = (parsed.data as any).query as MemorySearchQueryV1;
-          const res = await deps.daemonMemorySearch({ machineId, query, serverId: normalizeId(ctx.serverId) || null });
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'memory.get_window') {
-          const machineId = normalizeId((parsed.data as any).machineId);
-          const sessionId = normalizeId((parsed.data as any).sessionId);
-          if (!machineId || !sessionId) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
-          const res = await deps.daemonMemoryGetWindow({
-            machineId,
-            sessionId,
-            seqFrom: Number((parsed.data as any).seqFrom ?? 0),
-            seqTo: Number((parsed.data as any).seqTo ?? 0),
-            serverId: normalizeId(ctx.serverId) || null,
-          });
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'memory.ensure_up_to_date') {
-          const machineId = normalizeId((parsed.data as any).machineId);
-          if (!machineId) return { ok: false, errorCode: 'invalid_parameters', error: 'invalid_parameters' };
-          const sessionId = normalizeId((parsed.data as any).sessionId);
-          const res = await deps.daemonMemoryEnsureUpToDate({
-            machineId,
-            ...(sessionId ? { sessionId } : {}),
-            serverId: normalizeId(ctx.serverId) || null,
-          });
-          return { ok: true, result: res };
-        }
-
-        if (actionId === 'ui.voice_global.reset') {
-          await deps.resetGlobalVoiceAgent();
-          return { ok: true, result: { ok: true } };
-        }
-
-        if (actionId === 'ui.voice_agent.teleport') {
-          if (!deps.teleportVoiceAgentToSessionRoot) {
-            return { ok: false, errorCode: 'unsupported_action', error: 'unsupported_action:ui.voice_agent.teleport' };
-          }
-          const sessionId = resolveSessionIdFromInput(parsed.data as any, ctx);
-          if (!sessionId) return { ok: false, errorCode: 'session_not_selected', error: 'session_not_selected' };
-          const result = await deps.teleportVoiceAgentToSessionRoot({ sessionId });
-          if ((result as any)?.ok === false) {
-            const errorCode = String((result as any)?.code ?? 'voice_teleport_failed');
-            return { ok: false, errorCode, error: errorCode };
-          }
-          return { ok: true, result: { ok: true, sessionId } };
         }
 
         if (actionId === 'prompt_doc.update') {

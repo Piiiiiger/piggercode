@@ -19,6 +19,23 @@ describe('ApprovalRequestV1Schema', () => {
     expect(parsed.actionId).toBe('review.start');
   });
 
+  it('reads a request for an action that no longer exists', () => {
+    const parsed = ApprovalRequestV1Schema.parse({
+      v: 1,
+      status: 'open',
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      createdBy: { surface: 'voice', sessionId: 's1' },
+      requestedSurface: 'voice_tool',
+      actionId: 'voice_agent.start',
+      actionArgs: {},
+      summary: 'Start voice agent run',
+    });
+
+    expect(parsed.actionId).toBe('voice_agent.start');
+    expect(ApprovalRequestV1Schema.safeParse({ ...parsed, actionId: '' }).success).toBe(false);
+  });
+
   it('parses optional approval flow metadata on new approval requests', () => {
     const parsed = ApprovalRequestV1Schema.parse({
       v: 1,

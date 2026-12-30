@@ -181,7 +181,7 @@ describe('sync catch-up visibility gate (C6/D1)', () => {
     it('does nothing and preserves the transcript for a loaded, non-visible, non-consumer session on reconnect', async () => {
         const { sync } = await seedLargeGapLoadedSession();
 
-        // Not visible, no voice/SCM consumer -> not a live-content consumer.
+        // Not visible, no SCM consumer -> not a live-content consumer.
         await sync.refreshSessionMessages(SESSION_ID);
 
         // No network catch-up, and the loaded transcript is untouched (no destructive reset:

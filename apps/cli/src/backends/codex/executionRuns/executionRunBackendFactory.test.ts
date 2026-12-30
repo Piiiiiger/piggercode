@@ -395,51 +395,6 @@ describe('executionRunBackendFactory (codex)', () => {
     expect(appServerCalls).toHaveLength(0);
   });
 
-  it('prefers the app-server backend by default for voice_agent runs when probing succeeds', async () => {
-    const acpCalls: Array<Record<string, unknown>> = [];
-    const appServerCalls: Array<Record<string, unknown>> = [];
-
-    vi.doMock('@/backends/codex/acp/backend', () => ({
-      createCodexAcpBackend: (options: Record<string, unknown>) => {
-        acpCalls.push(options);
-        return { backend: { dispose: async () => undefined } };
-      },
-    }));
-    vi.doMock('./createCodexAppServerExecutionRunBackend', () => ({
-      createCodexAppServerExecutionRunBackend: (options: Record<string, unknown>) => {
-        appServerCalls.push(options);
-        return { dispose: async () => undefined };
-      },
-    }));
-
-    const { executionRunBackendFactory } = await import('./executionRunBackendFactory');
-
-    executionRunBackendFactory({
-      cwd: '/tmp/happier-worktree',
-      backendId: 'codex',
-      permissionMode: 'read_only',
-      start: {
-        intent: 'voice_agent',
-        retentionPolicy: 'resumable',
-      },
-      isolation: {
-        env: {
-          PATH: '/tmp/isolated-bin:/usr/bin',
-        },
-      },
-    } as any);
-
-    expect(acpCalls).toHaveLength(0);
-    expect(appServerCalls).toHaveLength(1);
-    expect(appServerCalls[0]).toMatchObject({
-      cwd: '/tmp/happier-worktree',
-      permissionMode: 'read-only',
-      env: expect.objectContaining({
-        PATH: '/tmp/isolated-bin:/usr/bin',
-      }),
-    });
-  });
-
   it('falls back to ACP when the isolated execution-run transport opts into app-server but probing fails', async () => {
     const acpCalls: Array<Record<string, unknown>> = [];
     const appServerCalls: Array<Record<string, unknown>> = [];

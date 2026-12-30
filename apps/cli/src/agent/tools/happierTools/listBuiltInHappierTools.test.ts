@@ -116,26 +116,4 @@ describe('listBuiltInHappierTools', () => {
 
     expect(names).not.toContain('change_title');
   });
-
-  it('adds guidance-required direct tools without overriding an explicit discoverable-only preference', async () => {
-    const { listBuiltInHappierTools } = await import('./listBuiltInHappierTools');
-    const required = listBuiltInHappierTools({
-      surface: 'session_agent',
-      requiredDirectActionIds: ['memory.search', 'memory.get_window'],
-    }).map((tool) => tool.name);
-    expect(required).toEqual(expect.arrayContaining(['memory_search', 'memory_get_window']));
-
-    const explicitlyDiscoverable = listBuiltInHappierTools({
-      surface: 'session_agent',
-      requiredDirectActionIds: ['memory.search', 'memory.get_window'],
-      actionsSettings: ActionsSettingsV1Schema.parse({
-        v: 1,
-        actions: {
-          'memory.search': { toolExposureModes: { session_agent: 'discoverable_only' } },
-        },
-      }),
-    }).map((tool) => tool.name);
-    expect(explicitlyDiscoverable).not.toContain('memory_search');
-    expect(explicitlyDiscoverable).toContain('memory_get_window');
-  });
 });

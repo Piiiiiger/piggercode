@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SyncedSessionAuthoringFieldIdV1Schema } from '../sessionAuthoring/index.js';
 import {
   SESSION_DRAFT_SOCKET_EVENT,
   SessionDraftAddressV1Schema,
@@ -93,6 +94,20 @@ describe('session draft protocol', () => {
     });
 
     expect(parsed.target).toEqual({ kind: 'newSession', authoring: successorAuthoring });
+  });
+
+  it('still reads a draft that carries the retired MCP selection', () => {
+    const authoring = {
+      directory: { mutationId, value: '/tmp/project' },
+      mcpSelection: { mutationId, value: { v: 1, managedServersEnabled: true, forceIncludeServerIds: [], forceExcludeServerIds: [] } },
+    };
+    const parsed = SessionDraftDocumentV1Schema.parse({
+      ...newSessionDocument(),
+      target: { kind: 'newSession', authoring },
+    });
+
+    expect(parsed.target).toEqual({ kind: 'newSession', authoring });
+    expect(SyncedSessionAuthoringFieldIdV1Schema.safeParse('mcpSelection').success).toBe(false);
   });
 
   it('shares the recipient semantic while leaving the stored JSON carrier forward-compatible', () => {

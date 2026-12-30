@@ -146,8 +146,8 @@ describe('action settings tool exposure', () => {
 
         expect(resolveToolExposureState({
             settings: DEFAULT_ACTIONS_SETTINGS_V1,
-            actionId: 'review.start',
-            targetId: 'voice_tool',
+            actionId: 'session.archive',
+            targetId: 'contextual_ui',
         })).toEqual({ kind: 'hidden' });
     });
 

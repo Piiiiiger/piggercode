@@ -158,14 +158,6 @@ describe('feature catalog', () => {
     expect(FEATURE_CATALOG['sharing.pendingDeliveryState']?.defaultFailMode).toBe('fail_closed');
   });
 
-  it('includes voice agent feature id', () => {
-    expect(isFeatureId('voice.agent')).toBe(true);
-  });
-
-  it('includes piggercode voice feature id', () => {
-    expect(isFeatureId('voice.happierVoice')).toBe(true);
-  });
-
   it('does not include legacy connected.services ids', () => {
     expect(isFeatureId('connected.services')).toBe(false);
     expect(isFeatureId('connected.services.quotas')).toBe(false);

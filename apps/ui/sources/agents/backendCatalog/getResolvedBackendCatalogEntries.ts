@@ -43,8 +43,8 @@ export function getResolvedBackendCatalogEntries(params: Readonly<{
  * `null` when the id is not a catalog agent at all (a machine-reported native review engine, or a
  * stale persisted settings entry).
  *
- * This is the one owner for that lookup. Execution-run rows, the run launcher, action field
- * options and the voice review-engine tool each used to carry their own copy, and they disagreed:
+ * This is the one owner for that lookup. Execution-run rows, the run launcher and action field
+ * options each used to carry their own copy, and they disagreed:
  * some fell back to the id, some cast blindly into `getAgentCore`, and the run list painted the
  * raw id outright. Call this instead of reaching for `getAgentCore(...).displayNameKey`.
  */

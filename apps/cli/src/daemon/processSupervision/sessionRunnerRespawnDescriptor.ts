@@ -11,7 +11,6 @@ import {
   ConnectedServiceMaterializationIdentityV1Schema,
   openAccountScopedBlobCiphertext,
   sealAccountScopedBlobCiphertext,
-  SessionMcpSelectionV1Schema,
   TerminalAccountAssignmentV1Schema,
   type AccountScopedCryptoMaterial,
 } from '@piggercode/protocol';
@@ -196,7 +195,6 @@ export const SessionRunnerRespawnDescriptorV1Schema = z
     connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1Schema.optional(),
     agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
     terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
-    mcpSelection: SessionMcpSelectionV1Schema.optional(),
     agentRuntimeDescriptorV1: AgentRuntimeDescriptorV1Schema.optional(),
     codexBackendMode: z.enum(['mcp', 'acp', 'appServer']).optional(),
   })
@@ -279,7 +277,6 @@ export function buildSessionRunnerRespawnDescriptorV1FromSpawnOptions(
     ...(spawnOptions.terminalAccountAssignmentV1
       ? { terminalAccountAssignmentV1: spawnOptions.terminalAccountAssignmentV1 }
       : {}),
-    ...(spawnOptions.mcpSelection ? { mcpSelection: spawnOptions.mcpSelection } : {}),
     ...(spawnOptions.agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: spawnOptions.agentRuntimeDescriptorV1 } : {}),
     ...(canonicalCodexBackendMode ? { codexBackendMode: canonicalCodexBackendMode } : {}),
   };
@@ -338,7 +335,6 @@ export function buildSpawnSessionOptionsFromRespawnDescriptorV1(
     ...(descriptor.terminalAccountAssignmentV1
       ? { terminalAccountAssignmentV1: descriptor.terminalAccountAssignmentV1 }
       : {}),
-    ...(descriptor.mcpSelection ? { mcpSelection: descriptor.mcpSelection } : {}),
     ...(descriptor.agentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: descriptor.agentRuntimeDescriptorV1 } : {}),
     ...(canonicalCodexBackendMode ? { codexBackendMode: canonicalCodexBackendMode } : {}),
     approvedNewDirectoryCreation: true,

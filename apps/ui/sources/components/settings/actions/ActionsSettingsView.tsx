@@ -127,18 +127,12 @@ export const ActionsSettingsView = React.memo(function ActionsSettingsView() {
     const compactLayout = useActionSettingsNarrowLayout();
     const [searchQuery, setSearchQuery] = React.useState('');
     const [rawSettings, setRawSettings] = useSettingMutable('actionsSettingsV1');
-    const memorySearchEnabled = useFeatureEnabled('memory.search');
-    const voiceEnabled = useFeatureEnabled('voice');
     const sessionHandoffEnabled = useFeatureEnabled('sessions.handoff');
-    const mcpServersEnabled = useFeatureEnabled('mcp.servers');
 
     const settings = React.useMemo(() => normalizeActionsSettings(rawSettings), [rawSettings]);
     const availability = React.useMemo(() => ({
-        memorySearchEnabled,
-        voiceEnabled,
         sessionHandoffEnabled,
-        mcpServersEnabled,
-    }), [memorySearchEnabled, voiceEnabled, sessionHandoffEnabled, mcpServersEnabled]);
+    }), [sessionHandoffEnabled]);
 
     const entries = React.useMemo(() => buildActionSettingsEntries({
         query: searchQuery,

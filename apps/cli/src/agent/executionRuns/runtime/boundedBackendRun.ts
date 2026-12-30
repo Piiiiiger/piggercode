@@ -2,7 +2,7 @@ import { resolveExecutionRunIntentProfile } from '@/agent/executionRuns/profiles
 import type { ACPProvider } from '@/api/session/sessionMessageTypes';
 import type { AcpSendFn } from '@/agent/acp/bridge/acpSessionForwarding';
 import type { ExecutionRunManagerStartParams } from '@/agent/executionRuns/runtime/executionRunTypes';
-import { resetExecutionRunBackendOutput, type ExecutionRunController, type ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
+import { resetExecutionRunBackendOutput, type ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { FinishExecutionRun } from '@/agent/executionRuns/runtime/executionRunFinishRun';
 import { isAbortLikeError, normalizeExecutionRunSendDelivery, resolveInFlightDeliveryAction } from '@/agent/executionRuns/runtime/turnDelivery';
 import { resolveExecutionRunRuntimeBackendId } from '@/agent/executionRuns/runtime/backendTargets';
@@ -44,7 +44,7 @@ export async function executeBoundedBackendRun(args: Readonly<{
   sidechainId: string;
   startedAtMs: number;
   params: ExecutionRunManagerStartParams;
-  controllers: ReadonlyMap<string, ExecutionRunController>;
+  controllers: ReadonlyMap<string, ExecutionRunBackendController>;
   sendAcp: AcpSendFn;
   parentProvider: ACPProvider;
   getNowMs: () => number;
@@ -53,11 +53,9 @@ export async function executeBoundedBackendRun(args: Readonly<{
 }>): Promise<void> {
   const { runId, callId, sidechainId, startedAtMs, params } = args;
   const profile = resolveExecutionRunIntentProfile(params.intent);
-  const shouldMaterializeInTranscript = profile.transcriptMaterialization !== 'none';
   const ctrl = args.controllers.get(runId);
   if (!ctrl) return;
-  if (ctrl.kind !== 'backend') return;
-  const backendCtrl = ctrl as ExecutionRunBackendController;
+  const backendCtrl: ExecutionRunBackendController = ctrl;
 
   try {
     if (!backendCtrl.childSessionId) {
@@ -314,12 +312,7 @@ export async function executeBoundedBackendRun(args: Readonly<{
     });
 
     const errorCode = (completion as any)?.toolResultOutput?.error?.code;
-    const shouldRepair =
-      completion.status === 'failed'
-      && errorCode === 'invalid_output'
-      && (params.intent === 'review' || params.intent === 'plan' || params.intent === 'delegate');
-
-    if (shouldRepair) {
+    if (completion.status === 'failed' && errorCode === 'invalid_output') {
       const repairPrompt = (() => {
         if (params.intent === 'review') {
           return [
@@ -383,33 +376,27 @@ export async function executeBoundedBackendRun(args: Readonly<{
       });
     }
 
+    // Avoid leaking strict JSON into the transcript.
     const sidechainMessage = (() => {
-      // Avoid leaking strict JSON into the transcript for structured intents.
+      const summary = String(completion.summary ?? '').trim();
       if (params.intent === 'review') {
-        const summary = String(completion.summary ?? '').trim();
         return summary || (completion.status === 'succeeded' ? 'Review completed.' : 'Review failed.');
       }
 
-      if (params.intent === 'plan' || params.intent === 'delegate') {
-        const prose = stripTrailingJsonObjectFromText(rawText).trim();
-        if (prose) return prose;
-        const summary = String(completion.summary ?? '').trim();
-        return summary || (completion.status === 'succeeded' ? 'Completed.' : 'Failed.');
-      }
-
-      return rawText;
+      const prose = stripTrailingJsonObjectFromText(rawText).trim();
+      return prose || summary || (completion.status === 'succeeded' ? 'Completed.' : 'Failed.');
     })();
 
     const streamed =
       params.ioMode === 'streaming'
       && Boolean(backendCtrl.streamWriter)
       && backendCtrl.sidechainStreamBuffer.trim().length > 0;
-    if (shouldMaterializeInTranscript && params.intent === 'review') {
+    if (params.intent === 'review') {
       // Even when streaming progress, emit a final terminal summary line so users get a clear completion status.
       if (sidechainMessage && sidechainMessage.trim().length > 0) {
         args.sendAcp(args.parentProvider, { type: 'message', message: sidechainMessage.trim(), sidechainId });
       }
-    } else if (shouldMaterializeInTranscript && !streamed && sidechainMessage && sidechainMessage.trim().length > 0) {
+    } else if (!streamed && sidechainMessage && sidechainMessage.trim().length > 0) {
       args.sendAcp(args.parentProvider, { type: 'message', message: sidechainMessage.trim(), sidechainId });
     }
 

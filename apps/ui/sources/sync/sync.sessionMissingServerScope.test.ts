@@ -1193,7 +1193,7 @@ describe('sync.fetchMessages server-scoped known-session checks', () => {
         }
     });
 
-    it('emits activity ready notifications for pushed direct-session transcript deltas when voice is suppressed', async () => {
+    it('emits activity ready notifications for pushed direct-session transcript deltas', async () => {
         const sessionId = 'direct_session_push_ready_notification';
         storage.getState().applySessions([createDirectSession(sessionId)]);
 

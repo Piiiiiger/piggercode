@@ -32,17 +32,12 @@ const CLI_RUNTIME_SIDECAR_ENTRIES = [
   ['terminal_launch_spec_runner.cjs'],
   ['process_tree.cjs'],
   ['node_pty_relay.cjs'],
-  ['runtime'],
 ] as const;
 
 const CLI_RUNTIME_BUNDLED_PACKAGES = [
   'node-pty',
   '@homebridge/node-pty-prebuilt-multiarch',
 ] as const;
-
-// The local-embeddings consumer acquires this exact-version component on first use.
-// Keep it external to Bun while omitting only the CLI's direct disk dependency.
-const CLI_OPTIONAL_RUNTIME_PACKAGES = ['@huggingface/transformers'] as const;
 
 type CliToolUnpackModule = {
   unpackTools?: (options: Readonly<{ platformDir: string; toolsDir: string; tools: readonly string[] }>) => Promise<unknown> | unknown;
@@ -102,7 +97,7 @@ async function copyCliNodeRuntimePayload(
   vendorBundledPackageRuntimeDependencies({
     srcPackageJsonPath: join(cliDir, 'package.json'),
     destPackageDir: payloadDir,
-    excludeRootDependencies: [...CLI_OPTIONAL_RUNTIME_PACKAGES, 'sharp'],
+    excludeRootDependencies: ['sharp'],
   });
   for (const entry of await resolveSharpRuntimeSidecarEntries({ resolveFromPackageJsonPath: join(cliDir, 'package.json'), target })) {
     const destination = join(payloadDir, entry.targetPath);
@@ -200,7 +195,7 @@ export async function buildCliBinaryArtifactPayload({
     hostPackageDir: cliDir,
   });
   const executableName = resolveExecutableName({ baseName: 'piggercode', target });
-  const mergedExternals = [...new Set([...CLI_RUNTIME_BUNDLED_PACKAGES, ...CLI_OPTIONAL_RUNTIME_PACKAGES, ...externals.map((value) => String(value ?? '').trim()).filter(Boolean)])];
+  const mergedExternals = [...new Set([...CLI_RUNTIME_BUNDLED_PACKAGES, ...externals.map((value) => String(value ?? '').trim()).filter(Boolean)])];
 
   await withCliDistBuildLock(async ({ heldLockValue }) => {
     const runCommandWithHeldDistLock: RunCommand = (cmd, args, options = {}) => runCommand(cmd, args, {

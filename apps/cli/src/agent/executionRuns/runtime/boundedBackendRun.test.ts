@@ -19,7 +19,9 @@ vi.mock('@/ui/logger', async (importOriginal) => {
   return { ...original, logger: mockedLogger };
 });
 
-function createBackendWithStuckFirstCompletion(): Readonly<{
+const VALID_DELEGATE_REPLY = '{"summary":"Ok","deliverables":[{"id":"d1","title":"Deliverable"}]}';
+
+function createBackendWithStuckFirstCompletion(onReply: () => void): Readonly<{
   backend: AgentBackend;
   getSendPromptCount: () => number;
 }> {
@@ -37,6 +39,7 @@ function createBackendWithStuckFirstCompletion(): Readonly<{
         donePromise = new Promise<void>(() => {});
         return;
       }
+      onReply();
       donePromise = new Promise<void>((resolve) => {
         setTimeout(resolve, 10);
       });
@@ -52,7 +55,7 @@ function createBackendWithStuckFirstCompletion(): Readonly<{
   return { backend, getSendPromptCount: () => sendPromptCount };
 }
 
-function createBackendWithSlowCancel(args: Readonly<{ cancelDelayMs: number }>): Readonly<{
+function createBackendWithSlowCancel(args: Readonly<{ cancelDelayMs: number; onReply: () => void }>): Readonly<{
   backend: AgentBackend;
   getSendPromptCount: () => number;
 }> {
@@ -70,6 +73,7 @@ function createBackendWithSlowCancel(args: Readonly<{ cancelDelayMs: number }>):
         donePromise = new Promise<void>(() => {});
         return;
       }
+      args.onReply();
       donePromise = new Promise<void>((resolve) => {
         setTimeout(resolve, 10);
       });
@@ -89,7 +93,7 @@ function createBackendWithSlowCancel(args: Readonly<{ cancelDelayMs: number }>):
   return { backend, getSendPromptCount: () => sendPromptCount };
 }
 
-function createBackendWithBlockingSendPromptNoWaiter(): Readonly<{
+function createBackendWithBlockingSendPromptNoWaiter(onReply: () => void): Readonly<{
   backend: AgentBackend;
   getSendPromptCount: () => number;
 }> {
@@ -109,6 +113,7 @@ function createBackendWithBlockingSendPromptNoWaiter(): Readonly<{
         });
         return;
       }
+      onReply();
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 10);
       });
@@ -140,7 +145,7 @@ describe('executeBoundedBackendRun', () => {
     const callId = 'subagent_run_test_1';
     const sidechainId = 'subagent_run_test_1';
 
-    const { backend, getSendPromptCount } = createBackendWithStuckFirstCompletion();
+    const { backend, getSendPromptCount } = createBackendWithStuckFirstCompletion(() => { ctrl.buffer = VALID_DELEGATE_REPLY; });
 
     let resolveTerminal!: () => void;
     const terminalPromise = new Promise<void>((resolve) => {
@@ -148,7 +153,6 @@ describe('executeBoundedBackendRun', () => {
     });
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId: 'child_session_1' as SessionId,
@@ -192,7 +196,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_1',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         instructions: 'start',
         permissionMode: 'read_only',
@@ -219,7 +223,10 @@ describe('executeBoundedBackendRun', () => {
     const callId = 'subagent_run_test_slow_cancel_1';
     const sidechainId = callId;
 
-    const { backend, getSendPromptCount } = createBackendWithSlowCancel({ cancelDelayMs: 200 });
+    const { backend, getSendPromptCount } = createBackendWithSlowCancel({
+      cancelDelayMs: 200,
+      onReply: () => { ctrl.buffer = VALID_DELEGATE_REPLY; },
+    });
 
     let resolveTerminal!: () => void;
     const terminalPromise = new Promise<void>((resolve) => {
@@ -227,7 +234,6 @@ describe('executeBoundedBackendRun', () => {
     });
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId: 'child_session_1' as SessionId,
@@ -271,7 +277,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_1',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         instructions: 'start',
         permissionMode: 'read_only',
@@ -298,7 +304,7 @@ describe('executeBoundedBackendRun', () => {
     const callId = 'subagent_run_test_blocking_send_1';
     const sidechainId = callId;
 
-    const { backend, getSendPromptCount } = createBackendWithBlockingSendPromptNoWaiter();
+    const { backend, getSendPromptCount } = createBackendWithBlockingSendPromptNoWaiter(() => { ctrl.buffer = VALID_DELEGATE_REPLY; });
 
     let resolveTerminal!: () => void;
     const terminalPromise = new Promise<void>((resolve) => {
@@ -306,7 +312,6 @@ describe('executeBoundedBackendRun', () => {
     });
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId: 'child_session_1' as SessionId,
@@ -350,7 +355,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_1',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         instructions: 'start',
         permissionMode: 'read_only',
@@ -394,6 +399,7 @@ describe('executeBoundedBackendRun', () => {
           });
           return;
         }
+        ctrl.buffer = VALID_DELEGATE_REPLY;
         donePromise = new Promise<void>((resolve) => {
           setTimeout(resolve, 200);
         });
@@ -416,7 +422,6 @@ describe('executeBoundedBackendRun', () => {
     });
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -460,7 +465,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_1',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         instructions: 'start',
         permissionMode: 'read_only',
@@ -518,7 +523,6 @@ describe('executeBoundedBackendRun', () => {
     });
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -562,7 +566,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_1',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
         instructions: 'start',
         permissionMode: 'read_only',
@@ -628,7 +632,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -733,7 +736,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -931,7 +933,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1061,7 +1062,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1151,7 +1151,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1246,7 +1245,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1330,7 +1328,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1429,7 +1426,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1537,7 +1533,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1632,7 +1627,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     const ctrl: ExecutionRunBackendController = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1662,7 +1656,7 @@ describe('executeBoundedBackendRun', () => {
       startedAtMs: 0,
       params: {
         sessionId: 'parent_session_typed_provider_failure',
-        intent: 'memory_hints',
+        intent: 'delegate',
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         instructions: 'remember it',
         permissionMode: 'read_only',
@@ -1737,7 +1731,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,
@@ -1839,7 +1832,6 @@ describe('executeBoundedBackendRun', () => {
     };
 
     ctrl = {
-      kind: 'backend',
       backend,
       backendSupportsResume: false,
       childSessionId,

@@ -11,7 +11,7 @@ import {
  *
  * Reconciliation must originate from the direct action, not be inferred afterwards from state.
  * The durable selection target cannot carry that meaning: it names the user's *default* relay, so
- * any navigation-, notification-, deep-link-, voice- or focus-driven change that happens to land
+ * any navigation-, notification-, deep-link- or focus-driven change that happens to land
  * back on that default looks identical to the user picking it, and repointing the daemon there is
  * a mutation nobody asked for. The direct action records the intent; the authenticated setup gate
  * consumes it exactly once.
@@ -29,8 +29,8 @@ let pendingDirectRelaySelection: string | null = null;
  * relay that was chosen. The gate spends it only when the app's relay CHANGED since the last
  * inspection, so a pick that never became such a change (a first-run onboarding pick, a pick of the
  * relay the app was already on, a pick the daemon was already converged for) would otherwise stay
- * armed for the whole run, and an ambient return to that relay later — notification, deep link,
- * voice — would be spent as if the person had just chosen it. Once the app moves to any OTHER relay
+ * armed for the whole run, and an ambient return to that relay later — notification, deep
+ * link — would be spent as if the person had just chosen it. Once the app moves to any OTHER relay
  * the choice has been superseded, so it is forgotten there. This watches the active server only
  * while an intent is armed; the pick's own switch lands on the chosen relay and keeps it.
  */
@@ -128,7 +128,7 @@ export function consumeDirectRelaySelectionIntent(serverId: string): boolean {
  * after the sign-in detour. It then writes the durable single-relay selection target and switches
  * this device's active server through the one switch owner.
  *
- * Ambient changes — notification routing, deep-link auto-add, voice, session navigation, restore,
+ * Ambient changes — notification routing, deep-link auto-add, session navigation, restore,
  * group selection — keep calling the raw switch (`activeServerSwitch.ts`) and arm nothing, so the
  * gate never moves the daemon for them.
  */

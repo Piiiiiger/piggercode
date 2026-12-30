@@ -15,12 +15,6 @@ export {
 } from './features/payload/capabilities/bugReportsCapabilities.js';
 
 export {
-  VoiceCapabilitiesSchema,
-  DEFAULT_VOICE_CAPABILITIES,
-  type VoiceCapabilities,
-} from './features/payload/capabilities/voiceCapabilities.js';
-
-export {
   SocialFriendsCapabilitiesSchema,
   DEFAULT_SOCIAL_FRIENDS_CAPABILITIES,
   type SocialFriendsCapabilities,

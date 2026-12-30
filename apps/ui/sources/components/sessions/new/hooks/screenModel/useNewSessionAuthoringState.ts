@@ -53,7 +53,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
     resumeSessionId: string;
     permissionMode: PermissionMode;
     modelMode: ModelMode;
-    mcpSelection: BuildResolvedInputs['mcpSelection'];
     agentNewSessionOptions: Record<string, unknown> | null;
     settings: Settings;
     targetServerId: BuildPersistedInputs['targetServerId'];
@@ -105,7 +104,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         permissionModeUpdatedAt: null,
         modelId: params.modelMode === 'default' ? null : params.modelMode,
         modelUpdatedAt: null,
-        mcpSelection: params.mcpSelection ?? null,
         connectedServices: normalizeSessionAuthoringConnectedServices(params.agentNewSessionOptions?.connectedServices ?? null),
         terminal: resolveTerminalSpawnOptions({
             settings: params.settings,
@@ -123,7 +121,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.agentType,
         params.backendTarget,
         params.checkoutCreationDraft,
-        params.mcpSelection,
         params.modelMode,
         params.permissionMode,
         params.resumeSessionId,

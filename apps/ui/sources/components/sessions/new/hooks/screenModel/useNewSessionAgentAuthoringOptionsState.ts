@@ -6,8 +6,6 @@ import type { ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import {
     BackendTargetRefSchema,
     buildBackendTargetKey,
-    SessionMcpSelectionV1Schema,
-    type SessionMcpSelectionV1,
     type AcpConfigOptionOverridesV1,
     type BackendTargetRefV1,
 } from '@piggercode/protocol';
@@ -24,7 +22,6 @@ type PersistedAuthoringDraftLike = Readonly<{
     modelId?: string | null;
     acpSessionModeId?: string | null;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;
-    mcpSelection?: unknown;
     codexBackendMode?: string | null;
 }> | null | undefined;
 
@@ -35,7 +32,6 @@ type TempAuthoringDraftLike = Readonly<{
     modelId?: string | null;
     acpSessionModeId?: string | null;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;
-    mcpSelection?: unknown;
     codexBackendMode?: string | null;
 }> | null | undefined;
 
@@ -155,7 +151,6 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
     sessionConfigOptionOverrides: AcpConfigOptionOverridesV1 | null;
     setSessionConfigOptionOverrides: React.Dispatch<React.SetStateAction<AcpConfigOptionOverridesV1 | null>>;
     setSessionConfigOptionOverride: (configId: string, value: string) => void;
-    mcpSelection: SessionMcpSelectionV1;
 }> {
     const backendTargetKey = React.useMemo(() => buildBackendTargetKey(params.backendTarget), [params.backendTarget]);
     const initialModelMode = React.useMemo<ModelMode>(() => {
@@ -255,10 +250,6 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
         });
     }, [initialSessionConfigOptionOverrides]);
 
-    const [mcpSelection] = React.useState<SessionMcpSelectionV1>(() => SessionMcpSelectionV1Schema.parse(
-        params.hydratedTempAuthoringDraft?.mcpSelection ?? params.hydratedPersistedAuthoringDraft?.mcpSelection ?? {},
-    ));
-
     const setSessionConfigOptionOverride = React.useCallback((configId: string, value: string) => {
         const normalizedConfigId = readNonBlankSessionControlIdentifier(configId) ?? '';
         const normalizedValue = readSessionControlValueId(value) ?? '';
@@ -293,6 +284,5 @@ export function useNewSessionAgentAuthoringOptionsState(params: Readonly<{
         sessionConfigOptionOverrides,
         setSessionConfigOptionOverrides,
         setSessionConfigOptionOverride,
-        mcpSelection,
     };
 }

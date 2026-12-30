@@ -26,19 +26,14 @@ function createDeps(): ActionExecutorDeps {
     agentsSessionModesList: vi.fn(async () => ({ items: [] })),
     sessionsSpawnProfilesList: vi.fn(async () => ({ items: [] })),
     sessionsSpawnConnectedServicesList: vi.fn(async () => ({ items: [] })),
-    sessionsSpawnMcpServersPreview: vi.fn(async () => ({ ok: true, builtIn: [], managed: [], detected: [] })),
     sessionSendMessage: vi.fn(async () => ({})),
     sessionPermissionRespond: vi.fn(async () => ({})),
     sessionUserActionAnswer: vi.fn(async () => ({})),
     sessionModeSet: vi.fn(async () => ({})),
     sessionModesList: vi.fn(async () => ({ items: [] })),
-    sessionTargetPrimarySet: vi.fn(async () => ({})),
-    sessionTargetTrackedSet: vi.fn(async () => ({})),
     sessionList: vi.fn(async () => ({})),
     sessionActivityGet: vi.fn(async () => ({})),
     sessionRecentMessagesGet: vi.fn(async () => ({})),
-    resetGlobalVoiceAgent: vi.fn(),
-    teleportVoiceAgentToSessionRoot: vi.fn(async () => ({ ok: true })),
   };
 }
 
@@ -199,12 +194,6 @@ describe('ActionExecutor prepared invocation', () => {
         },
       },
       connectedServicesUpdatedAt: 1_004,
-      mcpSelection: {
-        v: 1 as const,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: [],
-      },
       transcriptStorage: 'persisted' as const,
       sourceContext: {
         v: 1 as const,

@@ -198,8 +198,6 @@ vi.mock('@/sync/domains/server/serverProfiles', () => ({
     ),
     areServerProfileIdentifiersEquivalent: (left: string | null | undefined, right: string | null | undefined) => left === right,
     getServerProfileById: getServerProfileByIdSpy,
-    // `serverRuntime.getActiveServerSnapshot` re-exports this; the session-list
-    // memory-search augmentation reads it during render.
     getActiveServerSnapshot: () => ({
         serverId: serverProfileState.activeServerId,
         serverUrl: 'https://server-a.example',

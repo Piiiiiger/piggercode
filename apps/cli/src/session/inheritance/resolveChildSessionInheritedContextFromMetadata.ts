@@ -4,9 +4,7 @@ import {
   AcpSessionModeOverrideV1Schema,
   ConnectedServiceBindingsV1Schema,
   ModelOverrideV1Schema,
-  readSessionMcpSelectionV1FromMetadata,
   type ConnectedServiceBindingsV1,
-  type SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import {
   readSessionMetadataConnectedServiceBindings,
@@ -20,7 +18,6 @@ export const CHILD_SESSION_INHERITANCE_FIELDS = {
   mode: 'mode',
   config: 'config',
   connectedServices: 'connectedServices',
-  mcpSelection: 'mcpSelection',
   profileId: 'profileId',
 } as const;
 
@@ -41,7 +38,6 @@ export const CHILD_SESSION_INHERITANCE_FIELD_SETS = {
     CHILD_SESSION_INHERITANCE_FIELDS.mode,
     CHILD_SESSION_INHERITANCE_FIELDS.config,
     CHILD_SESSION_INHERITANCE_FIELDS.connectedServices,
-    CHILD_SESSION_INHERITANCE_FIELDS.mcpSelection,
     CHILD_SESSION_INHERITANCE_FIELDS.profileId,
   ],
 } as const satisfies Record<string, readonly ChildSessionInheritanceField[]>;
@@ -55,7 +51,6 @@ export type ChildSessionInheritedSpawnOverrides = {
   modelUpdatedAt?: number;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: number;
-  mcpSelection?: SessionMcpSelectionV1;
   profileId?: string;
 };
 
@@ -77,9 +72,7 @@ export type ChildSessionInheritedMetadataOverrides = Pick<
   | 'connectedServices'
   | 'connectedServicesUpdatedAt'
   | 'profileId'
-> & {
-  mcpSelectionV1?: SessionMcpSelectionV1;
-};
+>;
 
 export type ChildSessionInheritedSource =
   | Readonly<{ kind: 'metadata'; key: string }>
@@ -91,7 +84,6 @@ export type ChildSessionInheritedSources = Partial<Record<
   | 'agentModeId'
   | 'sessionConfigOptionOverrides'
   | 'connectedServices'
-  | 'mcpSelection'
   | 'profileId',
   ChildSessionInheritedSource
 >>;
@@ -108,10 +100,6 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function hasField(
@@ -407,17 +395,6 @@ export function resolveChildSessionInheritedContextFromMetadata(params: Readonly
         spawn.connectedServicesUpdatedAt = metadata.connectedServicesUpdatedAt;
         metadataOverrides.connectedServicesUpdatedAt = metadata.connectedServicesUpdatedAt;
       }
-    }
-  }
-
-  if (hasField(fields, CHILD_SESSION_INHERITANCE_FIELDS.mcpSelection)) {
-    const mcpSelection = isRecord(metadata?.mcpSelectionV1)
-      ? readSessionMcpSelectionV1FromMetadata(metadata)
-      : null;
-    if (mcpSelection) {
-      spawn.mcpSelection = mcpSelection;
-      metadataOverrides.mcpSelectionV1 = mcpSelection;
-      sources.mcpSelection = { kind: 'metadata', key: 'mcpSelectionV1' };
     }
   }
 

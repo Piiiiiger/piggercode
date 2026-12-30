@@ -17,7 +17,7 @@ import { buildScopedSessionRouteHref } from './sessionRouteServerScope';
  * to recover from, and an invisible open in the telemetry.
  *
  * Two entry shapes, one owner: `useNavigateToSession` for React surfaces, this function for the
- * imperative callers (notification response routing, voice tools) that have no hook to call from.
+ * imperative callers (notification response routing) that have no hook to call from.
  */
 
 export type SessionRouteQuery = Readonly<Record<string, string | number | boolean | null | undefined>>;

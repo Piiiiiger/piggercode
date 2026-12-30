@@ -36,9 +36,6 @@ describe('sessionControl contract exports', () => {
     expect(typeof (protocol as any).SessionRunStopEnvelopeSchema).toBe('object');
     expect(typeof (protocol as any).SessionRunActionEnvelopeSchema).toBe('object');
     expect(typeof (protocol as any).SessionRunWaitEnvelopeSchema).toBe('object');
-    expect(typeof (protocol as any).SessionRunStreamStartEnvelopeSchema).toBe('object');
-    expect(typeof (protocol as any).SessionRunStreamReadEnvelopeSchema).toBe('object');
-    expect(typeof (protocol as any).SessionRunStreamCancelEnvelopeSchema).toBe('object');
   });
 
   it('validates a session_list envelope shape', () => {
@@ -750,24 +747,6 @@ describe('sessionControl contract exports', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('validates a session_run_stream_read envelope shape', () => {
-    const schema = (protocol as any).SessionRunStreamReadEnvelopeSchema;
-    const parsed = schema.safeParse({
-      v: 1,
-      ok: true,
-      kind: 'session_run_stream_read',
-      data: {
-        sessionId: 'sess_123',
-        runId: 'run_1',
-        streamId: 'stream_1',
-        events: [{ t: 'delta', textDelta: 'hi' }],
-        nextCursor: 1,
-        done: false,
-      },
-    });
-    expect(parsed.success).toBe(true);
-  });
-
   it('validates a session_actions_list envelope shape', () => {
     const schema = (protocol as any).SessionActionsListEnvelopeSchema;
     const parsed = schema.safeParse({
@@ -788,8 +767,6 @@ describe('sessionControl contract exports', () => {
             surfaces: {
               ui_button: true,
               ui_slash_command: true,
-              voice_tool: true,
-              voice_action_block: true,
               session_agent: true,
               mcp: false,
               cli: true,

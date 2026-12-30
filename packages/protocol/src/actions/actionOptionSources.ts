@@ -26,8 +26,8 @@ export type ActionOptionSourceRoute =
   | Readonly<{
       id: string;
       kind: 'spawnDiscovery';
-      depsKey: 'sessionsSpawnProfilesList' | 'sessionsSpawnConnectedServicesList' | 'sessionsSpawnMcpServersPreview';
-      unsupportedActionId: 'sessions.spawn.profiles.list' | 'sessions.spawn.connected_services.list' | 'sessions.spawn.mcp_servers.preview';
+      depsKey: 'sessionsSpawnProfilesList' | 'sessionsSpawnConnectedServicesList';
+      unsupportedActionId: 'sessions.spawn.profiles.list' | 'sessions.spawn.connected_services.list';
     }>;
 
 const ACTION_OPTION_SOURCE_ROUTES = [
@@ -84,19 +84,13 @@ const ACTION_OPTION_SOURCE_ROUTES = [
     unsupportedActionId: 'sessions.spawn.connected_services.list',
   },
   {
-    // Run-facing alias for execution runs (plan/delegate/voice/run.start) — reuses the ONE session
+    // Run-facing alias for execution runs (plan/delegate/run.start) — reuses the ONE session
     // connected-services data owner so agents can enumerate services, profiles, and account pools
     // (with autoSwitch status) when choosing a run's `connectedServices` selection.
     id: 'execution.runs.connected_services.available',
     kind: 'spawnDiscovery',
     depsKey: 'sessionsSpawnConnectedServicesList',
     unsupportedActionId: 'sessions.spawn.connected_services.list',
-  },
-  {
-    id: 'sessions.spawn.mcp_servers.preview',
-    kind: 'spawnDiscovery',
-    depsKey: 'sessionsSpawnMcpServersPreview',
-    unsupportedActionId: 'sessions.spawn.mcp_servers.preview',
   },
 ] as const satisfies readonly ActionOptionSourceRoute[];
 

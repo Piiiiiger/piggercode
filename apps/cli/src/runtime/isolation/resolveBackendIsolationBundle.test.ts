@@ -54,7 +54,7 @@ describe('resolveBackendIsolationBundle', () => {
         backendId: 'claude',
         isolationId: 'run_1',
         scope: 'execution_run',
-        intent: 'memory_hints',
+        intent: 'delegate',
         cwd: process.cwd(),
       });
 

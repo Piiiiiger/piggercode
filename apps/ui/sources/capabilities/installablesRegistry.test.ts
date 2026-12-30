@@ -4,7 +4,7 @@ import { INSTALLABLES_CATALOG, INSTALLABLE_KEYS } from '@piggercode/protocol/ins
 import { getInstallablesRegistryEntries } from './installablesRegistry';
 
 describe('getInstallablesRegistryEntries', () => {
-    it.each(['local-embeddings', 'difftastic'] as const)('exposes %s for offline preinstallation without version polling', (key) => {
+    it.each(['difftastic'] as const)('exposes %s for offline preinstallation without version polling', (key) => {
         const entry = getInstallablesRegistryEntries().find((candidate) => candidate.key === key);
         expect(entry).toBeDefined();
         if (!entry) throw new Error(`Missing installable: ${key}`);
@@ -37,7 +37,6 @@ describe('getInstallablesRegistryEntries', () => {
         expect(entries.map((e) => [e.key, e.defaultPolicy])).toEqual(expect.arrayContaining([
             [INSTALLABLE_KEYS.CODEX_ACP, { autoInstallWhenNeeded: true, autoUpdateMode: 'auto' }],
             [INSTALLABLE_KEYS.GH, { autoInstallWhenNeeded: false, autoUpdateMode: 'notify' }],
-            [INSTALLABLE_KEYS.LOCAL_EMBEDDINGS, { autoInstallWhenNeeded: true, autoUpdateMode: 'off' }],
             [INSTALLABLE_KEYS.DIFFTASTIC, { autoInstallWhenNeeded: true, autoUpdateMode: 'off' }],
         ]));
         expect(entries.find((entry) => entry.key === INSTALLABLE_KEYS.GH)).toMatchObject({

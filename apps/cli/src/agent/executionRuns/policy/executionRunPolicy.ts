@@ -1,4 +1,4 @@
-import type { ExecutionRunIntent, ExecutionRunIoMode } from '@piggercode/protocol';
+import type { ExecutionRunIoMode, ExecutionRunStartIntent } from '@piggercode/protocol';
 import { parsePermissionIntentAlias } from '@piggercode/agents';
 
 export type ExecutionRunPolicy = Readonly<{
@@ -64,14 +64,13 @@ export function resolveExecutionRunPolicy(params: Readonly<{
     reviewBoundedTimeoutMs,
     maxTurns,
     maxDepth,
-    // Streaming is supported only for specific intents (e.g. voice_agent). Handlers enforce intent-level rules.
     allowIoModes: new Set<ExecutionRunIoMode>(['request_response', 'streaming']),
   };
 }
 
 export function resolveExecutionRunStartBoundedTimeoutMs(args: Readonly<{
   policy: Pick<ExecutionRunPolicy, 'boundedTimeoutMs' | 'reviewBoundedTimeoutMs'>;
-  intent: ExecutionRunIntent;
+  intent: ExecutionRunStartIntent;
 }>): number | null {
   if (args.intent === 'review' && typeof args.policy.reviewBoundedTimeoutMs === 'number') {
     return args.policy.reviewBoundedTimeoutMs;
@@ -79,13 +78,13 @@ export function resolveExecutionRunStartBoundedTimeoutMs(args: Readonly<{
   return args.policy.boundedTimeoutMs;
 }
 
-export function isSafePermissionModeForIntent(intent: ExecutionRunIntent, permissionModeRaw: string): boolean {
+export function isSafePermissionModeForIntent(intent: ExecutionRunStartIntent, permissionModeRaw: string): boolean {
   const raw = permissionModeRaw.trim().toLowerCase();
   const mode =
     raw === 'no_tools' || raw === 'read_only' || raw === 'workspace_write'
       ? raw
       : parsePermissionIntentAlias(raw);
-  if (intent === 'review' || intent === 'plan' || intent === 'voice_agent' || intent === 'memory_hints') {
+  if (intent === 'review' || intent === 'plan') {
     return mode === 'no_tools' || mode === 'read_only' || mode === 'read-only';
   }
   return true;

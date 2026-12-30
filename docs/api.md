@@ -89,7 +89,6 @@ Auth flows:
 - `GET /v1/account/profile`
 - `GET /v1/account/settings`
 - `POST /v1/account/settings`
-- `POST /v1/usage/query`
 
 Provider Account Usage in development also uses
 `/v3/connect/provider-account-usage/:recordId`. Plain writes keep the strict
@@ -130,9 +129,8 @@ and [encryption](encryption.md) for the owning wire and privacy boundaries.
 - `GET /v1/friends`
 - `GET /v1/feed`
 
-### Version and voice
+### Version
 - `POST /v1/version`
-- `POST /v1/voice/token`
 
 ### Dev-only
 - `POST /logs-combined-from-cli-and-mobile-for-simple-ai-debugging` (only if enabled)

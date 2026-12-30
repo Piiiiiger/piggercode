@@ -26,7 +26,6 @@ describe('useFriendsIdentityReadiness', () => {
                             contentKeys: { enabled: true },
                             pendingQueueV2: { enabled: false },
                         },
-                        voice: { enabled: false },
                         social: { friends: { enabled: true } },
                         auth: {
                             recovery: { providerReset: { enabled: false } },
@@ -80,7 +79,6 @@ describe('useFriendsIdentityReadiness', () => {
                             contentKeys: { enabled: true },
                             pendingQueueV2: { enabled: false },
                         },
-                        voice: { enabled: false },
                         social: { friends: { enabled: true } },
                         auth: {
                             recovery: { providerReset: { enabled: false } },
@@ -139,7 +137,6 @@ describe('useFriendsIdentityReadiness', () => {
                             contentKeys: { enabled: true },
                             pendingQueueV2: { enabled: false },
                         },
-                        voice: { enabled: false },
                         social: { friends: { enabled: true } },
                         auth: {
                             recovery: { providerReset: { enabled: false } },

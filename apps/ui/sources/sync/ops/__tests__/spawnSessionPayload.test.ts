@@ -159,29 +159,6 @@ describe('buildSpawnHappySessionRpcParams', () => {
         });
     });
 
-    it('includes mcpSelection when provided', () => {
-        const params = buildSpawnHappySessionRpcParams({
-            machineId: 'm1',
-            directory: '/tmp',
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            mcpSelection: {
-                v: 1,
-                managedServersEnabled: false,
-                forceIncludeServerIds: ['portable-playwright'],
-                forceExcludeServerIds: ['workspace-db'],
-            },
-        } satisfies SpawnSessionOptions);
-
-        expect(params).toMatchObject({
-            mcpSelection: {
-                v: 1,
-                managedServersEnabled: false,
-                forceIncludeServerIds: ['portable-playwright'],
-                forceExcludeServerIds: ['workspace-db'],
-            },
-        });
-    });
-
     it('omits removed workspace linkage identifiers from the machine spawn request', () => {
         const params = buildSpawnHappySessionRpcParams({
             machineId: 'm1',

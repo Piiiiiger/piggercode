@@ -66,7 +66,6 @@ const stableFeaturesResponse = {
             contentKeys: { enabled: true },
             pendingQueueV2: { enabled: true },
         },
-        voice: { enabled: true, configured: false, provider: null },
         social: { friends: { enabled: false, allowUsername: false, requiredIdentityProviderId: null } },
         oauth: { providers: { github: { enabled: false, configured: false } } },
         auth: {

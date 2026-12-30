@@ -380,7 +380,7 @@ describe('built-in PiggerCode tools', () => {
   it('does not expose non-MCP action specs through the shared discovery tools', async () => {
     const getResult = await dispatchBuiltInHappierTool({
       toolName: 'action_spec_get',
-      args: { id: 'memory.search' },
+      args: { id: 'session.fork' },
       sessionId: 'sess-1',
       surface: 'mcp',
       deps: {
@@ -395,7 +395,7 @@ describe('built-in PiggerCode tools', () => {
       errorCode: 'action_disabled',
       error: 'Action is disabled',
       details: {
-        actionId: 'memory.search',
+        actionId: 'session.fork',
         surface: 'mcp',
         reason: 'unsupported_surface',
       },
@@ -461,29 +461,6 @@ describe('built-in PiggerCode tools', () => {
         startExecutionRun: async () => unsupported(),
         executeActionByToolName,
         isActionEnabled: (id) => id !== 'review.start',
-      },
-    });
-
-    expect(result).toMatchObject({
-      ok: false,
-      errorCode: 'action_disabled',
-      error: 'Action is disabled',
-    });
-    expect(executeActionByToolName).not.toHaveBeenCalled();
-  });
-
-  it('rejects action-backed tools when the action is unavailable on the current surface', async () => {
-    const executeActionByToolName = vi.fn(async () => ok({ unreachable: true }));
-
-    const result = await dispatchBuiltInHappierTool({
-      toolName: 'memory_ensure_up_to_date',
-      args: { machineId: 'machine-1', sessionId: 'sess-1' },
-      sessionId: 'sess-1',
-      surface: 'cli',
-      deps: {
-        changeTitle: async () => ({ success: true }),
-        startExecutionRun: async () => unsupported(),
-        executeActionByToolName,
       },
     });
 
@@ -647,41 +624,6 @@ describe('built-in PiggerCode tools', () => {
     expect(result).toEqual({
       ok: true,
       result: expect.objectContaining({ toolName: 'subagents_delegate_start' }),
-    });
-  });
-
-  it('routes voice_agent execution_run_start through the shared action tool executor', async () => {
-    const startExecutionRun = vi.fn(async (_sessionId: string, request: unknown) => ok(request));
-    const executeActionByToolName = vi.fn(
-      async (toolName: string, args: unknown, defaultSessionId: string): Promise<HappierBuiltInToolDispatchResult> =>
-        ok({ toolName, args, defaultSessionId }),
-    );
-
-    const result = await dispatchBuiltInHappierTool({
-      toolName: 'execution_run_start',
-      args: {
-        intent: 'voice_agent',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        instructions: 'Start voice agent.',
-      },
-      sessionId: 'sess-1',
-      surface: 'mcp',
-      deps: {
-        changeTitle: async () => ({ success: true }),
-        startExecutionRun,
-        executeActionByToolName,
-      },
-    });
-
-    expect(executeActionByToolName).toHaveBeenCalledWith('voice_agent_start', expect.objectContaining({
-      sessionId: 'sess-1',
-      instructions: 'Start voice agent.',
-      backendTargetKeys: ['agent:claude'],
-    }), 'sess-1');
-    expect(startExecutionRun).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      ok: true,
-      result: expect.objectContaining({ toolName: 'voice_agent_start' }),
     });
   });
 

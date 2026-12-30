@@ -848,12 +848,6 @@ vi.mock('./automation/automationWorker', () => ({
   })),
 }));
 
-vi.mock('./memory/memoryWorker', () => ({
-  startMemoryWorker: vi.fn(() => ({
-    stop: vi.fn(),
-  })),
-}));
-
 vi.mock('./shutdownPolicy', () => ({
   getDaemonShutdownExitCode: vi.fn(() => 0),
   getDaemonShutdownWatchdogTimeoutMs: vi.fn(() => 10_000),

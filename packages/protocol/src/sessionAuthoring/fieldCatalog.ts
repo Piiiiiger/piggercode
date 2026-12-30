@@ -6,7 +6,6 @@ import {
   ConnectedServiceIdSchema,
   ConnectedServiceProfileIdSchema,
 } from '../connect/connectedServiceBindings.js';
-import { SessionMcpSelectionV1Schema } from '../mcpServers/sessionSelectionV1.js';
 import { CODEX_BACKEND_MODES } from '../providers/codex/backendMode.js';
 import { AcpConfigOptionOverridesV1Schema } from '../sessionMetadata/metadataOverridesV1.js';
 import { WindowsRemoteSessionLaunchModeSchema } from '../sessionMetadata/windowsRemoteSessionLaunchMode.js';
@@ -362,22 +361,6 @@ export const SESSION_AUTHORING_FIELD_CATALOG = defineSessionAuthoringFields({
       liveSession: 'editable',
       automationNewSession: 'editable',
       automationExistingSession: 'editable',
-    },
-    default: null,
-  },
-  mcpSelection: {
-    schema: SessionMcpSelectionV1Schema.nullable(),
-    description: 'Managed/unmanaged MCP selection authored for the session.',
-
-    storageClass: 'template',
-    draftStorage: 'sync',
-    contexts: [...ALL_AUTHORING_CONTEXTS],
-    defaultSurface: 'section',
-    defaultEditabilityByContext: {
-      newSession: 'editable',
-      liveSession: 'editable',
-      automationNewSession: 'editable',
-      automationExistingSession: 'inherited',
     },
     default: null,
   },

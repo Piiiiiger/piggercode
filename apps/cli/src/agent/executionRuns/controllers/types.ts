@@ -11,7 +11,6 @@ export type ExecutionRunExternalMessage = Readonly<{
 }>;
 
 export type ExecutionRunBackendController = {
-  kind: 'backend';
   backend: AgentBackend;
   backendSupportsResume: boolean;
   childSessionId: SessionId | null;
@@ -42,24 +41,6 @@ export type ExecutionRunBackendController = {
   resolveTerminal: () => void;
 };
 
-export type ExecutionRunVoiceAgentController = {
-  kind: 'voice_agent';
-  voiceAgentId: string;
-  cancelled: boolean;
-  lastMarkerWriteAtMs: number;
-  terminalMarkerWritePromise?: Promise<void>;
-  disposalPromise?: Promise<void>;
-  cancellationPromise?: Promise<void>;
-  terminalPromise: Promise<void>;
-  resolveTerminal: () => void;
-  transcript: Readonly<{ persistenceMode: 'ephemeral' | 'persistent'; epoch: number }>;
-  externalStreamIdByInternal: Map<string, string>;
-  internalStreamIdByExternal: Map<string, string>;
-  persistedDoneByExternalStreamId: Set<string>;
-};
-
-export type ExecutionRunController = ExecutionRunBackendController | ExecutionRunVoiceAgentController;
-
 export function resetExecutionRunBackendOutput(ctrl: ExecutionRunBackendController): void {
   ctrl.buffer = '';
   ctrl.modelOutputSegmentSnapshot = undefined;
@@ -67,7 +48,7 @@ export function resetExecutionRunBackendOutput(ctrl: ExecutionRunBackendControll
   ctrl.sidechainStreamKey = '';
 }
 
-export function readBackendResumableChildSessionId(ctrl: ExecutionRunController | null): SessionId | null {
-  if (!ctrl || ctrl.kind !== 'backend' || ctrl.backendSupportsResume !== true) return null;
+export function readBackendResumableChildSessionId(ctrl: ExecutionRunBackendController | null): SessionId | null {
+  if (!ctrl || ctrl.backendSupportsResume !== true) return null;
   return ctrl.childSessionId;
 }

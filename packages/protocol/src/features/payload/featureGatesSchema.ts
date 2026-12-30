@@ -5,11 +5,6 @@ import { FeatureGateSchema, type FeatureGate } from './featureGate.js';
 const DEFAULT_GATE_DISABLED: FeatureGate = { enabled: false };
 const DEFAULT_GATE_ENABLED: FeatureGate = { enabled: true };
 
-const VoiceGateSchema = z.object({
-  enabled: z.boolean(),
-  happierVoice: FeatureGateSchema.optional().default(DEFAULT_GATE_DISABLED),
-});
-
 export const FeatureGatesSchema = z.object({
   bugReports: FeatureGateSchema.optional().default(DEFAULT_GATE_DISABLED),
   e2ee: z
@@ -164,7 +159,6 @@ export const FeatureGatesSchema = z.object({
     })
     .optional()
     .default({ embeddedPty: DEFAULT_GATE_DISABLED }),
-  voice: VoiceGateSchema.optional().default({ enabled: false, happierVoice: DEFAULT_GATE_DISABLED }),
   social: z
     .object({
       friends: FeatureGateSchema.optional().default(DEFAULT_GATE_DISABLED),

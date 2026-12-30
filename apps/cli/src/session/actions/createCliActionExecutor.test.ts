@@ -897,12 +897,6 @@ describe('createCliActionExecutor', () => {
         },
         profileId: 'profile-1',
         environmentVariables: { FEATURE_FLAG: 'enabled' },
-        mcpSelection: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: ['legacy-tool'],
-        },
         transcriptStorage: 'persisted',
         codexBackendMode: 'appServer',
         agentRuntimeDescriptorV1: {
@@ -943,12 +937,6 @@ describe('createCliActionExecutor', () => {
       },
       profileId: 'profile-1',
       environmentVariables: { FEATURE_FLAG: 'enabled' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: ['legacy-tool'],
-      },
       transcriptStorage: 'persisted',
       codexBackendMode: 'appServer',
       agentRuntimeDescriptorV1: {
@@ -1057,12 +1045,6 @@ describe('createCliActionExecutor', () => {
             },
           },
           connectedServicesUpdatedAt: 125,
-          mcpSelectionV1: {
-            v: 1,
-            managedServersEnabled: false,
-            forceIncludeServerIds: ['repo-tools'],
-            forceExcludeServerIds: ['secret-env-server'],
-          },
         },
       },
     });
@@ -1127,12 +1109,6 @@ describe('createCliActionExecutor', () => {
         },
       },
       connectedServicesUpdatedAt: 125,
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: ['secret-env-server'],
-      },
     }));
     expectSingleSpawnWithPendingFirstInput('Use inherited parent context.');
   });

@@ -4,12 +4,12 @@ import { ActionIdSchema, type ActionId } from './actionIds.js';
 import { ActionUiPlacementSchema, type ActionUiPlacement } from './actionUiPlacements.js';
 import { ReviewStartInputSchema } from '../reviews/reviewStart.js';
 import { ActionInputPredicateSchema } from './actionInputPredicates.js';
-import { MemorySearchQueryV1Schema } from '../memory/memorySearch.js';
 import { ApprovalRequestCreatedBySchema, ApprovalRequestOriginV1Schema } from '../approvals/approvalRequestV1.js';
 import { PromptRegistryConfiguredSourceV1Schema } from '../promptLibrary/promptRegistriesV1.js';
 import { PromptAssetInstallModeV1Schema, PromptAssetScopeV1Schema } from '../promptLibrary/promptAssetsV1.js';
 import { BackendTargetKeySchema, BackendTargetRefSchema, buildBackendTargetKey, parseBackendTargetKey } from '../backendTargets/backendTargetRef.js';
 import { ExecutionRunListRequestSchema } from '../executionRunListRequest.js';
+import { ExecutionRunStartIntentSchema, ExecutionRunStartResumeHandleSchema } from '../executionRunStartRequest.js';
 import { MAX_EXECUTION_RUN_OBSERVATION_TIMEOUT_SECONDS } from '../executionRunObservationTimeout.js';
 import { SessionRollbackTargetSchema } from '../sessionRollback.js';
 import { SessionForkRpcParamsSchema } from '../sessionFork.js';
@@ -35,7 +35,6 @@ import {
   SessionPermissionModeInputSchema,
 } from '../sessionMetadata/sessionPermissionModes.js';
 import { AgentRuntimeDescriptorV1Schema } from '../sessionMetadata/agentRuntimeDescriptorV1.js';
-import { SessionMcpSelectionV1Schema } from '../mcpServers/sessionSelectionV1.js';
 import { ConnectedServiceBindingsV1Schema } from '../connect/connectedServiceBindings.js';
 import {
   SpawnConfigOptionValueSchema,
@@ -74,8 +73,6 @@ const ZodSchemaLike = z.custom<z.ZodTypeAny>((value) => {
 export const ActionSurfaceSchema = z.object({
   ui_button: z.boolean(),
   ui_slash_command: z.boolean(),
-  voice_tool: z.boolean(),
-  voice_action_block: z.boolean(),
   session_agent: z.boolean(),
   mcp: z.boolean(),
   cli: z.boolean(),
@@ -95,15 +92,8 @@ export const ActionToolExposureSchema = z.object({
 }).strict();
 export type ActionToolExposure = z.infer<typeof ActionToolExposureSchema>;
 
-export const ActionContextualDefaultSourceSchema = z.enum([
-  'current_session',
-  'current_session_machine',
-]);
-export type ActionContextualDefaultSource = z.infer<typeof ActionContextualDefaultSourceSchema>;
-
 export const ActionContextualDefaultsSchema = z.object({
-  sessionId: ActionContextualDefaultSourceSchema.optional(),
-  machineId: ActionContextualDefaultSourceSchema.optional(),
+  sessionId: z.literal('current_session').optional(),
 }).strict();
 export type ActionContextualDefaults = z.infer<typeof ActionContextualDefaultsSchema>;
 
@@ -192,13 +182,6 @@ export const ActionInputHintsSchema = z
   .strict();
 export type ActionInputHints = z.infer<typeof ActionInputHintsSchema>;
 
-export const ActionPromptingSchema = z
-  .object({
-    voiceHotPath: z.boolean().optional(),
-  })
-  .strict();
-export type ActionPrompting = z.infer<typeof ActionPromptingSchema>;
-
 export const ActionSpecSchema = z.object({
   id: ActionIdSchema,
   title: z.string().min(1),
@@ -211,19 +194,11 @@ export const ActionSpecSchema = z.object({
     tokens: z.array(z.string().min(1)),
   }).passthrough().optional(),
   bindings: z.object({
-    // Tool name the voice client is allowed to expose (surface.voice_tool).
-    voiceClientToolName: z.string().min(1).optional(),
     // Tool name for MCP surface (surface.mcp).
     mcpToolName: z.string().min(1).optional(),
   }).passthrough().optional(),
   examples: z
     .object({
-      voice: z
-        .object({
-          argsExample: z.string().min(1).optional(),
-        })
-        .passthrough()
-        .optional(),
       mcp: z
         .object({
           argsExample: z.string().min(1).optional(),
@@ -233,7 +208,6 @@ export const ActionSpecSchema = z.object({
     })
     .passthrough()
     .optional(),
-  prompting: ActionPromptingSchema.optional(),
   operation: ActionOperationDeclarationV1Schema.optional(),
   sideEffectClass: z.enum(['none', 'read', 'write', 'external', 'danger']).optional(),
   toolExposure: ActionToolExposureSchema.optional(),
@@ -250,10 +224,6 @@ export type ActionSpec = z.infer<typeof ActionSpecSchema> & Readonly<{
 }>;
 
 const EmptyObjectSchema = z.object({}).strict();
-const OptionalSessionIdInputSchema = z.object({
-  sessionId: z.string().min(1).optional(),
-}).passthrough();
-
 const SessionIdRequiredInputSchema = z.object({
   sessionId: z.string().min(1),
 }).passthrough();
@@ -470,13 +440,6 @@ const DelegateStartInputSchema = IntentStartCommonSchema.extend({
   ioMode: z.enum(['request_response', 'streaming']).default('request_response'),
 }).passthrough();
 
-const VoiceAgentStartInputSchema = IntentStartCommonSchema.extend({
-  permissionMode: ExecutionRunActionPermissionModeSchema.default('read_only'),
-  retentionPolicy: z.enum(['ephemeral', 'resumable']).default('ephemeral'),
-  runClass: z.enum(['bounded', 'long_lived']).default('long_lived'),
-  ioMode: z.enum(['request_response', 'streaming']).default('streaming'),
-}).passthrough();
-
 const ExecutionRunIdInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
   runId: z.string().min(1),
@@ -484,7 +447,7 @@ const ExecutionRunIdInputSchema = z.object({
 
 const ExecutionRunStartInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
-  intent: z.enum(['review', 'plan', 'delegate', 'voice_agent', 'memory_hints']),
+  intent: ExecutionRunStartIntentSchema,
   backendTarget: BackendTargetRefSchema,
   instructions: z.string().optional(),
   display: z.unknown().optional(),
@@ -492,7 +455,6 @@ const ExecutionRunStartInputSchema = z.object({
   retentionPolicy: z.enum(['ephemeral', 'resumable']),
   runClass: z.enum(['bounded', 'long_lived']),
   ioMode: z.enum(['request_response', 'streaming']),
-  initialContextMode: z.enum(['bootstrap', 'first_turn']).optional(),
   // Optional model selection for the run's backend — SAME canonical shape as session spawn's
   // `modelId`. Omit to use the backend's default model.
   modelId: z.string().min(1).optional(),
@@ -502,8 +464,7 @@ const ExecutionRunStartInputSchema = z.object({
   // action boundary and a conflicting value in both forms is a typed rejection.
   sessionConfigOptionOverrides: AcpConfigOptionOverridesV1Schema.optional(),
   configOptions: z.record(z.string().min(1), SpawnConfigOptionValueSchema).optional(),
-  resumeHandle: z.unknown().nullable().optional(),
-  replay: z.unknown().optional(),
+  resumeHandle: ExecutionRunStartResumeHandleSchema.nullable().optional(),
   // Optional connected-services selection binding the run's backend to a specific account/pool
   // instead of the runner's inherited account. Accepts the simple string form
   // (e.g. "openai-codex:group:happier" or "openai-codex:team") or a full bindings object; normalized
@@ -630,7 +591,8 @@ export const SessionSpawnNewInputSchema = z.object({
   environmentVariables: z.record(z.string().min(1), z.string()).optional(),
   connectedServices: ConnectedServiceBindingsV1Schema.optional(),
   connectedServicesUpdatedAt: z.number().int().optional(),
-  mcpSelection: SessionMcpSelectionV1Schema.optional(),
+  // Requests that wait for an approval since before the MCP servers page was removed can still carry it.
+  mcpSelection: z.unknown().optional().describe('Retired. Ignored.'),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
   terminal: SessionSpawnTerminalInputSchema.optional(),
   windowsRemoteSessionLaunchMode: z.enum(['hidden', 'windows_terminal', 'console']).optional(),
@@ -734,11 +696,6 @@ const ServersListInputSchema = z.object({
   limit: z.number().int().min(1).max(200).optional(),
 }).passthrough();
 
-const ReviewEnginesListInputSchema = z.object({
-  sessionId: z.string().min(1).optional(),
-  includeDisabled: z.boolean().optional(),
-}).passthrough();
-
 const AgentsBackendsListInputSchema = z.object({
   includeDisabled: z.boolean().optional(),
   limit: z.number().int().min(1).max(200).optional(),
@@ -795,37 +752,6 @@ const SpawnDiscoveryAgentContextInputSchema = z.object({
 
 const SessionsSpawnProfilesListInputSchema = SpawnDiscoveryAgentContextInputSchema;
 const SessionsSpawnConnectedServicesListInputSchema = SpawnDiscoveryAgentContextInputSchema;
-
-const SessionsSpawnMcpServersPreviewInputSchema = z.object({
-  agentId: z.string().min(1).optional(),
-  backendTargetKey: BackendTargetKeySchema.optional(),
-  machineId: z.string().min(1).optional(),
-  serverId: z.string().min(1).optional(),
-  path: z.string().min(1).optional(),
-  directory: z.string().min(1).optional(),
-  mcpSelection: SessionMcpSelectionV1Schema.optional(),
-  selection: SessionMcpSelectionV1Schema.optional(),
-  limit: z.number().int().min(1).max(200).optional(),
-}).passthrough().superRefine((value, ctx) => {
-  if (value.agentId && value.backendTargetKey) {
-    const parsedTarget = parseBackendTargetKey(value.backendTargetKey);
-    const derivedAgentId = parsedTarget.agentId;
-    if (value.agentId !== derivedAgentId) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'agentId must match backendTargetKey when both are provided',
-        path: ['agentId'],
-      });
-    }
-  }
-  if (value.path && value.directory && value.path !== value.directory) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'path and directory aliases must agree',
-      path: ['directory'],
-    });
-  }
-});
 
 const ActionSpecSearchInputSchema = z.object({
   query: z.string().trim().optional(),
@@ -943,25 +869,6 @@ const SessionModeSetInputSchema = z.object({
   modeId: z.string(),
 }).passthrough();
 
-const SessionPrimaryTargetInputSchema = z.object({
-  sessionId: z.string().min(1).nullable().optional(),
-  sessionTitle: z.string().trim().min(1).optional(),
-}).passthrough().superRefine((value, ctx) => {
-  const hasSessionId = value.sessionId === null || (typeof value.sessionId === 'string' && value.sessionId.trim().length > 0);
-  const hasSessionTitle = typeof value.sessionTitle === 'string' && value.sessionTitle.trim().length > 0;
-  if (!hasSessionId && !hasSessionTitle) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'sessionId or sessionTitle is required',
-      path: ['sessionId'],
-    });
-  }
-});
-
-const SessionTrackedTargetsInputSchema = z.object({
-  sessionIds: z.array(z.string().min(1)).max(50),
-}).passthrough();
-
 const SessionListInputSchema = z.object({
   limit: z.number().int().min(1).max(200).optional(),
   cursor: z.string().min(1).nullable().optional(),
@@ -985,27 +892,6 @@ const SessionRecentMessagesInputSchema = z.object({
   includeUser: z.boolean().optional(),
   includeAssistant: z.boolean().optional(),
   maxCharsPerMessage: z.number().int().min(0).max(50_000).nullable().optional(),
-}).passthrough();
-
-const MemorySearchInputSchema = z.object({
-  machineId: z.string().min(1),
-  query: MemorySearchQueryV1Schema,
-}).passthrough();
-
-const MemoryGetWindowInputSchema = z.object({
-  machineId: z.string().min(1),
-  sessionId: z.string().min(1),
-  seqFrom: z.number().int().min(0),
-  seqTo: z.number().int().min(0),
-}).passthrough().superRefine((value, ctx) => {
-  if (value.seqFrom > value.seqTo) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'seqFrom must be <= seqTo', path: ['seqFrom'] });
-  }
-});
-
-const MemoryEnsureUpToDateInputSchema = z.object({
-  machineId: z.string().min(1),
-  sessionId: z.string().min(1).optional(),
 }).passthrough();
 
 const ApprovalRequestCreateInputSchema = z.object({
@@ -1084,17 +970,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Search available PiggerCode action specs by name, description, bindings, and field hints.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'searchActionSpecs', mcpToolName: 'action_spec_search' },
+    placements: [],
+    bindings: { mcpToolName: 'action_spec_search' },
     examples: {
-      voice: { argsExample: '{"query":"plan mode","limit":5}' },
+      mcp: { argsExample: '{"query":"plan mode","limit":5}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: false,
@@ -1115,17 +998,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Get one PiggerCode action spec with input hints and examples.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'getActionSpec', mcpToolName: 'action_spec_get' },
+    placements: [],
+    bindings: { mcpToolName: 'action_spec_get' },
     examples: {
-      voice: { argsExample: '{"id":"subagents.plan.start"}' },
+      mcp: { argsExample: '{"id":"subagents.plan.start"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: false,
@@ -1144,17 +1024,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Resolve valid options for an action field, including dynamic options sources.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'resolveActionOptions', mcpToolName: 'action_options_resolve' },
+    placements: [],
+    bindings: { mcpToolName: 'action_options_resolve' },
     examples: {
-      voice: { argsExample: '{"actionId":"subagents.plan.start","fieldPath":"backendTargetKeys","sessionId":"{{sessionId}}"}' },
+      mcp: { argsExample: '{"actionId":"subagents.plan.start","fieldPath":"backendTargetKeys","sessionId":"{{sessionId}}"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: false,
@@ -1179,10 +1056,9 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     title: 'Start review',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command', 'voice_panel'],
-    prompting: { voiceHotPath: true },
+    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command'],
     slash: { tokens: ['/review', '/h.review'] },
-    bindings: { voiceClientToolName: 'startReview', mcpToolName: 'review_start' },
+    bindings: { mcpToolName: 'review_start' },
     inputHints: {
       title: 'Start a code review',
       description: 'Start one or more parallel review runs against the current worktree.',
@@ -1245,13 +1121,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
       ],
     },
     examples: {
-      voice: { argsExample: '{"engineIds":["codex"],"instructions":"Review this.","changeType":"uncommitted","base":{"kind":"none"}}' },
+      mcp: { argsExample: '{"engineIds":["codex"],"instructions":"Review this.","changeType":"uncommitted","base":{"kind":"none"}}' },
     },
     surfaces: {
       ui_button: true,
       ui_slash_command: true,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1263,10 +1137,9 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     title: 'Start plan run',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command', 'voice_panel'],
-    prompting: { voiceHotPath: true },
+    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command'],
     slash: { tokens: ['/h.plan'] },
-    bindings: { voiceClientToolName: 'startPlan', mcpToolName: 'subagents_plan_start' },
+    bindings: { mcpToolName: 'subagents_plan_start' },
     inputHints: {
       title: 'Start a planning run',
       description: 'Start PiggerCode-managed planning runs using explicit agent provider/backend targets.',
@@ -1316,13 +1189,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
       ],
     },
     examples: {
-      voice: { argsExample: '{"backendTargetKeys":["agent:codex"],"instructions":"Plan the changes."}' },
+      mcp: { argsExample: '{"backendTargetKeys":["agent:codex"],"instructions":"Plan the changes."}' },
     },
 	    surfaces: {
 	      ui_button: true,
 	      ui_slash_command: true,
-	      voice_tool: true,
-	      voice_action_block: true,
 	      session_agent: true,
 	      mcp: true,
 	      cli: true,
@@ -1334,10 +1205,9 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     title: 'Start delegate run',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command', 'voice_panel'],
-    prompting: { voiceHotPath: true },
+    placements: ['agent_input_chips', 'session_action_menu', 'command_palette', 'slash_command'],
     slash: { tokens: ['/h.delegate'] },
-    bindings: { voiceClientToolName: 'startDelegate', mcpToolName: 'subagents_delegate_start' },
+    bindings: { mcpToolName: 'subagents_delegate_start' },
     inputHints: {
       title: 'Start a delegation run',
       description: 'Start PiggerCode-managed delegation runs using explicit agent provider/backend targets.',
@@ -1394,76 +1264,17 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
       ],
     },
     examples: {
-      voice: { argsExample: '{"backendTargetKeys":["agent:codex"],"instructions":"Delegate the task."}' },
+      mcp: { argsExample: '{"backendTargetKeys":["agent:codex"],"instructions":"Delegate the task."}' },
     },
 	    surfaces: {
 	      ui_button: true,
 	      ui_slash_command: true,
-	      voice_tool: true,
-	      voice_action_block: true,
 	      session_agent: true,
 	      mcp: true,
 	      cli: true,
 	    },
 	    inputSchema: DelegateStartInputSchema,
 	  },
-  {
-    id: 'voice_agent.start',
-    title: 'Start voice agent run',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    slash: { tokens: ['/h.voice'] },
-    bindings: { voiceClientToolName: 'startVoiceAgentRun', mcpToolName: 'voice_agent_start' },
-    inputHints: {
-      title: 'Start a voice agent run',
-      description: 'Start a voice agent execution run (typically used by the voice control plane).',
-      fields: [
-        {
-          path: 'backendTargetKeys',
-          title: 'Provider/backend targets',
-          description: 'Select the agent provider/backend targets to use for the voice agent run.',
-          widget: 'multiselect',
-          required: true,
-          optionsSourceId: 'execution.backends.enabled',
-        },
-        {
-          path: 'instructions',
-          title: 'Instructions',
-          description: 'Initial instructions for the voice agent run.',
-          widget: 'textarea',
-          required: true,
-        },
-        {
-          path: 'connectedServices',
-          title: 'Connected services (account/pool)',
-          description: 'Optional. Bind the run to a connected account or pool instead of the runner\'s inherited account. Use "native" to suppress all connected-service inheritance for the run. Per-service forms remain available: "openai-codex:group:<poolId>" (a pool — auto-rotates when autoSwitch is enabled), "openai-codex:<profileId>" (a single account), "openai-codex:native" (native for that service), or a full { v:1, bindingsByServiceId } object. Omit to use the account\'s configured default exactly as stored (literal: a profile default binds to that profile, a pool default to that pool — no silent upgrade; to rotate, store a pool default or pass a pool selection).',
-          widget: 'text',
-          optionsSourceId: 'execution.runs.connected_services.available',
-        },
-        {
-          path: 'connectedServicesByBackendTargetKey',
-          title: 'Connected services per target',
-          description: 'Optional per-target override, e.g. { "agent:codex": "openai-codex:group:<poolId>" }. A per-target entry wins over connectedServices for that target.',
-          widget: 'text',
-          optionsSourceId: 'execution.runs.connected_services.available',
-        },
-      ],
-    },
-    examples: {
-      voice: { argsExample: '{"backendTargetKeys":["agent:codex"],"instructions":"Start the voice assistant for this workspace."}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: true,
-      cli: true,
-    },
-    inputSchema: VoiceAgentStartInputSchema,
-  },
   {
     id: 'execution.run.start',
     title: 'Start execution run',
@@ -1474,14 +1285,12 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     bindings: { mcpToolName: 'execution_run_start' },
     examples: {
       mcp: {
-        argsExample: '{"intent":"voice_agent","backendTarget":{"kind":"builtInAgent","agentId":"codex"},"instructions":"Summarize recent changes.","permissionMode":"auto","retentionPolicy":"ephemeral","runClass":"bounded","ioMode":"request_response"}',
+        argsExample: '{"intent":"plan","backendTarget":{"kind":"builtInAgent","agentId":"codex"},"instructions":"Summarize recent changes.","permissionMode":"auto","retentionPolicy":"ephemeral","runClass":"bounded","ioMode":"request_response"}',
       },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1504,7 +1313,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
         { path: 'retentionPolicy', title: 'Retention policy', widget: 'text', required: true },
         { path: 'runClass', title: 'Run class', widget: 'text', required: true },
         { path: 'ioMode', title: 'IO mode', widget: 'text', required: true },
-        { path: 'initialContextMode', title: 'Initial context mode', widget: 'text' },
         {
           path: 'modelId',
           title: 'Model',
@@ -1540,10 +1348,9 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     title: 'List execution runs',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['run_list', 'command_palette', 'slash_command', 'voice_panel'],
-    prompting: { voiceHotPath: true },
+    placements: ['run_list', 'command_palette', 'slash_command'],
     slash: { tokens: ['/h.runs'] },
-    bindings: { voiceClientToolName: 'listExecutionRuns', mcpToolName: 'execution_run_list' },
+    bindings: { mcpToolName: 'execution_run_list' },
     sideEffectClass: 'read',
     inputHints: {
       title: 'List execution runs',
@@ -1566,13 +1373,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
       ],
     },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","status":"running","limit":10}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","status":"running","limit":10}' },
     },
 	    surfaces: {
 	      ui_button: true,
 	      ui_slash_command: true,
-	      voice_tool: true,
-	      voice_action_block: true,
 	      session_agent: true,
 	      mcp: true,
 	      cli: true,
@@ -1587,17 +1392,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
     placements: ['run_list', 'run_card', 'command_palette'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'getExecutionRun', mcpToolName: 'execution_run_get' },
+    bindings: { mcpToolName: 'execution_run_get' },
     sideEffectClass: 'read',
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","includeStructured":false}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","includeStructured":false}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1617,15 +1419,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
     placements: ['run_card'],
-    bindings: { voiceClientToolName: 'sendExecutionRunMessage', mcpToolName: 'execution_run_send' },
+    bindings: { mcpToolName: 'execution_run_send' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","message":"Continue and summarize what changed.","resume":false}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","message":"Continue and summarize what changed.","resume":false}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1646,15 +1446,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
     placements: ['run_card', 'run_list'],
-    bindings: { voiceClientToolName: 'stopExecutionRun', mcpToolName: 'execution_run_stop' },
+    bindings: { mcpToolName: 'execution_run_stop' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123"}' },
     },
 	    surfaces: {
 	      ui_button: true,
 	      ui_slash_command: false,
-	      voice_tool: true,
-	      voice_action_block: true,
 	      session_agent: true,
 	      mcp: true,
 	      cli: true,
@@ -1671,15 +1469,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
     placements: ['run_card'],
-    bindings: { voiceClientToolName: 'actionExecutionRun', mcpToolName: 'execution_run_action' },
+    bindings: { mcpToolName: 'execution_run_action' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","actionId":"voice_agent.commit","input":{"maxChars":1200}}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","runId":"run_123","actionId":"review.triage","input":{"findings":[{"id":"f1","status":"accept"}]}}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1709,8 +1505,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1730,16 +1524,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     title: 'Open session',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['command_palette', 'session_info', 'voice_panel'],
-    bindings: { voiceClientToolName: 'openSession' },
+    placements: ['command_palette', 'session_info'],
     examples: {
-      voice: { argsExample: '{"sessionTitle":"Session Setup"}' },
+      mcp: { argsExample: '{"sessionTitle":"Session Setup"}' },
     },
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -1760,17 +1551,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     operation: { version: 1, visibility: 'activity', progress: 'indeterminate' },
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['session_action_menu', 'session_info', 'command_palette', 'slash_command', 'voice_panel', 'agent_input_chips'],
+    placements: ['session_action_menu', 'session_info', 'command_palette', 'slash_command', 'agent_input_chips'],
     slash: { tokens: ['fork'] },
-    bindings: { voiceClientToolName: 'forkSession' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}"}' },
     },
     surfaces: {
       ui_button: true,
       ui_slash_command: true,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -1792,8 +1580,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -1814,13 +1600,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
     placements: ['session_action_menu', 'session_info'],
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","targetMachineId":"{{machineId}}"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","targetMachineId":"{{machineId}}"}' },
     },
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: true,
@@ -1845,17 +1629,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     safety: 'safe',
     operation: { version: 1, visibility: 'activity', progress: 'reported' },
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['command_palette', 'session_info', 'voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'spawnSession', mcpToolName: 'session_spawn_new' },
+    placements: ['command_palette', 'session_info'],
+    bindings: { mcpToolName: 'session_spawn_new' },
     examples: {
-      voice: { argsExample: '{"tag":"voice-qa","agentId":"claude","modelId":"default","initialMessage":"Help me inspect this workspace."}' },
+      mcp: { argsExample: '{"tag":"workspace-check","agentId":"claude","modelId":"default","initialMessage":"Help me inspect this workspace."}' },
     },
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1876,7 +1657,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
         { path: 'sessionConfigOptionOverrides', title: 'Config option overrides', widget: 'text', optionsSourceId: 'agents.config_options.available' },
         { path: 'profileId', title: 'Profile id', widget: 'text', optionsSourceId: 'sessions.spawn.profiles.available' },
         { path: 'connectedServices', title: 'Connected services', widget: 'text', optionsSourceId: 'sessions.spawn.connected_services.available' },
-        { path: 'mcpSelection', title: 'MCP selection', widget: 'text', optionsSourceId: 'sessions.spawn.mcp_servers.preview' },
         { path: 'initialMessage', title: 'Initial message', widget: 'textarea' },
       ],
     },
@@ -1888,17 +1668,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Open the in-app machine + directory picker and create a new session from the user selection.',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'spawnSessionPicker' },
+    placements: [],
     examples: {
-      voice: { argsExample: '{"tag":"voice-qa","agentId":"claude","modelId":"default","initialMessage":"Help me inspect this workspace."}' },
+      mcp: { argsExample: '{"tag":"workspace-check","agentId":"claude","modelId":"default","initialMessage":"Help me inspect this workspace."}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: false,
       mcp: true,
       cli: true,
@@ -1920,16 +1696,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List recent workspace directory handles (optionally filtered to a machine).',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'listRecentPaths' },
+    placements: [],
     examples: {
-      voice: { argsExample: '{"limit":10}' },
+      mcp: { argsExample: '{"limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1949,16 +1722,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List machines available on the active server scope.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'listMachines' },
+    placements: [],
     examples: {
-      voice: { argsExample: '{"limit":50}' },
+      mcp: { argsExample: '{"limit":50}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -1985,8 +1755,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2008,16 +1776,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List servers configured in the client.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'listServers' },
+    placements: [],
     examples: {
-      voice: { argsExample: '{"limit":50}' },
+      mcp: { argsExample: '{"limit":50}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2029,51 +1794,19 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     inputSchema: ServersListInputSchema,
   },
   {
-    id: 'review.engines.list',
-    title: 'List review engines',
-    description: 'List review engines currently available for the active session.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'listReviewEngines' },
-    examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","includeDisabled":false}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: false,
-      cli: false,
-    },
-    inputHints: {
-      title: 'List review engines',
-      fields: [
-        { path: 'sessionId', title: 'Session id', widget: 'text' },
-        { path: 'includeDisabled', title: 'Include disabled', widget: 'toggle' },
-      ],
-    },
-    inputSchema: ReviewEnginesListInputSchema,
-  },
-  {
     id: 'agents.backends.list',
     title: 'List agent backends',
     description: 'List available agent backends (providers) for spawning sessions.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listAgentBackends', mcpToolName: 'agents_backends_list' },
+    placements: [],
+    bindings: { mcpToolName: 'agents_backends_list' },
     examples: {
-      voice: { argsExample: '{"includeDisabled":false,"limit":10}' },
+      mcp: { argsExample: '{"includeDisabled":false,"limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2093,17 +1826,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List available models for an agent backend.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listAgentModels', mcpToolName: 'agents_models_list' },
+    placements: [],
+    bindings: { mcpToolName: 'agents_models_list' },
     examples: {
-      voice: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
+      mcp: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2125,17 +1855,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List available session modes for an agent backend.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listAgentSessionModes', mcpToolName: 'agents_session_modes_list' },
+    placements: [],
+    bindings: { mcpToolName: 'agents_session_modes_list' },
     examples: {
-      voice: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
+      mcp: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2157,17 +1884,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List configurable session options for an agent backend without exposing secret values.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listAgentConfigOptions', mcpToolName: 'agents_config_options_list' },
+    placements: [],
+    bindings: { mcpToolName: 'agents_config_options_list' },
     examples: {
-      voice: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
+      mcp: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2189,17 +1913,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List backend profiles available for creating a new session without exposing environment values or secret bindings.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listSpawnProfiles', mcpToolName: 'sessions_spawn_profiles_list' },
+    placements: [],
+    bindings: { mcpToolName: 'sessions_spawn_profiles_list' },
     examples: {
-      voice: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
+      mcp: { argsExample: '{"backendTargetKey":"agent:claude","limit":10}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2221,17 +1942,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'List non-secret connected-service profile and group choices available for creating a new session.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listSpawnConnectedServices', mcpToolName: 'sessions_spawn_connected_services_list' },
+    placements: [],
+    bindings: { mcpToolName: 'sessions_spawn_connected_services_list' },
     examples: {
-      voice: { argsExample: '{"backendTargetKey":"agent:claude","includeUnavailable":false}' },
+      mcp: { argsExample: '{"backendTargetKey":"agent:claude","includeUnavailable":false}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2248,56 +1966,19 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     inputSchema: SessionsSpawnConnectedServicesListInputSchema,
   },
   {
-    id: 'sessions.spawn.mcp_servers.preview',
-    title: 'Preview spawn MCP servers',
-    description: 'Preview the sanitized MCP server set that would be available to a new session.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'previewSpawnMcpServers', mcpToolName: 'sessions_spawn_mcp_servers_preview' },
-    examples: {
-      voice: { argsExample: '{"agentId":"claude","machineId":"{{machineId}}","path":"{{path}}"}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: true,
-      mcp: true,
-      cli: true,
-    },
-    inputHints: {
-      title: 'Preview spawn MCP servers',
-      fields: [
-        { path: 'agentId', title: 'Agent id', widget: 'text' },
-        { path: 'backendTargetKey', title: 'Backend target key', widget: 'text' },
-        { path: 'machineId', title: 'Machine id', widget: 'text' },
-        { path: 'serverId', title: 'Server id', widget: 'text' },
-        { path: 'path', title: 'Path', widget: 'text' },
-        { path: 'mcpSelection', title: 'MCP selection', widget: 'text' },
-      ],
-    },
-    inputSchema: SessionsSpawnMcpServersPreviewInputSchema,
-  },
-  {
     id: 'session.message.send',
     title: 'Send a message to a session',
     description: 'Send a user message to the AI coding assistant inside the specified session.',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'sendSessionMessage', mcpToolName: 'session_message_send' },
+    placements: [],
+    bindings: { mcpToolName: 'session_message_send' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","message":"Please inspect the latest changes."}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","message":"Please inspect the latest changes."}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2329,8 +2010,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2350,13 +2029,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     placements: [],
     bindings: { mcpToolName: 'session_title_set' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","title":"Fix flaky tests"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","title":"Fix flaky tests"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2385,8 +2062,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2414,8 +2089,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2443,8 +2116,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2469,8 +2140,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2495,8 +2164,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2525,8 +2192,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2553,8 +2218,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2581,8 +2244,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2614,8 +2275,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2636,8 +2295,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: true,
@@ -2661,8 +2318,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: true,
@@ -2691,8 +2346,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2724,8 +2377,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2755,8 +2406,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2808,8 +2457,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2852,8 +2499,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2881,8 +2526,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2910,8 +2553,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -2942,17 +2583,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Read the semantic transcript for a session as clean user/assistant messages with optional tool/reasoning/event flags.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'getSessionTranscript', mcpToolName: 'session_transcript_get' },
+    placements: [],
+    bindings: { mcpToolName: 'session_transcript_get' },
     examples: {
       mcp: { argsExample: '{"sessionId":"{{sessionId}}","limit":20,"roles":["user","assistant"],"maxCharsPerMessage":null}' },
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","limit":20,"roles":["user","assistant"],"maxCharsPerMessage":null}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3023,8 +2661,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3099,8 +2735,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3120,17 +2754,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Approve or deny an active permission request in a session.',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'processPermissionRequest', mcpToolName: 'session_permission_respond' },
+    placements: [],
+    bindings: { mcpToolName: 'session_permission_respond' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","decision":"allow"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","decision":"allow"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3160,11 +2791,10 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Approve, reject, request changes, or provide structured answers for an active user-action request.',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'answerUserActionRequest', mcpToolName: 'session_user_action_answer' },
+    placements: [],
+    bindings: { mcpToolName: 'session_user_action_answer' },
     examples: {
-      voice: {
+      mcp: {
         argsExample:
           '{"sessionId":"{{sessionId}}","answers":[{"question":"Continue?","values":["Yes"]}]}',
       },
@@ -3172,8 +2802,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3236,17 +2864,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Request a new ACP session mode for the current session when the active provider supports session modes.',
     safety: 'safe',
     approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'setSessionMode' },
+    placements: [],
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","modeId":"plan"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","modeId":"plan"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3268,78 +2892,19 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     inputSchema: SessionModeSetInputSchema,
   },
   {
-    id: 'session.target.primary.set',
-    title: 'Set primary action session',
-    description: 'Set which session the voice assistant should target by default.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'setPrimaryActionSession', mcpToolName: 'session_target_primary_set' },
-    examples: {
-      voice: { argsExample: '{"sessionTitle":"Session Setup"}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: true,
-      cli: true,
-    },
-    inputHints: {
-      title: 'Set primary action session',
-      fields: [
-        { path: 'sessionId', title: 'Session id (or null)', widget: 'text' },
-        { path: 'sessionTitle', title: 'Session title', widget: 'text' },
-      ],
-    },
-    inputSchema: SessionPrimaryTargetInputSchema,
-  },
-  {
-    id: 'session.target.tracked.set',
-    title: 'Set tracked sessions',
-    description: 'Set which sessions should be treated as tracked for updates/snippets.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'setTrackedSessions', mcpToolName: 'session_target_tracked_set' },
-    examples: {
-      voice: { argsExample: '{"sessionIds":["{{sessionId}}"]}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: true,
-      cli: true,
-    },
-    inputHints: {
-      title: 'Set tracked sessions',
-      fields: [{ path: 'sessionIds', title: 'Session ids', widget: 'text_list', listSeparator: 'comma', required: true }],
-    },
-    inputSchema: SessionTrackedTargetsInputSchema,
-  },
-  {
     id: 'session.list',
     title: 'List sessions',
     description: 'List recent sessions the user can target.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'listSessions', mcpToolName: 'session_list' },
+    placements: [],
+    bindings: { mcpToolName: 'session_list' },
     examples: {
-      voice: { argsExample: '{"limit":20,"cursor":null}' },
+      mcp: { argsExample: '{"limit":20,"cursor":null}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3361,16 +2926,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'Get a short activity digest for a session without transcript content.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'getSessionActivity', mcpToolName: 'session_activity_get' },
+    placements: [],
+    bindings: { mcpToolName: 'session_activity_get' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}"}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}"}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3390,16 +2953,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     description: 'DEPRECATED: use session_transcript_get. Returns semantic transcript items with cleaner pagination.',
     safety: 'safe',
     approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'getSessionRecentMessages', mcpToolName: 'session_messages_recent_get' },
+    placements: [],
+    bindings: { mcpToolName: 'session_messages_recent_get' },
     examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}","limit":3,"cursor":null}' },
+      mcp: { argsExample: '{"sessionId":"{{sessionId}}","limit":3,"cursor":null}' },
     },
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3417,33 +2978,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     inputSchema: SessionRecentMessagesInputSchema,
   },
   {
-    id: 'ui.voice_global.reset',
-    title: 'Reset voice agent',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_NONE,
-    placements: ['voice_panel', 'command_palette', 'slash_command'],
-    slash: { tokens: ['/h.voice.reset'] },
-    bindings: { voiceClientToolName: 'resetGlobalVoiceAgent' },
-    inputHints: {
-      title: 'Reset voice agent',
-      description: 'Reset the global voice agent state (clears the current voice conversation).',
-      fields: [],
-    },
-    examples: {
-      voice: { argsExample: '{}' },
-    },
-    surfaces: {
-      ui_button: true,
-      ui_slash_command: true,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: false,
-      cli: false,
-    },
-    inputSchema: EmptyObjectSchema,
-  },
-  {
     id: 'ui.pet.choose',
     title: 'Choose pet',
     description: 'Open pet settings so the user can choose or manage their companion.',
@@ -3459,162 +2993,11 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: true,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: false,
     },
     inputSchema: EmptyObjectSchema,
-  },
-  {
-    id: 'ui.voice_agent.teleport',
-    title: 'Teleport voice agent to session root',
-    description: 'Move the daemon-backed voice agent into the current or specified session root.',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_OPTIONAL_DEFERRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'teleportVoiceAgentToSessionRoot' },
-    inputHints: {
-      title: 'Teleport voice agent',
-      description: 'Teleport the active voice agent into a session root. Defaults to the current action session when omitted.',
-      fields: [{ path: 'sessionId', title: 'Session id', widget: 'text' }],
-    },
-    examples: {
-      voice: { argsExample: '{"sessionId":"{{sessionId}}"}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: false,
-      mcp: false,
-      cli: false,
-    },
-    inputSchema: OptionalSessionIdInputSchema,
-  },
-  {
-    id: 'memory.search',
-    title: 'Search memory',
-    description: 'Search the local daemon memory index (opt-in).',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel', 'command_palette'],
-    prompting: { voiceHotPath: true },
-    bindings: { voiceClientToolName: 'memorySearch', mcpToolName: 'memory_search' },
-    inputHints: {
-      title: 'Search memory',
-      description: 'Search across sessions using the daemon-local memory index.',
-      fields: [
-        {
-          path: 'machineId',
-          title: 'Machine id',
-          description: 'Machine running the daemon memory index.',
-          widget: 'text',
-          required: true,
-        },
-        {
-          path: 'query.query',
-          title: 'Query',
-          description: 'What to search for.',
-          widget: 'text',
-          required: true,
-        },
-        {
-          path: 'query.mode',
-          title: 'Mode',
-          description: 'Which index to search.',
-          widget: 'select',
-          required: true,
-          options: [
-            { value: 'hints', label: 'Hints' },
-            { value: 'deep', label: 'Deep' },
-            { value: 'auto', label: 'Auto' },
-          ],
-        },
-      ],
-    },
-    examples: {
-      voice: { argsExample: '{"machineId":"{{machineId}}","query":{"v":1,"query":"openclaw","scope":{"type":"global"},"mode":"hints"}}' },
-      mcp: { argsExample: '{"machineId":"{{machineId}}","query":{"v":1,"query":"openclaw","scope":{"type":"global"},"mode":"hints"}}' },
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: true,
-      mcp: false,
-      cli: false,
-    },
-    contextualDefaults: { machineId: 'current_session_machine' },
-    inputSchema: MemorySearchInputSchema,
-  },
-  {
-    id: 'memory.get_window',
-    title: 'Get memory window',
-    description: 'Fetch and decrypt a transcript window (used to verify/quote a memory hit).',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'memoryGetWindow', mcpToolName: 'memory_get_window' },
-    inputHints: {
-      title: 'Get memory window',
-      description: 'Fetch and decrypt a message range from a specific session.',
-      fields: [
-        { path: 'machineId', title: 'Machine id', widget: 'text', required: true },
-        { path: 'sessionId', title: 'Session id', widget: 'text', required: true },
-        { path: 'seqFrom', title: 'Seq from', widget: 'text', required: true },
-        { path: 'seqTo', title: 'Seq to', widget: 'text', required: true },
-      ],
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: true,
-      mcp: false,
-      cli: false,
-    },
-    contextualDefaults: { machineId: 'current_session_machine' },
-    examples: {
-      voice: { argsExample: '{"machineId":"{{machineId}}","sessionId":"{{sessionId}}","seqFrom":120,"seqTo":124}' },
-      mcp: { argsExample: '{"machineId":"{{machineId}}","sessionId":"{{sessionId}}","seqFrom":120,"seqTo":124}' },
-    },
-    inputSchema: MemoryGetWindowInputSchema,
-  },
-  {
-    id: 'memory.ensure_up_to_date',
-    title: 'Ensure memory up to date',
-    description: 'Trigger the daemon to sync memory hints for a session (or all active sessions).',
-    safety: 'safe',
-    approval: APPROVAL_RESULT_REQUIRED,
-    placements: ['voice_panel'],
-    bindings: { voiceClientToolName: 'memoryEnsureUpToDate', mcpToolName: 'memory_ensure_up_to_date' },
-    inputHints: {
-      title: 'Ensure memory up to date',
-      description: 'Forces the daemon memory worker to process new transcript content.',
-      fields: [
-        { path: 'machineId', title: 'Machine id', widget: 'text', required: true },
-        { path: 'sessionId', title: 'Session id (optional)', widget: 'text' },
-      ],
-    },
-    surfaces: {
-      ui_button: false,
-      ui_slash_command: false,
-      voice_tool: true,
-      voice_action_block: true,
-      session_agent: true,
-      mcp: false,
-      cli: false,
-    },
-    examples: {
-      voice: { argsExample: '{"machineId":"{{machineId}}","sessionId":"{{sessionId}}"}' },
-      mcp: { argsExample: '{"machineId":"{{machineId}}","sessionId":"{{sessionId}}"}' },
-    },
-    inputSchema: MemoryEnsureUpToDateInputSchema,
   },
   {
     id: 'prompt_doc.update',
@@ -3626,8 +3009,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3654,8 +3035,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -3682,8 +3061,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -3730,8 +3107,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: false,
       cli: false,
@@ -3778,8 +3153,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: false,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: true,
       mcp: true,
       cli: true,
@@ -3805,8 +3178,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = Object.freeze([
     surfaces: {
       ui_button: true,
       ui_slash_command: false,
-      voice_tool: false,
-      voice_action_block: false,
       session_agent: false,
       mcp: true,
       cli: true,
@@ -3851,41 +3222,4 @@ export function isActionSpecSurfacedOn(spec: ActionSpec, surface: keyof ActionSu
 
 export function listActionSpecsForSurface(surface: keyof ActionSurfaces): readonly ActionSpec[] {
   return ACTION_SPECS.filter((spec) => isActionSpecSurfacedOn(spec, surface));
-}
-
-export function listVoiceToolActionSpecs(): readonly ActionSpec[] {
-  return listActionSpecsForSurface('voice_tool').filter((spec) => Boolean(spec.bindings?.voiceClientToolName));
-}
-
-export function isVoicePromptHotPathSpec(spec: ActionSpec): boolean {
-  return spec.prompting?.voiceHotPath === true;
-}
-
-export function listVoicePromptHotPathSpecs(): readonly ActionSpec[] {
-  return listVoiceToolActionSpecs().filter(isVoicePromptHotPathSpec);
-}
-
-export function listVoiceActionBlockSpecs(): readonly ActionSpec[] {
-  return listActionSpecsForSurface('voice_action_block').filter((spec) => Boolean(spec.bindings?.voiceClientToolName));
-}
-
-export function listVoiceClientToolNames(): readonly string[] {
-  const names = listVoiceToolActionSpecs()
-    .map((spec) => String(spec.bindings?.voiceClientToolName ?? '').trim())
-    .filter((name) => name.length > 0);
-  names.sort();
-  return names;
-}
-
-export function resolveVoiceClientToolNameAlias(value: string): string | null {
-  const normalized = String(value ?? '').trim();
-  if (!normalized) return null;
-
-  for (const spec of listVoiceToolActionSpecs()) {
-    const toolName = String(spec.bindings?.voiceClientToolName ?? '').trim();
-    if (!toolName) continue;
-    if (toolName === normalized || spec.id === normalized) return toolName;
-  }
-
-  return null;
 }

@@ -59,7 +59,7 @@ describe('ExecutionRunManager — resume rehydrates the immutable launch record'
     let resumedHome = '/durable/team/codex-home';
     let failNextLoad = false;
     const manager = new ExecutionRunManager({
-      parentProvider: 'claude', cwd: '/tmp/wt',
+      parentProvider: 'claude',
       createBackend: ({ connectedServicesCleanup }) => ({
         ...createResumableBackend().backend,
         async loadSessionWithReplayCapture() {
@@ -122,7 +122,6 @@ describe('ExecutionRunManager — resume rehydrates the immutable launch record'
     const cleanup = vi.fn(async () => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: '/tmp/wt',
       createBackend: ({ connectedServicesCleanup }) => {
         const backend = createResumableBackend().backend;
         return {
@@ -160,7 +159,6 @@ describe('ExecutionRunManager — resume rehydrates the immutable launch record'
     const createBackend = vi.fn(() => createResumableBackend().backend);
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: '/tmp/wt',
       createBackend,
       sendAcp: () => {},
       runtimeActivityContributionHandle: contribution.handle,
@@ -199,7 +197,6 @@ describe('ExecutionRunManager — resume rehydrates the immutable launch record'
   it('fails closed on resume when the persisted CS account cannot be re-materialized', async () => {
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: '/tmp/wt',
       createBackend: () => createResumableBackend().backend,
       sendAcp: () => {},
       getNowMs: () => 1_700_000_000_000,
@@ -244,7 +241,6 @@ describe('ExecutionRunManager — resume rehydrates the immutable launch record'
     });
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: '/tmp/wt',
       createBackend: () => {
         createCalls += 1;
         if (createCalls > 1) throw new Error('resume backend construction failed');

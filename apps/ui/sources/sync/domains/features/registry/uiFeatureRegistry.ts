@@ -44,15 +44,6 @@ export const UI_FEATURE_REGISTRY = {
     'encryption.accountOptOut': {
         settingsToggle: undefined,
     },
-    voice: {
-        settingsToggle: undefined,
-    },
-    'voice.happierVoice': {
-        settingsToggle: undefined,
-    },
-    'voice.agent': {
-        settingsToggle: undefined,
-    },
     connectedServices: {
         settingsToggle: {
             showInSettings: true,
@@ -272,16 +263,6 @@ export const UI_FEATURE_REGISTRY = {
             icon: { ioniconName: 'sparkles-outline', color: '#AF52DE' },
         },
     },
-    'memory.search': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: false,
-            titleKey: 'settingsFeatures.expMemorySearch',
-            subtitleKey: 'settingsFeatures.expMemorySearchSubtitle',
-            icon: { ioniconName: 'search-outline', color: '#34C759' },
-        },
-    },
     'terminal.embeddedPty': {
         settingsToggle: {
             showInSettings: true,
@@ -291,9 +272,6 @@ export const UI_FEATURE_REGISTRY = {
             subtitleKey: 'settingsFeatures.expEmbeddedTerminalSubtitle',
             icon: { ioniconName: 'terminal-outline', color: '#AF52DE' },
         },
-    },
-    'mcp.servers': {
-        settingsToggle: undefined,
     },
     'files.editor': {
         settingsToggle: {
@@ -317,16 +295,6 @@ export const UI_FEATURE_REGISTRY = {
     },
     'zen.navigation': {
         settingsToggle: undefined,
-    },
-    'usage.reporting': {
-        settingsToggle: {
-            showInSettings: true,
-            isExperimental: true,
-            defaultEnabled: true,
-            titleKey: 'settingsFeatures.expUsageReporting',
-            subtitleKey: 'settingsFeatures.expUsageReportingSubtitle',
-            icon: { ioniconName: 'analytics-outline', color: '#007AFF' },
-        },
     },
 } satisfies Readonly<Record<FeatureId, UiFeatureDefinition>>;
 

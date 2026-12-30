@@ -1,20 +1,16 @@
-import type { ExecutionRunIntent } from '@piggercode/protocol';
+import type { ExecutionRunStartIntent } from '@piggercode/protocol';
 
 import type { ExecutionRunIntentProfile } from './ExecutionRunIntentProfile';
 import { ReviewProfile } from './review/ReviewProfile';
 import { PlanProfile } from './plan/PlanProfile';
 import { DelegateProfile } from './delegate/DelegateProfile';
-import { VoiceAgentProfile } from './voiceAgent/VoiceAgentProfile';
-import { MemoryHintsProfile } from './memoryHints/MemoryHintsProfile';
 
-const PROFILES: Record<ExecutionRunIntent, ExecutionRunIntentProfile> = {
+const PROFILES: Record<ExecutionRunStartIntent, ExecutionRunIntentProfile> = {
   review: ReviewProfile,
   plan: PlanProfile,
   delegate: DelegateProfile,
-  voice_agent: VoiceAgentProfile,
-  memory_hints: MemoryHintsProfile,
 };
 
-export function resolveExecutionRunIntentProfile(intent: ExecutionRunIntent): ExecutionRunIntentProfile {
+export function resolveExecutionRunIntentProfile(intent: ExecutionRunStartIntent): ExecutionRunIntentProfile {
   return PROFILES[intent];
 }

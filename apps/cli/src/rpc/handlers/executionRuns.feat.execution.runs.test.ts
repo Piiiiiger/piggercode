@@ -2,16 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentBackend, AgentMessage, AgentMessageHandler, SessionId } from '@/agent/core/AgentBackend';
 import type { ACPMessageData } from '@/api/session/sessionMessageTypes';
-import { FeaturesResponseSchema, type ExecutionRunPublicState, type ExecutionRunStartResponse } from '@piggercode/protocol';
+import type { ExecutionRunPublicState, ExecutionRunStartResponse } from '@piggercode/protocol';
 import { SESSION_RPC_METHODS } from '@piggercode/protocol/rpc';
-import type { CliServerFeaturesSnapshot } from '@/features/serverFeaturesClient';
 import type {
   SessionRuntimeActivityContribution,
   SessionRuntimeActivityContributionHandle,
 } from '@/session/runtimeActivity/types';
 
 import { createEncryptedRpcTestClient } from './encryptedRpc.testkit';
-import { registerExecutionRunHandlers as registerExecutionRunHandlersBase } from './executionRuns';
+import { registerExecutionRunHandlers } from './executionRuns';
 import { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
 import { reloadConfiguration } from '@/configuration';
 import { SOCKET_RPC_EVENTS } from '@piggercode/protocol/socketRpc';
@@ -44,45 +43,11 @@ vi.mock('@/persistence', () => ({
   readCredentials: vi.fn(),
 }));
 
-vi.mock('@/session/transport/http/sessionsHttp', () => ({
-  fetchSessionById: vi.fn(),
-}));
-
-vi.mock('@/session/replay/fetchEncryptedTranscriptMessages', () => ({
-  fetchEncryptedTranscriptMessages: vi.fn(),
-}));
-
-vi.mock('@/session/replay/summary/runReplaySummaryForDialog', () => ({
-  runReplaySummaryForDialog: vi.fn(),
-}));
-
-const voiceEnabledServerSnapshot = {
-  status: 'ready',
-  features: FeaturesResponseSchema.parse({
-    features: {
-      voice: { enabled: true },
-    },
-    capabilities: {},
-  }),
-} as const satisfies CliServerFeaturesSnapshot;
-
-const registerExecutionRunHandlers: typeof registerExecutionRunHandlersBase = (rpc, ctx) =>
-  registerExecutionRunHandlersBase(rpc, {
-    ...ctx,
-    getServerFeaturesSnapshot: ctx.getServerFeaturesSnapshot ?? (() => voiceEnabledServerSnapshot),
-  });
-
 beforeEach(async () => {
   const { readCredentials } = await import('@/persistence');
-  const { fetchSessionById } = await import('@/session/transport/http/sessionsHttp');
-  const { fetchEncryptedTranscriptMessages } = await import('@/session/replay/fetchEncryptedTranscriptMessages');
-  const { runReplaySummaryForDialog } = await import('@/session/replay/summary/runReplaySummaryForDialog');
   vi.mocked(readCredentials).mockReset();
   // No stored credentials (`readCredentials` is async: it resolves null).
   vi.mocked(readCredentials).mockResolvedValue(null);
-  vi.mocked(fetchSessionById).mockReset();
-  vi.mocked(fetchEncryptedTranscriptMessages).mockReset();
-  vi.mocked(runReplaySummaryForDialog).mockReset();
 });
 
 function createStaticBackend(responseText: string): AgentBackend {
@@ -1430,837 +1395,6 @@ describe('executionRuns session RPC handlers', () => {
     expect(res.errorCode).toBe('execution_run_not_allowed');
   });
 
-  it('streams voice_agent turns via execution.run.stream.*', async () => {
-    const createdBackends: Array<{ backendId: string; permissionMode: string; modelId?: string }> = [];
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: (opts) => {
-            createdBackends.push({ backendId: opts.backendId, permissionMode: opts.permissionMode, modelId: opts.modelId });
-            return createStaticBackend(
-              `Hello.\n\n<voice_actions>${JSON.stringify({ actions: [{ t: 'sendSessionMessage', args: { message: 'hi' } }] })}</voice_actions>`,
-            );
-          },
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      // voice_agent-specific config (wired through execution-run start)
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'You are a helpful voice agent.',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'ephemeral', epoch: 0 },
-    });
-    expect(started.runId).toMatch(/^run_/);
-    // Start should propagate the chat model ID to the voice agent backend.
-    expect(createdBackends.map((b) => b.modelId)).toEqual(expect.arrayContaining(['chat']));
-
-    const streamStart = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Hi',
-    });
-    expect(streamStart.streamId).toMatch(/^stream_/);
-
-    const read = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: streamStart.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read.done).toBe(true);
-    const done = (read.events as any[]).find((e) => e.t === 'done') ?? null;
-    expect(done?.assistantText).toBe('I sent that to the coding assistant and am waiting for its update.');
-    expect(done?.actions?.[0]?.t).toBe('sendSessionMessage');
-  });
-
-  it('hydrates cached voice replay summaries on the daemon before the first streamed turn', async () => {
-    const { readCredentials } = await import('@/persistence');
-    const { fetchSessionById } = await import('@/session/transport/http/sessionsHttp');
-    const { fetchEncryptedTranscriptMessages } = await import('@/session/replay/fetchEncryptedTranscriptMessages');
-    vi.mocked(readCredentials).mockResolvedValue({
-      token: 'token_1',
-      encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },
-    } as any);
-    vi.mocked(fetchSessionById).mockResolvedValue({
-      id: 'sys_voice',
-      seq: 3,
-      encryptionMode: 'plain',
-      metadata: JSON.stringify({ path: '/repo', flavor: 'claude' }),
-      dataEncryptionKey: null,
-    } as any);
-    vi.mocked(fetchEncryptedTranscriptMessages).mockResolvedValue([
-      {
-        seq: 1,
-        createdAt: 100,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'user',
-            content: { type: 'text', text: 'Old user turn' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 3, role: 'user', voiceAgentId: 'va_1', ts: 100 } } },
-          },
-        },
-      },
-      {
-        seq: 2,
-        createdAt: 200,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'agent',
-            content: { type: 'text', text: 'Old assistant turn' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 3, role: 'assistant', voiceAgentId: 'va_1', ts: 200 } } },
-          },
-        },
-      },
-      {
-        seq: 3,
-        createdAt: 300,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'agent',
-            content: { type: 'text', text: '[synopsis]' },
-            meta: { happier: { kind: 'session_synopsis.v1', payload: { v: 1, seqTo: 2, updatedAtMs: 9, synopsis: 'Cached replay summary' } } },
-          },
-        },
-      },
-    ] as any);
-
-    const { backend, events } = createSequencedBackend({
-      responses: [{ text: 'Voice reply', delayMs: 0 }],
-    });
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => backend,
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<ExecutionRunStartResponse, unknown>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'Base context',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'persistent', epoch: 3 },
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sys_voice',
-        transcriptEpoch: 3,
-        strategy: 'summary_plus_recent',
-        recentMessagesCount: 2,
-      },
-    });
-
-    await client.call(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'continue',
-    });
-
-    expect(events.sendPrompts[0]).toContain('Cached replay summary');
-    expect(events.sendPrompts[0]).toContain('Old assistant turn');
-  });
-
-  it('falls back to on-demand replay summaries for voice runs when no cached synopsis exists', async () => {
-    const { readCredentials } = await import('@/persistence');
-    const { fetchSessionById } = await import('@/session/transport/http/sessionsHttp');
-    const { fetchEncryptedTranscriptMessages } = await import('@/session/replay/fetchEncryptedTranscriptMessages');
-    const { runReplaySummaryForDialog } = await import('@/session/replay/summary/runReplaySummaryForDialog');
-    vi.mocked(readCredentials).mockResolvedValue({
-      token: 'token_1',
-      encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },
-    } as any);
-    vi.mocked(fetchSessionById).mockResolvedValue({
-      id: 'sys_voice',
-      seq: 2,
-      encryptionMode: 'plain',
-      metadata: JSON.stringify({ path: '/repo', flavor: 'claude' }),
-      dataEncryptionKey: null,
-    } as any);
-    vi.mocked(fetchEncryptedTranscriptMessages).mockResolvedValue([
-      {
-        seq: 1,
-        createdAt: 100,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'user',
-            content: { type: 'text', text: 'User asked to continue' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 4, role: 'user', voiceAgentId: 'va_1', ts: 100 } } },
-          },
-        },
-      },
-      {
-        seq: 2,
-        createdAt: 200,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'agent',
-            content: { type: 'text', text: 'Assistant answered previously' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 4, role: 'assistant', voiceAgentId: 'va_1', ts: 200 } } },
-          },
-        },
-      },
-    ] as any);
-    vi.mocked(runReplaySummaryForDialog).mockResolvedValue('Generated replay summary');
-
-    const { backend, events } = createSequencedBackend({
-      responses: [{ text: 'Voice reply', delayMs: 0 }],
-    });
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => backend,
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<ExecutionRunStartResponse, unknown>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'Base context',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'persistent', epoch: 4 },
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sys_voice',
-        transcriptEpoch: 4,
-        strategy: 'summary_plus_recent',
-        recentMessagesCount: 2,
-        summaryRunner: {
-          v: 1,
-          backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-          modelId: 'default',
-          permissionMode: 'no_tools',
-        },
-      },
-    });
-
-    await client.call(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'continue',
-    });
-
-    expect(vi.mocked(runReplaySummaryForDialog)).toHaveBeenCalledTimes(1);
-    expect(events.sendPrompts[0]).toContain('Generated replay summary');
-    expect(events.sendPrompts[0]).toContain('Assistant answered previously');
-  });
-
-  it('defers replay seed delivery to the first turn when voice prewarm uses a READY handshake', async () => {
-    const { readCredentials } = await import('@/persistence');
-    const { fetchSessionById } = await import('@/session/transport/http/sessionsHttp');
-    const { fetchEncryptedTranscriptMessages } = await import('@/session/replay/fetchEncryptedTranscriptMessages');
-    vi.mocked(readCredentials).mockResolvedValue({
-      token: 'token_1',
-      encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },
-    } as any);
-    vi.mocked(fetchSessionById).mockResolvedValue({
-      id: 'sys_voice',
-      seq: 3,
-      encryptionMode: 'plain',
-      metadata: JSON.stringify({ path: '/repo', flavor: 'claude' }),
-      dataEncryptionKey: null,
-    } as any);
-    vi.mocked(fetchEncryptedTranscriptMessages).mockResolvedValue([
-      {
-        seq: 1,
-        createdAt: 100,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'user',
-            content: { type: 'text', text: 'Old user turn' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 5, role: 'user', voiceAgentId: 'va_1', ts: 100 } } },
-          },
-        },
-      },
-      {
-        seq: 2,
-        createdAt: 200,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'agent',
-            content: { type: 'text', text: 'Old assistant turn' },
-            meta: { happier: { kind: 'voice_agent_turn.v1', payload: { v: 1, epoch: 5, role: 'assistant', voiceAgentId: 'va_1', ts: 200 } } },
-          },
-        },
-      },
-      {
-        seq: 3,
-        createdAt: 300,
-        content: {
-          t: 'plain',
-          v: {
-            role: 'agent',
-            content: { type: 'text', text: '[synopsis]' },
-            meta: { happier: { kind: 'session_synopsis.v1', payload: { v: 1, seqTo: 2, updatedAtMs: 9, synopsis: 'Cached replay summary' } } },
-          },
-        },
-      },
-    ] as any);
-
-    const { backend, events } = createSequencedBackend({
-      responses: [{ text: 'READY', delayMs: 0 }, { text: 'Voice reply', delayMs: 0 }],
-    });
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => backend,
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<ExecutionRunStartResponse, unknown>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'Base context',
-      verbosity: 'short',
-      bootstrapMode: 'ready_handshake',
-      transcript: { persistenceMode: 'persistent', epoch: 5 },
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sys_voice',
-        transcriptEpoch: 5,
-        strategy: 'summary_plus_recent',
-        recentMessagesCount: 2,
-      },
-    });
-
-    expect(events.sendPrompts[0]).toContain('Warm-up step: reply with exactly READY');
-    expect(events.sendPrompts[0]).not.toContain('Cached replay summary');
-    expect(events.sendPrompts[0]).not.toContain('Old assistant turn');
-
-    await client.call(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'continue',
-    });
-
-    expect(events.sendPrompts[1]).toContain('Cached replay summary');
-    expect(events.sendPrompts[1]).toContain('Old assistant turn');
-  });
-
-  it('rejects v2 durable transcript custody before provider execution for an ephemeral voice transcript', async () => {
-    const sendPrompt = vi.fn(async () => {});
-    const appendUserText = vi.fn();
-    const appendUserTextCommitted = vi.fn(async () => {});
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => ({
-            ...createStaticBackend('provider must not start'),
-            sendPrompt,
-          }),
-          sendAcp: () => {},
-          transcriptWriter: {
-            appendUserText,
-            appendAssistantText: vi.fn(),
-            appendUserTextCommitted,
-            appendAssistantTextCommitted: vi.fn(async () => {}),
-          },
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'ephemeral', epoch: 4 },
-    });
-
-    await expect(
-      client.call(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, {
-        runId: started.runId,
-        message: 'Persist this exact turn',
-        userTranscript: {
-          mode: 'persist',
-          localId: ' ephemeral-durable-id ',
-        },
-      }),
-    ).resolves.toEqual({
-      ok: false,
-      errorCode: 'execution_run_not_allowed',
-      error: 'Persistent transcript required',
-    });
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(appendUserText).not.toHaveBeenCalled();
-    expect(appendUserTextCommitted).not.toHaveBeenCalled();
-  });
-
-  it('rejects v2 durable transcript custody before provider execution when no transcript writer exists', async () => {
-    const sendPrompt = vi.fn(async () => {});
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => ({
-            ...createStaticBackend('provider must not start'),
-            sendPrompt,
-          }),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'persistent', epoch: 4 },
-    });
-
-    await expect(
-      client.call(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, {
-        runId: started.runId,
-        message: 'Persist this exact turn',
-        userTranscript: {
-          mode: 'persist',
-          localId: ' missing-writer-durable-id ',
-        },
-      }),
-    ).resolves.toEqual({
-      ok: false,
-      errorCode: 'execution_run_not_allowed',
-      error: 'Committed user transcript writer is required for durable voice identity',
-    });
-    expect(sendPrompt).not.toHaveBeenCalled();
-  });
-
-  it('allows an explicit v2 suppress turn without a persistent transcript or transcript writer', async () => {
-    const sendPrompt = vi.fn(async () => {});
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => ({
-            ...createStaticBackend('suppressed transcript reply'),
-            sendPrompt,
-          }),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'ephemeral', epoch: 4 },
-    });
-
-    const streamStart = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, {
-      runId: started.runId,
-      message: 'VOICE_TOOL_RESULTS_JSON:[{"ok":true}]',
-      userTranscript: { mode: 'suppress' },
-    });
-
-    expect(streamStart.streamId).toMatch(/^stream_/);
-    expect(sendPrompt).toHaveBeenCalledTimes(1);
-  });
-
-  it('commits persistent voice_agent transcript turns durably via the transcript port', async () => {
-    const deterministicRandomIdTrap = 'random-id-trap';
-    const committedUserTurns: Array<{ text: string; localId: string; meta: Record<string, unknown> }> = [];
-    const committedAssistantTurns: Array<{ text: string; meta: Record<string, unknown> }> = [];
-    const bestEffortUserTurns: string[] = [];
-    const bestEffortAssistantTurns: string[] = [];
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => createStaticBackend('Committed reply'),
-          sendAcp: () => {},
-          transcriptWriter: {
-            appendUserText: (text: string) => {
-              bestEffortUserTurns.push(text);
-            },
-            appendAssistantText: (text: string) => {
-              bestEffortAssistantTurns.push(text);
-            },
-            appendUserTextCommitted: async (
-              text: string,
-              options: Readonly<{ localId?: string; meta: Record<string, unknown> }>,
-            ) => {
-              committedUserTurns.push({
-                text,
-                localId: options.localId ?? deterministicRandomIdTrap,
-                meta: options.meta,
-              });
-            },
-            appendAssistantTextCommitted: async (text: string, meta: Record<string, unknown>) => {
-              committedAssistantTurns.push({ text, meta });
-            },
-          } as any,
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'persistent', epoch: 4 },
-    });
-
-    const streamStart = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, {
-      runId: started.runId,
-      message: 'Persist this user turn',
-      displayMessage: 'Persist only this clean user turn',
-      userTranscript: {
-        mode: 'persist',
-        localId: ' durable-outer-id ',
-      },
-    });
-    const read = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: streamStart.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-
-    expect(read.done).toBe(true);
-
-    const followUpStreamStart = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START_V2, {
-      runId: started.runId,
-      message: 'VOICE_TOOL_RESULTS_JSON:[{"ok":true}]',
-      userTranscript: { mode: 'suppress' },
-    });
-    const followUpRead = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: followUpStreamStart.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-
-    expect(followUpRead.done).toBe(true);
-    expect(committedUserTurns).toHaveLength(1);
-    expect(committedUserTurns[0]?.text).toBe('Persist only this clean user turn');
-    expect(committedUserTurns[0]?.localId).toBe(' durable-outer-id ');
-    expect(committedUserTurns[0]?.localId).not.toBe(deterministicRandomIdTrap);
-    expect(committedUserTurns[0]?.meta).toMatchObject({
-      happier: { kind: 'voice_agent_turn.v1', payload: { epoch: 4, role: 'user' } },
-    });
-    expect(committedAssistantTurns).toHaveLength(2);
-    expect(committedAssistantTurns[0]?.text).toBe('Committed reply');
-    expect(committedAssistantTurns[0]?.meta).toMatchObject({
-      happier: { kind: 'voice_agent_turn.v1', payload: { epoch: 4, role: 'assistant' } },
-    });
-    expect(bestEffortUserTurns).toHaveLength(0);
-    expect(bestEffortAssistantTurns).toHaveLength(0);
-
-    committedUserTurns.length = 0;
-    await expect(
-      client.call(SESSION_RPC_METHODS.EXECUTION_RUN_USER_TRANSCRIPT_COMMIT_V1, {
-        runId: started.runId,
-        message: 'Approve the pending permission request.',
-        localId: ' shortcut-durable-id ',
-      }),
-    ).resolves.toEqual({ ok: true });
-    expect(committedUserTurns).toEqual([
-      expect.objectContaining({
-        text: 'Approve the pending permission request.',
-        localId: ' shortcut-durable-id ',
-      }),
-    ]);
-    expect(committedUserTurns[0]?.localId).not.toBe(deterministicRandomIdTrap);
-
-    committedUserTurns.length = 0;
-    const legacyStreamStart = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Legacy caller turn',
-    });
-    const legacyRead = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: legacyStreamStart.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(legacyRead.done).toBe(true);
-    expect(committedUserTurns).toEqual([
-      expect.objectContaining({
-        text: 'Legacy caller turn',
-        localId: expect.any(String),
-      }),
-    ]);
-    expect(committedUserTurns[0]?.localId).not.toBe(' durable-outer-id ');
-    expect(committedUserTurns[0]?.localId).not.toBe(deterministicRandomIdTrap);
-  });
-
-  it('supports voice_agent stream resume via execution.run.stream.start(resume=true) after stop when backend supports loadSession', async () => {
-    const createBackend = createResumableBackendFactory(
-      `Hello.\n\n<voice_actions>${JSON.stringify({ actions: [{ t: 'sendSessionMessage', args: { message: 'hi' } }] })}</voice_actions>`,
-    );
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => createBackend(),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'ephemeral', epoch: 0 },
-    });
-
-    const stream1 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Hi',
-    });
-    const read1 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: stream1.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read1.done).toBe(true);
-    expect((read1.events as any[]).find((e) => e.t === 'done')?.assistantText).toBe(
-      'I sent that to the coding assistant and am waiting for its update.',
-    );
-
-    const stopped = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STOP, { runId: started.runId });
-    expect(stopped.ok).toBe(true);
-
-    const stream2 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Hi again',
-      resume: true,
-    });
-    expect(stream2.streamId).toMatch(/^stream_/);
-    const read2 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: stream2.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read2.done).toBe(true);
-    expect((read2.events as any[]).find((e) => e.t === 'done')?.assistantText).toBe(
-      'I sent that to the coding assistant and am waiting for its update.',
-    );
-  });
-
-  it('resumes voice_agent streams after commit when the run stores a voice_agent_sessions resume handle', async () => {
-    const loadCalls = { chat: [] as string[], commit: [] as string[] };
-    const handlers: Record<string, AgentMessageHandler | null> = { chat: null, commit: null };
-
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: ({ modelId }) => ({
-            async startSession() {
-              return { sessionId: (modelId === 'commit' ? 'commit_session_1' : 'chat_session_1') as SessionId };
-            },
-            async loadSession(sessionId: SessionId) {
-              if (modelId === 'commit') loadCalls.commit.push(String(sessionId));
-              else loadCalls.chat.push(String(sessionId));
-              return { sessionId };
-            },
-            async sendPrompt(_sessionId: SessionId, _prompt: string) {
-              const responseText =
-                modelId === 'commit'
-                  ? 'COMMIT_TEXT'
-                  : `Hello.\n\n<voice_actions>${JSON.stringify({ actions: [{ t: 'sendSessionMessage', args: { message: 'hi' } }] })}</voice_actions>`;
-              handlers[modelId === 'commit' ? 'commit' : 'chat']?.({ type: 'model-output', fullText: responseText } as AgentMessage);
-            },
-            async cancel(_sessionId: SessionId) {},
-            onMessage(next) {
-              handlers[modelId === 'commit' ? 'commit' : 'chat'] = next;
-            },
-            async dispose() {},
-            async waitForResponseComplete() {},
-          }),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-      transcript: { persistenceMode: 'ephemeral', epoch: 0 },
-    });
-
-    const stream1 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Hi',
-    });
-    const read1 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: stream1.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read1.done).toBe(true);
-
-    const committed = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_ACTION, {
-      runId: started.runId,
-      actionId: 'voice_agent.commit',
-      input: { maxChars: 1000 },
-    });
-    expect(committed.ok).toBe(true);
-    expect(committed.result?.commitText).toBe('COMMIT_TEXT');
-
-    const beforeStop = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_GET, {
-      runId: started.runId,
-      includeStructured: false,
-    });
-    expect(beforeStop?.run?.resumeHandle?.kind).toBe('voice_agent_sessions.v1');
-
-    const stopped = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STOP, { runId: started.runId });
-    expect(stopped.ok).toBe(true);
-
-    const stream2 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_START, {
-      runId: started.runId,
-      message: 'Hi again',
-      resume: true,
-    });
-    expect(stream2.streamId).toMatch(/^stream_/);
-
-    const read2 = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_STREAM_READ, {
-      runId: started.runId,
-      streamId: stream2.streamId,
-      cursor: 0,
-      maxEvents: 128,
-    });
-    expect(read2.done).toBe(true);
-    expect((read2.events as any[]).find((e) => e.t === 'done')?.assistantText).toBe(
-      'I sent that to the coding assistant and am waiting for its update.',
-    );
-    expect(loadCalls.chat).toEqual(['chat_session_1']);
-    expect(loadCalls.commit).toEqual(['commit_session_1']);
-  });
-
   it('fails closed for long-lived resumable runs via execution.run.send(resume=true) when backend lacks loadSessionWithReplayCapture', async () => {
     const createBackend = createResumableBackendFactory('reply');
 
@@ -2299,221 +1433,7 @@ describe('executionRuns session RPC handlers', () => {
     expect(resumed.errorCode).toBe('execution_run_not_allowed');
   });
 
-  it('rejects voice_agent runs when voice feature is locally disabled', async () => {
-    const prev = process.env.PIGGERCODE_FEATURE_VOICE__ENABLED;
-    process.env.PIGGERCODE_FEATURE_VOICE__ENABLED = '0';
-    try {
-      const client = createEncryptedRpcTestClient({
-        scopePrefix: 'sess_1',
-        registerHandlers: (rpc) => {
-          registerExecutionRunHandlers(rpc, {
-            sessionId: 'sess_1',
-            cwd: process.cwd(),
-            parentProvider: 'claude',
-            createBackend: () => createStaticBackend('Hello.'),
-            sendAcp: () => {},
-          });
-        },
-      });
-
-      const res = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-        intent: 'voice_agent',
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        permissionMode: 'read_only',
-        retentionPolicy: 'ephemeral',
-        runClass: 'long_lived',
-        ioMode: 'streaming',
-      });
-
-      expect(res.ok).toBe(false);
-      expect(res.errorCode).toBe('execution_run_not_allowed');
-    } finally {
-      if (prev === undefined) delete process.env.PIGGERCODE_FEATURE_VOICE__ENABLED;
-      else process.env.PIGGERCODE_FEATURE_VOICE__ENABLED = prev;
-    }
-  });
-
-  it('returns ok:false VOICE_AGENT_UNSUPPORTED when starting a voice_agent run with an unsupported backend', async () => {
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: ({ backendId }) => {
-            if (backendId === 'codex') {
-              throw new Error('codex missing');
-            }
-            return createStaticBackend('ok');
-          },
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-    });
-
-    expect(started?.ok).toBe(false);
-    expect(started?.errorCode).toBe('VOICE_AGENT_UNSUPPORTED');
-    expect(String(started?.error ?? '')).toContain('codex');
-  });
-
-  it('returns ok:false VOICE_AGENT_UNSUPPORTED when starting a voice_agent run and backend initialization fails (claude)', async () => {
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: ({ backendId }) => {
-            if (backendId === 'claude') {
-              throw new Error('claude missing');
-            }
-            return createStaticBackend('ok');
-          },
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-    });
-
-    expect(started?.ok).toBe(false);
-    expect(started?.errorCode).toBe('VOICE_AGENT_UNSUPPORTED');
-    expect(String(started?.error ?? '')).toContain('claude');
-  });
-
-  it('returns voice_agent.commit results via execution.run.action', async () => {
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: ({ modelId }) => createStaticBackend(modelId === 'commit' ? 'COMMIT_TEXT' : 'Hello.'),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'resumable',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-    });
-
-    const acted = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_ACTION, {
-      runId: started.runId,
-      actionId: 'voice_agent.commit',
-      input: { maxChars: 1000 },
-    });
-
-    expect(acted.ok).toBe(true);
-    expect(acted.result?.commitText).toBe('COMMIT_TEXT');
-
-    const got = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_GET, {
-      runId: started.runId,
-      includeStructured: false,
-    });
-    expect(got?.run?.availableActionIds).toEqual(['voice_agent.welcome', 'voice_agent.commit']);
-    expect(got?.run?.resumeHandle?.kind).toBe('voice_agent_sessions.v1');
-  });
-
-  it('returns voice_agent.welcome results via execution.run.action', async () => {
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => createStaticBackend('Hello! What are we working on today?'),
-          sendAcp: () => {},
-        });
-      },
-    });
-
-    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-    });
-
-    const acted = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_ACTION, {
-      runId: started.runId,
-      actionId: 'voice_agent.welcome',
-    });
-
-    expect(acted.ok).toBe(true);
-    expect(String(acted.result?.assistantText ?? '')).toContain('Hello');
-  });
-
-  it('does not materialize tool-call transcript messages for voice_agent runs', async () => {
-    const sent: Array<{ body: unknown; meta?: Record<string, unknown> }> = [];
-    const client = createEncryptedRpcTestClient({
-      scopePrefix: 'sess_1',
-      registerHandlers: (rpc) => {
-        registerExecutionRunHandlers(rpc, {
-          sessionId: 'sess_1',
-          cwd: process.cwd(),
-          parentProvider: 'claude',
-          createBackend: () => createStaticBackend('Hello.'),
-          sendAcp: (_provider, body, opts) => sent.push({ body, meta: opts?.meta }),
-        });
-      },
-    });
-
-    await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
-      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-      chatModelId: 'chat',
-      commitModelId: 'commit',
-      idleTtlSeconds: 60,
-      initialContext: 'ctx',
-      verbosity: 'short',
-    });
-
-    expect(sent.some((m) => (m.body as any)?.type === 'tool-call')).toBe(false);
-  });
-
-  it('releases execution budgets when voice_agent start fails', async () => {
+  it('releases execution budgets when a start fails', async () => {
     const budgetRegistry = new ExecutionBudgetRegistry({
       maxConcurrentExecutionRuns: 1,
       maxConcurrentEphemeralTasks: 1,
@@ -2537,25 +1457,86 @@ describe('executionRuns session RPC handlers', () => {
     });
 
     const first = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
+      intent: 'delegate',
       backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
       permissionMode: 'read_only',
       retentionPolicy: 'ephemeral',
       runClass: 'long_lived',
-      ioMode: 'streaming',
+      ioMode: 'request_response',
     });
     expect(first?.ok).toBe(false);
-    expect(first?.errorCode).toBe('VOICE_AGENT_UNSUPPORTED');
+    expect(first?.errorCode).toBe('execution_run_failed');
 
     const second = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
-      intent: 'voice_agent',
+      intent: 'delegate',
       backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
       permissionMode: 'read_only',
       retentionPolicy: 'ephemeral',
       runClass: 'long_lived',
-      ioMode: 'streaming',
+      ioMode: 'request_response',
     });
     expect(second?.runId).toMatch(/^run_/);
+  });
+
+  // Apps and command lines up to 0.4.5 / 0.3.88 could still ask for these.
+  it.each(['voice_agent', 'memory_hints'])('refuses to start a %s run', async (intent) => {
+    const createBackend = vi.fn(() => createStaticBackend('ok'));
+    const client = createEncryptedRpcTestClient({
+      scopePrefix: 'sess_1',
+      registerHandlers: (rpc) => {
+        registerExecutionRunHandlers(rpc, {
+          sessionId: 'sess_1',
+          cwd: process.cwd(),
+          parentProvider: 'claude',
+          createBackend,
+          sendAcp: () => {},
+        });
+      },
+    });
+    const start = {
+      intent,
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      permissionMode: 'read_only',
+      retentionPolicy: 'resumable',
+      runClass: 'long_lived',
+      ioMode: 'streaming',
+    };
+
+    await expect(client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, start))
+      .resolves.toMatchObject({ ok: false, errorCode: 'execution_run_invalid_action_input' });
+    await expect(client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_ENSURE_OR_START, { runId: null, start }))
+      .resolves.toMatchObject({ ok: false, errorCode: 'execution_run_invalid_action_input' });
+    expect(createBackend).not.toHaveBeenCalled();
+  });
+
+  it('starts a run whose request still names what only a voice conversation used', async () => {
+    const client = createEncryptedRpcTestClient({
+      scopePrefix: 'sess_1',
+      registerHandlers: (rpc) => {
+        registerExecutionRunHandlers(rpc, {
+          sessionId: 'sess_1',
+          cwd: process.cwd(),
+          parentProvider: 'claude',
+          createBackend: () => createStaticBackend('ok'),
+          sendAcp: () => {},
+        });
+      },
+    });
+
+    const started = await client.call<any, any>(SESSION_RPC_METHODS.EXECUTION_RUN_START, {
+      intent: 'delegate',
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      instructions: 'Start.',
+      permissionMode: 'read_only',
+      retentionPolicy: 'ephemeral',
+      runClass: 'bounded',
+      ioMode: 'request_response',
+      initialContextMode: 'first_turn',
+      replay: { kind: 'voice_session.v1', previousSessionId: 'sess_0' },
+      transcript: { persistenceMode: 'persistent', epoch: 1 },
+      profileId: 'work',
+    });
+    expect(started?.runId).toMatch(/^run_/);
   });
 
   it('returns canonical execution_run_invalid_action_input when review.triage receives an invalid payload', async () => {

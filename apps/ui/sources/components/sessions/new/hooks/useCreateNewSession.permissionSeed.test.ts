@@ -23,7 +23,6 @@ type SpawnPayloadCapture = {
     permissionModeUpdatedAt?: number;
     connectedServices?: unknown;
     connectedServicesUpdatedAt?: number;
-    mcpSelection?: unknown;
     resume?: string;
     pendingFirstInput?: {
         text: string;
@@ -647,72 +646,6 @@ describe('useCreateNewSession permission seeding', () => {
         expect(typeof captured.value?.connectedServicesUpdatedAt).toBe('number');
         expect(Number.isFinite(captured.value?.connectedServicesUpdatedAt)).toBe(true);
         expect(captured.value?.connectedServicesUpdatedAt).toBe(captured.value?.permissionModeUpdatedAt);
-    });
-
-    it('passes mcpSelection into machineSpawnNewSession when provided', async () => {
-        const { useCreateNewSession, captured } = await setupUseCreateNewSessionHarness();
-
-        let handleCreateSession: null | (() => Promise<void>) = null;
-        const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
-
-        function Test() {
-            const hook = useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-                router: { push: vi.fn(), replace: vi.fn() },
-                selectedMachineId: 'm1',
-                selectedPath: '/tmp',
-                selectedMachine: { metadata: {} },
-                setIsCreating: vi.fn(),
-                settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
-                recentMachinePaths: [],
-                agentType: 'codex',
-                permissionMode: 'default' as PermissionMode,
-                modelMode: 'default' as ModelMode,
-                promptStore: createNewSessionPromptStore(''),
-                resumeSessionId: '',
-                agentNewSessionOptions: null,
-                mcpSelection: {
-                    v: 1,
-                    managedServersEnabled: false,
-                    forceIncludeServerIds: ['server-portable'],
-                    forceExcludeServerIds: [],
-                },
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                targetServerId: null,
-                allowedTargetServerIds: ['server-a'],
-            });
-
-            handleCreateSession = hook.handleCreateSession as () => Promise<void>;
-            return React.createElement('View');
-        }
-
-        await renderScreen(React.createElement(Test));
-
-        await act(async () => {
-            await handleCreateSession?.();
-        });
-
-        expect(captured.value?.mcpSelection).toEqual({
-            v: 1,
-            managedServersEnabled: false,
-            forceIncludeServerIds: ['server-portable'],
-            forceExcludeServerIds: [],
-        });
     });
 
     it('routes spawn to the target server without switching global active server', async () => {

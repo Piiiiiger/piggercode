@@ -98,12 +98,6 @@ const POLICY_TOGGLE_DEFINITIONS: readonly PolicyToggleDefinition[] = [
         icon: 'link',
     },
     {
-        key: 'allowMcpSelectionOverride',
-        titleKey: 'settingsActions.spawnPolicy.toggles.allowMcpSelectionOverride.title',
-        subtitleKey: 'settingsActions.spawnPolicy.toggles.allowMcpSelectionOverride.subtitle',
-        icon: 'cube',
-    },
-    {
         key: 'allowTranscriptStorageOverride',
         titleKey: 'settingsActions.spawnPolicy.toggles.allowTranscriptStorageOverride.title',
         subtitleKey: 'settingsActions.spawnPolicy.toggles.allowTranscriptStorageOverride.subtitle',

@@ -20,9 +20,9 @@ export const ContextSelectionsV1Schema = z.object({
 
 export const ACCOUNT_PROMPT_LIBRARY_SETTING_DEFINITIONS = defineSettingDefinitions({
     promptStacksV1: {
-        schema: PromptStacksV1Schema.default({ v: 1, surfaces: { coding: [], voice: [], profilesById: {} } }),
-        default: { v: 1, surfaces: { coding: [], voice: [], profilesById: {} } },
-        description: 'Prompt stacks for coding/voice surfaces and per-profile overrides',
+        schema: PromptStacksV1Schema.default({ v: 1, surfaces: { coding: [], profilesById: {} } }),
+        default: { v: 1, surfaces: { coding: [], profilesById: {} } },
+        description: 'Prompt stacks for coding sessions and per-profile overrides',
         storageScope: 'account',
     },
     promptFoldersV1: {

@@ -16,16 +16,16 @@ function enabled(featureId: any): FeatureDecision {
 }
 
 describe('feature decision engine', () => {
-  it('disables voice.agent when execution.runs dependency is disabled', () => {
-    const base = enabled('voice.agent');
+  it('disables a feature when one of its dependencies is disabled', () => {
+    const base = enabled('providers.codex.appServer.structuredInput');
     const out = applyFeatureDependencies({
-      featureId: 'voice.agent',
+      featureId: 'providers.codex.appServer.structuredInput',
       baseDecision: base,
       resolveDependencyDecision: (dep) => {
-        if (dep === 'voice') return enabled('voice');
-        if (dep === 'execution.runs') {
+        if (dep === 'sessions.direct') return enabled('sessions.direct');
+        if (dep === 'attachments.uploads') {
           return {
-            ...enabled('execution.runs'),
+            ...enabled('attachments.uploads'),
             state: 'disabled',
             blockedBy: 'local_policy',
             blockerCode: 'flag_disabled',
@@ -41,22 +41,22 @@ describe('feature decision engine', () => {
   });
 
   it('prefers disabled when any dependency is disabled even if another dependency is unknown', () => {
-    const base = enabled('voice.agent');
+    const base = enabled('providers.codex.appServer.structuredInput');
     const out = applyFeatureDependencies({
-      featureId: 'voice.agent',
+      featureId: 'providers.codex.appServer.structuredInput',
       baseDecision: base,
       resolveDependencyDecision: (dep) => {
-        if (dep === 'voice') {
+        if (dep === 'sessions.direct') {
           return {
-            ...enabled('voice'),
+            ...enabled('sessions.direct'),
             state: 'unknown',
             blockedBy: 'server',
             blockerCode: 'probe_failed',
           };
         }
-        if (dep === 'execution.runs') {
+        if (dep === 'attachments.uploads') {
           return {
-            ...enabled('execution.runs'),
+            ...enabled('attachments.uploads'),
             state: 'disabled',
             blockedBy: 'local_policy',
             blockerCode: 'flag_disabled',
@@ -72,15 +72,15 @@ describe('feature decision engine', () => {
   });
 
   it('returns unknown when a dependency is unknown', () => {
-    const base = enabled('voice.agent');
+    const base = enabled('providers.codex.appServer.structuredInput');
     const out = applyFeatureDependencies({
-      featureId: 'voice.agent',
+      featureId: 'providers.codex.appServer.structuredInput',
       baseDecision: base,
       resolveDependencyDecision: (dep) => {
-        if (dep === 'voice') return enabled('voice');
-        if (dep === 'execution.runs') {
+        if (dep === 'sessions.direct') return enabled('sessions.direct');
+        if (dep === 'attachments.uploads') {
           return {
-            ...enabled('execution.runs'),
+            ...enabled('attachments.uploads'),
             state: 'unknown',
             blockedBy: 'server',
             blockerCode: 'probe_failed',
@@ -97,7 +97,7 @@ describe('feature decision engine', () => {
 
   it('keeps base decision when feature is already disabled', () => {
     const base = evaluateFeatureDecisionBase({
-      featureId: 'voice.agent',
+      featureId: 'providers.codex.appServer.structuredInput',
       scope: { scopeKind: 'runtime' },
       supportsClient: true,
       buildPolicy: 'neutral',
@@ -108,9 +108,9 @@ describe('feature decision engine', () => {
     });
 
     const out = applyFeatureDependencies({
-      featureId: 'voice.agent',
+      featureId: 'providers.codex.appServer.structuredInput',
       baseDecision: base,
-      resolveDependencyDecision: () => enabled('voice'),
+      resolveDependencyDecision: () => enabled('sessions.direct'),
     });
 
     expect(out.state).toBe('disabled');

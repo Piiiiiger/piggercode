@@ -1,6 +1,5 @@
-import type { VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { FinishExecutionRun } from '@/agent/executionRuns/runtime/executionRunFinishRun';
 import { disposeExecutionRunBackendController, settleExecutionRunControllerOccurrence } from '@/agent/executionRuns/runtime/settleExecutionRunControllerOccurrence';
 import { logger } from '@/ui/logger';
@@ -8,8 +7,7 @@ import { logger } from '@/ui/logger';
 export async function stopExecutionRun(args: Readonly<{
   runId: string;
   runs: ReadonlyMap<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
-  voiceAgentManager: VoiceAgentManager;
+  controllers: Map<string, ExecutionRunBackendController>;
   getNowMs: () => number;
   finishRun: FinishExecutionRun;
 }>): Promise<{ ok: boolean; errorCode?: string; error?: string }> {
@@ -21,20 +19,14 @@ export async function stopExecutionRun(args: Readonly<{
 
   ctrl.cancelled = true;
   const leafCancellation = Promise.resolve().then(async () => {
-    if (ctrl.kind === 'backend') {
-      if (ctrl.childSessionId && !ctrl.disposalPromise) {
-        await ctrl.backend.cancel(ctrl.childSessionId);
-      }
-      return;
+    if (ctrl.childSessionId && !ctrl.disposalPromise) {
+      await ctrl.backend.cancel(ctrl.childSessionId);
     }
-    await args.voiceAgentManager.stop({ voiceAgentId: ctrl.voiceAgentId });
   });
   ctrl.cancellationPromise = leafCancellation;
-  if (ctrl.kind === 'voice_agent') ctrl.disposalPromise = leafCancellation;
   void leafCancellation.catch((error) => {
     logger.warn('[EXECUTION RUN] Provider cancellation failed after host stop', {
       runId: args.runId,
-      controllerKind: ctrl.kind,
       error: error instanceof Error ? error.message : String(error),
     });
   });
@@ -60,15 +52,13 @@ export async function stopExecutionRun(args: Readonly<{
     } catch {
       // ignore
     }
-    if (ctrl.kind === 'backend') {
-      const leafDisposal = disposeExecutionRunBackendController(ctrl);
-      void leafDisposal.catch((error) => {
-        logger.warn('[EXECUTION RUN] Backend disposal failed after host stop', {
-          runId: args.runId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+    const leafDisposal = disposeExecutionRunBackendController(ctrl);
+    void leafDisposal.catch((error) => {
+      logger.warn('[EXECUTION RUN] Backend disposal failed after host stop', {
+        runId: args.runId,
+        error: error instanceof Error ? error.message : String(error),
       });
-    }
+    });
     settleExecutionRunControllerOccurrence(args.controllers, args.runId, ctrl);
   }
   return { ok: true };

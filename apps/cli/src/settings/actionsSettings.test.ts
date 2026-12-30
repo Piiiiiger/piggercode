@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readActionsSettingsFromEnv, listDisabledActionIdsForSurfaceFromEnv } from './actionsSettings';
+import { readActionsSettingsFromEnv } from './actionsSettings';
 
 describe('actionsSettings (env)', () => {
   it('parses PIGGERCODE_ACTIONS_SETTINGS_V1 as a validated settings object and filters unknown action ids', () => {
@@ -14,23 +14,6 @@ describe('actionsSettings (env)', () => {
     });
     try {
       expect(Object.keys(readActionsSettingsFromEnv().actions)).toEqual(['review.start']);
-    } finally {
-      if (prev === undefined) delete process.env.PIGGERCODE_ACTIONS_SETTINGS_V1;
-      else process.env.PIGGERCODE_ACTIONS_SETTINGS_V1 = prev;
-    }
-  });
-
-  it('derives disabledActionIds for a specific surface', () => {
-    const prev = process.env.PIGGERCODE_ACTIONS_SETTINGS_V1;
-    process.env.PIGGERCODE_ACTIONS_SETTINGS_V1 = JSON.stringify({
-      v: 1,
-      actions: {
-        'review.start': { enabled: true, disabledSurfaces: ['voice_tool'], disabledPlacements: [] },
-        'subagents.plan.start': { enabled: false, disabledSurfaces: [], disabledPlacements: [] },
-      },
-    });
-    try {
-      expect(listDisabledActionIdsForSurfaceFromEnv('voice_tool')).toEqual(['review.start', 'subagents.plan.start']);
     } finally {
       if (prev === undefined) delete process.env.PIGGERCODE_ACTIONS_SETTINGS_V1;
       else process.env.PIGGERCODE_ACTIONS_SETTINGS_V1 = prev;

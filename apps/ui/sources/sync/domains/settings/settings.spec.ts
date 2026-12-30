@@ -94,23 +94,12 @@ describe('settings', () => {
             expect((settings as any).installablesPolicyByMachineId).toEqual({});
         });
 
-        it('includes mcpServersSettingsV1 by default', () => {
-            const settings = settingsParse({});
-            expect((settings as any).mcpServersSettingsV1).toEqual({
-                v: 1,
-                strictMode: false,
-                servers: [],
-                bindings: [],
-            });
-        });
-
         it('includes promptStacksV1 by default', () => {
             const settings = settingsParse({});
             expect((settings as any).promptStacksV1).toEqual({
                 v: 1,
                 surfaces: {
                     coding: [],
-                    voice: [],
                     profilesById: {},
                 },
             });
@@ -1382,8 +1371,6 @@ describe('settings', () => {
             expect(parsed.secretBindingsByProfileId).toEqual({});
         });
     });
-
-    // Voice settings intentionally do not migrate legacy flat voice keys.
 
     describe('version-mismatch scenario (bug fix)', () => {
         it('should preserve pending changes when merging server settings', () => {

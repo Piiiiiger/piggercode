@@ -19,12 +19,10 @@ import {
   AgyAccountAssignmentV1Schema,
   ConnectedServiceBindingsV1Schema,
   ConnectedServiceMaterializationIdentityV1Schema,
-  SessionMcpSelectionV1Schema,
   TerminalAccountAssignmentV1Schema,
   type AgyAccountAssignmentV1,
   type ConnectedServiceBindingsV1,
   type ConnectedServiceMaterializationIdentityV1,
-  type SessionMcpSelectionV1,
   type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
 import {
@@ -43,7 +41,6 @@ export type SessionRuntimeSnapshot = Readonly<{
   connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1 | null;
   agyAccountAssignmentV1?: AgyAccountAssignmentV1 | null;
   terminalAccountAssignmentV1?: TerminalAccountAssignmentV1 | null;
-  mcpSelection: SessionMcpSelectionV1 | null;
   permissionMode: SnapshotValue<PermissionMode> | null;
   agentModeId: SnapshotValue<string> | null;
   modelId: SnapshotValue<string> | null;
@@ -106,12 +103,6 @@ function parseConnectedServices(value: unknown): ConnectedServiceBindingsV1 | nu
 
 function parseMaterializationIdentity(value: unknown): ConnectedServiceMaterializationIdentityV1 | null {
   const parsed = ConnectedServiceMaterializationIdentityV1Schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-function parseMcpSelection(value: unknown): SessionMcpSelectionV1 | null {
-  if (value === undefined || value === null) return null;
-  const parsed = SessionMcpSelectionV1Schema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
@@ -353,10 +344,6 @@ function applySnapshotToSpawnOptions(
     next.terminalAccountAssignmentV1 = snapshot.terminalAccountAssignmentV1;
   }
 
-  if (snapshot.mcpSelection) {
-    next.mcpSelection = snapshot.mcpSelection;
-  }
-
   if (snapshot.permissionMode) {
     next.permissionMode = snapshot.permissionMode.value;
     next.permissionModeUpdatedAt = snapshot.permissionMode.updatedAt;
@@ -440,12 +427,6 @@ export function resolveSessionRuntimeSnapshot(
         ...(termAssign ? { terminalAccountAssignmentV1: termAssign } : {}),
       };
     })(),
-    // Session metadata is the canonical owner after creation. Incoming/tracked
-    // options are only fallbacks for a new Session or an older snapshot.
-    mcpSelection:
-      parseMcpSelection(params.persistedMetadata?.mcpSelectionV1)
-      ?? parseMcpSelection(params.incomingOptions.mcpSelection)
-      ?? parseMcpSelection(params.trackedSpawnOptions?.mcpSelection),
     permissionMode: chooseTimestamped([
       readPermissionFromMetadata(params.persistedMetadata),
       readPermissionFromOptions(params.trackedSpawnOptions, 'tracked'),

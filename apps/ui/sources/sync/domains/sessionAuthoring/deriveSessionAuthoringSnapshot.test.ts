@@ -26,12 +26,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
                         updatedAt: 30,
                         modeId: 'plan',
                     },
-                    mcpSelectionV1: {
-                        v: 1,
-                        managedServersEnabled: true,
-                        forceIncludeServerIds: ['managed-1'],
-                        forceExcludeServerIds: [],
-                    },
                     connectedServices: {
                         v: 1,
                         bindingsByServiceId: {
@@ -59,12 +53,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
             agentModeUpdatedAt: 30,
             modelId: 'gpt-5',
             modelUpdatedAt: 456,
-            mcpSelection: {
-                v: 1,
-                managedServersEnabled: true,
-                forceIncludeServerIds: ['managed-1'],
-                forceExcludeServerIds: [],
-            },
             connectedServices: {
                 v: 1,
                 bindingsByServiceId: {

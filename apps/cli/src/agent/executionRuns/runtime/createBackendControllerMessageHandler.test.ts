@@ -20,7 +20,6 @@ function createBackendStub(): AgentBackend {
 
 function createController(): ExecutionRunBackendController {
   return {
-    kind: 'backend',
     backend: createBackendStub(),
     backendSupportsResume: false,
     childSessionId: null,
@@ -65,7 +64,7 @@ function createHandlerHarness(params: { streaming?: boolean } = {}) {
     ctrl,
     runId: 'run_1',
     sidechainId: 'sidechain_1',
-    intent: params.streaming ? 'memory_hints' : 'delegate',
+    intent: 'delegate',
     ioMode: params.streaming ? 'streaming' : 'request_response',
     sendAcp: (_provider: ACPProvider, body: ACPMessageData, options) => {
       sent.push({ body, ...(options ? { options } : {}) });

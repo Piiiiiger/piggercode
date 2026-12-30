@@ -5,7 +5,6 @@ import type { StreamedTranscriptWriterSession } from '@/api/session/streamedTran
 import {
   buildExecutionRunCompletionInputV1,
   projectExecutionRunRequestedConfiguration,
-  type ExecutionRunUserTranscriptDirective,
 } from '@piggercode/protocol';
 import type { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
 import {
@@ -16,9 +15,6 @@ import {
 } from '@piggercode/protocol';
 
 import type { ExecutionRunStructuredMeta } from '@/agent/executionRuns/profiles/ExecutionRunIntentProfile';
-import { VoiceAgentError, VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
-import { resolveCliVoicePromptStackBlocks } from '@/agent/promptLibrary/resolveCliVoicePromptStackBlocks';
-import { configuration } from '@/configuration';
 import type { ExecutionRunBackendStartContext } from '@/agent/executionRuns/registry/executionRunBackendTypes';
 import type {
   ExecutionRunActionParams,
@@ -27,14 +23,8 @@ import type {
   ExecutionRunStartResult,
   ExecutionRunState,
 } from '@/agent/executionRuns/runtime/executionRunTypes';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import type { SessionRuntimeActivityContributionHandle } from '@/session/runtimeActivity/types';
-import {
-  cancelVoiceAgentTurnStream,
-  commitVoiceAgentUserTranscript,
-  readVoiceAgentTurnStream,
-  startVoiceAgentTurnStream,
-} from '@/agent/executionRuns/runtime/voiceAgentTurnStreams';
 import {
   prepareBackendLongLivedRunResume,
   sendBackendLongLivedRun,
@@ -94,7 +84,6 @@ async function awaitExecutionRunObservation<T>(promise: Promise<T>, signal?: Abo
 
 export class ExecutionRunManager {
   private readonly parentProvider: ACPProvider;
-  private readonly resolveCwd: () => string;
   private readonly createBackend: (opts: {
     runId?: string;
     backendId: string;
@@ -111,17 +100,6 @@ export class ExecutionRunManager {
   private readonly prepareConnectedServices: PrepareExecutionRunConnectedServicesForResume | null;
   private readonly sendAcp: AcpSendFn;
   private readonly streamedTranscriptSession: StreamedTranscriptWriterSession | null;
-  private readonly transcriptWriter:
-    | Readonly<{
-        appendUserText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-        appendAssistantText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-        appendUserTextCommitted?: (
-          text: string,
-          options: Readonly<{ localId: string; meta: Record<string, unknown> }>,
-        ) => Promise<void>;
-        appendAssistantTextCommitted?: (text: string, meta: Record<string, unknown>) => Promise<void>;
-      }>
-    | null;
   private readonly getNowMs: () => number;
   private readonly boundedTimeoutMs: number | null;
   private readonly maxTurns: number | null;
@@ -129,7 +107,7 @@ export class ExecutionRunManager {
   private readonly runtimeActivityContributionHandle: SessionRuntimeActivityContributionHandle | null;
   private readonly enqueueParentSessionInput: ((input: Readonly<{ text: string; meta: Record<string, unknown> }>) => Promise<void>) | null;
   private readonly runs = new Map<string, ExecutionRunState>();
-  private readonly controllers = new Map<string, ExecutionRunController>();
+  private readonly controllers = new Map<string, ExecutionRunBackendController>();
   private readonly markerWriteChains = new Map<string, Promise<void>>();
   private readonly terminalMarkerWritePromises = new Map<string, Promise<void>>();
   private readonly terminalRuntimeActivityPromises = new Map<string, Promise<void>>();
@@ -137,15 +115,10 @@ export class ExecutionRunManager {
   private readonly runLifecycleTails = new Map<string, Promise<void>>();
   private disposalPromise: Promise<void> | null = null;
   private controllerDisposalTail: Promise<void> = Promise.resolve();
-  private readonly voiceAgentManager: VoiceAgentManager;
   private readonly onPublicStateUpdated: ((run: ExecutionRunPublicState) => void) | null;
 
   private deriveRuntimeActivityContribution() {
-    return deriveExecutionRunRuntimeActivityContribution(
-      this.runs,
-      this.controllers,
-      (voiceAgentId) => this.voiceAgentManager.isTurnInFlight(voiceAgentId),
-    );
+    return deriveExecutionRunRuntimeActivityContribution(this.runs, this.controllers);
   }
 
   private emitPublicStateUpdated(runId: string): void {
@@ -296,8 +269,6 @@ export class ExecutionRunManager {
 
   constructor(opts: Readonly<{
     parentProvider: ACPProvider;
-    cwd: string;
-    resolveCwd?: () => string;
     createBackend: (opts: {
       runId?: string;
       backendId: string;
@@ -312,15 +283,6 @@ export class ExecutionRunManager {
     }) => AgentBackend;
     sendAcp: AcpSendFn;
     streamedTranscriptSession?: StreamedTranscriptWriterSession;
-    transcriptWriter?: Readonly<{
-      appendUserText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-      appendAssistantText: (text: string, meta: Record<string, unknown>) => void | Promise<void>;
-      appendUserTextCommitted?: (
-        text: string,
-        options: Readonly<{ localId: string; meta: Record<string, unknown> }>,
-      ) => Promise<void>;
-      appendAssistantTextCommitted?: (text: string, meta: Record<string, unknown>) => Promise<void>;
-    }>;
     onPublicStateUpdated?: (run: ExecutionRunPublicState) => void;
     getNowMs?: () => number;
     boundedTimeoutMs?: number;
@@ -335,15 +297,8 @@ export class ExecutionRunManager {
      * CS — a run with a persisted connected selection then fails closed on resume.
      */
     prepareConnectedServices?: PrepareExecutionRunConnectedServicesForResume;
-    resolveVoicePromptStackBlocks?: (args: Readonly<{
-      settings?: unknown;
-      profileId?: string | null;
-      sessionId?: string | null;
-      workingDirectory?: string | null;
-    }>) => Promise<readonly string[]>;
   }>) {
     this.parentProvider = opts.parentProvider;
-    this.resolveCwd = opts.resolveCwd ?? (() => opts.cwd);
     this.createBackend = (backendOptions) => {
       if (this.disposalPromise) {
         throw Object.assign(new Error('Execution run manager is disposed'), { code: 'execution_run_not_allowed' });
@@ -352,7 +307,6 @@ export class ExecutionRunManager {
     };
     this.sendAcp = opts.sendAcp;
     this.streamedTranscriptSession = opts.streamedTranscriptSession ?? null;
-    this.transcriptWriter = opts.transcriptWriter ?? null;
     this.getNowMs = opts.getNowMs ?? (() => Date.now());
     this.boundedTimeoutMs =
       typeof opts.boundedTimeoutMs === 'number' && Number.isFinite(opts.boundedTimeoutMs) && opts.boundedTimeoutMs >= 1
@@ -366,52 +320,8 @@ export class ExecutionRunManager {
     this.runtimeActivityContributionHandle = opts.runtimeActivityContributionHandle ?? null;
     this.enqueueParentSessionInput = opts.enqueueParentSessionInput ?? null;
     this.onPublicStateUpdated = typeof opts.onPublicStateUpdated === 'function' ? opts.onPublicStateUpdated : null;
-    const resolveAccountSettings = opts.resolveAccountSettings ?? (async () => null);
-    this.resolveAccountSettings = resolveAccountSettings;
+    this.resolveAccountSettings = opts.resolveAccountSettings ?? (async () => null);
     this.prepareConnectedServices = opts.prepareConnectedServices ?? null;
-    const resolveVoicePromptStackBlocks = opts.resolveVoicePromptStackBlocks
-      ?? (async ({
-        settings,
-        profileId,
-      }: Readonly<{
-        settings?: unknown;
-        profileId?: string | null;
-        sessionId?: string | null;
-        workingDirectory?: string | null;
-      }>) => await resolveCliVoicePromptStackBlocks({ settings, profileId }));
-
-    this.voiceAgentManager = new VoiceAgentManager({
-      onActivityChanged: (voiceAgentId) => {
-        for (const [runId, controller] of this.controllers) {
-          if (controller.kind === 'voice_agent' && controller.voiceAgentId === voiceAgentId) {
-            this.emitPublicStateUpdated(runId);
-            break;
-          }
-        }
-      },
-      createBackend: ({ agentId, modelId, permissionPolicy, start, connectedServicesEnv }) => {
-        try {
-          return this.createBackend({ backendId: agentId, backendTarget: { kind: 'builtInAgent', agentId }, modelId, permissionMode: permissionPolicy, ...(start ? { start } : {}), ...(connectedServicesEnv ? { connectedServicesEnv } : {}) });
-        } catch (e) {
-          // Backend init failures should surface as "unsupported" so callers can fall back to
-          // alternate voice engines. If the backend already classified the error, preserve it.
-          if (e instanceof VoiceAgentError) throw e;
-          const message = e instanceof Error ? e.message : 'unsupported';
-          throw new VoiceAgentError('VOICE_AGENT_UNSUPPORTED', message);
-        }
-      },
-      resolveSystemAppendBlocks: async ({ profileId, sessionId, workingDirectory }) => {
-        const settings = await resolveAccountSettings();
-        return await resolveVoicePromptStackBlocks({
-          settings,
-          profileId,
-          sessionId,
-          workingDirectory: workingDirectory ?? this.resolveCwd(),
-        });
-      },
-      responseTimeoutMs: configuration.voiceAgentResponseTimeoutMs,
-      getNowMs: this.getNowMs,
-    });
   }
 
   get(runId: string): ExecutionRunState | null {
@@ -480,10 +390,9 @@ export class ExecutionRunManager {
   getPublic(runId: string): ExecutionRunPublicState | null {
     const run = this.runs.get(runId);
     if (!run) return null;
-    const ctrl = this.controllers.get(runId) ?? null;
-    const availableActionIds = getExecutionRunAvailableActionIds(run, ctrl);
+    const availableActionIds = getExecutionRunAvailableActionIds(run);
     const requestedConfiguration = requestedConfigurationForRun(run);
-    const turnInFlight = readExecutionRunTurnInFlight(ctrl ?? undefined, (id) => this.voiceAgentManager.isTurnInFlight(id));
+    const turnInFlight = readExecutionRunTurnInFlight(this.controllers.get(runId));
     return ExecutionRunPublicStateSchema.parse({
       runId: run.runId,
       callId: run.callId,
@@ -500,7 +409,6 @@ export class ExecutionRunManager {
       status: run.status,
       ...(turnInFlight !== undefined ? { turnInFlight } : {}),
       ...(availableActionIds.length > 0 ? { availableActionIds } : {}),
-      ...(run.voiceAgentConfig?.transcript ? { transcript: run.voiceAgentConfig.transcript } : {}),
       startedAtMs: run.startedAtMs,
       ...(run.resumeHandle ? { resumeHandle: run.resumeHandle } : {}),
       ...(typeof run.finishedAtMs === 'number' ? { finishedAtMs: run.finishedAtMs } : {}),
@@ -633,7 +541,6 @@ export class ExecutionRunManager {
       executeBoundedRun: this.executeBoundedRun.bind(this),
       isSessionClosing: () => this.disposalPromise !== null,
       send: this.send.bind(this),
-      voiceAgentManager: this.voiceAgentManager,
       getDepthByCallId: this.getDepthByCallId.bind(this),
       onPublicStateUpdated: (runId) => this.emitPublicStateUpdated(runId),
     });
@@ -752,7 +659,7 @@ export class ExecutionRunManager {
 
     if (run.runClass === 'bounded') {
       const ctrl = this.controllers.get(runId) ?? null;
-      if (!ctrl || ctrl.kind !== 'backend' || !ctrl.childSessionId) {
+      if (!ctrl || !ctrl.childSessionId) {
         return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not running' };
       }
       if (ctrl.cancelled) return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not running' };
@@ -862,105 +769,11 @@ export class ExecutionRunManager {
       terminalRuntimeActivityAfterFailedAdmission: (runId2, reason) => (
         this.trackRunRuntimeActivityTerminal(runId2, reason, 'failed')
       ),
-      voiceAgentManager: this.voiceAgentManager,
       onPublicStateUpdated: (runId2) => this.emitPublicStateUpdated(runId2),
     });
     return params.resume === true
       ? this.withRunLifecycleLock(runId, ensure)
       : ensure();
-  }
-
-  async startTurnStream(
-    runId: string,
-    params: Readonly<{
-      message: string;
-      displayMessage?: string;
-      resume?: boolean;
-      userTranscript?: ExecutionRunUserTranscriptDirective;
-    }>,
-  ): Promise<{ ok: true; streamId: string } | { ok: false; errorCode: string; error: string }> {
-    if (params.resume === true) {
-      const ensured = await this.ensure(runId, { resume: true });
-      if (!ensured.ok) return { ok: false, errorCode: ensured.errorCode ?? 'execution_run_failed', error: ensured.error ?? 'Ensure failed' };
-    }
-    return startVoiceAgentTurnStream({
-      runId,
-      params: {
-        message: params.message,
-        ...(typeof params.displayMessage === 'string' ? { displayMessage: params.displayMessage } : {}),
-        ...(params.userTranscript ? { userTranscript: params.userTranscript } : {}),
-      },
-      runs: this.runs,
-      controllers: this.controllers,
-      voiceAgentManager: this.voiceAgentManager,
-      transcriptWriter: this.transcriptWriter
-        ? {
-            appendUserText: this.transcriptWriter.appendUserText,
-            ...(this.transcriptWriter.appendUserTextCommitted
-              ? { appendUserTextCommitted: this.transcriptWriter.appendUserTextCommitted }
-              : {}),
-          }
-        : null,
-    });
-  }
-
-  async commitUserTranscript(
-    runId: string,
-    params: Readonly<{ message: string; displayMessage?: string; localId: string }>,
-  ): Promise<{ ok: true } | { ok: false; errorCode: string; error: string }> {
-    return await commitVoiceAgentUserTranscript({
-      runId,
-      params,
-      runs: this.runs,
-      controllers: this.controllers,
-      transcriptWriter: this.transcriptWriter
-        ? {
-            appendUserText: this.transcriptWriter.appendUserText,
-            ...(this.transcriptWriter.appendUserTextCommitted
-              ? { appendUserTextCommitted: this.transcriptWriter.appendUserTextCommitted }
-              : {}),
-          }
-        : null,
-    });
-  }
-
-  async readTurnStream(
-    runId: string,
-    params: Readonly<{ streamId: string; cursor: number; maxEvents?: number }>,
-  ): Promise<
-    | { ok: true; streamId: string; events: any[]; nextCursor: number; done: boolean }
-    | { ok: false; errorCode: string; error: string }
-  > {
-    return readVoiceAgentTurnStream({
-      runId,
-      params,
-      runs: this.runs,
-      controllers: this.controllers,
-      voiceAgentManager: this.voiceAgentManager,
-      transcriptWriter: this.transcriptWriter
-        ? {
-            appendAssistantText: this.transcriptWriter.appendAssistantText,
-            ...(this.transcriptWriter.appendAssistantTextCommitted
-              ? { appendAssistantTextCommitted: this.transcriptWriter.appendAssistantTextCommitted }
-              : {}),
-          }
-        : null,
-      writeActivityMarker: this.writeActivityMarker.bind(this),
-      getNowMs: this.getNowMs,
-    });
-  }
-
-  async cancelTurnStream(
-    runId: string,
-    params: Readonly<{ streamId: string }>,
-  ): Promise<{ ok: true } | { ok: false; errorCode: string; error: string }> {
-    return cancelVoiceAgentTurnStream({
-      runId,
-      params,
-      runs: this.runs,
-      controllers: this.controllers,
-      voiceAgentManager: this.voiceAgentManager,
-    });
   }
 
   async stop(runId: string): Promise<{ ok: boolean; errorCode?: string; error?: string }> {
@@ -971,7 +784,6 @@ export class ExecutionRunManager {
           runId,
           runs: this.runs,
           controllers: this.controllers,
-          voiceAgentManager: this.voiceAgentManager,
           getNowMs: this.getNowMs,
           finishRun: this.finishRun.bind(this),
         });
@@ -994,10 +806,7 @@ export class ExecutionRunManager {
       await Promise.all(controllers.map(async ([runId, controller]) => {
         const stopped = this.stop(runId);
         // Begin native teardown even when another lifecycle operation is waiting on the provider.
-        const disposal = controller.kind === 'backend'
-          ? disposeExecutionRunBackendController(controller)
-          : Promise.resolve();
-        const outcomes = await Promise.allSettled([stopped, disposal]);
+        const outcomes = await Promise.allSettled([stopped, disposeExecutionRunBackendController(controller)]);
         for (const outcome of outcomes) {
           if (outcome.status !== 'rejected') continue;
           logger.infoFile('[EXECUTION RUN] Session cleanup failed', {
@@ -1007,7 +816,6 @@ export class ExecutionRunManager {
         }
       }));
       await this.controllerDisposalTail;
-      await this.voiceAgentManager.dispose();
     });
     return this.disposalPromise;
   }
@@ -1017,8 +825,6 @@ export class ExecutionRunManager {
       runId,
       params,
       runs: this.runs,
-      controllers: this.controllers,
-      voiceAgentManager: this.voiceAgentManager,
       startRun: this.start.bind(this),
       sendAcp: this.sendAcp,
       sendCommittedAcp: this.streamedTranscriptSession?.sendAgentMessageCommitted,

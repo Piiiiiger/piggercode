@@ -1,13 +1,48 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { ExecutionRunIntentSchema, ExecutionRunStartIntentSchema } from '@piggercode/protocol';
+
 import type { AgentBackend, AgentMessageHandler, SessionId, StartSessionResult } from '@/agent/core/AgentBackend';
 
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
 import { resumeBackendControllerForResumableRun } from '@/agent/executionRuns/runtime/resumeBackendController';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import { disposeExecutionRunBackendController } from './settleExecutionRunControllerOccurrence';
 
 describe('resumeBackendControllerForResumableRun', () => {
+  // Programs up to CLI 0.3.88 also kept `voice_agent` and `memory_hints` runs; those can be read, not continued.
+  it.each(
+    ExecutionRunIntentSchema.options.filter((intent) => !ExecutionRunStartIntentSchema.safeParse(intent).success),
+  )('refuses to continue a %s run before any program starts', async (intent) => {
+    const run = {
+      runId: 'run_old', callId: 'call_old', sidechainId: 'call_old', sessionId: 'parent_old', depth: 0,
+      intent, backendTarget: { kind: 'builtInAgent', agentId: 'claude' }, backendId: 'claude',
+      instructions: '', permissionMode: 'read_only', retentionPolicy: 'resumable', runClass: 'long_lived',
+      ioMode: 'streaming', status: 'cancelled', startedAtMs: 1, resumeHandle: {
+        kind: 'vendor_session.v1', backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+        vendorSessionId: 'vendor_old',
+      },
+      // A run read back is wider than one this program starts, which is what the types describe.
+    } as unknown as ExecutionRunState;
+    const createBackend = vi.fn(async () => { throw new Error('no program may start'); });
+    const admitRuntimeActivity = vi.fn(async () => undefined);
+    const runs = new Map([[run.runId, run]]);
+    const controllers = new Map<string, ExecutionRunBackendController>();
+
+    await expect(resumeBackendControllerForResumableRun({
+      runId: run.runId, run, runs, controllers, budgetRegistry: null, createBackend,
+      sendAcp: () => undefined, parentProvider: 'claude', streamedTranscriptSession: null,
+      writeActivityMarker: async () => undefined, getNowMs: () => 1,
+      admitRuntimeActivity, rollbackRuntimeActivityAfterFailedAdmission: async () => undefined,
+      terminalRuntimeActivityAfterFailedAdmission: async () => undefined,
+    })).resolves.toMatchObject({ ok: false, errorCode: 'execution_run_not_allowed' });
+
+    expect(createBackend).not.toHaveBeenCalled();
+    expect(admitRuntimeActivity).not.toHaveBeenCalled();
+    expect(runs.get(run.runId)).toBe(run);
+    expect(controllers.size).toBe(0);
+  });
+
   it.each(['acquisition', 'load'] as const)('rejects a resume retired during backend %s without restoring its controller', async (phase) => {
     const run: ExecutionRunState = {
       runId: 'run_retired', callId: 'call_retired', sidechainId: 'sidechain_retired', sessionId: 'parent_retired', depth: 0,
@@ -33,7 +68,7 @@ describe('resumeBackendControllerForResumableRun', () => {
       loadSessionWithReplayCapture: load,
       sendPrompt: async () => {}, cancel: async () => {}, onMessage: () => {}, dispose,
     };
-    const controllers = new Map<string, ExecutionRunController>();
+    const controllers = new Map<string, ExecutionRunBackendController>();
     const runs = new Map([[run.runId, run]]);
     const resume = resumeBackendControllerForResumableRun({
       runId: run.runId, run, runs, controllers, budgetRegistry: null,
@@ -53,8 +88,8 @@ describe('resumeBackendControllerForResumableRun', () => {
       closing = phase === 'acquisition';
       const controller = controllers.get(run.runId);
       if (phase === 'load') {
-        expect(controller?.kind).toBe('backend');
-        if (controller?.kind === 'backend') {
+        expect(controller).toBeDefined();
+        if (controller) {
           controller.cancelled = true;
           controllers.delete(run.runId);
           runs.set(run.runId, run);

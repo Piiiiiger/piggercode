@@ -9,7 +9,6 @@ export const FIRST_PARTY_COMPONENT_IDS = [
   'happier-cli',
   'happier-daemon',
   'happier-server',
-  'happier-memory-runtime',
   'happier-difftastic',
 ] as const;
 
@@ -85,19 +84,6 @@ export const firstPartyComponentCatalog = {
     nodeEntrypointRelativePath: null,
     binaryRelativePath: 'happier-server',
     installShims: ['happier-server'],
-    prefersManagedNodeFallback: false,
-  },
-  'happier-memory-runtime': {
-    id: 'happier-memory-runtime',
-    runtimeKind: 'node-runtime-payload',
-    executableBaseName: 'happier-memory-runtime',
-    releaseProductName: 'happier-memory-runtime',
-    rollingReleasePrefix: 'cli',
-    installRootName: 'memory-runtime',
-    retainVersions: SHARED_VERSION_RETENTION,
-    nodeEntrypointRelativePath: 'node_modules/@huggingface/transformers/dist/transformers.node.mjs',
-    binaryRelativePath: '',
-    installShims: [],
     prefersManagedNodeFallback: false,
   },
   'happier-difftastic': {

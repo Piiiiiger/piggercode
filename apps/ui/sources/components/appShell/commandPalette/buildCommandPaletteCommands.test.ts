@@ -10,7 +10,7 @@ describe('buildCommandPaletteCommands', () => {
     const commands = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      features: { memorySearchEnabled: false },
+      features: {},
       nav: {
         push,
         openNewSession,
@@ -25,33 +25,12 @@ describe('buildCommandPaletteCommands', () => {
     expect(push).not.toHaveBeenCalledWith('/new');
   });
 
-  it('includes a memory search navigation command when enabled', async () => {
-    const pushes: string[] = [];
-
-    const cmds = buildCommandPaletteCommands({
-      sessionsById: {},
-      isDev: false,
-      features: { memorySearchEnabled: true },
-      nav: {
-        push: (path) => pushes.push(path),
-        openNewSession: () => {},
-        navigateToSession: () => {},
-      },
-      auth: { logout: async () => {} },
-    });
-
-    const cmd = cmds.find((c) => c.id === 'memory-search');
-    expect(cmd).toBeTruthy();
-    await cmd!.action();
-    expect(pushes).toEqual(['/search']);
-  });
-
   it('uses registry-derived shortcut labels and omits stale display-only labels', async () => {
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      features: { memorySearchEnabled: false },
+      features: {},
       shortcutLabels: {
         'commandPalette.open': 'Cmd+K',
         'session.new': 'Cmd+Shift+N',
@@ -69,30 +48,13 @@ describe('buildCommandPaletteCommands', () => {
     expect(cmds.some((command) => command.shortcut === '⌘N' || command.shortcut === '⌘,')).toBe(false);
   });
 
-  it('omits the memory search navigation command when disabled', async () => {
-
-    const cmds = buildCommandPaletteCommands({
-      sessionsById: {},
-      isDev: false,
-      features: { memorySearchEnabled: false },
-      nav: {
-        push: () => {},
-        openNewSession: () => {},
-        navigateToSession: () => {},
-      },
-      auth: { logout: async () => {} },
-    });
-
-    expect(cmds.some((c) => c.id === 'memory-search')).toBe(false);
-  });
-
   it('navigates to the terminal QR scanner from the connect terminal command', async () => {
     const pushes: string[] = [];
 
     const cmds = buildCommandPaletteCommands({
       sessionsById: {},
       isDev: false,
-      features: { memorySearchEnabled: false },
+      features: {},
       nav: {
         push: (path) => pushes.push(path),
         openNewSession: () => {},
@@ -118,7 +80,6 @@ describe('buildCommandPaletteCommands', () => {
       sessionsById: {},
       isDev: false,
       features: {
-        memorySearchEnabled: false,
         petsCompanionEnabled: true,
       },
       petControls: {
@@ -164,7 +125,6 @@ describe('buildCommandPaletteCommands', () => {
       sessionsById: {},
       isDev: false,
       features: {
-        memorySearchEnabled: false,
         petsCompanionEnabled: true,
       },
       petControls: {
@@ -195,7 +155,6 @@ describe('buildCommandPaletteCommands', () => {
       sessionsById: {},
       isDev: false,
       features: {
-        memorySearchEnabled: false,
         petsCompanionEnabled: false,
       },
       petControls: {

@@ -15,10 +15,6 @@ import { formatPathRelativeToHome } from '@/utils/sessions/formatPathRelativeToH
  * touches a whole `Session` record, and it reads no turn, thinking, presence, runtime-activity
  * or seq field — so the churn those produce cannot reach the composer.
  *
- * `collectVoiceSessionRows` was rejected as the source: it makes four full passes over four
- * different state maps, rebuilds a Map and re-sorts on every call, and it would run on every
- * keystroke here.
- *
  * `sessionListIndexSessionRows.ts#resolveSessionRowForIndexItem` is NOT reused: it maps a
  * *visible list index* item to a renderable through a `ResolveSessionListIndexRow` callback the
  * list shell owns. The by-server cache read below already holds the resolved renderable, so

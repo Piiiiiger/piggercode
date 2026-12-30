@@ -16,7 +16,6 @@ import type { HttpStatusErrorWithCode } from '@/api/client/httpStatusError';
 import { removeExecutionRunMarker, writeExecutionRunMarker } from '@/daemon/executionRunRegistry';
 import { logger } from '@/ui/logger';
 import { registerMachineRpcHandlers } from './rpcHandlers';
-import { registerMachineMemoryRpcHandlers } from './rpcHandlers.memory';
 import type { Credentials } from '@/persistence';
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
 
@@ -776,7 +775,7 @@ describe('registerMachineRpcHandlers', () => {
     }));
   });
 
-  it('passes through mcpSelection when spawning a session', async () => {
+  it('starts a session for an older app that still sends a selection of MCP servers', async () => {
     const registered = new Map<string, (params: any) => Promise<any>>();
     const rpcHandlerManager = {
       registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
@@ -807,14 +806,9 @@ describe('registerMachineRpcHandlers', () => {
       },
     });
 
-    expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['portable-playwright'],
-        forceExcludeServerIds: ['workspace-db'],
-      },
-    }));
+    expect(spawnSession).toHaveBeenCalledOnce();
+    expect(spawnSession.mock.calls[0]).toEqual([expect.objectContaining({ directory: '/tmp' })]);
+    expect(JSON.stringify(spawnSession.mock.calls)).not.toContain('mcpSelection');
   });
 
   it('passes through sessionConfigOptionOverrides when spawning a session', async () => {
@@ -3514,117 +3508,6 @@ describe('registerMachineRpcHandlers', () => {
     } finally {
       mockedConfiguration.logsDir = previousLogsDir;
     }
-  });
-
-  it('registers daemon memory handlers when memory worker is provided', async () => {
-    const registered = new Map<string, (params: any) => Promise<any>>();
-    const rpcHandlerManager = {
-      registerHandler: (method: string, handler: (params: any) => Promise<any>) => {
-        registered.set(method, handler);
-      },
-    } as any;
-
-    registerMachineRpcHandlers({
-      rpcHandlerManager,
-      handlers: {
-        spawnSession: async () => ({ type: 'success', sessionId: 's1' } as const),
-        stopSession: async () => true,
-        requestShutdown: () => {},
-      },
-    });
-
-    registerMachineMemoryRpcHandlers({
-      rpcHandlerManager,
-      memoryWorker: {
-        stop: () => {},
-        reloadSettings: async () => {},
-        ensureUpToDate: async () => {},
-        getEmbeddingsDiagnostics: () => ({
-          mode: 'disabled' as const,
-          presetId: null,
-          providerKind: null,
-          modelId: null,
-          runtimeState: 'unavailable' as const,
-          usingFallback: false,
-        }),
-	        getSettings: () => ({
-	          v: 1,
-          enabled: false,
-          enabledAtMs: 0,
-          indexMode: 'hints',
-          defaultScope: { type: 'global' as const },
-          backfillPolicy: 'new_only' as const,
-          deleteOnDisable: false,
-          coveragePolicy: { type: 'full' as const },
-          contentPolicy: {
-            includeUserMessages: true,
-            includeAssistantMessages: true,
-            includeReasoning: false,
-            includeToolSummaries: false,
-            includeToolOutputs: false,
-          },
-          hints: {
-            summarizerBackendId: 'claude',
-            summarizerModelId: 'default',
-            summarizerPermissionMode: 'no_tools',
-            windowSizeMessages: 40,
-            targetShardMessages: 40,
-            minShardMessages: 1,
-            targetShardChars: 8_000,
-            maxShardChars: 12_000,
-            maxSummaryChars: 500,
-            paddingMessagesOnVerify: 8,
-            updateMode: 'onIdle',
-            idleDelayMs: 30_000,
-            maxRunsPerHour: 12,
-            failureBackoffBaseMs: 60_000,
-            failureBackoffMaxMs: 900_000,
-            maxShardsPerSession: 250,
-            maxKeywords: 12,
-            maxEntities: 12,
-            maxDecisions: 12,
-          },
-	          deep: {
-            recentDays: 30,
-            maxChunkChars: 12_000,
-            maxChunkMessages: 50,
-            targetChunkMessages: 50,
-            minChunkMessages: 5,
-	            includeAssistantAcpMessage: true,
-	            includeToolOutput: false,
-	            candidateLimit: 200,
-	            previewChars: 800,
-	            failureBackoffBaseMs: 60_000,
-	            failureBackoffMaxMs: 3_600_000,
-	          },
-          embeddings: {
-            mode: 'disabled',
-            presetId: 'balanced',
-            custom: null,
-            blend: {
-              ftsWeight: 1,
-              embeddingWeight: 1,
-            },
-          },
-          budgets: {
-            maxDiskMbLight: 64,
-            maxDiskMbDeep: 512,
-          },
-	          worker: {
-	            tickIntervalMs: 10_000,
-	            inventoryRefreshIntervalMs: 60_000,
-	            maxSessionsPerTick: 2,
-	            sessionListPageLimit: 50,
-	          },
-	        }),
-	        getTier1DbPath: () => null,
-	        getDeepDbPath: () => null,
-	      },
-	    });
-
-    expect(registered.has((RPC_METHODS as any).DAEMON_MEMORY_SEARCH)).toBe(true);
-    expect(registered.has((RPC_METHODS as any).DAEMON_MEMORY_GET_WINDOW)).toBe(true);
-    expect(registered.has((RPC_METHODS as any).DAEMON_MEMORY_STATUS)).toBe(true);
   });
 
   it('registers direct sessions handlers', async () => {

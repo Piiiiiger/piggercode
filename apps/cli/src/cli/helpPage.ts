@@ -41,15 +41,8 @@ export function resolveHelpCommandArgs(args: readonly string[]): string[] {
 }
 
 function asksForHelp(args: readonly string[]): boolean {
-  const addsMcpServer = (args[0] === 'mcp' || args[0] === 'bridge') && args[1] === 'servers' && args[2] === 'add';
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === '--') return false;
-    // What follows is an argument for the server being added, whatever it says.
-    if (addsMcpServer && arg === '--arg') index += 1;
-    else if (arg === '--help' || arg === '-h') return true;
-  }
-  return false;
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => arg === '--help' || arg === '-h');
 }
 
 /** The older names of `doctor repair`. */

@@ -700,7 +700,7 @@ describe('useDesktopLocalSetupGate — what may mutate the local daemon (R8/INV7
     });
 
     it('performs no daemon mutation for a notification-driven server change', async () => {
-        // Notification routing, session navigation, voice and machine detail all switch with
+        // Notification routing, session navigation and machine detail all switch with
         // scope `device`; none of them is the direct Relay/Home action, so no intent exists.
         await openedOnRelayThenMovedTo('custom-3', 'https://new.example.test');
         const launches = spyOnLaunchPaths();

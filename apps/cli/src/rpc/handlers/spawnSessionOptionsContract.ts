@@ -8,7 +8,6 @@ import {
   PendingFirstInputV1Schema,
   SessionAuditModeSchema,
   SessionAttachMetadataIdentityPolicySchema,
-  SessionMcpSelectionV1Schema,
   SpawnSessionExecutionAuthorizationSchema,
   TerminalAccountAssignmentV1Schema,
 } from '@piggercode/protocol';
@@ -74,7 +73,6 @@ const SpawnDaemonSessionRequestCompatSchema = z.object({
   connectedServiceMaterializationIdentityV1: ConnectedServiceMaterializationIdentityV1Schema.optional(),
   agyAccountAssignmentV1: AgyAccountAssignmentV1Schema.optional(),
   terminalAccountAssignmentV1: TerminalAccountAssignmentV1Schema.optional(),
-  mcpSelection: SessionMcpSelectionV1Schema.optional(),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
   /**
    * Accepted and ignored: every session is the agent's own terminal. Clients still send it, because a daemon
@@ -151,7 +149,6 @@ const SPAWN_SESSION_OPTION_KEYS = [
   'agyAccountAssignmentV1',
   'terminalAccountAssignmentV1',
   'materializationDiagnostics',
-  'mcpSelection',
   'transcriptStorage',
 ] as const satisfies readonly (keyof SpawnSessionOptions)[];
 

@@ -25,11 +25,11 @@ describe('FeatureDiagnosticsPanel', () => {
     it('renders one row per feature id', async () => {
         const { FeatureDiagnosticsPanel } = await import('./FeatureDiagnosticsPanel');
 
-        const featureIds: FeatureId[] = ['voice', 'automations'];
+        const featureIds: FeatureId[] = ['connectedServices', 'automations'];
 
         const decisionsById = new Map<FeatureId, FeatureDecision>([
-            ['voice', {
-                featureId: 'voice',
+            ['connectedServices', {
+                featureId: 'connectedServices',
                 state: 'enabled',
                 blockedBy: null,
                 blockerCode: 'none',
@@ -63,12 +63,12 @@ describe('FeatureDiagnosticsPanel', () => {
     it('forwards scope to useFeatureDecision', async () => {
         const { FeatureDiagnosticsPanel } = await import('./FeatureDiagnosticsPanel');
 
-        const featureIds: FeatureId[] = ['voice', 'automations'];
+        const featureIds: FeatureId[] = ['connectedServices', 'automations'];
         useFeatureDecisionMock.mockReturnValue(null);
 
         await renderScreen(React.createElement(FeatureDiagnosticsPanel, { featureIds, scope: { scopeKind: 'runtime' } }));
 
-        expect(useFeatureDecisionMock).toHaveBeenCalledWith('voice', { scopeKind: 'runtime' });
+        expect(useFeatureDecisionMock).toHaveBeenCalledWith('connectedServices', { scopeKind: 'runtime' });
         expect(useFeatureDecisionMock).toHaveBeenCalledWith('automations', { scopeKind: 'runtime' });
     });
 });

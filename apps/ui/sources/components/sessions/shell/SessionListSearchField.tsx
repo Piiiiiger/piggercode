@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Pressable, View, type TextStyle } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 
-import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { Icon } from '@/components/ui/icons/Icon';
 import { Text, TextInput } from '@/components/ui/text/Text';
 import { Typography } from '@/constants/Typography';
@@ -71,8 +70,6 @@ export const SessionListSearchField = React.memo(function SessionListSearchField
     onClose: () => void;
     /** Whether the user just opened it, so it takes the keyboard; a search kept from before does not. */
     autoFocus: boolean;
-    /** Whether the sessions' contents are still being searched. */
-    searching: boolean;
     noMatch: boolean;
     inputRef?: React.Ref<React.ElementRef<typeof TextInput>>;
 }>) {
@@ -88,17 +85,7 @@ export const SessionListSearchField = React.memo(function SessionListSearchField
         <>
             <View testID="session-list-search" style={[styles.field, phone ? styles.fieldPhone : null]}>
                 <View style={styles.mark}>
-                    {props.searching ? (
-                        <ActivitySpinner
-                            testID="session-list-memory-search-loading-indicator"
-                            size={ICON_SIZE}
-                            color={theme.colors.text.secondary}
-                            accessibilityElementsHidden={true}
-                            importantForAccessibility="no-hide-descendants"
-                        />
-                    ) : (
-                        <Icon name="magnifying-glass" size={ICON_SIZE} color={theme.colors.text.secondary} />
-                    )}
+                    <Icon name="magnifying-glass" size={ICON_SIZE} color={theme.colors.text.secondary} />
                 </View>
                 <TextInput
                     ref={props.inputRef}

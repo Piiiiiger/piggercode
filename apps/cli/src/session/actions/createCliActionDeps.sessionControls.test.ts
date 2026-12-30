@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
     created: true,
     session: { id: 'spawned_1' },
   })),
-  detectProviderMcpServers: vi.fn(async (): Promise<unknown> => ({ servers: [], warnings: [] })),
   getSessionCatalogControlAdapter: vi.fn(async (_agentId?: unknown): Promise<unknown> => null),
   getSessionGoalControlAdapter: vi.fn(async (_agentId?: unknown): Promise<unknown> => null),
   getSessionUsageLimitRecoveryControlAdapter: vi.fn(async (_agentId?: unknown): Promise<unknown> => null),
@@ -71,9 +70,6 @@ vi.mock('@/features/featureDecisionService', () => ({
 }));
 vi.mock('@/settings/accountSettings/bootstrapAccountSettingsContext', () => ({
   bootstrapAccountSettingsContext: mocks.bootstrapAccountSettingsContext,
-}));
-vi.mock('@/mcp/providerDetection/detectProviderMcpServers', () => ({
-  detectProviderMcpServers: mocks.detectProviderMcpServers,
 }));
 vi.mock('@/persistence', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/persistence')>()),
@@ -135,8 +131,6 @@ describe('createCliActionDeps session controls', () => {
       created: true,
       session: { id: 'spawned_1' },
     });
-    mocks.detectProviderMcpServers.mockReset();
-    mocks.detectProviderMcpServers.mockResolvedValue({ servers: [], warnings: [] });
     mocks.getSessionCatalogControlAdapter.mockReset();
     mocks.getSessionCatalogControlAdapter.mockResolvedValue(null);
     mocks.getSessionGoalControlAdapter.mockReset();
@@ -746,105 +740,6 @@ describe('createCliActionDeps session controls', () => {
       serviceId: 'openai-codex',
       accountGroups: [],
     });
-  });
-
-  it('previews spawn MCP servers through the daemon preview owner without secret refs', async () => {
-    mocks.bootstrapAccountSettingsContext.mockResolvedValue({
-      settings: {
-        mcpServersSettingsV1: {
-          v: 1,
-          strictMode: false,
-          servers: [
-            {
-              id: 'srv_linear',
-              name: 'linear',
-              title: 'Linear',
-              transport: 'stdio',
-              stdio: { command: 'linear-mcp', args: [] },
-              env: { LINEAR_API_KEY: { t: 'savedSecret', secretId: 'saved_secret_linear' } },
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          ],
-          bindings: [
-            {
-              id: 'bind_linear',
-              serverId: 'srv_linear',
-              enabled: true,
-              target: { t: 'allMachines' },
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          ],
-        },
-      },
-      settingsVersion: 2,
-      loadedAtMs: 1,
-    });
-    mocks.detectProviderMcpServers.mockResolvedValue({
-      servers: [
-        {
-          provider: 'claude',
-          name: 'playwright',
-          transport: 'stdio',
-          stdio: { command: 'npx', args: ['@playwright/mcp'] },
-          envKeys: ['PLAYWRIGHT_TOKEN'],
-          enabled: true,
-          source: { kind: 'project', path: '/repo/.claude/settings.local.json' },
-        },
-      ],
-      warnings: [],
-    });
-    const deps = createCliActionDeps({
-      token: 'token',
-      credentials: createCredentials(),
-      sessionId: 'sess_1',
-      ctx: {
-        encryptionKey: new Uint8Array(32).fill(1),
-        encryptionVariant: 'legacy',
-      },
-      mode: 'plain',
-      rawSession: {
-        path: '/repo',
-        machineId: 'machine-local',
-        metadata: { path: '/repo', machineId: 'machine-local' },
-      },
-    });
-
-    const result = await deps.sessionsSpawnMcpServersPreview?.({
-      agentId: 'claude',
-      backendTargetKey: 'agent:claude',
-      machineId: 'machine-local',
-      path: '/repo',
-      limit: 200,
-    }) as { ok?: boolean; managed?: readonly Record<string, unknown>[]; detected?: readonly Record<string, unknown>[] } | undefined;
-
-    expect(result?.ok).toBe(true);
-    expect(result?.managed?.[0]).toMatchObject({
-      key: 'managed:srv_linear',
-      serverId: 'srv_linear',
-      name: 'linear',
-      title: 'Linear',
-      authMode: 'savedSecret',
-      selected: true,
-      sourceKind: 'managed',
-    });
-    expect(result?.detected?.[0]).toMatchObject({
-      key: 'detected:claude:playwright',
-      name: 'playwright',
-      authMode: 'unknown',
-      envKeyCount: 1,
-      sourceKind: 'detected',
-      scopeKind: 'providerProject',
-    });
-    expect(mocks.detectProviderMcpServers).toHaveBeenCalledWith({
-      directory: '/repo',
-      providers: undefined,
-      env: process.env,
-    });
-    expect(JSON.stringify(result)).not.toContain('saved_secret_linear');
-    expect(JSON.stringify(result)).not.toContain('LINEAR_API_KEY');
-    expect(JSON.stringify(result)).not.toContain('PLAYWRIGHT_TOKEN');
   });
 
   it('rejects invalid message permission overrides before sending to the service', async () => {

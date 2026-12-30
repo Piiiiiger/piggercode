@@ -43,18 +43,34 @@ describe('ExecutionRunStartRequestSchema model/effort parity', () => {
   });
 });
 
-describe('ExecutionRunReplaySeedRequestSchema wire compatibility (CL-2)', () => {
-  it('accepts a replay seed carrying unknown fields from a newer peer (passthrough, like sibling wire schemas)', () => {
-    const parsed = ExecutionRunStartRequestSchema.parse({
+describe('ExecutionRunStartRequestSchema purposes', () => {
+  it.each(['review', 'plan', 'delegate'])('starts %s', (intent) => {
+    expect(ExecutionRunStartRequestSchema.safeParse({ ...base, intent }).success).toBe(true);
+  });
+
+  it.each(['voice_agent', 'memory_hints'])('starts no %s any more', (intent) => {
+    expect(ExecutionRunStartRequestSchema.safeParse({ ...base, intent }).success).toBe(false);
+  });
+
+  // The app up to 0.4.5 and the command line up to 0.3.88 know these fields and may still send them.
+  it('accepts a start that still names what only a voice conversation used', () => {
+    expect(ExecutionRunStartRequestSchema.safeParse({
       ...base,
-      replay: {
-        kind: 'voice_session.v1',
-        previousSessionId: 'sess_prev',
-        transcriptEpoch: 3,
-        futureFieldFromNewerPeer: { anything: true },
+      initialContextMode: 'first_turn',
+      replay: { kind: 'voice_session.v1', previousSessionId: 'session_1' },
+      transcript: { persistenceMode: 'persistent', epoch: 1 },
+    }).success).toBe(true);
+  });
+
+  it('does not continue the two sessions of a voice conversation', () => {
+    expect(ExecutionRunStartRequestSchema.safeParse({
+      ...base,
+      resumeHandle: {
+        kind: 'voice_agent_sessions.v1',
+        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+        chatVendorSessionId: 'chat_1',
+        commitVendorSessionId: 'commit_1',
       },
-    });
-    expect(parsed.replay?.kind).toBe('voice_session.v1');
-    expect((parsed.replay as Record<string, unknown>).futureFieldFromNewerPeer).toEqual({ anything: true });
+    }).success).toBe(false);
   });
 });

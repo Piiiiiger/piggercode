@@ -20,7 +20,7 @@ describe('features/serverFeatureRegistry', () => {
             resolveServerFeaturePayload({} as NodeJS.ProcessEnv, [
                 () =>
                     ({
-                        features: { voice: { enabled: 'nope' } },
+                        features: { bugReports: { enabled: 'nope' } },
                     }) as any,
             ]),
         ).toThrow(/features/i);

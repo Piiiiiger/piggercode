@@ -1,7 +1,5 @@
-import { readDisplayableSessionWorkStateV1 } from '@piggercode/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { buildHappierReplayPromptFromDialog } from '../replay/happierReplayPrompt.js';
 import {
   resolveMetadataStringOverrideStateV1,
   resolveMetadataStringOverrideV1,
@@ -233,17 +231,7 @@ describe('projectCurrentAgentSessionView — handoff carry policy', () => {
     path: '/repo/source',
   } as const;
 
-  /**
-   * Section 8's work-state row has TWO clauses — "capture bounded display-safe snapshot into
-   * brief, THEN clear current field" — and asserting only the clear is how a half-implemented
-   * requirement stays green: the field disappears at the cutover, the in-flight plan goes with it,
-   * and no test can tell. The items live in a structured projection, not in the replayed prose, so
-   * the brief is the only thing that can carry them across.
-   *
-   * Both halves are asserted against the SAME metadata object, so neither the snapshot nor the
-   * clear can be satisfied by a different field.
-   */
-  it('captures the departing work state into the brief before clearing the current field', () => {
+  it('clears the work state of the departing agent', () => {
     const metadata = {
       ...HANDOFF_SOURCE,
       sessionWorkStateV1: {
@@ -260,19 +248,6 @@ describe('projectCurrentAgentSessionView — handoff carry policy', () => {
         }],
       },
     };
-
-    const workState = readDisplayableSessionWorkStateV1(metadata.sessionWorkStateV1);
-    expect(workState).not.toBeNull();
-
-    const brief = buildHappierReplayPromptFromDialog({
-      previousSessionId: 'sess_same',
-      continuity: 'same_session_agent_change',
-      strategy: 'recent_messages',
-      recentMessagesCount: 5,
-      dialog: [{ role: 'User', createdAt: 1, text: 'keep going' }],
-      workState,
-    });
-    expect(brief).toContain('[active] task: Port the parser to the new decoder');
 
     const next = projectCurrentAgentSessionView({
       metadata,

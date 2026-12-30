@@ -13,9 +13,7 @@ type FixtureOverrides = {
     friendsEnabled?: boolean;
     friendsAllowUsername?: boolean;
     friendsRequiredIdentityProviderId?: string | null;
-    voiceEnabled?: boolean;
-    happierVoiceEnabled?: boolean;
-    voiceConfigured?: boolean;
+    attachmentsUploadsEnabled?: boolean;
     automationsEnabled?: boolean;
     connectedServicesEnabled?: boolean;
     connectedServicesQuotasEnabled?: boolean;
@@ -36,10 +34,6 @@ export function buildServerFeaturesResponse(overrides: FixtureOverrides = {}): F
             configured: true,
         },
     };
-
-    const voiceEnabled = overrides.voiceEnabled ?? false;
-    const happierVoiceEnabled = overrides.happierVoiceEnabled ?? voiceEnabled;
-    const voiceConfigured = overrides.voiceConfigured ?? happierVoiceEnabled;
 
     const authProvidersWithDetails = Object.fromEntries(
         Object.entries(authProviders).map(([id, state]) => [
@@ -70,7 +64,7 @@ export function buildServerFeaturesResponse(overrides: FixtureOverrides = {}): F
                 accountOptOut: { enabled: false },
             },
             attachments: {
-                uploads: { enabled: true },
+                uploads: { enabled: overrides.attachmentsUploadsEnabled ?? true },
             },
             session: {
                 media: {
@@ -153,10 +147,6 @@ export function buildServerFeaturesResponse(overrides: FixtureOverrides = {}): F
             terminal: {
                 embeddedPty: { enabled: false },
             },
-            voice: {
-                enabled: voiceEnabled,
-                happierVoice: { enabled: happierVoiceEnabled },
-            },
             social: {
                 friends: {
                     enabled: overrides.friendsEnabled ?? true,
@@ -193,12 +183,6 @@ export function buildServerFeaturesResponse(overrides: FixtureOverrides = {}): F
                 acceptedArtifactKinds: ['ui-mobile', 'daemon', 'server', 'cli'],
                 uploadTimeoutMs: 20_000,
                 contextWindowMs: 30 * 60 * 1_000,
-            },
-            voice: {
-                configured: voiceConfigured,
-                provider: voiceConfigured ? 'elevenlabs' : null,
-                requested: voiceEnabled,
-                disabledByBuildPolicy: false,
             },
             pets: DEFAULT_PETS_CAPABILITIES,
             sharing: {

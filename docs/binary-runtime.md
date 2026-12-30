@@ -297,12 +297,10 @@ ownership, not verified publisher provenance — see
 
 ## Optional CLI runtimes
 
-Current development source acquires local semantic-memory inference and Difftastic through
-the existing installables policy, capability, and first-party release owners. Capability
-enumeration does not download either runtime. Local inference acquires its runtime when enabled
-and initialized; disabled embeddings and remote embeddings do not. Difftastic acquires on its
-first RPC invocation. Development/npm installations can still use their existing package/tool
-copies. Ripgrep remains in every base CLI as the target-native `rg` executable. Zellij remains in
+Current development source acquires Difftastic through the existing installables policy,
+capability, and first-party release owners. Capability enumeration does not download it; it is
+acquired on its first RPC invocation. Development/npm installations can still use their existing
+tool copies. Ripgrep remains in every base CLI as the target-native `rg` executable. Zellij remains in
 macOS and Linux base CLIs; native Windows omits it because the terminal-host owner rejects zellij
 there and uses the Windows console host.
 
@@ -310,36 +308,29 @@ there and uses the Windows console host.
 Installables and first-use acquisition. Both use the invoking CLI's exact version under the
 immutable `cli-vVERSION` release, verified signed checksums, target-specific archives, and the
 existing versioned installation/promotion layout. There is no system Node or package-manager
-requirement. The memory component's entrypoint is imported in the running CLI; Difftastic is
-spawned directly. Optional components do not expose PATH shims or independently auto-update.
+requirement. Difftastic is spawned directly. Optional components do not expose PATH shims or
+independently auto-update.
 
 First use may wait for release lookup, download, verification and installation. Installation
 status reports pending acquisition and retains the install log; failed acquisition can be
-retried from Installables or on the next use. Memory initialization errors retain keyword-search
-fallback; Difftastic retains its existing RPC error response. Memory worker startup and settings
-reload expose their RPC diagnostics before heavyweight inference initialization completes;
-pending initialization must not prevent daemon RPC registration. A matching installed runtime is
-resolved without contacting the release service, including offline. Preinstalling inference
-does **not** prefetch model weights: enable and warm the selected model online before offline
-use. Local model inference does not send indexed text to the artifact or model download hosts;
-custom remote embeddings retain their configured endpoint behavior.
+retried from Installables or on the next use. Difftastic retains its existing RPC error response.
+A matching installed runtime is resolved without contacting the release service, including offline.
 
-The release producer emits separate `happier-memory-runtime` and `happier-difftastic` products
-alongside `happier`, with each product's signed checksum envelope. Artifact production and
-consumer acquisition must land together before omitting the corresponding bytes from the base
-CLI. Historical releases without these optional products remain usable with their bundled copies.
+The release producer emits a separate `happier-difftastic` product alongside `happier`, with its
+own signed checksum envelope. Artifact production and consumer acquisition must land together
+before omitting the corresponding bytes from the base CLI. Historical releases without this
+optional product remain usable with their bundled copies.
 
 The development release verifier opens each component's signed checksum envelope and extracts
 all target archives through the same first-party extractor used by acquisition. Entrypoint layout
-checks run for every target, including with `--skip-smoke`. On a matching host, the optional
-smokes run `difft --version` and import the Transformers Node entrypoint to construct an ONNX-backed
-tensor without downloading a model. `--skip-smoke` skips these optional executions; the matching
-base CLI still has to attest both binary and Node-entrypoint versions, load the native command
-catalog through `--help`, execute packaged `rg`
-through both its version and search paths, execute packaged zellij's version path on POSIX, and run
-its isolated Claude-SDK/MCP, Sharp, and PTY runtime smoke. The smoke clears `NODE_PATH`, so repository-hoisted
-dependencies cannot hide an incomplete archive, and also checks the stable target-projection
-invariants for unused Claude native fallbacks and Windows-only PTY inputs.
+checks run for every target, including with `--skip-smoke`. On a matching host, the optional smoke
+runs `difft --version`. `--skip-smoke` skips this optional execution; the matching base CLI still
+has to attest both binary and Node-entrypoint versions, load the native command catalog through
+`--help`, execute packaged `rg` through both its version and search paths, execute packaged zellij's
+version path on POSIX, and run its isolated Claude-SDK/MCP, Sharp, and PTY runtime smoke. The smoke
+clears `NODE_PATH`, so repository-hoisted dependencies cannot hide an incomplete archive, and also
+checks the stable target-projection invariants for unused Claude native fallbacks and Windows-only
+PTY inputs.
 
 ## PATH exposure
 
@@ -429,14 +420,6 @@ Add dependencies to the package that imports them:
 
 Bundled workspaces are copied into the host package. The bundler vendors their external runtime dependencies based on each bundled workspace's own `package.json`.
 
-The current source also corrects one upstream metadata gap in the shared vendoring owner:
-Transformers 3.8.1's Node distribution imports `onnxruntime-common` directly without declaring it.
-The vendor resolves that dependency from ONNX Runtime Node and makes it available to Transformers;
-ONNX Runtime Web retains its separately required Common version. This correction applies to both
-host dependency vendoring and explicit external-package bundles. Remove it when the supported
-Transformers distribution declares the dependency or stops importing it. Validate this closure
-outside the repository's hoisted `node_modules`, which otherwise masks the missing dependency.
-
 Current development source keeps each Sharp dependency tree together with Yarn's existing
 `nohoist` policy: the CLI, server and website use Sharp 0.35.5, while older transitive consumers
 retain their own native addon and matching libvips. `sharpRuntimeSidecars.ts` resolves the
@@ -460,8 +443,7 @@ migration executables, so a working directory cannot inject a preload before sta
 Both custom Bun build adapters consume the same defaults.
 
 Binary artifact finalization projects native dependencies from the requested artifact target,
-not the build host: ONNX Runtime Node retains its target OS/architecture directory with all
-support libraries, and PTY packages retain target prebuilds plus source-built Release/Debug
+not the build host: PTY packages retain target prebuilds plus source-built Release/Debug
 assets. POSIX artifacts omit PTY's Windows-only ConPTY, winpty, and `src/win` inputs, plus
 the Windows terminal/agent modules, console workers, and their corresponding source and tests.
 Windows omits the Unix terminal modules and tests, POSIX-only prebuild loader, and `src/unix`;

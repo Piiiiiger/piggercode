@@ -30,18 +30,11 @@ function createDeps(overrides: Partial<ActionExecutorDeps> = {}): ActionExecutor
     sessionModeSet: vi.fn(async () => ({})),
     sessionModesList: vi.fn(async () => ({ items: [] })),
 
-    sessionTargetPrimarySet: vi.fn(async () => ({})),
-    sessionTargetTrackedSet: vi.fn(async () => ({})),
     sessionList: vi.fn(async () => ({})),
     sessionActivityGet: vi.fn(async () => ({})),
     sessionRecentMessagesGet: vi.fn(async () => ({})),
 
-    daemonMemorySearch: vi.fn(async (): Promise<any> => ({ v: 1, ok: true, hits: [] })),
-    daemonMemoryGetWindow: vi.fn(async (): Promise<any> => ({ v: 1, snippets: [], citations: [] })),
-    daemonMemoryEnsureUpToDate: vi.fn(async () => ({ ok: true })),
 
-    resetGlobalVoiceAgent: vi.fn(),
-    teleportVoiceAgentToSessionRoot: vi.fn(async () => ({ ok: true })),
     ...overrides,
   } as ActionExecutorDeps;
 }

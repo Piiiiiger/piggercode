@@ -652,13 +652,12 @@ describe('accountSettings', () => {
       allowProfileOverride: true,
       allowEnvironmentVariables: true,
       allowConnectedServicesOverride: true,
-      allowMcpSelectionOverride: true,
       allowTranscriptStorageOverride: true,
       permissionCeiling: null,
     });
   });
 
-  it('accepts session-agent spawn override policy restrictions', () => {
+  it('keeps the restrictions of a policy stored with the retired MCP switch', () => {
     const parsed = accountSettingsParse({
       sessionAgentSpawnPolicyV1: {
         v: 1,
@@ -672,9 +671,9 @@ describe('accountSettings', () => {
     expect(parsed.sessionAgentSpawnPolicyV1).toMatchObject({
       allowCustomDirectory: false,
       allowEnvironmentVariables: false,
-      allowMcpSelectionOverride: false,
       permissionCeiling: 'acceptEdits',
     });
+    expect(parsed.sessionAgentSpawnPolicyV1).not.toHaveProperty('allowMcpSelectionOverride');
     expect(parsed.sessionAgentSpawnPolicyV1.allowModelOverride).toBe(true);
     expect(parsed.sessionAgentSpawnPolicyV1.allowConnectedServicesOverride).toBe(true);
   });

@@ -3,7 +3,7 @@ import {
     SESSION_MODE_OVERRIDE_KEY,
     resolveMetadataStringOverrideStateV1FromAliases,
 } from '@piggercode/agents';
-import { isBuiltInAgentTarget, readSessionMcpSelectionV1FromMetadata } from '@piggercode/protocol';
+import { isBuiltInAgentTarget } from '@piggercode/protocol';
 
 import { getModelOverrideForSpawn } from '@/sync/domains/models/modelOverride';
 import { getPermissionModeOverrideForSpawn } from '@/sync/domains/permissions/permissionModeOverride';
@@ -47,7 +47,6 @@ export function deriveSessionAuthoringSnapshot(params: Readonly<{
         [SESSION_MODE_OVERRIDE_KEY, LEGACY_ACP_SESSION_MODE_OVERRIDE_KEY],
         'modeId',
     );
-    const mcpSelection = readSessionMcpSelectionV1FromMetadata(metadata);
 
     return {
         directory: normalizeOptionalString(metadata?.path) ?? normalizeOptionalString(metadata?.homeDir) ?? '',
@@ -60,7 +59,6 @@ export function deriveSessionAuthoringSnapshot(params: Readonly<{
         agentModeUpdatedAt: sessionModeOverride ? sessionModeOverride.updatedAt : null,
         modelId: modelOverride?.modelId ?? metadataModelOverride.modelId,
         modelUpdatedAt: modelOverride?.modelUpdatedAt ?? metadataModelOverride.modelUpdatedAt,
-        mcpSelection,
         connectedServices: normalizeSessionAuthoringConnectedServices(
             metadata && Object.prototype.hasOwnProperty.call(metadata, 'connectedServices')
                 ? (metadata as Record<string, unknown>).connectedServices

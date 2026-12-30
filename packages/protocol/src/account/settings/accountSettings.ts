@@ -108,11 +108,13 @@ export const SessionAgentSpawnPolicyV1Schema = z
     allowProfileOverride: z.boolean().default(true),
     allowEnvironmentVariables: z.boolean().default(true),
     allowConnectedServicesOverride: z.boolean().default(true),
-    allowMcpSelectionOverride: z.boolean().default(true),
+    // Stored by versions that had the MCP servers page. Refusing it would turn a restricted policy into "allow all".
+    allowMcpSelectionOverride: z.unknown().optional(),
     allowTranscriptStorageOverride: z.boolean().default(true),
     permissionCeiling: SessionAgentSpawnPermissionCeilingV1Schema,
   })
   .strict()
+  .transform(({ allowMcpSelectionOverride: _retired, ...policy }) => policy)
   .catch({
     v: 1,
     allowCustomDirectory: true,
@@ -125,7 +127,6 @@ export const SessionAgentSpawnPolicyV1Schema = z
     allowProfileOverride: true,
     allowEnvironmentVariables: true,
     allowConnectedServicesOverride: true,
-    allowMcpSelectionOverride: true,
     allowTranscriptStorageOverride: true,
     permissionCeiling: null,
   });
@@ -147,8 +148,6 @@ export const DEFAULT_ACTIONS_SETTINGS_V1: ActionsSettingsV1 = ActionsSettingsV1S
     'session.user_action.answer': { disabledSurfaces: ['session_agent'] },
     'session.usageLimit.consumeResetCredit': { disabledSurfaces: ['session_agent'] },
     'approval.request.decide': { disabledSurfaces: ['session_agent'] },
-    'session.target.primary.set': { disabledSurfaces: ['session_agent'] },
-    'session.target.tracked.set': { disabledSurfaces: ['session_agent'] },
     'session.terminalComposer.clear': { disabledSurfaces: ['session_agent'] },
     'session.pendingInput.interruptAndRun': { disabledSurfaces: ['session_agent'] },
   },
@@ -162,8 +161,6 @@ const CURRENT_DEFAULT_SESSION_AGENT_DISABLED_ACTION_IDS_V1 = Object.freeze([
   'session.user_action.answer',
   'session.usageLimit.consumeResetCredit',
   'approval.request.decide',
-  'session.target.primary.set',
-  'session.target.tracked.set',
   'session.terminalComposer.clear',
   'session.pendingInput.interruptAndRun',
 ] as const satisfies readonly string[]);

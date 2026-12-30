@@ -48,5 +48,4 @@ export const ActionInputPredicateSchema: z.ZodType<any> = z.lazy(() =>
       .strict(),
   ]),
 );
-export type ActionInputPredicate = z.infer<typeof ActionInputPredicateSchema>;
 

@@ -123,7 +123,7 @@ describe("rpcHandler", () => {
             redisRegistry: { enabled: false },
         });
 
-        await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method: "sess_1:execution.run.stream.start" });
+        await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method: "sess_1:execution.run.start" });
 
         expect(userRpcListeners.size).toBe(0);
         expect(redisCoordinator.registerMethod).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe("rpcHandler", () => {
             redisRegistry: { enabled: false },
         });
 
-        await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method: "sess_2:execution.run.stream.start" });
+        await triggerSocketHandler(socket, SOCKET_RPC_EVENTS.REGISTER, { method: "sess_2:execution.run.start" });
 
         expect(userRpcListeners.size).toBe(0);
         expect(redisCoordinator.registerMethod).not.toHaveBeenCalled();

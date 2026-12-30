@@ -8313,7 +8313,7 @@ describe('createCodexAppServerRuntime', () => {
         const { createCodexAppServerExecutionRunBackend } = await import('../executionRuns/createCodexAppServerExecutionRunBackend');
         const start = {
             sessionId: 'parent', runId: 'run-interrupt', callId: 'call-interrupt', sidechainId: 'side-interrupt',
-            intent: 'memory_hints', backendId: 'codex', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+            intent: 'delegate', backendId: 'codex', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
             instructions: 'initial request', permissionMode: 'safe-yolo', retentionPolicy: 'ephemeral',
             runClass: 'bounded', ioMode: 'request_response', startedAtMs: 0,
         } as const;
@@ -8326,7 +8326,7 @@ describe('createCodexAppServerRuntime', () => {
         });
         const { sessionId } = await backend.startSession();
         const ctrl: import('@/agent/executionRuns/controllers/types').ExecutionRunBackendController = {
-            kind: 'backend', backend, backendSupportsResume: false, childSessionId: sessionId,
+            backend, backendSupportsResume: false, childSessionId: sessionId,
             buffer: '', sidechainStreamBuffer: '', sidechainStreamKey: '', streamWriter: null,
             cancelled: false, turnCount: 0, turnEpoch: 0, turnInFlight: false,
             turnCancelReason: null, turnCancelEpoch: null, pendingExternalMessages: [],
@@ -8350,7 +8350,11 @@ describe('createCodexAppServerRuntime', () => {
             await acknowledged;
             await run;
             const requests = await readRequestLog(requestLogPath);
-            expect(requests.filter((entry) => entry.method === 'turn/start')).toHaveLength(2);
+            // The fake server answers without text, so a further turn asks for the result; it does not repeat the request.
+            expect(requests.filter((entry) => entry.method === 'turn/start' && JSON.stringify(entry).includes('initial request')))
+                .toHaveLength(2);
+            expect(requests.filter((entry) => entry.method === 'turn/start' && JSON.stringify(entry).includes('replacement request')))
+                .toHaveLength(1);
         } finally {
             await backend.dispose();
         }

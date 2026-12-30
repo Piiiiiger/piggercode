@@ -67,7 +67,6 @@ function createLongLivedResumableRun(overrides?: Partial<ExecutionRunState>): Ex
 
 function createActiveLongLivedController(backend: AgentBackend): ExecutionRunBackendController {
   return {
-    kind: 'backend',
     backend,
     backendSupportsResume: true,
     childSessionId: 'child_session_active' as SessionId,

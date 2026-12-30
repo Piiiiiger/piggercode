@@ -12,7 +12,7 @@ The protocol is designed to stay minimal, explicit, and resilient under intermit
 
 - **Small surface area over completeness.** Routes and events exist only when they provide a clear sync primitive (e.g., sessions, artifacts, KV). If a capability can be expressed as data within an existing primitive, it should be.
 - **Explicit event types and short keys.** Update payloads use `t` for the event type and concise field names (`sid`, `id`, `seq`) to keep message size down without hiding meaning. These names are stable because they are used across clients.
-- **Separation of persistent vs. ephemeral.** Anything that must be recoverable after reconnect is an `update` event with a sequence number. Presence and usage are `ephemeral` to avoid state confusion and minimize storage.
+- **Separation of persistent vs. ephemeral.** Anything that must be recoverable after reconnect is an `update` event with a sequence number. Presence is `ephemeral` to avoid state confusion and minimize storage.
 - **Monotonic ordering at the user level.** `UpdatePayload.seq` is a single per-user counter. This makes client reconciliation simple: apply updates in order and you are consistent for that user.
 - **Optimistic concurrency by default.** Versioned fields (metadata, agent state, artifact parts, access keys, KV) require `expectedVersion`. This prevents silent overwrites and keeps conflict resolution client-driven.
 - **Client-side encryption boundaries.** The server never needs to understand plaintext. The protocol therefore treats most payloads as opaque strings or base64 blobs, which keeps server logic simple and privacy guarantees strong.
@@ -75,7 +75,7 @@ Persistent sync events. Payload shape:
 ```
 
 #### `ephemeral`
-Transient presence/usage events. Payload shape:
+Transient events, such as presence. Payload shape:
 ```
 {
   type: string,
@@ -136,7 +136,6 @@ Field names below match on-wire payloads.
 ### Ephemeral event types
 - `activity`: `{ type: "activity", id: sessionId, active, activeAt, thinking? }`
 - `machine-activity`: `{ type: "machine-activity", id: machineId, active, activeAt }`
-- `usage`: `{ type: "usage", id: sessionId, key, tokens, cost, timestamp }`
 - `machine-status`: `{ type: "machine-status", machineId, online, timestamp }`
 
 In current development source, execution-run activity uses the existing public
@@ -173,10 +172,6 @@ from this current-work projection.
   - `{ sid, time }`
   - Closes the authorized publisher and publishes its inactive state through the same lifecycle-update owner.
   - The current development server also accepts the released UI v0.2.1 user-scoped Stop event. Its durable session update includes the initiating UI connection because the event has no authoritative response projection.
-
-- `usage-report`
-  - `{ key, sessionId?, tokens, cost }`
-  - Stores usage report and optionally emits `ephemeral` usage for the session.
 
 - `machine-alive`
   - `{ machineId, time }`

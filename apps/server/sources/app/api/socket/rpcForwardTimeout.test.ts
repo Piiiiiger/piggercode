@@ -10,9 +10,6 @@ describe('resolveRpcForwardTimeoutMs', () => {
             'execution.run.ensureOrStart',
             'execution.run.send',
             'execution.run.action',
-            'execution.run.stream.start',
-            'execution.run.stream.start.v2',
-            'execution.run.stream.cancel',
             'execution.run.stop',
             'execution.run.wait',
         ]) {
@@ -21,6 +18,5 @@ describe('resolveRpcForwardTimeoutMs', () => {
         }
         expect(resolveRpcForwardTimeoutMs('sess_1:execution.run.wait', 180_000)).toBe(2_147_483_647);
         expect(resolveRpcForwardTimeoutMs('sess_1:execution.run.get')).toBe(30_000);
-        expect(resolveRpcForwardTimeoutMs('sess_1:execution.run.stream.read')).toBe(30_000);
     });
 });

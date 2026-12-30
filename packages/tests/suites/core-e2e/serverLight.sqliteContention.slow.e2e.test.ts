@@ -222,7 +222,7 @@ describe('core e2e: server-light SQLite contention responsiveness', () => {
     expect(health.status).toBe(200);
   }, 240_000);
 
-  it('keeps mixed daemon hot-path reads responsive while socket usage reports repeat', async () => {
+  it('keeps mixed daemon hot-path reads responsive while messages keep coming over the socket', async () => {
     const testDir = run.testDir('server-light-sqlite-mixed-hot-paths');
     server = await startServerLight({
       testDir,
@@ -301,19 +301,18 @@ describe('core e2e: server-light SQLite contention responsiveness', () => {
       }
     };
 
-    const usageReportLoop = async () => {
+    const messageLoop = async () => {
       let iteration = 0;
       while (performance.now() < deadline) {
         const sessionId = sessionIds[iteration % sessionIds.length]!;
         writeResults.push(await timedAction(async () => {
-          const ack = await socket.emitWithAck<any>('usage-report', {
-            key: `mixed-hot-path-${iteration % 4}`,
-            sessionId,
-            tokens: { total: 100, prompt: 40, completion: 60 },
-            cost: { total: 0.02 },
+          const ack = await socket.emitWithAck<any>('message', {
+            sid: sessionId,
+            message: Buffer.from(`mixed-hot-path-${iteration}`, 'utf8').toString('base64'),
+            localId: randomUUID(),
           }, 5_000);
-          if (ack?.success !== true) {
-            throw new Error(`Unexpected usage-report ack: ${JSON.stringify(ack)}`);
+          if (ack?.ok !== true) {
+            throw new Error(`Unexpected message ack: ${JSON.stringify(ack)}`);
           }
         }, 5_500));
         iteration += 1;
@@ -323,7 +322,7 @@ describe('core e2e: server-light SQLite contention responsiveness', () => {
 
     try {
       await Promise.all([
-        usageReportLoop(),
+        messageLoop(),
         ...Array.from({ length: 4 }, async (_, index) => readLoop(index)),
       ]);
     } finally {

@@ -8,7 +8,6 @@ export type SessionListHeaderFilterInput = Readonly<{
     searchQuery: string;
     selectedTags: ReadonlyArray<string>;
     searchableTextBySessionKey: Readonly<Record<string, string>>;
-    memoryMatchedSessionKeys?: ReadonlySet<string>;
 }>;
 
 export type SessionListHeaderFilterState = SessionListHeaderFilterInput & Readonly<{
@@ -70,10 +69,8 @@ function sessionMatchesSearch(
     sessionKey: string | null,
     searchTokens: ReadonlyArray<string>,
     searchableTextBySessionKey: Readonly<Record<string, string>>,
-    memoryMatchedSessionKeys: ReadonlySet<string> | null | undefined,
 ): boolean {
     if (searchTokens.length === 0) return true;
-    if (sessionKey && memoryMatchedSessionKeys?.has(sessionKey)) return true;
     const haystack = buildSessionSearchText(item, sessionKey, searchableTextBySessionKey);
     if (!haystack) return false;
     const path = item.session.metadata?.path?.toLocaleLowerCase();
@@ -128,7 +125,7 @@ export function filterSessionListItemsForHeaderControls(
         const key = buildSessionKey(item);
         if (
             !sessionMatchesSelectedTags(key, selectedTags, input.sessionTags)
-            || !sessionMatchesSearch(item, key, searchTokens, input.searchableTextBySessionKey, input.memoryMatchedSessionKeys)
+            || !sessionMatchesSearch(item, key, searchTokens, input.searchableTextBySessionKey)
         ) {
             continue;
         }

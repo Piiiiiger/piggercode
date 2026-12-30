@@ -427,7 +427,7 @@ export function useDesktopLocalSetupGate(options: Readonly<{ enabled: boolean }>
             && observed.accountId !== expectation.accountId;
         // R8/INV7 - a relay change may repoint the daemon only when the user performed the direct
         // Relay/Home action themselves. The intent comes from that action and is spent here, so a
-        // navigation-, notification-, deep-link-, voice- or focus-driven change mutates nothing,
+        // navigation-, notification-, deep-link- or focus-driven change mutates nothing,
         // including when it lands back on the relay the durable preference already named. Refusing
         // is the same answer as declining the move: nothing is ready, nothing claims to be, and
         // the drift banner carries it instead of a panel over no run.

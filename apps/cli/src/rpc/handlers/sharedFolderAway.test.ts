@@ -60,7 +60,6 @@ import { registerMachineFileBrowserHandlers } from './machineFileBrowser/registe
 import { registerRipgrepHandler } from './ripgrep';
 import { registerWorkspaceAnchorHandlers } from './workspaceAnchors/registerWorkspaceAnchorHandlers';
 import { registerWorkspaceFaviconHandlers } from './workspaceFavicon/registerWorkspaceFaviconHandlers';
-import { registerMachineMcpServersRpcHandlers } from '@/api/machine/rpcHandlers.mcpServers';
 import { registerMachinePromptAssetsRpcHandlers } from '@/api/machine/rpcHandlers.promptAssets';
 import { createPromptAssetAdapterRegistry } from '@/promptAssets/createPromptAssetAdapterRegistry';
 import { resolvePromptAssetDownloadSource } from '@/transfers/targets/resolvePromptAssetDownloadSource';
@@ -108,7 +107,6 @@ describe('requests about a folder another computer shares here, while that compu
     registerWorkspaceAnchorHandlers(manager, { defaultDirectory, accessPolicy });
     registerMachineFileBrowserHandlers({ rpcHandlerManager: manager, accessPolicy });
     registerMachinePromptAssetsRpcHandlers({ rpcHandlerManager: manager });
-    registerMachineMcpServersRpcHandlers({ rpcHandlerManager: manager });
     return async (method: string, request: unknown) => await handlers.get(method)!(request);
   }
 
@@ -190,21 +188,6 @@ describe('requests about a folder another computer shares here, while that compu
       adapterRegistry: createPromptAssetAdapterRegistry({ homedir: () => home }),
       request: { ...project, externalRef: { name: 'reviewer' } },
     })).toMatchObject({ success: false, error: expect.stringMatching(AWAY) });
-    expect(share.touched).toEqual([]);
-  });
-
-  it('lists the MCP servers of this user, and says why those of a project in it are missing', async () => {
-    mkdirSync(join(home, '.claude'));
-    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ mcpServers: { mine: { command: 'mine' } } }));
-    const directory = join(home, 'code', 'app');
-
-    const result = await handlersFor(home)(RPC_METHODS.DAEMON_MCP_SERVERS_DETECT, { machineId: 'm', directory, providers: ['claude'] });
-
-    expect(result).toEqual({
-      ok: true,
-      servers: [expect.objectContaining({ name: 'mine' })],
-      warnings: [{ provider: 'claude', code: 'read_failed', path: directory, detail: expect.stringMatching(AWAY), failureReason: AWAY_REASON }],
-    });
     expect(share.touched).toEqual([]);
   });
 

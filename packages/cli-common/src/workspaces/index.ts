@@ -518,23 +518,6 @@ function vendorRuntimeDependencyTree(params: Readonly<{
   const roots = [...collectExternalRuntimeDepNamesFromPackageJson(pkgJson)];
   const require = createRequire(pathToFileURL(params.resolveFromPackageJsonPath ?? params.packageJsonPath).href);
 
-  let transformersCommonRequire: NodeRequire | undefined;
-  if (
-    pkgJson?.name === '@huggingface/transformers'
-    && pkgJson?.version === '3.8.1'
-    && !roots.some((dep) => dep.name === 'onnxruntime-common')
-  ) {
-    // 3.8.1's dist/transformers.node.mjs imports Common without declaring it. Yarn's
-    // hoisted install masks the missing edge, but our isolated runtime tree cannot.
-    // Resolve it from ONNX Node, whose declared version is compatible with this entrypoint;
-    // ONNX Web has a different Common version and retains its own dependency tree.
-    // Remove this upstream metadata correction when a supported Transformers version
-    // declares the direct dependency (or no longer imports it).
-    const nodeRuntime = resolveInstalledPackage({ require, packageName: 'onnxruntime-node' });
-    transformersCommonRequire = createRequire(pathToFileURL(nodeRuntime.packageJsonPath).href);
-    roots.push({ name: 'onnxruntime-common', optional: false });
-  }
-
   const visited = params.visited ?? new Set<string>();
   mkdirSync(params.destNodeModulesDir, { recursive: true });
 
@@ -544,10 +527,7 @@ function vendorRuntimeDependencyTree(params: Readonly<{
     if (params.excludeRootDependencies?.includes(dep.name)) continue;
     let resolved: Readonly<{ packageDir: string; packageJsonPath: string }>;
     try {
-      resolved = resolveInstalledPackage({
-        require: dep.name === 'onnxruntime-common' ? transformersCommonRequire ?? require : require,
-        packageName: dep.name,
-      });
+      resolved = resolveInstalledPackage({ require, packageName: dep.name });
     } catch (error) {
       if (dep.optional) continue;
       throw error;

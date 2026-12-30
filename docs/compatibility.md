@@ -343,6 +343,50 @@ putting the older login back.
   carry over the organization of a Claude login, because nothing shows that the stored one belongs to the login in the
   request. The next renewal of the login fills it in.
 
+### Features without effect removed (after CLI 0.3.88, relay 0.3.95, app 0.4.5)
+
+The settings pages for MCP servers, for the local memory search and for usage are gone, with their commands, machine
+calls and relay routes, and so is the voice conversation of the command line. No session was ever given the servers of
+the first page, the second and the third only knew conversations of the removed chat view, and nothing could start a
+voice conversation any more. The plan limits under “Accounts & usage” are something else and stay.
+
+- **The MCP servers in the account's settings** (`mcpServersSettingsV1`) are ignored. The relay keeps the value,
+  including stored environment variables and headers, and older apps and CLIs keep using it. Someone who wants it gone
+  deletes the servers in an older app before updating. The servers in an agent's own files are not affected, and
+  `piggercode mcp serve` stays.
+- **A choice of MCP servers** (`mcpSelection`) in an automation template, a stored draft of a new session or a request
+  waiting for approval is ignored, and so is `allowMcpSelectionOverride` in the rules for sessions that agents start.
+  The rest of each still applies.
+- **The index of the memory search** (`servers/<server id>/memory` in PiggerCode's home folder) and its downloaded
+  models are no longer read. They can be deleted by hand. `memory.search` in the stored feature switches is ignored.
+- **The records an older CLI writes for it** (namespace `memory` on `/v2/sessions/:sessionId/system-records`) are still
+  accepted by the relay, and rows of an old index in a conversation stay hidden.
+- **An older app shows an error on these pages** when the computer has a newer CLI. An older CLI keeps working with a
+  newer app.
+- **Usage reports**: the command line sends no `usage-report`, and the relay ignores those of an older one. The routes
+  `/v1/usage/query` and `/v2/usage-reports` are gone, so the usage page of an older app says that it cannot load. The app
+  still takes the `usage` events an older relay passes on, and does nothing with them.
+- **The relay's voice routes** (`/v1/voice/*`) are gone, and `/v1/features` no longer names `voice`. An older app takes a
+  missing entry for “off”.
+- **Purposes of a background run**: `review`, `plan` and `delegate` can be started. `voice_agent` and `memory_hints`, and
+  the resume handle `voice_agent_sessions.v1`, can only be read: a run an older version left is still listed, but a start,
+  or a message that would resume it, is refused before any program starts. A start that still names a field only a voice
+  conversation used works, without that field.
+- **Reading an answer in pieces** (`execution.run.stream.*`, `execution.run.userTranscript.commit.v1` and
+  `piggercode session run stream-…`) was for voice alone. The methods have no handler any more.
+- **Six actions are gone**: `review.engines.list`, `session.target.primary.set`, `session.target.tracked.set`,
+  `voice_agent.start`, `ui.voice_global.reset` and `ui.voice_agent.teleport`. An approval request for one of them keeps
+  its place in the inbox under its id. It can be rejected; approving it runs nothing and stores why
+  (`action_unavailable`).
+- **Action settings** that name a voice surface or the voice panel keep everything else. When the settings are saved
+  again, the voice part is left out; an older version then sees voice at its default.
+- **Stored data stays**: the relay keeps the tables `UsageReport`, `VoiceSessionLease` and `VoiceConversation`, there is no
+  migration, and going back to an older version needs nothing. Feature switches named `usage.reporting` or `voice` and the
+  account setting `voice` are ignored.
+- **Environment variables without effect**: on the relay `PIGGERCODE_FEATURE_VOICE__*`, `VOICE_*`, `ELEVENLABS_*` and
+  `REVENUECAT_*`; for the command line `PIGGERCODE_FEATURE_VOICE__ENABLED`, `PIGGERCODE_VOICE_AGENT_RESPONSE_TIMEOUT_MS`,
+  `PIGGERCODE_REPLAY_MAX_SEED_CHARS`, `PIGGERCODE_REPLAY_SEED_CANDIDATE_LIMIT` and `PIGGERCODE_REPLAY_SEED_MIN_CHARS`.
+
 ### Connected-service reader support in 0.2 development
 
 Connected services form a closed enum that released readers validate strictly.

@@ -48,14 +48,6 @@ describe('featureLocalPolicy', () => {
         })).toBe(true);
     });
 
-    it('disables memory.search by default when experiments are on', () => {
-        expect(resolveLocalFeaturePolicyEnabled('memory.search', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: {},
-        })).toBe(false);
-    });
-
     it('enables terminal.embeddedPty by default without the experiments switch', () => {
         expect(resolveLocalFeaturePolicyEnabled('terminal.embeddedPty', {
             ...settingsDefaults,
@@ -69,14 +61,6 @@ describe('featureLocalPolicy', () => {
             ...settingsDefaults,
             experiments: true,
             featureToggles: { 'terminal.embeddedPty': true },
-        })).toBe(true);
-    });
-
-    it('enables memory.search when explicitly enabled', () => {
-        expect(resolveLocalFeaturePolicyEnabled('memory.search', {
-            ...settingsDefaults,
-            experiments: true,
-            featureToggles: { 'memory.search': true },
         })).toBe(true);
     });
 
@@ -178,16 +162,6 @@ describe('featureLocalPolicy', () => {
             experiments: false,
             featureToggles: {},
         })).toBe(true);
-    });
-
-    it('has no switch of its own for voice: the relay decides, whatever an older version stored', () => {
-        for (const featureId of ['voice', 'voice.agent'] as const) {
-            expect(resolveLocalFeaturePolicyEnabled(featureId, {
-                ...settingsDefaults,
-                experiments: false,
-                featureToggles: { voice: false, 'voice.agent': false },
-            })).toBe(true);
-        }
     });
 
     it('does not throw when passed an unknown feature id at runtime', () => {

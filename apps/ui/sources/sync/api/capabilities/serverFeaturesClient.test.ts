@@ -65,7 +65,6 @@ function createValidFeaturesPayload() {
     return {
         features: {
             sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-            voice: { enabled: false, configured: false, provider: null },
             social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
             oauth: { providers: {} },
             auth: {
@@ -127,7 +126,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -255,7 +253,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -308,7 +305,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -344,7 +340,6 @@ describe('serverFeaturesClient', () => {
             },
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -411,7 +406,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -447,7 +441,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -486,7 +479,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -537,7 +529,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -585,7 +576,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -651,7 +641,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {
@@ -743,7 +732,6 @@ describe('serverFeaturesClient', () => {
         const payload = {
             features: {
                 sharing: { session: { enabled: true }, public: { enabled: true }, contentKeys: { enabled: true }, pendingQueueV2: { enabled: true } },
-                voice: { enabled: false, configured: false, provider: null },
                 social: { friends: { enabled: true, allowUsername: false, requiredIdentityProviderId: 'github' } },
                 oauth: { providers: {} },
                 auth: {

@@ -55,6 +55,37 @@ describe('DaemonExecutionRunMarkerSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it.each([
+    {
+      intent: 'voice_agent',
+      resumeHandle: {
+        kind: 'voice_agent_sessions.v1',
+        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+        chatVendorSessionId: 'chat_1',
+        commitVendorSessionId: 'commit_1',
+      },
+    },
+    { intent: 'memory_hints', resumeHandle: null },
+  ])('reads the marker of a $intent run that an older program left', ({ intent, resumeHandle }) => {
+    expect(DaemonExecutionRunMarkerSchema.parse({
+      happyHomeDir: '/tmp/happy',
+      pid: 123,
+      happySessionId: 'session_1',
+      runId: 'run_1',
+      callId: 'call_1',
+      sidechainId: 'side_1',
+      intent,
+      backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+      runClass: 'long_lived',
+      ioMode: 'streaming',
+      retentionPolicy: 'resumable',
+      status: 'running',
+      startedAtMs: 0,
+      updatedAtMs: 1,
+      resumeHandle,
+    })).toMatchObject({ intent, resumeHandle });
+  });
+
   it('accepts legacy backendId fields in markers and resume handles', () => {
     const parsed = DaemonExecutionRunMarkerSchema.safeParse({
       happyHomeDir: '/tmp/happy',

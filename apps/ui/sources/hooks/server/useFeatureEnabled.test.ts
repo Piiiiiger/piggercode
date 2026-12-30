@@ -13,13 +13,13 @@ afterEach(() => {
 describe('useFeatureEnabled', () => {
 	    it('returns true when a feature is enabled', async () => {
 	        vi.resetModules();
-	        stubServerFeaturesFetch({ voiceEnabled: true });
+	        stubServerFeaturesFetch({ automationsEnabled: true });
 
 	        const { getStorage } = await import('@/sync/domains/state/storage');
-	        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+	        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 
 	        const { useFeatureEnabled } = await import('./useFeatureEnabled');
-	        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('voice'));
+	        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('automations'));
 
         expect(seen.at(-1)).toBe(true);
     });
@@ -51,9 +51,9 @@ describe('useFeatureEnabled', () => {
         vi.resetModules();
 
         const previousDeny = process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
-        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'voice';
+        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'automations';
 
-        const payload = buildServerFeaturesResponse({ voiceEnabled: true });
+        const payload = buildServerFeaturesResponse({ automationsEnabled: true });
         const fetchMock = vi.fn(async () => ({
             ok: true,
             status: 200,
@@ -63,7 +63,7 @@ describe('useFeatureEnabled', () => {
 
         try {
             const { useFeatureEnabled } = await import('./useFeatureEnabled');
-            const seen = await renderHookAndCollectValues(() => useFeatureEnabled('voice'));
+            const seen = await renderHookAndCollectValues(() => useFeatureEnabled('automations'));
 
             expect(seen.at(-1)).toBe(false);
             expect(fetchMock).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe('useFeatureEnabled', () => {
         );
 
         const { useFeatureEnabled } = await import('./useFeatureEnabled');
-        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('voice'));
+        const seen = await renderHookAndCollectValues(() => useFeatureEnabled('automations'));
 
         expect(seen.at(-1)).toBe(false);
     });

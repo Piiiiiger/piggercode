@@ -201,7 +201,7 @@ export function normalizeConnectedServiceSelectionInput(
 }
 
 /**
- * Boundary policy for run-start consumers (execution.run.start, subagents.delegate/plan, voice_agent.start,
+ * Boundary policy for run-start consumers (execution.run.start, subagents.delegate/plan,
  * the manual execution-run tool) that lack account settings and therefore cannot resolve a per-service
  * default to a concrete binding at this layer.
  *

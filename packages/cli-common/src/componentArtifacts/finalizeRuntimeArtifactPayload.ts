@@ -1,4 +1,4 @@
-import { lstat, readFile, readdir, readlink, rm, stat } from 'node:fs/promises';
+import { lstat, readFile, readdir, readlink, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -230,37 +230,6 @@ async function projectNativePackage(directory: string, target: BinaryTarget, nod
     });
     for (const entry of entries) {
       if (entry.isFile() && /^fastlist-.*\.exe$/i.test(entry.name)) await rm(join(vendorDir, entry.name));
-    }
-  }
-  if (name === 'onnxruntime-node' && parent === 'node_modules') {
-    // The locked ONNX 1.21.0 dist/binding.js requires this exact N-API path;
-    // another ABI directory or an empty target directory cannot satisfy it.
-    const bindingPath = `bin/napi-v3/${platform}/${target.arch}/onnxruntime_binding.node`;
-    const binding = await stat(join(directory, bindingPath)).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (!binding?.isFile()) {
-      throw new Error(`[component-artifacts] missing target ONNX runtime binding for ${target.os}-${target.arch}: ${directory}/${bindingPath}`);
-    }
-    // ONNX loads bin/napi-v*/<process.platform>/<process.arch>; retain the whole
-    // selected directory, including shared libraries and provider sidecars.
-    for (const napi of await readDirectories(join(directory, 'bin'))) {
-      if (!/^napi-v\d+$/.test(napi.name)) continue;
-      const napiDir = join(directory, 'bin', napi.name);
-      for (const os of await readDirectories(napiDir)) {
-        if (!['darwin', 'linux', 'win32'].includes(os.name)) continue;
-        const platformDir = join(napiDir, os.name);
-        if (os.name !== platform) {
-          await rm(platformDir, { recursive: true, force: true });
-        } else {
-          for (const arch of await readDirectories(platformDir)) {
-            if (arch.name !== target.arch && ['x64', 'arm64', 'arm', 'ia32'].includes(arch.name)) {
-              await rm(join(platformDir, arch.name), { recursive: true, force: true });
-            }
-          }
-        }
-      }
     }
   }
   const isPty = (name === 'node-pty' && parent === 'node_modules')

@@ -31,12 +31,6 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
           },
         },
         connectedServicesUpdatedAt: 105,
-        mcpSelectionV1: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: [],
-        },
         profileId: 'standalone-profile',
       },
       fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.fork,
@@ -86,23 +80,14 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
       },
       connectedServicesUpdatedAt: 105,
     });
-    expect(inherited.sources.mcpSelection).toBeUndefined();
     expect(inherited.sources.profileId).toBeUndefined();
-    expect('mcpSelection' in inherited.spawn).toBe(false);
     expect('profileId' in inherited.spawn).toBe(false);
-    expect('mcpSelectionV1' in inherited.metadata).toBe(false);
     expect('profileId' in inherited.metadata).toBe(false);
   });
 
-  it('inherits session-agent spawn mcpSelectionV1 and standalone profileId from metadata with sources', () => {
+  it('inherits the standalone profileId of a session-agent spawn from metadata with its source', () => {
     const inherited = resolveChildSessionInheritedContextFromMetadata({
       metadata: {
-        mcpSelectionV1: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: ['legacy-tool'],
-        },
         profileId: 'standalone-profile',
       },
       fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn,
@@ -110,25 +95,12 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
     });
 
     expect(inherited.spawn).toEqual({
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: ['legacy-tool'],
-      },
       profileId: 'standalone-profile',
     });
     expect(inherited.metadata).toEqual({
-      mcpSelectionV1: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: ['legacy-tool'],
-      },
       profileId: 'standalone-profile',
     });
     expect(inherited.sources).toEqual({
-      mcpSelection: { kind: 'metadata', key: 'mcpSelectionV1' },
       profileId: { kind: 'metadata', key: 'profileId' },
     });
   });
@@ -242,7 +214,6 @@ describe('resolveChildSessionInheritedContextFromMetadata', () => {
   it('ignores invalid spawn-only metadata fields for session-agent spawn', () => {
     const inherited = resolveChildSessionInheritedContextFromMetadata({
       metadata: {
-        mcpSelectionV1: 'not-a-selection',
         profileId: '   ',
       },
       fields: CHILD_SESSION_INHERITANCE_FIELD_SETS.sessionAgentSpawn,

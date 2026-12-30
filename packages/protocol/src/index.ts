@@ -1269,86 +1269,6 @@ export {
 } from './crypto/base64.js';
 
 export {
-  McpServerBindingOverridesV1Schema,
-  McpServerBindingTargetV1Schema,
-  McpServerBindingV1Schema,
-  McpServerCatalogEntryTransportV1Schema,
-  McpServerCatalogEntryV1Schema,
-  McpServersSettingsV1Schema,
-  McpValueRefV1Schema,
-  type McpServerBindingOverridesV1,
-  type McpServerBindingTargetV1,
-  type McpServerBindingV1,
-  type McpServerCatalogEntryTransportV1,
-  type McpServerCatalogEntryV1,
-  type McpServersSettingsV1,
-  type McpValueRefV1,
-} from './mcpServers/settingsV1.js';
-
-export {
-  resolveEffectiveServersV1,
-  type ResolveEffectiveServersV1Result,
-  type ResolvedMcpServerV1,
-} from './mcpServers/resolveEffectiveServersV1.js';
-export {
-  parseSessionMcpSelectionV1Json,
-  readSessionMcpSelectionV1FromMetadata,
-  SessionMcpSelectionRestartRequiredV1Schema,
-  SessionMcpSelectionV1Schema,
-  type SessionMcpSelectionRestartRequiredV1,
-  type SessionMcpSelectionV1,
-} from './mcpServers/sessionSelectionV1.js';
-export {
-  resolveManagedSessionMcpSelectionV1,
-  type ManagedSessionMcpAvailabilityV1,
-  type ManagedSessionMcpPortabilityV1,
-  type ManagedSessionMcpReasonCodeV1,
-  type ManagedSessionMcpSelectionItemV1,
-  type ResolveManagedSessionMcpSelectionV1Result,
-} from './mcpServers/resolveManagedSessionMcpSelectionV1.js';
-export {
-  inferMcpServerAuthModeV1,
-  type McpServerAuthModeV1,
-} from './mcpServers/authModeV1.js';
-export {
-  BuiltInMcpPreviewEntryV1Schema,
-  DaemonMcpServersPreviewRequestSchema,
-  DaemonMcpServersPreviewResponseSchema,
-  DetectedMcpPreviewEntryV1Schema,
-  ManagedMcpPreviewEntryV1Schema,
-  McpPreviewAuthModeV1Schema,
-  McpPreviewEntryAvailabilityV1Schema,
-  McpPreviewScopeKindV1Schema,
-  McpPreviewSourceKindV1Schema,
-  type BuiltInMcpPreviewEntryV1,
-  type DaemonMcpServersPreviewRequest,
-  type DaemonMcpServersPreviewResponse,
-  type DetectedMcpPreviewEntryV1,
-  type ManagedMcpPreviewEntryV1,
-  type McpPreviewAuthModeV1,
-  type McpPreviewEntryAvailabilityV1,
-  type McpPreviewScopeKindV1,
-  type McpPreviewSourceKindV1,
-} from './mcpServers/previewV1.js';
-
-export {
-  DaemonMcpServersDetectRequestSchema,
-  DaemonMcpServersDetectResponseSchema,
-  DaemonMcpServersDetectWarningV1Schema,
-  DaemonMcpServersTestErrorCodeSchema,
-  DaemonMcpServersTestRequestSchema,
-  DaemonMcpServersTestResponseSchema,
-  DetectedMcpServerV1Schema,
-  type DaemonMcpServersDetectRequest,
-  type DaemonMcpServersDetectResponse,
-  type DaemonMcpServersDetectWarningV1,
-  type DaemonMcpServersTestErrorCode,
-  type DaemonMcpServersTestRequest,
-  type DaemonMcpServersTestResponse,
-  type DetectedMcpServerV1,
-  type McpDetectedProviderV1,
-} from './mcpServers/daemonRpcV1.js';
-export {
   DaemonFilesystemListDirectoryRequestSchema,
   DaemonFilesystemListDirectoryResponseSchema,
   DaemonFilesystemListRootsResponseSchema,
@@ -1431,13 +1351,10 @@ export {
   type SpawnSessionNonceResolution,
 } from './spawnSessionNonce.js';
 export {
-  HappierReplayDialogItemSchema,
   HappierReplayStrategySchema,
   SessionContinueWithReplayRequestSchema,
   SessionContinueWithReplayRpcParamsSchema,
   SessionContinueWithReplayRpcResultSchema,
-  type HappierReplayDialogItem,
-  type HappierReplayStrategy,
   type SessionContinueWithReplayRequest,
   type SessionContinueWithReplayRpcParams,
   type SessionContinueWithReplayRpcResult,
@@ -1447,10 +1364,8 @@ export {
   PIGGERCODE_REPLAY_RECENT_MESSAGES_MIN_COUNT,
   PIGGERCODE_REPLAY_SEED_ACCEPTED_MIN_CHARS,
   PIGGERCODE_REPLAY_SEED_MAX_CHARS,
-  PIGGERCODE_REPLAY_SEED_MIN_CHARS,
   HappierReplayRecentMessagesCountSchema,
   HappierReplayWireMaxSeedCharsSchema,
-  HappierReplayWritableMaxSeedCharsSchema,
 } from './replaySeedBudget.js';
 export {
   SessionForkPointSchema,
@@ -1666,12 +1581,6 @@ export {
   SessionRunStartResultSchema,
   SessionRunStopEnvelopeSchema,
   SessionRunStopResultSchema,
-  SessionRunStreamCancelEnvelopeSchema,
-  SessionRunStreamCancelResultSchema,
-  SessionRunStreamReadEnvelopeSchema,
-  SessionRunStreamReadResultSchema,
-  SessionRunStreamStartEnvelopeSchema,
-  SessionRunStreamStartResultSchema,
   SessionRunWaitEnvelopeSchema,
   SessionRunWaitResultSchema,
   SessionSendEnvelopeSchema,
@@ -1757,9 +1666,6 @@ export {
   type SessionRunSendResult,
   type SessionRunStartResult,
   type SessionRunStopResult,
-  type SessionRunStreamCancelResult,
-  type SessionRunStreamReadResult,
-  type SessionRunStreamStartResult,
   type SessionRunWaitResult,
   type SessionSendResult,
   type SessionStatusResult,
@@ -2377,13 +2283,6 @@ export {
 export { SCM_DIFF_COMMIT_RPC_TIMEOUT_MS, SCM_RPC_TIMEOUT_MS, resolveScmRpcTimeoutMs } from './scmRpcTimeouts.js';
 
 export {
-  VOICE_ACTIONS_BLOCK,
-  VoiceAssistantActionSchema,
-  extractVoiceActionsFromAssistantText,
-  type VoiceAssistantAction,
-} from './voiceActions.js';
-
-export {
   PIGGERCODE_SKILL_MENTIONS_METADATA_KEY,
   PIGGERCODE_STRUCTURED_INPUT_METADATA_KEY_V1,
   PIGGERCODE_VENDOR_PLUGIN_MENTIONS_METADATA_KEY,
@@ -2406,7 +2305,6 @@ export {
 } from './sessionUserMessageRpc.js';
 
 export {
-  MENTION_BOUNDS,
   MENTION_KIND_V1,
   MENTION_REF_SCHEME_V1,
   MentionRefV1Schema,
@@ -2423,6 +2321,7 @@ export {
 
 export {
   ExecutionRunIntentSchema,
+  ExecutionRunStartIntentSchema,
   ExecutionRunTransportErrorCodeSchema,
   ExecutionRunDisplaySchema,
   ExecutionRunLaunchOriginSchema,
@@ -2430,9 +2329,9 @@ export {
   projectExecutionRunRequestedConfiguration,
   ExecutionRunPublicStateSchema,
   isExecutionRunActive,
-  ExecutionRunReplaySeedRequestSchema,
   ExecutionRunStartRequestSchema,
   ExecutionRunStartResponseSchema,
+  ExecutionRunStartResumeHandleSchema,
   ExecutionRunRetentionPolicySchema,
   ExecutionRunClassSchema,
   ExecutionRunIoModeSchema,
@@ -2451,30 +2350,17 @@ export {
   ExecutionRunEnsureOrStartResponseSchema,
   ExecutionRunActionRequestSchema,
   ExecutionRunActionResponseSchema,
-  ExecutionRunTurnStreamStartRequestSchema,
-  ExecutionRunTurnStreamStartV2RequestSchema,
-  ExecutionRunUserTranscriptDirectiveSchema,
-  ExecutionRunUserTranscriptCommitRequestSchema,
-  ExecutionRunUserTranscriptCommitResponseSchema,
-  ExecutionRunTurnStreamStartResponseSchema,
-  ExecutionRunTurnStreamReadRequestSchema,
-  ExecutionRunTurnStreamReadResponseSchema,
-  ExecutionRunTurnStreamCancelRequestSchema,
-  ExecutionRunTurnStreamCancelResponseSchema,
-  ExecutionRunTurnStreamEventSchema,
-  ExecutionRunTurnStreamEventDeltaSchema,
-  ExecutionRunTurnStreamEventDoneSchema,
-  ExecutionRunTurnStreamEventErrorSchema,
   ExecutionRunStatusSchema,
   type ExecutionRunIntent,
+  type ExecutionRunStartIntent,
   type ExecutionRunTransportErrorCode,
   type ExecutionRunDisplay,
   type ExecutionRunLaunchOrigin,
   type ExecutionRunRequestedConfiguration,
   type ExecutionRunPublicState,
-  type ExecutionRunReplaySeedRequest,
   type ExecutionRunStartRequest,
   type ExecutionRunStartResponse,
+  type ExecutionRunStartResumeHandle,
   type ExecutionRunRetentionPolicy,
   type ExecutionRunClass,
   type ExecutionRunIoMode,
@@ -2493,20 +2379,6 @@ export {
   type ExecutionRunEnsureOrStartResponse,
   type ExecutionRunActionRequest,
   type ExecutionRunActionResponse,
-  type ExecutionRunTurnStreamStartRequest,
-  type ExecutionRunTurnStreamStartV2Request,
-  type ExecutionRunUserTranscriptDirective,
-  type ExecutionRunUserTranscriptCommitRequest,
-  type ExecutionRunUserTranscriptCommitResponse,
-  type ExecutionRunTurnStreamStartResponse,
-  type ExecutionRunTurnStreamReadRequest,
-  type ExecutionRunTurnStreamReadResponse,
-  type ExecutionRunTurnStreamCancelRequest,
-  type ExecutionRunTurnStreamCancelResponse,
-  type ExecutionRunTurnStreamEvent,
-  type ExecutionRunTurnStreamEventDelta,
-  type ExecutionRunTurnStreamEventDone,
-  type ExecutionRunTurnStreamEventError,
   type ExecutionRunStatus,
 } from './executionRuns.js';
 
@@ -2908,11 +2780,6 @@ export {
 } from './structuredMessages/delegateOutputV1.js';
 
 export {
-  VoiceAgentTurnV1Schema,
-  type VoiceAgentTurnV1,
-} from './structuredMessages/voiceAgentTurnV1.js';
-
-export {
   SessionSynopsisV1Schema,
   type SessionSynopsisV1,
 } from './structuredMessages/sessionSynopsisV1.js';
@@ -2949,89 +2816,6 @@ export {
   type DaemonServerWorkPurposeStatusV1,
   type DaemonServerWorkStatusV1,
 } from './daemon/serverWorkStatus.js';
-
-export {
-  MemoryCitationV1Schema,
-  MemorySearchErrorCodeSchema,
-  MemorySearchHitV1Schema,
-  MemorySearchModeSchema,
-  MemorySearchQueryV1Schema,
-  MemorySearchResultV1Schema,
-  MemorySearchScopeSchema,
-  type MemoryCitationV1,
-  type MemorySearchErrorCode,
-  type MemorySearchHitV1,
-  type MemorySearchMode,
-  type MemorySearchQueryV1,
-  type MemorySearchResultV1,
-  type MemorySearchScope,
-} from './memory/memorySearch.js';
-
-export {
-  MemorySnippetV1Schema,
-  MemoryWindowV1Schema,
-  type MemorySnippetV1,
-  type MemoryWindowV1,
-} from './memory/memoryWindow.js';
-
-export {
-  MemoryIndexContentStatusV1Schema,
-  MemoryIndexLastRunStatusV1Schema,
-  MemoryIndexQueueStatusV1Schema,
-  MemoryStatusV1Schema,
-  MemoryWorkerStatusV1Schema,
-  type MemoryIndexContentStatusV1,
-  type MemoryIndexLastRunStatusV1,
-  type MemoryIndexQueueStatusV1,
-  type MemoryStatusV1,
-  type MemoryWorkerStatusV1,
-} from './memory/memoryStatus.js';
-
-export {
-  DEFAULT_MEMORY_SETTINGS,
-  MemoryEmbeddingsBlendSchema,
-  MemoryContentPolicyV1Schema,
-  MemoryCoveragePolicyV1Schema,
-  MemoryEmbeddingsCustomConfigSchema,
-  MemoryEmbeddingsLocalTransformersConfigSchema,
-  MemoryEmbeddingsModeSchema,
-  MemoryEmbeddingsOpenAiCompatibleConfigSchema,
-  MemoryEmbeddingsPresetIdSchema,
-  MemoryBudgetsSettingsV1Schema,
-  MemoryDeepSettingsV1Schema,
-  MemoryEmbeddingsSettingsV1Schema,
-  MemoryEmbeddingsSettingsV2Schema,
-  MemoryHintsSettingsV1Schema,
-  MemorySettingsV1Schema,
-  MemoryWorkerSettingsV1Schema,
-  normalizeMemoryEmbeddingsSettings,
-  normalizeMemorySettings,
-  type MemoryEmbeddingsBlend,
-  type MemoryContentPolicyV1,
-  type MemoryCoveragePolicyV1,
-  type MemoryEmbeddingsCustomConfig,
-  type MemoryEmbeddingsLocalTransformersConfig,
-  type MemoryEmbeddingsMode,
-  type MemoryEmbeddingsOpenAiCompatibleConfig,
-  type MemoryEmbeddingsPresetId,
-  type MemoryBudgetsSettingsV1,
-  type MemoryDeepSettingsV1,
-  type MemoryEmbeddingsSettingsV1,
-  type MemoryEmbeddingsSettingsV2,
-  type MemoryHintsSettingsV1,
-  type MemorySettingsV1,
-  type MemoryWorkerSettingsV1,
-} from './memory/memorySettings.js';
-
-export {
-  MEMORY_EMBEDDINGS_PROFILE_REGISTRY,
-  getMemoryEmbeddingsProfileMetadata,
-  type MemoryEmbeddingsProfileMetadata,
-} from './memory/memoryEmbeddingsProfiles.js';
-export {
-  resolveMemoryEmbeddingsConfig,
-  type ResolvedMemoryEmbeddingsConfig,
-} from './memory/resolveMemoryEmbeddingsConfig.js';
 
 // Approvals (global inbox approvals queue)
 export {
@@ -3197,17 +2981,6 @@ export {
   type PromptInvocationTokenV1,
 } from './promptLibrary/promptInvocationsV1.js';
 
-// System prompt assembly (shared between UI + CLI)
-export {
-  buildPromptPlanV1,
-  dedupePromptBlocksV1,
-  renderPromptBlocksV1,
-  renderPromptPlanV1,
-  type PromptBlockScopeV1,
-  type PromptBlockV1,
-  type PromptModalityV1,
-  type PromptPlanV1,
-} from './prompts/promptPlanV1.js';
 export {
   CodingPromptBehaviorModeV1Schema,
   CodingPromptSessionTitleUpdatesModeV1Schema,
@@ -3233,13 +3006,6 @@ export {
 export {
   type ExecutionRunsGuidanceEntryV1,
 } from './prompts/executionRunsGuidanceV1.js';
-export { buildMemoryRecallGuidanceBlockV1, type MemoryRecallGuidanceVariant } from './prompts/memoryRecallGuidanceV1.js';
-export {
-  isMemoryRecallGuidanceSupported,
-  MEMORY_RECALL_GUIDANCE_REQUIRED_ACTION_IDS,
-  type MemoryRecallGuidanceSurface,
-} from './prompts/isMemoryRecallGuidanceSupported.js';
-export { resolvePromptStackSystemAppendBlocksV1 } from './promptLibrary/resolvePromptStackSystemAppendBlocksV1.js';
 
 export * from './actions/index.js';
 

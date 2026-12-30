@@ -53,15 +53,15 @@ describe('resolveNodeBackedMcpServerCommand', () => {
   it('falls back to the tsx source entrypoint when the dist entrypoint is missing', async () => {
     vi.mocked(existsSync).mockImplementation((pathLike) => {
       const path = String(pathLike);
-      if (path.endsWith('/dist/mcp/launchers/stdioMcpServerLauncher.mjs')) return false;
-      if (path.endsWith('/src/mcp/launchers/stdioMcpServerLauncher.ts')) return true;
+      if (path.endsWith('/dist/mcp/bridges/remoteMcpStdioBridge.mjs')) return false;
+      if (path.endsWith('/src/mcp/bridges/remoteMcpStdioBridge.ts')) return true;
       return false;
     });
 
     await expect(
       resolveNodeBackedMcpServerCommand({
-        distEntrypointSegments: ['mcp', 'launchers', 'stdioMcpServerLauncher.mjs'],
-        sourceEntrypointSegments: ['mcp', 'launchers', 'stdioMcpServerLauncher.ts'],
+        distEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.mjs'],
+        sourceEntrypointSegments: ['mcp', 'bridges', 'remoteMcpStdioBridge.ts'],
       }),
     ).resolves.toEqual({
       command: process.execPath,
@@ -70,7 +70,7 @@ describe('resolveNodeBackedMcpServerCommand', () => {
         '--no-deprecation',
         '--import',
         '/repo/node_modules/tsx/dist/esm/index.mjs',
-        '/repo/src/mcp/launchers/stdioMcpServerLauncher.ts',
+        '/repo/src/mcp/bridges/remoteMcpStdioBridge.ts',
       ],
       env: {
         TSX_TSCONFIG_PATH: '/repo/tsconfig.json',

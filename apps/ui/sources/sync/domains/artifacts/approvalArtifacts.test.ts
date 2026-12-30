@@ -82,4 +82,14 @@ describe('collectOpenApprovalSessionIds', () => {
 
         expect([...ids].sort()).toEqual(['s4', 'server-a:s1', 'server-b:s2']);
     });
+
+    it('keeps a request for an action this version no longer has among the others', () => {
+        const open = { v: 1, kind: 'approval_request.v1', title: 'Approve', approvalStatus: 'open' } as const;
+        const ids = collectOpenApprovalSessionIds([
+            artifact('deleted-action', open, approvalBody('s1', 'voice_agent.start')),
+            artifact('known-action', open, approvalBody('s2')),
+        ]);
+
+        expect([...ids].sort()).toEqual(['s1', 's2']);
+    });
 });

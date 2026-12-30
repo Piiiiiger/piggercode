@@ -25,7 +25,6 @@ import {
   SessionConnectedServiceAuthSwitchRpcParamsSchema,
   SessionAuditModeSchema,
   SessionForkRpcParamsSchema,
-  SessionMcpSelectionV1Schema,
   SessionRunnerStatusGetRequestV1Schema,
   TerminalAccountAssignmentV1Schema,
   getActionSpec,
@@ -53,10 +52,7 @@ import {
 import type { DaemonExecutionRunEntry, DaemonExecutionRunProcessInfo } from '@piggercode/protocol';
 
 import type { RpcHandlerManager } from '../rpc/RpcHandlerManager';
-import type { MemoryWorkerHandle } from '@/daemon/memory/memoryWorker';
-import { registerMachineMemoryRpcHandlers } from './rpcHandlers.memory';
 import { registerMachineTerminalRpcHandlers } from './rpcHandlers.terminal';
-import { registerMachineMcpServersRpcHandlers } from './rpcHandlers.mcpServers';
 import { registerMachineDirectSessionsRpcHandlers } from './rpcHandlers.directSessions';
 import {
   registerMachineAgyAccountUsageRpcHandlers,
@@ -229,7 +225,6 @@ export type MachineRpcHandlers = {
   loadLocalSessionMetadata?: (sessionId: string) => Promise<SessionHandoffLocalMetadataSource | null>;
   resolveExistingStateEnvironment?: NonNullable<Parameters<typeof registerMachineSessionHandoffRpcHandlers>[0]['resolveExistingStateEnvironment']>;
   requestShutdown: () => void;
-  memory?: MemoryWorkerHandle;
   daemonServerWorkScheduler?: Pick<DaemonServerWorkScheduler, 'getSnapshot'>;
   machineTransferChannel?: Readonly<{
     onEnvelope: (listener: (payload: MachineTransferReceiveEnvelope) => void) => () => void;
@@ -382,7 +377,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
   const stopSessionConfirmed = async (sessionId: string): Promise<boolean> => (
     normalizeMachineStopSessionResult(await stopSession(sessionId)).status === 'stopped'
   );
-  const memoryWorker = handlers.memory ?? null;
   const accessPolicy = params.deps?.filesystemAccessPolicy;
   const machineRpcWorkingDirectory = params.deps?.machineRpcWorkingDirectory;
   const effectiveMachineRpcWorkingDirectory =
@@ -491,7 +485,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       experimentalCodexAcp,
       codexBackendMode,
       agentRuntimeDescriptorV1,
-      mcpSelection,
       sourceContext,
       requestOrigin,
     } = params || {};
@@ -577,11 +570,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
         errorMessage: 'Unknown backend target',
       };
     }
-    const normalizedMcpSelection = (() => {
-      if (mcpSelection === undefined) return undefined;
-      const parsed = SessionMcpSelectionV1Schema.safeParse(mcpSelection);
-      return parsed.success ? parsed.data : undefined;
-    })();
     const normalizedSessionConfigOptionOverrides = (() => {
       if (sessionConfigOptionOverrides === undefined) return undefined;
       const parsed = AcpConfigOptionOverridesV1Schema.safeParse(sessionConfigOptionOverrides);
@@ -639,9 +627,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       environmentVariableCount: envKeys.length,
       environmentVariableKeySample: envKeySample,
       environmentVariableKeysTruncated: envKeys.length > maxEnvKeysToLog,
-      hasMcpSelection: normalizedMcpSelection !== undefined,
-      mcpSelectionForceIncludeCount: normalizedMcpSelection?.forceIncludeServerIds.length ?? 0,
-      mcpSelectionForceExcludeCount: normalizedMcpSelection?.forceExcludeServerIds.length ?? 0,
       hasResume: normalizedResume !== undefined,
       hasInitialTranscriptAfterSeq: normalizedInitialTranscriptAfterSeq !== undefined,
       codexBackendMode: normalizedCodexBackendMode,
@@ -678,7 +663,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
         : {}),
       windowsRemoteSessionLaunchMode,
       windowsRemoteSessionConsole,
-      mcpSelection: normalizedMcpSelection,
       ...(normalizedAgentRuntimeDescriptorV1 ? { agentRuntimeDescriptorV1: normalizedAgentRuntimeDescriptorV1 } : {}),
       ...(normalizedCodexBackendMode ? { codexBackendMode: normalizedCodexBackendMode } : {}),
     });
@@ -864,12 +848,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
     }
   });
 
-  if (memoryWorker) {
-    registerMachineMemoryRpcHandlers({
-      rpcHandlerManager,
-      memoryWorker,
-    });
-  }
   if (handlers.daemonServerWorkScheduler) {
     registerMachineServerWorkRpcHandlers({
       rpcHandlerManager,
@@ -884,7 +862,6 @@ export function registerMachineRpcHandlers(params: Readonly<{
       ...(accessPolicy ? { accessPolicy } : {}),
     },
   });
-  registerMachineMcpServersRpcHandlers({ rpcHandlerManager });
   const promptAssetAdapterRegistry = createPromptAssetAdapterRegistry({
     homedir: params.deps?.promptAssetsHomedir,
     happierHomeDir: params.deps?.promptAssetsHappierHomeDir,

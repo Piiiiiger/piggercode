@@ -41,14 +41,34 @@ const ActionSettingsToolExposureModesSchema = z.preprocess(
   }).default({}),
 );
 
+function isKnownActionSurface(value: unknown): boolean {
+  return ActionSurfaceKeySchema.safeParse(value).success;
+}
+
+function isKnownActionPlacement(value: unknown): boolean {
+  return ActionUiPlacementSchema.safeParse(value).success;
+}
+
+/**
+ * Settings outlive the version that wrote them. A surface or place that does not exist (any more) must
+ * not make the strict schema refuse the rest of the settings.
+ */
 function normalizeLegacyActionSettingsOverride(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return raw;
   }
 
   const next = { ...(raw as Record<string, unknown>) };
-  if (Array.isArray(next.disabledSurfaces)) {
-    next.disabledSurfaces = next.disabledSurfaces.map((surface) => surface === 'session_control_cli' ? 'cli' : surface);
+  for (const key of ['disabledSurfaces', 'approvalRequiredSurfaces'] as const) {
+    const surfaces = next[key];
+    if (!Array.isArray(surfaces)) continue;
+    next[key] = surfaces
+      .map((surface) => surface === 'session_control_cli' ? 'cli' : surface)
+      .filter(isKnownActionSurface);
+  }
+  for (const key of ['enabledPlacements', 'disabledPlacements'] as const) {
+    const placements = next[key];
+    if (Array.isArray(placements)) next[key] = placements.filter(isKnownActionPlacement);
   }
   return next;
 }

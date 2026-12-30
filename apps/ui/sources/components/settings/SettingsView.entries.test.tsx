@@ -283,14 +283,12 @@ describe('SettingsView (entries)', () => {
         const screen = await renderSettingsViewUnderTest();
 
         expect(screen.findRowByTitle('settings.filesSourceControl')).toBeNull();
-        expect(screen.findRowByTitle('settings.memorySearch')).toBeNull();
     });
 
-    it('shows feature-gated entries when source control and memory search are enabled', async () => {
-        mockFeatureEnabled = (featureId) => ['scm.writeOperations', 'memory.search'].includes(featureId);
+    it('shows feature-gated entries when source control is enabled', async () => {
+        mockFeatureEnabled = (featureId) => featureId === 'scm.writeOperations';
         const screen = await renderSettingsViewUnderTest();
 
         expect(screen.findRowByTitle('settings.filesSourceControl')).toBeTruthy();
-        expect(screen.findRowByTitle('settings.memorySearch')).toBeTruthy();
     });
 });

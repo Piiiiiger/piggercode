@@ -21,7 +21,6 @@ const capture = vi.hoisted(() => ({
         allowProfileOverride: true,
         allowEnvironmentVariables: true,
         allowConnectedServicesOverride: true,
-        allowMcpSelectionOverride: true,
         allowTranscriptStorageOverride: true,
         permissionCeiling: null,
     },
@@ -229,7 +228,7 @@ afterEach(() => {
 });
 
 describe('ActionSettingsDetailView', () => {
-    it('renders approval-capable targets as mode tabs and voice as a switch', async () => {
+    it('renders approval-capable targets as mode tabs', async () => {
         const { ActionSettingsDetailContent } = await import('./ActionSettingsDetailView');
 
         const screen = await renderScreen(<ActionSettingsDetailContent actionId="review.start" />);
@@ -248,9 +247,6 @@ describe('ActionSettingsDetailView', () => {
         expect(capture.segmentedTabBars.some((bar) =>
             bar.testIDPrefix === 'settings-actions:action:review.start:target:cli:mode'
             && bar.activeTabId === 'allowed',
-        )).toBe(true);
-        expect(capture.switches.some((switchProps) =>
-            switchProps.testID === 'settings-actions:action:review.start:target:voice_tool:enabled',
         )).toBe(true);
     });
 
@@ -364,7 +360,6 @@ describe('ActionSettingsDetailView', () => {
             'allowProfileOverride',
             'allowEnvironmentVariables',
             'allowConnectedServicesOverride',
-            'allowMcpSelectionOverride',
             'allowTranscriptStorageOverride',
         ] as const;
 
@@ -430,10 +425,6 @@ describe('ActionSettingsDetailView', () => {
             'settings-actions:action:review.start:target:session_agent:tool-exposure:discoverable_only',
             'settings-actions:action:review.start:target:session_agent:tool-exposure:direct',
         ]);
-        expect(capture.dropdownMenus.some((menu) => {
-            const itemTrigger = menu.itemTrigger as { itemProps?: { testID?: string } } | undefined;
-            return itemTrigger?.itemProps?.testID === 'settings-actions:action:review.start:target:voice_tool:tool-exposure';
-        })).toBe(false);
         expect(await screen.findByTestId(
             'settings-actions:action:review.start:target:session_agent:tool-exposure:resolved:discoverable_only',
         )).toBeTruthy();

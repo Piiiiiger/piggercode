@@ -10,7 +10,6 @@ import { log } from "@/utils/logging/log";
 import { auth } from "@/app/auth/auth";
 import { decrementWebSocketConnection, incrementWebSocketConnection, websocketEventsCounter } from "../monitoring/metrics2";
 import { enforceLoginEligibility } from "@/app/auth/enforceLoginEligibility";
-import { usageHandler } from "./socket/usageHandler";
 import { rpcHandler } from "./socket/rpcHandler";
 import { pingHandler } from "./socket/pingHandler";
 import { sessionUpdateHandler } from "./socket/sessionUpdateHandler";
@@ -436,7 +435,6 @@ export function startSocket(app: Fastify) {
             redisRegistry: shouldEnableRedisAdapter ? { enabled: true, instanceId } : { enabled: false },
             sessionPublisherPresence,
         });
-        usageHandler(userId, socket);
         const sessionBinding = connection.connectionType === "session-scoped"
             ? readSessionScopedSocketBinding(socket)
             : null;

@@ -98,12 +98,6 @@ function buildPinnedRuntimeUiEntry(params: {
 
 export function getInstallablesRegistryEntries(): readonly InstallableRegistryEntry[] {
     const uiByKey: Readonly<Record<InstallableKey, InstallableUiEntry>> = {
-        [INSTALLABLE_KEYS.LOCAL_EMBEDDINGS]: buildPinnedRuntimeUiEntry({
-            capabilityId: 'dep.local-embeddings',
-            titleKey: 'deps.installable.localEmbeddings.title',
-            descriptionKey: 'deps.installable.localEmbeddings.description',
-            iconName: 'cpu',
-        }),
         [INSTALLABLE_KEYS.DIFFTASTIC]: buildPinnedRuntimeUiEntry({
             capabilityId: 'dep.difftastic',
             titleKey: 'deps.installable.difftastic.title',

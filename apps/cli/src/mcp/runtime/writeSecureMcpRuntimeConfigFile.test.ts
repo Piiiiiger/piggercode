@@ -97,7 +97,7 @@ describe('writeSecureMcpRuntimeConfigFile', () => {
   });
 
   it('uses a fresh protected default directory without touching an unsafe deterministic sibling', async () => {
-    const prefix = `happier-mcp-stdio-launcher-windows-${process.pid}-${Date.now()}`;
+    const prefix = `happier-mcp-config-windows-${process.pid}-${Date.now()}`;
     const unsafeDeterministicRoot = join(tmpdir(), prefix);
     const unsafeMarkerPath = join(unsafeDeterministicRoot, 'administrator-owned.marker');
     const events: string[] = [];
@@ -142,7 +142,7 @@ describe('writeSecureMcpRuntimeConfigFile', () => {
   });
 
   it('removes only its fresh default directory when Windows ACL protection fails', async () => {
-    const prefix = `happier-mcp-stdio-launcher-windows-failure-${process.pid}-${Date.now()}`;
+    const prefix = `happier-mcp-config-windows-failure-${process.pid}-${Date.now()}`;
     const unsafeDeterministicRoot = join(tmpdir(), prefix);
     const unsafeMarkerPath = join(unsafeDeterministicRoot, 'administrator-owned.marker');
     await mkdir(unsafeDeterministicRoot, { recursive: true });

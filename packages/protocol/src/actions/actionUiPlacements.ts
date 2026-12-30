@@ -11,7 +11,6 @@ export const ACTION_UI_PLACEMENTS = [
   'session_action_menu',
   'command_palette',
   'slash_command',
-  'voice_panel',
   'run_list',
   'run_card',
 ] as const;

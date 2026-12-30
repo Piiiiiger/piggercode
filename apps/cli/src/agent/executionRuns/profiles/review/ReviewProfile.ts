@@ -14,7 +14,6 @@ import { normalizeReviewOutput } from '@/agent/reviews/normalize/normalizeReview
 
 export const ReviewProfile: ExecutionRunIntentProfile = {
   intent: 'review',
-  transcriptMaterialization: 'full',
   buildPrompt: (params) => buildStandardReviewPrompt({ instructions: params.instructions, intentInput: params.intentInput }),
   listAvailableActionIds: ({ structuredMeta, start }) =>
     structuredMeta?.kind === 'review_findings.v1' || structuredMeta?.kind === 'review_findings.v2'

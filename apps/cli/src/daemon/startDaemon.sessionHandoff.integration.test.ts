@@ -307,10 +307,6 @@ vi.mock('./automation/automationWorker', () => ({
     startAutomationWorker: harness.startAutomationWorker,
 }));
 
-vi.mock('./memory/memoryWorker', () => ({
-    startMemoryWorker: vi.fn(async () => null),
-}));
-
 vi.mock('./connectedServices/resolveConnectedServiceAuthForSpawn', () => ({
     resolveConnectedServiceAuthForSpawn: vi.fn(async () => undefined),
 }));

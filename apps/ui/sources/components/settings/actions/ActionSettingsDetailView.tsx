@@ -39,7 +39,7 @@ import { normalizeActionsSettings } from './normalizeActionsSettings';
 import { useActionSettingsNarrowLayout } from './useActionSettingsNarrowLayout';
 import { Icon, type IconName } from '@/components/ui/icons/Icon';
 
-const categoryOrder: readonly ActionSettingsTargetCategory[] = ['app', 'voice', 'integrations'];
+const categoryOrder: readonly ActionSettingsTargetCategory[] = ['app', 'integrations'];
 
 const stylesheet = StyleSheet.create((theme) => ({
     screen: {
@@ -114,8 +114,6 @@ function getCategoryTitleKey(category: ActionSettingsTargetCategory) {
     switch (category) {
         case 'app':
             return 'settingsActions.sections.app';
-        case 'voice':
-            return 'settingsActions.sections.voice';
         case 'integrations':
             return 'settingsActions.sections.integrations';
     }
@@ -133,20 +131,11 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
     const [rawSettings, setRawSettings] = useSettingMutable('actionsSettingsV1');
     const [rawSpawnPolicy, setRawSpawnPolicy] = useSettingMutable('sessionAgentSpawnPolicyV1');
     const settings = React.useMemo(() => normalizeActionsSettings(rawSettings), [rawSettings]);
-    const memorySearchEnabled = useFeatureEnabled('memory.search');
-    const voiceEnabled = useFeatureEnabled('voice');
     const sessionHandoffEnabled = useFeatureEnabled('sessions.handoff');
-    const mcpServersEnabled = useFeatureEnabled('mcp.servers');
     const availability = React.useMemo(() => ({
-        memorySearchEnabled,
-        voiceEnabled,
         sessionHandoffEnabled,
-        mcpServersEnabled,
     }), [
-        memorySearchEnabled,
-        mcpServersEnabled,
         sessionHandoffEnabled,
-        voiceEnabled,
     ]);
     const entry = React.useMemo<ActionSettingsEntry | null>(() => {
         const entries = buildActionSettingsEntries({

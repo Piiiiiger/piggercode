@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
-import { VoiceAssistantActionSchema } from './voiceActions.js';
 import { BackendTargetRefSchema } from './backendTargets/backendTargetRef.js';
-import { PendingLocalIdSchema } from './sessionMessages/pendingLocalId.js';
 import {
   ExecutionRunClassSchema,
   type ExecutionRunClass,
@@ -14,20 +12,18 @@ import {
   type ExecutionRunIntent,
   ExecutionRunIoModeSchema,
   type ExecutionRunIoMode,
-  ExecutionRunReplaySeedRequestSchema,
-  type ExecutionRunReplaySeedRequest,
   ExecutionRunResumeHandleSchema,
   type ExecutionRunResumeHandle,
-  ExecutionRunResumeHandleVendorSessionV1Schema,
-  type ExecutionRunResumeHandleVendorSessionV1,
-  ExecutionRunResumeHandleVoiceAgentSessionsV1Schema,
-  type ExecutionRunResumeHandleVoiceAgentSessionsV1,
   ExecutionRunRetentionPolicySchema,
   type ExecutionRunRetentionPolicy,
+  ExecutionRunStartIntentSchema,
+  type ExecutionRunStartIntent,
   ExecutionRunStartRequestSchema,
   type ExecutionRunStartRequest,
   ExecutionRunStartResponseSchema,
   type ExecutionRunStartResponse,
+  ExecutionRunStartResumeHandleSchema,
+  type ExecutionRunStartResumeHandle,
   normalizeLegacyExecutionRunBackendTargetInput,
 } from './executionRunStartRequest.js';
 import {
@@ -42,7 +38,7 @@ export {
 import { ExecutionRunRequestedConfigurationSchema } from './executionRunRequestedConfiguration.js';
 
 /**
- * Public contract for execution runs (sub-agents / reviews / planning / delegation / voice agent).
+ * Public contract for execution runs (sub-agents / reviews / planning / delegation).
  *
  * Notes:
  * - This schema is used by session-scoped RPC + MCP and must remain stable and bounded.
@@ -55,28 +51,26 @@ export {
   ExecutionRunClassSchema,
   ExecutionRunIoModeSchema,
   normalizeLegacyExecutionRunBackendTargetInput,
-  ExecutionRunResumeHandleVendorSessionV1Schema,
-  ExecutionRunResumeHandleVoiceAgentSessionsV1Schema,
   ExecutionRunResumeHandleSchema,
   ExecutionRunDisplaySchema,
   ExecutionRunLaunchOriginSchema,
-  ExecutionRunReplaySeedRequestSchema,
+  ExecutionRunStartIntentSchema,
   ExecutionRunStartRequestSchema,
   ExecutionRunStartResponseSchema,
+  ExecutionRunStartResumeHandleSchema,
 };
 export type {
   ExecutionRunIntent,
   ExecutionRunRetentionPolicy,
   ExecutionRunClass,
   ExecutionRunIoMode,
-  ExecutionRunResumeHandleVendorSessionV1,
-  ExecutionRunResumeHandleVoiceAgentSessionsV1,
   ExecutionRunResumeHandle,
   ExecutionRunDisplay,
   ExecutionRunLaunchOrigin,
-  ExecutionRunReplaySeedRequest,
+  ExecutionRunStartIntent,
   ExecutionRunStartRequest,
   ExecutionRunStartResponse,
+  ExecutionRunStartResumeHandle,
 };
 
 // Canonical, stable error code vocabulary for RPC `errorCode` and MCP `error.code`.
@@ -86,7 +80,6 @@ export const ExecutionRunTransportErrorCodeSchema = z.enum([
   'execution_run_not_found',
   'execution_run_action_not_supported',
   'execution_run_invalid_action_input',
-  'execution_run_stream_not_found',
   'execution_run_busy',
   'execution_run_failed',
   'execution_run_send_outcome_unknown',
@@ -110,12 +103,6 @@ export const ExecutionRunErrorSchema = z.object({
 }).passthrough();
 export type ExecutionRunError = z.infer<typeof ExecutionRunErrorSchema>;
 
-export const ExecutionRunTranscriptSchema = z.object({
-  persistenceMode: z.enum(['ephemeral', 'persistent']),
-  epoch: z.number().int().min(0),
-}).passthrough();
-export type ExecutionRunTranscript = z.infer<typeof ExecutionRunTranscriptSchema>;
-
 export const ExecutionRunPublicStateSchema = z.object({
   runId: z.string().min(1),
   callId: z.string().min(1),
@@ -134,7 +121,6 @@ export const ExecutionRunPublicStateSchema = z.object({
   turnInFlight: z.boolean().optional(),
   availableActionIds: z.array(z.string().min(1)).optional(),
   resumeHandle: ExecutionRunResumeHandleSchema.optional(),
-  transcript: ExecutionRunTranscriptSchema.optional(),
   startedAtMs: z.number().int().nonnegative(),
   finishedAtMs: z.number().int().nonnegative().optional(),
   error: ExecutionRunErrorSchema.optional(),
@@ -232,100 +218,3 @@ export const ExecutionRunActionResponseSchema = z.object({
   updatedToolResult: z.unknown().optional(),
 }).passthrough();
 export type ExecutionRunActionResponse = z.infer<typeof ExecutionRunActionResponseSchema>;
-
-// Streaming turn IO (V1: used for intent='voice_agent').
-export const ExecutionRunTurnStreamStartRequestSchema = z.object({
-  runId: z.string().min(1),
-  message: z.string().min(1),
-  displayMessage: z.string().min(1).optional(),
-  resume: z.boolean().optional(),
-}).passthrough();
-export type ExecutionRunTurnStreamStartRequest = z.infer<typeof ExecutionRunTurnStreamStartRequestSchema>;
-
-export const ExecutionRunUserTranscriptDirectiveSchema = z.discriminatedUnion('mode', [
-  z.object({
-    mode: z.literal('persist'),
-    localId: PendingLocalIdSchema,
-  }).passthrough(),
-  z.object({
-    mode: z.literal('suppress'),
-  }).passthrough(),
-]);
-export type ExecutionRunUserTranscriptDirective = z.infer<typeof ExecutionRunUserTranscriptDirectiveSchema>;
-
-export const ExecutionRunTurnStreamStartV2RequestSchema = ExecutionRunTurnStreamStartRequestSchema.extend({
-  userTranscript: ExecutionRunUserTranscriptDirectiveSchema,
-});
-export type ExecutionRunTurnStreamStartV2Request = z.infer<typeof ExecutionRunTurnStreamStartV2RequestSchema>;
-
-export const ExecutionRunUserTranscriptCommitRequestSchema = z.object({
-  runId: z.string().min(1),
-  message: z.string().min(1),
-  displayMessage: z.string().min(1).optional(),
-  localId: PendingLocalIdSchema,
-}).passthrough();
-export type ExecutionRunUserTranscriptCommitRequest = z.infer<typeof ExecutionRunUserTranscriptCommitRequestSchema>;
-
-export const ExecutionRunUserTranscriptCommitResponseSchema = z.object({
-  ok: z.literal(true),
-}).passthrough();
-export type ExecutionRunUserTranscriptCommitResponse = z.infer<typeof ExecutionRunUserTranscriptCommitResponseSchema>;
-
-export const ExecutionRunTurnStreamStartResponseSchema = z.object({
-  streamId: z.string().min(1),
-}).passthrough();
-export type ExecutionRunTurnStreamStartResponse = z.infer<typeof ExecutionRunTurnStreamStartResponseSchema>;
-
-export const ExecutionRunTurnStreamReadRequestSchema = z.object({
-  runId: z.string().min(1),
-  streamId: z.string().min(1),
-  cursor: z.number().int().min(0),
-  maxEvents: z.number().int().min(1).max(256).optional(),
-}).passthrough();
-export type ExecutionRunTurnStreamReadRequest = z.infer<typeof ExecutionRunTurnStreamReadRequestSchema>;
-
-export const ExecutionRunTurnStreamEventDeltaSchema = z.object({
-  t: z.literal('delta'),
-  textDelta: z.string(),
-}).passthrough();
-export type ExecutionRunTurnStreamEventDelta = z.infer<typeof ExecutionRunTurnStreamEventDeltaSchema>;
-
-export const ExecutionRunTurnStreamEventDoneSchema = z.object({
-  t: z.literal('done'),
-  assistantText: z.string(),
-  actions: z.array(VoiceAssistantActionSchema).optional(),
-}).passthrough();
-export type ExecutionRunTurnStreamEventDone = z.infer<typeof ExecutionRunTurnStreamEventDoneSchema>;
-
-export const ExecutionRunTurnStreamEventErrorSchema = z.object({
-  t: z.literal('error'),
-  error: z.string(),
-  errorCode: z.string().optional(),
-}).passthrough();
-export type ExecutionRunTurnStreamEventError = z.infer<typeof ExecutionRunTurnStreamEventErrorSchema>;
-
-export const ExecutionRunTurnStreamEventSchema = z.discriminatedUnion('t', [
-  ExecutionRunTurnStreamEventDeltaSchema,
-  ExecutionRunTurnStreamEventDoneSchema,
-  ExecutionRunTurnStreamEventErrorSchema,
-]);
-export type ExecutionRunTurnStreamEvent = z.infer<typeof ExecutionRunTurnStreamEventSchema>;
-
-export const ExecutionRunTurnStreamReadResponseSchema = z.object({
-  streamId: z.string().min(1),
-  events: z.array(ExecutionRunTurnStreamEventSchema),
-  nextCursor: z.number().int().min(0),
-  done: z.boolean(),
-}).passthrough();
-export type ExecutionRunTurnStreamReadResponse = z.infer<typeof ExecutionRunTurnStreamReadResponseSchema>;
-
-export const ExecutionRunTurnStreamCancelRequestSchema = z.object({
-  runId: z.string().min(1),
-  streamId: z.string().min(1),
-}).passthrough();
-export type ExecutionRunTurnStreamCancelRequest = z.infer<typeof ExecutionRunTurnStreamCancelRequestSchema>;
-
-export const ExecutionRunTurnStreamCancelResponseSchema = z.object({
-  ok: z.literal(true),
-}).passthrough();
-export type ExecutionRunTurnStreamCancelResponse = z.infer<typeof ExecutionRunTurnStreamCancelResponseSchema>;

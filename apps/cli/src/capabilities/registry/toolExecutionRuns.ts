@@ -4,10 +4,8 @@ import { AGENTS } from '@/backends/catalog';
 import type { CatalogAgentId } from '@/backends/types';
 import { getVendorResumeSupport } from '@/backends/catalog';
 import { CODEX_PROVIDER_SETTINGS_DEFAULTS, isAgentTaskRunsSupported } from '@piggercode/agents';
+import { ExecutionRunStartIntentSchema } from '@piggercode/protocol';
 import { resolveProviderSpawnExtrasForRuntime } from '@/settings/providerSettings';
-
-const EXECUTION_RUN_INTENTS = ['review', 'plan', 'delegate'] as const;
-const EXECUTION_RUN_VOICE_INTENTS = [...EXECUTION_RUN_INTENTS, 'voice_agent'] as const;
 
 function isCliAvailable(context: any, agentId: string): boolean {
   const entry = context?.cliSnapshot?.clis?.[agentId];
@@ -27,9 +25,8 @@ export const executionRunsCapability: Capability = {
         disabledReason: gate.blockerCode,
       };
     }
-    const voiceEnabled = resolveCliFeatureDecision({ featureId: 'voice', env: process.env }).state === 'enabled';
 
-    const intents = voiceEnabled ? EXECUTION_RUN_VOICE_INTENTS : EXECUTION_RUN_INTENTS;
+    const intents = ExecutionRunStartIntentSchema.options;
     const catalogBackendIds = (Object.keys(AGENTS) as CatalogAgentId[]).filter(isAgentTaskRunsSupported);
 
     const codexDefaultVendorResumeParams = resolveProviderSpawnExtrasForRuntime({

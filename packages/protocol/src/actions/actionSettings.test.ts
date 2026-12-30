@@ -119,6 +119,31 @@ describe('ActionsSettingsV1Schema', () => {
     expect(isActionEnabledByActionsSettings('review.start' as any, parsed, { surface: 'cli' } as any)).toBe(false);
   });
 
+  it('keeps the rest of an override that names surfaces and places of an older version', () => {
+    const parsed = ActionsSettingsV1Schema.parse({
+      v: 1,
+      actions: {
+        'review.start': {
+          enabled: true,
+          enabledPlacements: ['voice_panel', 'agent_input_chips'],
+          disabledSurfaces: ['voice_tool', 'session_control_cli', 'mcp'],
+          disabledPlacements: ['voice_panel', 'session_header'],
+          approvalRequiredSurfaces: ['voice_action_block', 'session_agent'],
+        },
+      },
+    });
+
+    expect(parsed.actions['review.start']).toEqual({
+      enabled: true,
+      enabledPlacements: ['agent_input_chips'],
+      disabledSurfaces: ['cli', 'mcp'],
+      disabledPlacements: ['session_header'],
+      approvalRequiredSurfaces: ['session_agent'],
+      toolExposureModes: {},
+    });
+    expect(isActionEnabledByActionsSettings('review.start', parsed, { surface: 'mcp' })).toBe(false);
+  });
+
   it('filters invalid tool exposure settings to the supported tool surfaces', () => {
     const parsed = ActionsSettingsV1Schema.parse({
       v: 1,

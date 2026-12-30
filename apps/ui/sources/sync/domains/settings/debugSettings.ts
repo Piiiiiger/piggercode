@@ -42,7 +42,6 @@ type SettingsLike = Readonly<{
     favoriteDirectories?: unknown;
     favoriteMachines?: unknown;
     favoriteProfiles?: unknown;
-    mcpServersSettingsV1?: unknown;
     promptStacksV1?: unknown;
     promptFoldersV1?: unknown;
     promptInvocationsV1?: unknown;
@@ -108,7 +107,6 @@ export function summarizeSettings(settings: Partial<SettingsLike>, extra?: { ver
         favoriteDirectoriesCount: safeArrayCount((settings as any)?.favoriteDirectories),
         favoriteMachinesCount: safeArrayCount((settings as any)?.favoriteMachines),
         favoriteProfilesCount: safeArrayCount((settings as any)?.favoriteProfiles),
-        mcpServersCount: safeArrayCount((settings as any)?.mcpServersSettingsV1?.servers),
         promptStacksCodingCount: safeArrayCount((settings as any)?.promptStacksV1?.surfaces?.coding),
         promptFoldersCount: safeArrayCount((settings as any)?.promptFoldersV1?.folders),
         promptInvocationsCount: safeArrayCount((settings as any)?.promptInvocationsV1?.entries),

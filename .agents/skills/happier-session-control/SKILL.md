@@ -172,14 +172,6 @@ Wait for a run to finish:
 piggercode session run wait <session-id-or-prefix> <run-id> --timeout 300 --json
 ```
 
-Stream turn IO for a streaming run (e.g. `intent=voice_agent`):
-
-```bash
-piggercode session run stream-start <session-id-or-prefix> <run-id> "<message>" --json
-piggercode session run stream-read <session-id-or-prefix> <run-id> <stream-id> --cursor 0 --json
-piggercode session run stream-cancel <session-id-or-prefix> <run-id> <stream-id> --json
-```
-
 ## Server Commands (JSON)
 
 List server profiles:

@@ -76,7 +76,6 @@ describe('buildCliBinaryArtifactPayload Windows rename fallback', () => {
             version: '0.0.0',
             bundledDependencies: [],
             dependencies: {
-                '@huggingface/transformers': '0.0.0',
                 'node-pty': '0.0.0',
                 '@homebridge/node-pty-prebuilt-multiarch': '0.0.0',
                 sharp: '0.0.0',
@@ -91,7 +90,6 @@ describe('buildCliBinaryArtifactPayload Windows rename fallback', () => {
             ['apps', 'cli', 'scripts', 'terminal_launch_spec_runner.cjs'],
             ['apps', 'cli', 'scripts', 'process_tree.cjs'],
             ['apps', 'cli', 'scripts', 'node_pty_relay.cjs'],
-            ['apps', 'cli', 'scripts', 'runtime', 'placeholder.txt'],
         ]) {
             await writeRepoFile(join(repoRoot, ...sidecarPath), 'placeholder\n', older);
         }
@@ -117,7 +115,6 @@ module.exports = { unpackTools };
 `, older);
 
         for (const packageName of [
-            '@huggingface/transformers',
             'node-pty',
             '@homebridge/node-pty-prebuilt-multiarch',
             'sharp',

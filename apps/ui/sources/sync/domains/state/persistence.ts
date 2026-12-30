@@ -27,12 +27,10 @@ import { PROVIDER_SETTINGS_SHAPE } from '@/agents/providers/registry/providerSet
 import {
     AcpConfigOptionOverridesV1Schema,
     BackendTargetRefSchema,
-    SessionMcpSelectionV1Schema,
     normalizeCodexBackendMode,
     type CodexBackendMode,
     type AcpConfigOptionOverridesV1,
     type BackendTargetRefV1,
-    type SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import {
     serverAccountScopeKeySuffix,
@@ -193,7 +191,6 @@ export interface NewSessionDraft {
     acpSessionModeId: string | null;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;
     codexBackendMode?: CodexBackendMode | null;
-    mcpSelection?: SessionMcpSelectionV1 | null;
     resumeSessionId?: string;
     /**
      * Provider-specific new-session option state keyed by agent id.
@@ -748,8 +745,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
             : typeof rawAcpSessionModeId === 'string'
                 ? readNonBlankSessionControlIdentifier(rawAcpSessionModeId)
                 : null;
-        const parsedMcpSelection = SessionMcpSelectionV1Schema.safeParse((parsed as any).mcpSelection);
-        const mcpSelection = parsedMcpSelection.success ? parsedMcpSelection.data : undefined;
         const parsedSessionConfigOptionOverrides = AcpConfigOptionOverridesV1Schema.safeParse((parsed as any).sessionConfigOptionOverrides);
         const sessionConfigOptionOverrides = parsedSessionConfigOptionOverrides.success
             ? parsedSessionConfigOptionOverrides.data
@@ -787,7 +782,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
             acpSessionModeId,
             ...(sessionConfigOptionOverrides ? { sessionConfigOptionOverrides } : {}),
             ...(codexBackendMode ? { codexBackendMode } : {}),
-            ...(mcpSelection ? { mcpSelection } : {}),
             ...(resumeSessionId ? { resumeSessionId } : {}),
             ...(targetServerId ? { targetServerId } : {}),
             ...(Object.keys(migratedAgentOptions).length > 0 ? { agentNewSessionOptionStateByAgentId: migratedAgentOptions } : {}),

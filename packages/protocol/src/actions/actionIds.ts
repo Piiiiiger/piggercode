@@ -12,20 +12,18 @@ export const ACTION_IDS = [
   'session.handoff',
   'session.spawn_new',
   'session.spawn_picker',
-  // Local inventory + discovery (voice)
+  // Local inventory + discovery
   'paths.list_recent',
   'machines.list',
   'servers.list',
   // Machines
   'machine.command.run',
-  'review.engines.list',
   'agents.backends.list',
   'agents.models.list',
   'agents.session_modes.list',
   'agents.config_options.list',
   'sessions.spawn.profiles.list',
   'sessions.spawn.connected_services.list',
-  'sessions.spawn.mcp_servers.preview',
   // Session messaging
   'session.message.send',
   // Session control plane (CLI/MCP)
@@ -56,7 +54,6 @@ export const ACTION_IDS = [
   'review.start',
   'subagents.plan.start',
   'subagents.delegate.start',
-  'voice_agent.start',
   // Execution runs control plane (RPC-backed)
   'execution.run.start',
   'execution.run.list',
@@ -65,26 +62,16 @@ export const ACTION_IDS = [
   'execution.run.stop',
   'execution.run.action',
   'execution.run.wait',
-  // Session targeting + listing (voice)
-  'session.target.primary.set',
-  'session.target.tracked.set',
+  // Session listing
   'session.list',
   'session.activity.get',
   'session.messages.recent.get',
-  // Session permissions (voice)
+  // Session permissions
   'session.permission.respond',
   'session.user_action.answer',
   'session.mode.set',
-  // Voice global controls
-  'ui.voice_global.reset',
-  'ui.voice_agent.teleport',
   // UI companion controls
   'ui.pet.choose',
-
-  // Daemon-local memory search (opt-in)
-  'memory.search',
-  'memory.get_window',
-  'memory.ensure_up_to_date',
 
   // Prompt library / external prompt assets
   'prompt_doc.update',

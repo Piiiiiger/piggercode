@@ -120,12 +120,6 @@ describe('daemon control server: /spawn-session', () => {
         backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
         codexBackendMode: 'acp',
         transcriptStorage: 'direct',
-        mcpSelection: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['server-portable'],
-          forceExcludeServerIds: ['server-disabled'],
-        },
         terminal: {
           mode: 'tmux',
           tmux: { sessionName: 'happy-e2e', isolated: true, tmpDir: '/tmp/happy-tmux' },

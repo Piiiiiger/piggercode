@@ -71,11 +71,6 @@ export function resolveServerFeaturePayload(
         tryWriteServerEnabledBitInPlace(payload, featureId, false);
     }
 
-    // Diagnostic-only capability annotations (never used as feature gates by clients).
-    payload.capabilities.voice.disabledByBuildPolicy =
-        evaluateFeatureBuildPolicy(buildPolicy, "voice.happierVoice") === "deny" ||
-        evaluateFeatureBuildPolicy(buildPolicy, "voice") === "deny";
-
     // 2) Enforce dependencies between represented server features. Iterate to a FIXPOINT so
     // enforcement is order-independent (SD-3): a single pass is only correct when the catalog
     // declares every parent before its dependents, and the catalog does not guarantee that

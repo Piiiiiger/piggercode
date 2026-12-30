@@ -26,7 +26,6 @@ describe('projectSyncedSessionAuthoringFields', () => {
             permissionModeUpdatedAt: 123,
             modelId: 'gpt-5',
             modelUpdatedAt: 124,
-            mcpSelection: null,
             connectedServices: null,
             connectedServicesUpdatedAt: 125,
             terminal: null,

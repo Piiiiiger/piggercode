@@ -33,9 +33,6 @@ const schemasByKind: Record<string, EnvelopeSchema> = {
   session_run_stop: (protocol as any).SessionRunStopEnvelopeSchema,
   session_run_action: (protocol as any).SessionRunActionEnvelopeSchema,
   session_run_wait: (protocol as any).SessionRunWaitEnvelopeSchema,
-  session_run_stream_start: (protocol as any).SessionRunStreamStartEnvelopeSchema,
-  session_run_stream_read: (protocol as any).SessionRunStreamReadEnvelopeSchema,
-  session_run_stream_cancel: (protocol as any).SessionRunStreamCancelEnvelopeSchema,
 };
 
 describe('session-control JSON baselines', () => {

@@ -64,7 +64,7 @@ describe('registerHappierMcpResources', () => {
     const sessionAgentIds = await readCatalog('session_agent');
     const mcpIds = await readCatalog('mcp');
 
-    expect(sessionAgentIds).not.toContain('session.target.primary.set');
-    expect(mcpIds).toContain('session.target.primary.set');
+    expect(sessionAgentIds).not.toContain('approval.request.decide');
+    expect(mcpIds).toContain('approval.request.decide');
   });
 });

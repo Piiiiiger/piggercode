@@ -36,7 +36,7 @@ describe('the metadata of a session that a new process reopens', () => {
         const workspace = { workspaceId: 'w', workspaceLocationId: 'l', workspaceCheckoutId: 'c' };
 
         expect(merge(
-            { ...workspace, agentRuntimeDescriptorV1: { v: 1 }, mcpSelectionRestartRequiredV1: { v: 1 } },
+            { ...workspace, agentRuntimeDescriptorV1: { v: 1 }, mcpSelectionV1: { v: 1 }, mcpSelectionRestartRequiredV1: { v: 1 } },
             workspace,
             { metadataKeysToUnsetOnAttach: ['agentRuntimeDescriptorV1'] },
         )).toEqual({ lifecycleState: 'running', lifecycleStateSince: 50 });
@@ -49,14 +49,12 @@ describe('the metadata of a session that a new process reopens', () => {
             sessionModeOverrideV1: { v: 1, updatedAt: 11, modeId: 'plan' },
             acpSessionModeOverrideV1: { v: 1, updatedAt: 11, modeId: 'plan' },
             modelOverrideV1: { v: 1, updatedAt: 12, modelId: 'model-of-the-session' },
-            mcpSelectionV1: { v: 1, managedServersEnabled: false, forceIncludeServerIds: ['a'], forceExcludeServerIds: ['b'] },
         };
         const said = {
             permissionMode: 'default',
             permissionModeUpdatedAt: 100,
             sessionModeOverrideV1: { v: 1, updatedAt: 100, modeId: 'build' },
             modelOverrideV1: { v: 1, updatedAt: 100, modelId: 'model-of-the-process' },
-            mcpSelectionV1: { v: 1, managedServersEnabled: true, forceIncludeServerIds: [], forceExcludeServerIds: [] },
         };
 
         expect(merge(chosen, said)).toMatchObject(chosen);

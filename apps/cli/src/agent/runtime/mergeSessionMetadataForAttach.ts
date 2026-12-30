@@ -8,7 +8,6 @@ import {
     AgyAccountAssignmentV1Schema,
     buildAcpSessionModeOverrideV1,
     buildModelOverrideV1,
-    readSessionMcpSelectionV1FromMetadata,
     TerminalAccountAssignmentV1Schema,
     type SessionAttachMetadataIdentityPolicy,
 } from '@piggercode/protocol';
@@ -59,7 +58,8 @@ export function mergeSessionMetadataForAttach(opts: Readonly<{
             if (current[key] !== undefined && current[key] !== null) setOrDelete(key, current[key]);
         }
     }
-    for (const key of ['workspaceId', 'workspaceLocationId', 'workspaceCheckoutId']) delete merged[key];
+    // The last two are of versions that had the MCP servers page.
+    for (const key of ['workspaceId', 'workspaceLocationId', 'workspaceCheckoutId', 'mcpSelectionV1', 'mcpSelectionRestartRequiredV1']) delete merged[key];
     for (const key of opts.metadataKeysToUnsetOnAttach ?? []) delete merged[key];
 
     const permissionMode = current.permissionMode || null;
@@ -79,10 +79,6 @@ export function mergeSessionMetadataForAttach(opts: Readonly<{
     setOrDelete('modelOverrideV1', model
         ? buildModelOverrideV1({ updatedAt: model.updatedAt, modelId: model.value })
         : modelIntent?.state === 'cleared' ? { v: 1, updatedAt: modelIntent.updatedAt, modelId: null } : null);
-
-    setOrDelete('mcpSelectionV1', readSessionMcpSelectionV1FromMetadata(opts.current));
-    // The process that starts now runs with the desired MCP selection, so no restart is due for it.
-    delete merged.mcpSelectionRestartRequiredV1;
 
     setOrDelete('agyAccountAssignmentV1', newest(
         AgyAccountAssignmentV1Schema.safeParse(opts.current.agyAccountAssignmentV1).data,

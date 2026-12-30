@@ -687,10 +687,6 @@ vi.mock('./automation/automationWorker', () => ({
   startAutomationWorker: harness.startAutomationWorker,
 }));
 
-vi.mock('./memory/memoryWorker', () => ({
-  startMemoryWorker: vi.fn(async () => null),
-}));
-
 vi.mock('./connectedServices/quotas/ConnectedServiceQuotasCoordinator', () => ({
   DEFAULT_CONNECTED_SERVICE_QUOTA_FETCH_TIMEOUT_MS: 15_000,
   ConnectedServiceQuotasCoordinator: vi.fn(() => ({

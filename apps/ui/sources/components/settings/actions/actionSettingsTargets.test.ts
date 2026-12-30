@@ -42,7 +42,7 @@ describe('actionSettingsTargets', () => {
             enabledPlacements: ['agent_input_chips' as const],
             disabledSurfaces: [],
             disabledPlacements: ['command_palette' as const],
-            approvalRequiredSurfaces: ['ui_slash_command' as const, 'voice_tool' as const],
+            approvalRequiredSurfaces: ['ui_slash_command' as const],
         };
         const off = applyActionSettingsTargetControlState({
             settings: {
@@ -50,12 +50,12 @@ describe('actionSettingsTargets', () => {
                 actions: { ...DEFAULT_ACTIONS_SETTINGS_V1.actions, 'review.start': { ...stored, toolExposureModes: {} } },
             },
             actionId: 'review.start',
-            targetId: 'voice_tool',
+            targetId: 'mcp',
             value: 'off',
         });
-        expect(off.actions['review.start']).toEqual({ ...stored, disabledSurfaces: ['voice_tool'] });
+        expect(off.actions['review.start']).toEqual({ ...stored, disabledSurfaces: ['mcp'] });
         const on = applyActionSettingsTargetControlState({
-            settings: off, actionId: 'review.start', targetId: 'voice_tool', value: 'on',
+            settings: off, actionId: 'review.start', targetId: 'mcp', value: 'allowed',
         });
         expect(on.actions['review.start']).toEqual(stored);
     });

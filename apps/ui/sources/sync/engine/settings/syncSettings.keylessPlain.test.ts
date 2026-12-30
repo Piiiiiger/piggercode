@@ -71,6 +71,41 @@ describe('syncSettings without account encryption material', () => {
         expect(clearPendingSettings).toHaveBeenCalledWith({});
     });
 
+    describe('a setting of a page that is gone', () => {
+        const mcpServersSettingsV1 = { v: 1, strictMode: false, servers: [{ id: 'server-a', name: 'a' }], bindings: [] };
+
+        async function sync(stored: Record<string, unknown>, pendingSettings: Partial<Settings> = {}) {
+            serve({ t: 'plain', v: stored });
+            savePendingSettings(pendingSettings);
+            await syncSettings({
+                credentials,
+                encryption: await createEncryptionFromAuthCredentials(credentials),
+                pendingSettings,
+                clearPendingSettings: vi.fn(savePendingSettings),
+            });
+            return boundary.serverFetch.mock.calls
+                .filter(([, init]) => init?.method === 'POST')
+                .map(([, init]) => JSON.parse(String(init?.body)).content.v);
+        }
+
+        it('is not loaded, and gives no reason to write', async () => {
+            expect(await sync({ useMachinePickerSearch: true, mcpServersSettingsV1 })).toEqual([]);
+            expect(storage.getState().settings).toMatchObject({ useMachinePickerSearch: true });
+            expect(storage.getState().settings).not.toHaveProperty('mcpServersSettingsV1');
+        });
+
+        it('stays on the relay as it is when another setting is changed', async () => {
+            expect(await sync({ useMachinePickerSearch: false, mcpServersSettingsV1 }, { useMachinePickerSearch: true }))
+                .toEqual([{ useMachinePickerSearch: true, mcpServersSettingsV1 }]);
+            expect(storage.getState().settings).not.toHaveProperty('mcpServersSettingsV1');
+        });
+
+        it('stays on the relay when settings that moved elsewhere are taken out', async () => {
+            expect(await sync({ mcpServersSettingsV1, sessionTagsV1: { 'server:session': ['a'] } }))
+                .toEqual([{ mcpServersSettingsV1 }]);
+        });
+    });
+
     it('fails explicitly before opening encrypted settings without material', async () => {
         serve({ t: 'encrypted', c: 'ciphertext' }, 'e2ee');
         const encryption = await createEncryptionFromAuthCredentials(credentials);

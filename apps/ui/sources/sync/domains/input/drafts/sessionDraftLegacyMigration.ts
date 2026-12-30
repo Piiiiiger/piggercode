@@ -92,7 +92,6 @@ function buildNewPatch(draft: NewSessionDraft): Readonly<{
             ...(draft.resumeSessionId ? { resumeSessionId: draft.resumeSessionId } : {}),
             permissionMode: draft.permissionMode,
             modelId: draft.modelMode === 'default' ? null : draft.modelMode,
-            ...(draft.mcpSelection !== undefined ? { mcpSelection: draft.mcpSelection } : {}),
             ...(draft.codexBackendMode !== undefined ? { codexBackendMode: draft.codexBackendMode } : {}),
             acpSessionModeId: draft.acpSessionModeId,
             ...(draft.automationDraft ? { automation: draft.automationDraft } : {}),

@@ -13,10 +13,8 @@ export type SettingsHeaderAddButtonProps = Readonly<{
 }>;
 
 /**
- * Canonical header-right "+" action for settings stack screens. Mirrors the
- * save-button affordance in `McpServerEditorScreen` (Pressable + Ionicon, header
- * foreground tint, pressed/disabled opacity) so add-actions look consistent
- * across the settings stack. Wired per-screen via `navigation.setOptions`.
+ * Canonical header-right "+" action for settings stack screens. Wired per-screen
+ * via `navigation.setOptions`.
  */
 export const SettingsHeaderAddButton = React.memo(function SettingsHeaderAddButton(
     props: SettingsHeaderAddButtonProps,

@@ -31,7 +31,6 @@ function createDeps(): ActionExecutorDeps {
     agentsSessionModesList: vi.fn(async () => ({ items: [] })),
     sessionsSpawnProfilesList: vi.fn(async () => ({ items: [] })),
     sessionsSpawnConnectedServicesList: vi.fn(async () => ({ items: [] })),
-    sessionsSpawnMcpServersPreview: vi.fn(async () => ({ ok: true, builtIn: [], managed: [], detected: [] })),
 
     sessionSendMessage: vi.fn(async () => ({})),
     sessionPermissionRespond: vi.fn(async () => ({})),
@@ -39,14 +38,10 @@ function createDeps(): ActionExecutorDeps {
     sessionModeSet: vi.fn(async () => ({})),
     sessionModesList: vi.fn(async () => ({ items: [] })),
 
-    sessionTargetPrimarySet: vi.fn(async () => ({})),
-    sessionTargetTrackedSet: vi.fn(async () => ({})),
     sessionList: vi.fn(async () => ({})),
     sessionActivityGet: vi.fn(async () => ({})),
     sessionRecentMessagesGet: vi.fn(async () => ({})),
 
-    resetGlobalVoiceAgent: vi.fn(),
-    teleportVoiceAgentToSessionRoot: vi.fn(async () => ({ ok: true })),
   };
 }
 
@@ -457,15 +452,11 @@ describe('createActionExecutor (inventory/discovery)', () => {
       },
       profileId: 'profile-1',
       environmentVariables: { FEATURE_FLAG: 'enabled' },
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: [],
-      },
       transcriptStorage: 'persisted',
       surface: null,
     }));
+    // What a request from before the MCP servers page was removed still names goes no further.
+    expect(vi.mocked(deps.sessionSpawnNew).mock.calls[0]?.[0]).not.toHaveProperty('mcpSelection');
   });
 
   it('forwards public session.spawn_new aliases and rich runtime fields to deps.sessionSpawnNew', async () => {
@@ -586,7 +577,7 @@ describe('createActionExecutor (inventory/discovery)', () => {
     expect(deps.pathsListRecent).toHaveBeenCalledWith({ machineId: 'm1', limit: 3 });
   });
 
-  it('routes spawn profile, connected-service, and MCP discovery actions to deps', async () => {
+  it('routes spawn profile and connected-service discovery actions to deps', async () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
 
@@ -601,21 +592,8 @@ describe('createActionExecutor (inventory/discovery)', () => {
       includeDisabled: true,
       limit: 10,
     });
-    const mcp = await executor.execute('sessions.spawn.mcp_servers.preview' as any, {
-      agentId: 'claude',
-      machineId: 'machine-1',
-      path: '/repo',
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: true,
-        forceIncludeServerIds: [],
-        forceExcludeServerIds: [],
-      },
-    });
-
     expect(profiles.ok).toBe(true);
     expect(connectedServices.ok).toBe(true);
-    expect(mcp.ok).toBe(true);
     expect(deps.sessionsSpawnProfilesList).toHaveBeenCalledWith({
       agentId: 'claude',
       backendTargetKey: 'agent:claude',
@@ -626,17 +604,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
       backendTargetKey: 'agent:claude',
       includeDisabled: true,
       limit: 10,
-    });
-    expect(deps.sessionsSpawnMcpServersPreview).toHaveBeenCalledWith({
-      agentId: 'claude',
-      machineId: 'machine-1',
-      path: '/repo',
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: true,
-        forceIncludeServerIds: [],
-        forceExcludeServerIds: [],
-      },
     });
   });
 
@@ -660,14 +627,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
       backendTargetKey: 'agent:claude',
       includeDisabled: false,
     });
-    await executor.execute('action.options.resolve', {
-      actionId: 'session.spawn_new',
-      fieldPath: 'mcpSelection',
-      optionsSourceId: 'sessions.spawn.mcp_servers.preview',
-      agentId: 'claude',
-      machineId: 'machine-1',
-      path: '/repo',
-    });
 
     expect(deps.sessionsSpawnProfilesList).toHaveBeenCalledWith({
       agentId: 'claude',
@@ -678,11 +637,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
       agentId: 'claude',
       backendTargetKey: 'agent:claude',
       includeDisabled: false,
-    });
-    expect(deps.sessionsSpawnMcpServersPreview).toHaveBeenCalledWith({
-      agentId: 'claude',
-      machineId: 'machine-1',
-      path: '/repo',
     });
   });
 
@@ -704,15 +658,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
     expect(deps.serversList).toHaveBeenCalledWith({ limit: 20 });
   });
 
-  it('routes review.engines.list to deps.reviewEnginesList', async () => {
-    const deps = createDeps();
-    const executor = createActionExecutor(deps);
-
-    const res = await executor.execute('review.engines.list', { sessionId: 's1', includeDisabled: true });
-    expect(res.ok).toBe(true);
-    expect(deps.reviewEnginesList).toHaveBeenCalledWith({ sessionId: 's1', includeDisabled: true });
-  });
-
   it('forwards parsed request fields to execution.run.list deps', async () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
@@ -730,38 +675,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
         sessionId: 'session_1',
         status: 'running',
         limit: 5,
-      }),
-      undefined,
-    );
-  });
-
-  it('routes voice_agent.start to deps.executionRunStart', async () => {
-    const deps = createDeps();
-    const executor = createActionExecutor(deps);
-
-    const res = await executor.execute('voice_agent.start', {
-      sessionId: 'session_1',
-      backendTargetKeys: ['agent:codex'],
-      instructions: 'Start the voice agent run.',
-      permissionMode: 'read_only',
-      retentionPolicy: 'ephemeral',
-      runClass: 'long_lived',
-      ioMode: 'streaming',
-    });
-
-    expect(res.ok).toBe(true);
-    expect(deps.executionRunStart).toHaveBeenCalledWith(
-      'session_1',
-      expect.objectContaining({
-        intent: 'voice_agent',
-        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-        permissionMode: 'read_only',
-        retentionPolicy: 'ephemeral',
-        runClass: 'long_lived',
-        ioMode: 'streaming',
-        intentInput: expect.objectContaining({
-          backendTargetKey: 'agent:codex',
-        }),
       }),
       undefined,
     );
@@ -860,37 +773,6 @@ describe('createActionExecutor (inventory/discovery)', () => {
 
     expect(res).toEqual({ ok: false, errorCode: 'session_id_ambiguous', error: 'session_id_ambiguous' });
     expect(deps.sessionOpen).not.toHaveBeenCalled();
-  });
-
-  it('sets the primary target by exact title when sessionId is omitted', async () => {
-    const deps = createDeps();
-    deps.sessionList = vi.fn(async () => ({
-      sessions: [{ id: 's2', title: 'Target Session' }],
-      nextCursor: null,
-    }));
-    const executor = createActionExecutor(deps);
-
-    const res = await executor.execute('session.target.primary.set', { sessionTitle: 'Target Session' });
-
-    expect(res.ok).toBe(true);
-    expect(deps.sessionTargetPrimarySet).toHaveBeenCalledWith({ sessionId: 's2' });
-  });
-
-  it('does not update the primary target when the requested title is ambiguous', async () => {
-    const deps = createDeps();
-    deps.sessionList = vi.fn(async () => ({
-      sessions: [
-        { id: 's1', title: 'Target Session' },
-        { id: 's2', title: 'Target Session' },
-      ],
-      nextCursor: null,
-    }));
-    const executor = createActionExecutor(deps);
-
-    const res = await executor.execute('session.target.primary.set', { sessionTitle: 'Target Session' });
-
-    expect(res).toEqual({ ok: false, errorCode: 'session_id_ambiguous', error: 'session_id_ambiguous' });
-    expect(deps.sessionTargetPrimarySet).not.toHaveBeenCalled();
   });
 
   it('routes session.user_action.answer to deps.sessionUserActionAnswer', async () => {
@@ -1006,11 +888,10 @@ describe('createActionExecutor (inventory/discovery)', () => {
       isActionEnabled: (actionId) => actionId !== 'review.start',
     });
 
-    const res = await executor.execute('action.spec.search', { query: '', limit: 50 }, { surface: 'voice_tool' });
+    const res = await executor.execute('action.spec.search', { query: 'start', limit: 50 }, { surface: 'session_agent' });
     expect(res.ok).toBe(true);
     expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'subagents.plan.start')).toBe(true);
     expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'review.start')).toBe(false);
-    expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'session.mode.set')).toBe(true);
     expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'workspaces.list_recent')).toBe(false);
   });
 
@@ -1021,17 +902,7 @@ describe('createActionExecutor (inventory/discovery)', () => {
     const res = await executor.execute('action.spec.search', { query: '', limit: 50 }, { surface: 'mcp' });
     expect(res.ok).toBe(true);
     expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'session.mode.set')).toBe(true);
-    expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'ui.voice_global.reset')).toBe(false);
-  });
-
-  it('routes ui.voice_agent.teleport to deps.teleportVoiceAgentToSessionRoot using the default session fallback', async () => {
-    const deps = createDeps();
-    const executor = createActionExecutor(deps);
-
-    const res = await executor.execute('ui.voice_agent.teleport', {}, { defaultSessionId: 's1' });
-
-    expect(res.ok).toBe(true);
-    expect(deps.teleportVoiceAgentToSessionRoot).toHaveBeenCalledWith({ sessionId: 's1' });
+    expect((res as any).result.actionSpecs.some((spec: any) => spec.id === 'ui.pet.choose')).toBe(false);
   });
 
   it('resolves action options for dynamic option sources through action.options.resolve', async () => {
@@ -1241,14 +1112,14 @@ describe('createActionExecutor (inventory/discovery)', () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
 
-    const res = await executor.execute('action.spec.get', { id: 'ui.voice_global.reset' }, { surface: 'mcp' });
+    const res = await executor.execute('action.spec.get', { id: 'ui.pet.choose' }, { surface: 'mcp' });
 
     expect(res).toEqual({
       ok: false,
       errorCode: 'action_disabled',
       error: 'action_disabled',
       details: expect.objectContaining({
-        actionId: 'ui.voice_global.reset',
+        actionId: 'ui.pet.choose',
         surface: 'mcp',
         reason: 'unsupported_surface',
       }),
@@ -1268,14 +1139,14 @@ describe('createActionExecutor (inventory/discovery)', () => {
     const deps = createDeps();
     const executor = createActionExecutor(deps);
 
-    const res = await executor.execute('ui.voice_global.reset', {}, { surface: 'mcp' });
+    const res = await executor.execute('ui.pet.choose', {}, { surface: 'mcp' });
 
     expect(res).toEqual({
       ok: false,
       errorCode: 'action_disabled',
       error: 'action_disabled',
       details: expect.objectContaining({
-        actionId: 'ui.voice_global.reset',
+        actionId: 'ui.pet.choose',
         surface: 'mcp',
         reason: 'unsupported_surface',
       }),

@@ -24,13 +24,9 @@ import { cmdSessionRunSend } from './run/send';
 import { cmdSessionRunStop } from './run/stop';
 import { cmdSessionRunAction } from './run/action';
 import { cmdSessionRunWait } from './run/wait';
-import { cmdSessionRunStreamStart } from './run/streamStart';
-import { cmdSessionRunStreamRead } from './run/streamRead';
-import { cmdSessionRunStreamCancel } from './run/streamCancel';
 import { cmdSessionReviewStart } from './review/start';
 import { cmdSessionPlanStart } from './plan/start';
 import { cmdSessionDelegateStart } from './delegate/start';
-import { cmdSessionVoiceAgentStart } from './voiceAgent/start';
 import { cmdSessionActionsList } from './actions/list';
 import { cmdSessionActionsDescribe } from './actions/describe';
 import { cmdSessionActionsExecute } from './actions/execute';
@@ -69,15 +65,11 @@ function inferSessionKind(argv: readonly string[]): string {
     if (runSub === 'stop') return 'session_run_stop';
     if (runSub === 'action') return 'session_run_action';
     if (runSub === 'wait') return 'session_run_wait';
-    if (runSub === 'stream-start') return 'session_run_stream_start';
-    if (runSub === 'stream-read') return 'session_run_stream_read';
-    if (runSub === 'stream-cancel') return 'session_run_stream_cancel';
     return 'session_run_unknown';
   }
   if (sub === 'review') return 'session_review_start';
   if (sub === 'plan') return 'session_plan_start';
   if (sub === 'delegate') return 'session_delegate_start';
-  if (sub === 'voice-agent' || sub === 'voice_agent') return 'session_voice_agent_start';
   return `session_${sub}`;
 }
 
@@ -99,7 +91,6 @@ const SESSION_HELP_BY_COMMAND = {
   'review start': 'piggercode session review start <session-id-or-prefix-or-tag> --engines <id1,id2> [--instructions <text>] [--json]',
   'plan start': 'piggercode session plan start <session-id-or-prefix-or-tag> --backends <id1,id2> --instructions <text> [--json]',
   'delegate start': 'piggercode session delegate start <session-id-or-prefix-or-tag> --backends <id1,id2> --instructions <text> [--json]',
-  'voice-agent start': 'piggercode session voice-agent start <session-id-or-prefix-or-tag> --backends <id1,id2> --instructions <text> [--json]',
   'actions list': 'piggercode session actions list [--json]',
   'actions describe': 'piggercode session actions describe <action-id> [--json]',
   'actions execute': 'piggercode session actions execute <session-id-or-prefix-or-tag> <action-id> [--input-json <json>] [--action-request-id <id>] [--resume-action-request] [--json]',
@@ -110,16 +101,12 @@ const SESSION_HELP_BY_COMMAND = {
   'run stop': 'piggercode session run stop <session-id-or-prefix-or-tag> <run-id> [--json]',
   'run action': 'piggercode session run action <session-id-or-prefix-or-tag> <run-id> <action-id> [--input-json <json>] [--json]',
   'run wait': 'piggercode session run wait <session-id-or-prefix-or-tag> <run-id> [--timeout <seconds>] [--json]',
-  'run stream-start': 'piggercode session run stream-start <session-id-or-prefix-or-tag> <run-id> <message> [--resume] [--json]',
-  'run stream-read': 'piggercode session run stream-read <session-id-or-prefix-or-tag> <run-id> <stream-id> --cursor <n> [--max-events <n>] [--json]',
-  'run stream-cancel': 'piggercode session run stream-cancel <session-id-or-prefix-or-tag> <run-id> <stream-id> [--json]',
 } as const;
 
 const SESSION_HELP_GROUPS: Readonly<Record<string, readonly (keyof typeof SESSION_HELP_BY_COMMAND)[]>> = {
   review: ['review start'],
   plan: ['plan start'],
   delegate: ['delegate start'],
-  'voice-agent': ['voice-agent start'],
   actions: ['actions list', 'actions describe', 'actions execute'],
   run: [
     'run start',
@@ -129,15 +116,11 @@ const SESSION_HELP_GROUPS: Readonly<Record<string, readonly (keyof typeof SESSIO
     'run stop',
     'run action',
     'run wait',
-    'run stream-start',
-    'run stream-read',
-    'run stream-cancel',
   ],
 };
 
 function printSessionHelp(argv: readonly string[]): boolean {
-  const rawSubcommand = String(argv[0] ?? '').trim();
-  const subcommand = rawSubcommand === 'voice_agent' ? 'voice-agent' : rawSubcommand;
+  const subcommand = String(argv[0] ?? '').trim();
   const isTopLevelHelp = !subcommand || subcommand === 'help' || subcommand === '--help' || subcommand === '-h';
   if (isTopLevelHelp) {
     for (const usage of Object.values(SESSION_HELP_BY_COMMAND)) console.log(usage);
@@ -277,18 +260,6 @@ export async function handleSessionCommand(
           await cmdSessionRunWait(argv, { readCredentialsFn });
           return;
         }
-        if (runSub === 'stream-start') {
-          await cmdSessionRunStreamStart(argv, { readCredentialsFn });
-          return;
-        }
-        if (runSub === 'stream-read') {
-          await cmdSessionRunStreamRead(argv, { readCredentialsFn });
-          return;
-        }
-        if (runSub === 'stream-cancel') {
-          await cmdSessionRunStreamCancel(argv, { readCredentialsFn });
-          return;
-        }
         throw new Error(`Unknown session run subcommand: ${runSub}`);
       }
       case 'review': {
@@ -317,16 +288,6 @@ export async function handleSessionCommand(
           return;
         }
         throw new Error(`Unknown session delegate subcommand: ${delSub}`);
-      }
-      case 'voice-agent':
-      case 'voice_agent': {
-        const voiceSub = String(argv[1] ?? '').trim();
-        if (!voiceSub) throw new Error('Usage: piggercode session voice-agent <subcommand> ...');
-        if (voiceSub === 'start') {
-          await cmdSessionVoiceAgentStart(argv, { readCredentialsFn });
-          return;
-        }
-        throw new Error(`Unknown session voice-agent subcommand: ${voiceSub}`);
       }
       case 'actions': {
         const actionSub = String(argv[1] ?? '').trim();

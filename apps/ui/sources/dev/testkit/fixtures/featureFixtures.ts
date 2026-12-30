@@ -19,7 +19,6 @@ type RootLayoutFeaturesOverrides = Omit<Partial<RootLayoutFeatures>, 'features' 
         | 'sessions'
         | 'machines'
         | 'terminal'
-        | 'voice'
         | 'social'
         | 'auth'
         | 'encryption'
@@ -37,7 +36,6 @@ type RootLayoutFeaturesOverrides = Omit<Partial<RootLayoutFeatures>, 'features' 
             sessions?: Partial<RootLayoutFeatures['features']['sessions']>;
             machines?: Partial<RootLayoutFeatures['features']['machines']>;
             terminal?: Partial<RootLayoutFeatures['features']['terminal']>;
-            voice?: Partial<RootLayoutFeatures['features']['voice']>;
             social?: Partial<RootLayoutFeatures['features']['social']>;
             auth?: Partial<RootLayoutFeatures['features']['auth']>;
             encryption?: Partial<RootLayoutFeatures['features']['encryption']>;
@@ -139,7 +137,6 @@ const BASE_ROOT_LAYOUT_FEATURES: RootLayoutFeatures = {
         terminal: {
             embeddedPty: { enabled: false },
         },
-        voice: { enabled: false, happierVoice: { enabled: false } },
         social: {
             friends: {
                 enabled: true,
@@ -168,7 +165,6 @@ const BASE_ROOT_LAYOUT_FEATURES: RootLayoutFeatures = {
             uploadTimeoutMs: 20_000,
             contextWindowMs: 30 * 60 * 1_000,
         },
-        voice: { configured: false, provider: null, requested: false, disabledByBuildPolicy: false },
         pets: DEFAULT_PETS_CAPABILITIES,
         sharing: {
             pendingQueueV2: {
@@ -352,10 +348,6 @@ export function createRootLayoutFeaturesResponse(overrides?: RootLayoutFeaturesO
                 ...BASE_ROOT_LAYOUT_FEATURES.features.terminal,
                 ...nextTerminal,
             },
-            voice: {
-                ...BASE_ROOT_LAYOUT_FEATURES.features.voice,
-                ...(nextFeatures.voice ?? {}),
-            },
             automations: {
                 ...BASE_ROOT_LAYOUT_FEATURES.features.automations,
                 ...nextAutomations,
@@ -420,10 +412,6 @@ export function createRootLayoutFeaturesResponse(overrides?: RootLayoutFeaturesO
         capabilities: {
             ...BASE_ROOT_LAYOUT_FEATURES.capabilities,
             ...nextCapabilities,
-            voice: {
-                ...BASE_ROOT_LAYOUT_FEATURES.capabilities.voice,
-                ...(nextCapabilities.voice ?? {}),
-            },
             pets: {
                 ...BASE_ROOT_LAYOUT_FEATURES.capabilities.pets,
                 ...nextCapabilitiesPets,

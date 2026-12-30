@@ -23,10 +23,8 @@ import {
     listExecutionRuns,
     normalizeExecutionRunRpcPayload,
     executeExecutionRunAction,
-    cancelExecutionRunStream,
     sendExecutionRunMessage,
     startExecutionRun,
-    startExecutionRunStream,
     stopExecutionRun,
     waitForExecutionRun,
 } from './executionRuns';
@@ -247,6 +245,38 @@ describe('listExecutionRuns', () => {
             ok: true,
             data: {
                 runs: [createRun({ runId: 'run-marker-succeeded', status: 'succeeded', startedAtMs: 30 })],
+            },
+        });
+    });
+
+    it('lists the runs an older version left behind, though they can no longer be started', async () => {
+        callSessionRpc.mockResolvedValueOnce({ runs: [] });
+        const backendTarget = { kind: 'builtInAgent', agentId: 'claude' };
+        listExecutionRunMarkers.mockResolvedValueOnce([
+            {
+                ...createMarker({ runId: 'run-voice', status: 'succeeded', startedAtMs: 10 }),
+                intent: 'voice_agent',
+                resumeHandle: {
+                    kind: 'voice_agent_sessions.v1', backendTarget, chatVendorSessionId: 'chat', commitVendorSessionId: 'commit',
+                },
+            },
+            { ...createMarker({ runId: 'run-memory', status: 'succeeded', startedAtMs: 20 }), intent: 'memory_hints' },
+        ]);
+
+        const result = await listExecutionRuns({
+            token: 'token',
+            sessionId: 'sess-1',
+            ctx: { encryptionKey: new Uint8Array([1, 2, 3, 4]), encryptionVariant: 'legacy' },
+            request: {},
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            data: {
+                runs: [
+                    { runId: 'run-voice', intent: 'voice_agent', resumeHandle: { kind: 'voice_agent_sessions.v1' } },
+                    { runId: 'run-memory', intent: 'memory_hints' },
+                ],
             },
         });
     });
@@ -1037,8 +1067,6 @@ describe('effectful execution-run controls', () => {
     it.each([
         ['execution.run.action', executeExecutionRunAction],
         ['execution.run.stop', stopExecutionRun],
-        ['execution.run.stream.start', startExecutionRunStream],
-        ['execution.run.stream.cancel', cancelExecutionRunStream],
     ] as const)('keeps %s under execution-run lifecycle ownership', async (method, invoke) => {
         await invoke({
             token: 'token',

@@ -38,11 +38,8 @@ describe('resolveHelpPageArgs', () => {
     ['automations run a1 --help', 'automation'],
     ['capabilities --help', 'capabilities'],
     ['tools call --source piggercode --tool t --args-json {} --help', 'tools'],
-    ['mcp servers unbind --binding-id b --help', 'mcp'],
-    ['mcp servers unbind --binding-id b --arg --help', 'mcp'],
-    ['bridge servers unbind --binding-id b -h', 'mcp'],
-    ['mcp servers add --name n --arg x --help', 'mcp'],
-    ['mcp servers add --name n --arg --arg --help', 'mcp'],
+    ['mcp serve --session s --help', 'mcp'],
+    ['bridge serve -h', 'mcp'],
   ])('%s shows a page instead of running', (line, page) => {
     expect(resolveHelpPageArgs(words(line))).toEqual([page, 'help']);
   });
@@ -50,9 +47,8 @@ describe('resolveHelpPageArgs', () => {
   it.each([
     'self update',
     'relay host stop',
-    // The value of --arg is an argument of the MCP server being added, and so is everything behind `--`.
-    'mcp servers add --name n --arg --help',
-    'mcp servers add --name n -- --help',
+    // What stands behind `--` is no option.
+    'tools call --tool t -- --help',
     // Commands with a help text for each subcommand print it themselves.
     'service install --help',
     'daemon stop --help',

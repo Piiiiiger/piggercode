@@ -158,7 +158,7 @@ describe('runEphemeralExecutionRunTextPrompt', () => {
       sessionId: 'sess-123',
       backendId: 'claude',
       permissionMode: 'no_tools',
-      intent: 'memory_hints',
+      intent: 'project_map',
       prompt: 'Return OK',
       createBackend: (() => backend) satisfies EphemeralExecutionRunTextPromptBackendFactory,
     });

@@ -5,7 +5,6 @@ import { wantsJson, printJsonEnvelope } from '@/cli/output/jsonEnvelope';
 
 import { resolveMcpCommandDeps, type McpCommandDeps } from './mcp/deps';
 import { runMcpServeCommand } from './mcp/serve';
-import { runMcpServersSubcommand } from './mcp/servers/subcommands';
 import { fail } from '@piggercode/cli-common/output';
 
 function isHelpToken(value: string): boolean {
@@ -13,77 +12,29 @@ function isHelpToken(value: string): boolean {
   return trimmed === 'help' || trimmed === '--help' || trimmed === '-h';
 }
 
-function printMcpUsage(): void {
-  console.log('piggercode mcp serve [--session <session-id>]');
-  console.log('piggercode mcp servers list [--dir <path>] [--json]');
-  console.log('piggercode mcp servers add --name <name> --transport stdio --command <cmd> [--arg <arg>] [--json]');
-  console.log('piggercode mcp servers bind --mcp-server <name|id> --all-machines [--json]');
-  console.log('piggercode mcp servers unbind --binding-id <id> [--json]');
-  console.log('piggercode mcp servers detect --provider <provider-id> [--json]');
-  console.log('piggercode mcp servers test --mcp-server <name|id> [--dir <path>] [--json]');
-}
-
-function printMcpServersUsage(): void {
-  console.log('piggercode mcp servers list [--dir <path>] [--json]');
-  console.log('piggercode mcp servers add --name <name> --transport stdio --command <cmd> [--arg <arg>] [--json]');
-  console.log('piggercode mcp servers bind --mcp-server <name|id> --all-machines [--json]');
-  console.log('piggercode mcp servers unbind --binding-id <id> [--json]');
-  console.log('piggercode mcp servers detect --provider <provider-id> [--json]');
-  console.log('piggercode mcp servers test --mcp-server <name|id> [--dir <path>] [--json]');
-}
+const MCP_USAGE = 'piggercode mcp serve [--session <session-id>]';
 
 function resolveCommandKind(args: readonly string[]): string {
-  const group = args[0];
-  const subcommand = args[1];
-  if (group === 'serve' || group === 'start') return 'mcp_serve';
-  if (group !== 'servers') return 'mcp_unknown';
-  const sub = String(subcommand ?? '').trim();
-  if (!sub) return 'mcp_servers_unknown';
-  if (sub === 'list') return 'mcp_servers_list';
-  if (sub === 'add') return 'mcp_servers_add';
-  if (sub === 'bind') return 'mcp_servers_bind';
-  if (sub === 'unbind') return 'mcp_servers_unbind';
-  if (sub === 'detect') return 'mcp_servers_detect';
-  if (sub === 'test') return 'mcp_servers_test';
-  return `mcp_servers_${sub}`;
+  const subcommand = args[0];
+  return subcommand === 'serve' || subcommand === 'start' ? 'mcp_serve' : 'mcp_unknown';
 }
 
 export async function handleMcpCommand(args: string[], deps?: Partial<McpCommandDeps>): Promise<void> {
   const json = wantsJson(args);
-  const group = String(args[0] ?? '').trim();
-  const subcommand = String(args[1] ?? '').trim();
+  const subcommand = String(args[0] ?? '').trim();
   const kind = resolveCommandKind(args);
 
-  const resolvedDeps = resolveMcpCommandDeps(deps);
-
   try {
-    if (!group || isHelpToken(group)) {
-      printMcpUsage();
-      return;
-    }
-
-    if (group === 'serve' || group === 'start') {
-      if (isHelpToken(subcommand)) {
-        console.log('piggercode mcp serve [--session <session-id>]');
-        return;
-      }
-      await runMcpServeCommand(args, resolvedDeps);
-      return;
-    }
-
-    if (group !== 'servers') {
-      throw new Error('Usage: piggercode mcp servers <command>');
-    }
-
     if (!subcommand || isHelpToken(subcommand)) {
-      printMcpServersUsage();
+      console.log(MCP_USAGE);
       return;
     }
-
-    const handled = await runMcpServersSubcommand(subcommand ?? '', args, resolvedDeps, { json });
-    if (handled) return;
-
-    throw new Error(`Unknown mcp servers subcommand: ${subcommand ?? ''}`);
+    if (kind !== 'mcp_serve') throw new Error(`Usage: ${MCP_USAGE}`);
+    if (isHelpToken(String(args[1] ?? ''))) {
+      console.log(MCP_USAGE);
+      return;
+    }
+    await runMcpServeCommand(args, resolveMcpCommandDeps(deps));
   } catch (error) {
     if (!json) throw error;
     const mapped = mapUnknownErrorToControlError(error);

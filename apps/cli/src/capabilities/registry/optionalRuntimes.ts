@@ -29,6 +29,5 @@ function optionalRuntimeCapability(key: OptionalRuntimeKey, title: string): Capa
 }
 
 export const optionalRuntimeCapabilities = [
-  optionalRuntimeCapability(INSTALLABLE_KEYS.LOCAL_EMBEDDINGS, 'Local semantic memory'),
   optionalRuntimeCapability(INSTALLABLE_KEYS.DIFFTASTIC, 'Difftastic'),
 ];

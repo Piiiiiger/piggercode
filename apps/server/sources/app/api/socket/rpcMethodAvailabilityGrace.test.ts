@@ -25,7 +25,7 @@ describe("resolveRpcMethodAvailabilityGraceMs", () => {
         expect(resolveRpcMethodAvailabilityGraceMs("daemon.externalSessions.link.ensure")).toBe(15_000);
         expect(resolveRpcMethodAvailabilityGraceMs("machine-1:daemon.externalSessions.link.ensure")).toBe(15_000);
         expect(resolveRpcMethodAvailabilityGraceMs(`machine-1:${RPC_METHODS.STOP_SESSION}`)).toBe(10_000);
-        expect(resolveRpcMethodAvailabilityGraceMs("sess_1:execution.run.stream.start")).toBe(750);
+        expect(resolveRpcMethodAvailabilityGraceMs("sess_1:execution.run.start")).toBe(750);
     });
 
     it("allows the machine Stop registration grace to be tuned independently", async () => {
@@ -35,6 +35,6 @@ describe("resolveRpcMethodAvailabilityGraceMs", () => {
         const { resolveRpcMethodAvailabilityGraceMs } = await importSubject();
 
         expect(resolveRpcMethodAvailabilityGraceMs(`machine-1:${RPC_METHODS.STOP_SESSION}`)).toBe(1_500);
-        expect(resolveRpcMethodAvailabilityGraceMs("sess_1:execution.run.stream.start")).toBe(750);
+        expect(resolveRpcMethodAvailabilityGraceMs("sess_1:execution.run.start")).toBe(750);
     });
 });

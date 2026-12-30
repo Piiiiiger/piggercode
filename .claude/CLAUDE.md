@@ -95,11 +95,6 @@ tar transcript trees before routine lanes.
 
 - **Vocabulary coordination before introducing manifest/SDK/cross-package names:** plugin-sdk-v1
   DEC-4 + providers-first-class reserve bare `provider(s)`/`providerId` for model providers and
-  mandate `agent*` for executable agents; voice/oauth/scm provider naming is on the keep-list.
+  mandate `agent*` for executable agents; oauth/scm provider naming is on the keep-list.
   Exchange ledger pointers with the owning plan's orchestrator and run their deny-list greps before
   landing new vocabulary.
-- **Real voice/audio QA is possible — don't hand-wave it.** Recipe (fixture WAVs + Chromium
-  `--use-file-for-fake-audio-capture` + the `voiceQaController` injection seam + BlackHole for
-  sim/emulator mic) lives in the dev repo at
-  `.project/plans/2026-07-09-voice-deep-audit-and-provider-extensibility/VOICE-QA-STRATEGY.md`.
-  AEC/audio-focus/route quality stays an explicit human device gate — never fake-PASS it.

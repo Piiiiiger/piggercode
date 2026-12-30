@@ -575,7 +575,7 @@ export function createDesktopSetupCoordinator(deps: Readonly<{
         // The facts are read against the app's identity as it is NOW, when the read is requested.
         // Recording it when the read settles instead would hide every server change that lands
         // inside the acquisition window from the relay-change discriminator: a navigation-,
-        // notification-, deep-link-, voice- or focus-driven switch would then read as ordinary
+        // notification-, deep-link- or focus-driven switch would then read as ordinary
         // entry convergence and repoint the daemon (INV7), and a genuine direct selection landing
         // there would skip the UD5 ask.
         observedExpectation = readCurrentExpectation();

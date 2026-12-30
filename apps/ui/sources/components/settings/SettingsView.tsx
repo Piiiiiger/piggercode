@@ -48,12 +48,9 @@ export const SettingsView = React.memo(function SettingsView() {
     const auth = useAuth();
     const isPhoneSizedWeb = Platform.OS === 'web' && isWebMobileLikeQrScannerHost({ width, height });
     const [devModeEnabled, setDevModeEnabled] = useLocalSettingMutable('devModeEnabled');
-    const usageReportingEnabled = useFeatureEnabled('usage.reporting');
     const connectedServicesEnabled = useFeatureEnabled('connectedServices');
-    const memorySearchEnabled = useFeatureEnabled('memory.search');
     const sourceControlEnabled = useFeatureEnabled('scm.writeOperations');
     const attachmentsUploadsEnabled = useFeatureEnabled('attachments.uploads');
-    const mcpServersEnabled = useFeatureEnabled('mcp.servers');
     const petsCompanionEnabled = useFeatureEnabled('pets.companion');
     const petsSyncEnabled = useFeatureEnabled('pets.sync');
     const useProfiles = useSetting('useProfiles');
@@ -157,14 +154,6 @@ export const SettingsView = React.memo(function SettingsView() {
                     onPress={() => router.push('/settings/secrets')}
                 />
             )}
-            {usageReportingEnabled && (
-                <Item
-                    title={t('settings.usage')}
-                    subtitle={t('settings.usageSubtitle')}
-                    icon={<Icon name="chart-line" size={29} color={theme.colors.accent.blue} />}
-                    onPress={() => router.push('/settings/usage')}
-                />
-            )}
             <Item
                 title={t('settings.machines')}
                 icon={<Icon name="desktop" size={29} color={theme.colors.accent.orange} />}
@@ -177,7 +166,6 @@ export const SettingsView = React.memo(function SettingsView() {
         theme.colors.accent.blue,
         theme.colors.accent.orange,
         theme.colors.accent.purple,
-        usageReportingEnabled,
         useProfiles,
     ]);
 
@@ -355,8 +343,6 @@ export const SettingsView = React.memo(function SettingsView() {
                     connectedServicesEnabled={connectedServicesEnabled}
                     devModeEnabled={devModeEnabled}
                     handleVersionClick={handleVersionClick}
-                    mcpServersEnabled={mcpServersEnabled}
-                    memorySearchEnabled={memorySearchEnabled}
                     router={router}
                     sourceControlEnabled={sourceControlEnabled}
                     stage={belowFoldSettingsStage}

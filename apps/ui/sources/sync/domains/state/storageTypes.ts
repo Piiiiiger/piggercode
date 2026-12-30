@@ -12,8 +12,6 @@ import {
     createProviderSessionInfoV1Schema,
     createSessionSystemSessionV1Schema,
     createSessionWorkspaceLocationV1Schema,
-    SessionMcpSelectionRestartRequiredV1Schema,
-    SessionMcpSelectionV1Schema,
     type PendingDeliveryBlockedReason,
     type PendingActivationAuthorizationV1,
     type PrimaryTurnStatusV1,
@@ -239,10 +237,6 @@ const MetadataObjectSchema = z.object({
      * - Applied to outgoing user messages via `message.meta.model` where supported
      */
     modelOverrideV1: createModelOverrideV1Schema(z).optional(),
-    /** Per-session overlay for the account-owned managed MCP catalog. */
-    mcpSelectionV1: SessionMcpSelectionV1Schema.optional(),
-    /** Applied baseline retained only while an active runner needs a restart. */
-    mcpSelectionRestartRequiredV1: SessionMcpSelectionRestartRequiredV1Schema.optional(),
     /**
      * Local-only markers for committed transcript messages that should be treated as discarded
      * (e.g. when the user switches to terminal control and abandons unprocessed remote messages).
@@ -255,7 +249,7 @@ const MetadataObjectSchema = z.object({
         updatedAt: z.number(),
     }).optional(),
     /**
-     * System/hidden sessions created for internal control planes (voice, execution carrier, etc).
+     * System/hidden sessions created for internal control planes (execution carrier, etc).
      * These should be excluded from user-facing lists by default.
      */
     systemSessionV1: createSessionSystemSessionV1Schema(z).optional(),

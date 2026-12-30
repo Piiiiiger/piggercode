@@ -421,6 +421,7 @@ export const EphemeralUpdateSchema = z.discriminatedUnion('type', [
     active: z.boolean(),
     activeAt: TimestampMsSchema,
   }).passthrough(),
+  // Relays up to 0.3.95 still pass on what older command lines report about usage; nothing reads it any more.
   z.object({
     type: z.literal('usage'),
     id: z.string(),

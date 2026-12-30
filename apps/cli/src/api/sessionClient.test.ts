@@ -17,20 +17,12 @@ import { createEnvKeyScope } from '@/testkit/env/envScope';
 const { mockIo } = vi.hoisted(() => ({
     mockIo: vi.fn(),
 }));
-const { mockFetchSessionSystemRecordHttp, mockUpsertSessionSystemRecordHttp } = vi.hoisted(() => ({
-    mockFetchSessionSystemRecordHttp: vi.fn(),
-    mockUpsertSessionSystemRecordHttp: vi.fn(),
-}));
 
 let mockSocket: any;
 let mockUserSocket: any;
 
 vi.mock('socket.io-client', () => ({
     io: mockIo
-}));
-
-vi.mock('@/session/transport/http/sessionSystemRecordsHttp', () => ({
-    upsertSessionSystemRecord: (...args: unknown[]) => mockUpsertSessionSystemRecordHttp(...args),
 }));
 
 vi.mock('./session/connection/createSessionSocketTransport', () => ({
@@ -315,8 +307,6 @@ describe('ApiSessionClient connection handling', () => {
         ]);
         originalArgv = [...process.argv];
         vi.spyOn(console, 'log').mockImplementation(() => {});
-        mockFetchSessionSystemRecordHttp.mockReset();
-        mockUpsertSessionSystemRecordHttp.mockReset();
 
         replaceSocketPair();
 
@@ -395,7 +385,7 @@ describe('ApiSessionClient connection handling', () => {
         connectSessionSocket();
         const client = createClient('fake-token', { ...mockSession, encryptionMode: 'plain' as const });
 
-        client.sendUserTextMessage('hello');
+        client.sendAgentMessage('claude', { type: 'message', message: 'hello' });
 
         await flushClientQueue(client);
 

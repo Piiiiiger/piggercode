@@ -115,12 +115,6 @@ const testSettingsDefaults = vi.hoisted(() => ({
     codexBackendMode: 'acp',
     installablesPolicyByMachineId: {},
     backendEnabledByTargetKey: {} as Record<string, boolean>,
-    mcpServersSettingsV1: {
-        v: 1,
-        strictMode: false,
-        servers: [],
-        bindings: [],
-    },
 }));
 
 const settingsState = vi.hoisted(() => ({

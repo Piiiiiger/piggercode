@@ -4018,7 +4018,7 @@ class Sync {
 
             const decision = decideMessageCatchUpPolicy({
                 isForeground: this.isForeground && !this.pauseController.isPaused(),
-                // Gate catch-up on the REAL live-content-consumer signal (visible OR voice/SCM
+                // Gate catch-up on the REAL live-content-consumer signal (visible OR SCM
                 // consumer), read at decision time — the same fan-out realtime routing consumes.
                 // Hardcoding `true` here ran destructive off-screen resets on every reconnect.
                 isSessionVisible: resolveSessionLiveConsumption(sessionId).isFullContentConsumer,
@@ -4862,7 +4862,7 @@ class Sync {
       /**
        * Eviction eligibility guard: sessions that must NEVER lose their transcript —
        * any mounted transcript surface (SessionView anywhere in the nav stack, detail
-       * routes) plus every live full-content consumer (visible / voice / SCM / explicit)
+       * routes) plus every live full-content consumer (visible / SCM / explicit)
        * per the canonical resolveSessionLiveConsumption fan-out.
        */
       private readTranscriptRetentionProtectedSessionIds(): ReadonlySet<string> {

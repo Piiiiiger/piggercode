@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ApprovalRequestV1 } from '../approvals/approvalRequestV1.js';
-import { getActionSpec } from './actionSpecs.js';
 import { createActionExecutor, type ActionExecutorDeps } from './actionExecutor.js';
 
 function createApprovalRequest(
@@ -72,15 +71,9 @@ function createExecutor(overrides: Partial<ActionExecutorDeps> = {}) {
     sessionSendMessage: async () => ({}),
     sessionPermissionRespond: async () => ({}),
     sessionUserActionAnswer: async () => ({}),
-    sessionTargetPrimarySet: async () => ({}),
-    sessionTargetTrackedSet: async () => ({}),
     sessionList: async () => ({}),
     sessionActivityGet: async () => ({}),
     sessionRecentMessagesGet: async () => ({}),
-    daemonMemorySearch: async () => ({ v: 1, ok: true as const, hits: [] }),
-    daemonMemoryGetWindow: async () => ({ v: 1, snippets: [], citations: [] }),
-    daemonMemoryEnsureUpToDate: async () => ({}),
-    resetGlobalVoiceAgent: async () => {},
     ...overrides,
   });
 }
@@ -91,11 +84,11 @@ describe('createActionExecutor (approvals)', () => {
 
     const executor = createExecutor({
       approvalsCreate,
-      isActionApprovalRequired: (actionId, ctx) => actionId === 'ui.voice_global.reset' && ctx.surface === 'mcp',
+      isActionApprovalRequired: (actionId, ctx) => actionId === 'ui.pet.choose' && ctx.surface === 'mcp',
     } as any);
 
     const res = await executor.execute(
-      'ui.voice_global.reset' as any,
+      'ui.pet.choose' as any,
       {},
       { surface: 'mcp' },
     );
@@ -105,7 +98,7 @@ describe('createActionExecutor (approvals)', () => {
       errorCode: 'action_disabled',
       error: 'action_disabled',
       details: expect.objectContaining({
-        actionId: 'ui.voice_global.reset',
+        actionId: 'ui.pet.choose',
         surface: 'mcp',
         reason: 'unsupported_surface',
       }),
@@ -960,6 +953,81 @@ describe('createActionExecutor (approvals)', () => {
         }),
       }),
     }));
+  });
+
+  it.each([
+    {
+      name: 'the action no longer exists',
+      request: { actionId: 'voice_agent.start', actionArgs: {} },
+      errorCode: 'action_unavailable',
+    },
+    {
+      name: 'neither the action nor the surface that asked for it exists',
+      request: { actionId: 'voice_agent.start', actionArgs: {}, createdBy: { surface: 'voice' as const, sessionId: 's1' }, requestedSurface: 'voice_tool' },
+      errorCode: 'action_unavailable',
+    },
+    {
+      name: 'the surface that asked for it no longer exists',
+      request: { createdBy: { surface: 'voice' as const, sessionId: 's1' }, requestedSurface: 'voice_tool' },
+      errorCode: 'approval_execution_surface_invalid',
+    },
+  ])('stores a failed execution when $name', async ({ request: oldRequest, errorCode }) => {
+    let stored = createApprovalRequest('open', oldRequest);
+    const approvalsGet = vi.fn(async () => stored);
+    const approvalsUpdate = vi.fn(async ({ request }: { request: ApprovalRequestV1 }) => {
+      stored = request;
+      return { ok: true as const };
+    });
+    const sessionSendMessage = vi.fn(async () => ({}));
+    const executor = createExecutor({ approvalsGet, approvalsUpdate, sessionSendMessage });
+    const failed = {
+      ok: true,
+      result: { ok: true, status: 'failed', execution: expect.objectContaining({ ok: false, errorCode }) },
+    };
+
+    expect(await executor.execute('approval.request.decide', { artifactId: 'a1', decision: 'approve' })).toEqual(failed);
+    expect(stored).toMatchObject({
+      status: 'failed',
+      decision: { kind: 'approve' },
+      execution: { ok: false, errorCode, executedAtMs: expect.any(Number) },
+    });
+
+    // The same answer again reports what was stored.
+    expect(await executor.execute('approval.request.decide', { artifactId: 'a1', decision: 'approve' })).toEqual(failed);
+    expect(approvalsUpdate).toHaveBeenCalledTimes(2);
+    expect(sessionSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request for an action that no longer exists', async () => {
+    let stored = createApprovalRequest('open', { actionId: 'ui.voice_agent.teleport', actionArgs: {} });
+    const executor = createExecutor({
+      approvalsGet: async () => stored,
+      approvalsUpdate: async ({ request }) => {
+        stored = request;
+        return { ok: true as const };
+      },
+    });
+
+    expect(await executor.execute('approval.request.decide', { artifactId: 'a1', decision: 'reject' }))
+      .toEqual({ ok: true, result: { ok: true, status: 'rejected' } });
+    expect(stored).toMatchObject({ status: 'rejected', decision: { kind: 'reject' } });
+  });
+
+  it('carries out an approved action whose id was renamed since', async () => {
+    const executionRunStart = vi.fn(async () => ({ runId: 'run_1', callId: 'call_1', sidechainId: 'call_1' }));
+    const executor = createExecutor({
+      executionRunStart,
+      approvalsGet: async () => createApprovalRequest('open', {
+        actionId: 'delegate.start',
+        actionArgs: { sessionId: 's1', backendTargetKeys: ['agent:codex'], instructions: 'Do it.' },
+      }),
+      approvalsUpdate: async () => ({ ok: true as const }),
+    });
+
+    const answered = await executor.execute('approval.request.decide', { artifactId: 'a1', decision: 'approve' });
+
+    expect(answered).toMatchObject({ ok: true, result: { status: 'executed' } });
+    expect(executionRunStart).toHaveBeenCalledTimes(1);
   });
 
   it('does not re-route already-approved actions through approvals when executing them', async () => {

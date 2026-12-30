@@ -10,7 +10,6 @@ import type { ACPMessageData, ACPProvider } from '@/api/session/sessionMessageTy
 import type { AcpSendFn } from '@/agent/acp/bridge/acpSessionForwarding';
 import { resolveExecutionRunIntentProfile } from '@/agent/executionRuns/profiles/intentRegistry';
 import { buildReviewFindingsV2Payload } from '@/agent/reviews/normalize/buildReviewFindingsV2Payload';
-import { VoiceAgentError, type VoiceAgentManager } from '@/agent/voice/agent/VoiceAgentManager';
 import { buildExecutionRunProfileStartParams } from '@/agent/executionRuns/runtime/buildExecutionRunProfileStartParams';
 import type {
   ExecutionRunActionParams,
@@ -19,14 +18,11 @@ import type {
   ExecutionRunStartResult,
   ExecutionRunState,
 } from '@/agent/executionRuns/runtime/executionRunTypes';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
 
 export async function applyExecutionRunAction(args: Readonly<{
   runId: string;
   params: ExecutionRunActionParams;
   runs: Map<string, ExecutionRunState>;
-  controllers: ReadonlyMap<string, ExecutionRunController>;
-  voiceAgentManager: VoiceAgentManager;
   startRun: (params: ExecutionRunManagerStartParams) => Promise<ExecutionRunStartResult>;
   sendAcp: AcpSendFn;
   sendCommittedAcp?: (
@@ -107,61 +103,6 @@ export async function applyExecutionRunAction(args: Readonly<{
     });
 
     return { ok: true, result: { threadId, ...started } };
-  }
-
-  if (run.intent === 'voice_agent') {
-    const actionId = String(args.params.actionId ?? '').trim();
-    if (actionId === 'voice_agent.commit') {
-      const ctrl = args.controllers.get(args.runId);
-      if (!ctrl || ctrl.kind !== 'voice_agent') {
-        return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not running' };
-      }
-      try {
-        const maxChars = (() => {
-          const v: any = args.params.input ?? null;
-          const raw = Number(v?.maxChars ?? 0);
-          return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : undefined;
-        })();
-        const committed = await args.voiceAgentManager.commit({ voiceAgentId: ctrl.voiceAgentId, ...(maxChars ? { maxChars } : {}) });
-        const updatedResumeHandle = run.retentionPolicy === 'resumable' ? args.voiceAgentManager.getResumeHandle(ctrl.voiceAgentId) : null;
-        if (updatedResumeHandle && run.retentionPolicy === 'resumable') {
-          const latest = args.runs.get(args.runId) ?? null;
-          if (latest && latest.status === 'running') {
-            args.runs.set(args.runId, { ...latest, resumeHandle: updatedResumeHandle });
-          }
-        }
-        return { ok: true, result: { commitText: committed.commitText } };
-      } catch (e) {
-        if (e instanceof VoiceAgentError) {
-          if (e.code === 'VOICE_AGENT_BUSY') return { ok: false, errorCode: 'execution_run_busy', error: e.message };
-          if (e.code === 'VOICE_AGENT_NOT_FOUND') return { ok: false, errorCode: 'execution_run_not_found', error: e.message };
-          return { ok: false, errorCode: 'execution_run_failed', error: e.message };
-        }
-        return { ok: false, errorCode: 'execution_run_failed', error: e instanceof Error ? e.message : 'Commit failed' };
-      }
-    }
-    if (actionId === 'voice_agent.welcome') {
-      const ctrl = args.controllers.get(args.runId);
-      if (!ctrl || ctrl.kind !== 'voice_agent') {
-        return { ok: false, errorCode: 'execution_run_not_allowed', error: 'Not running' };
-      }
-      try {
-        const welcomeText = (() => {
-          const v: any = args.params.input ?? null;
-          const raw = typeof v?.welcomeText === 'string' ? v.welcomeText.trim() : '';
-          return raw ? raw : undefined;
-        })();
-        const welcomed = await args.voiceAgentManager.welcome({ voiceAgentId: ctrl.voiceAgentId, ...(welcomeText ? { welcomeText } : {}) });
-        return { ok: true, result: { assistantText: welcomed.assistantText } };
-      } catch (e) {
-        if (e instanceof VoiceAgentError) {
-          if (e.code === 'VOICE_AGENT_BUSY') return { ok: false, errorCode: 'execution_run_busy', error: e.message };
-          if (e.code === 'VOICE_AGENT_NOT_FOUND') return { ok: false, errorCode: 'execution_run_not_found', error: e.message };
-          return { ok: false, errorCode: 'execution_run_failed', error: e.message };
-        }
-        return { ok: false, errorCode: 'execution_run_failed', error: e instanceof Error ? e.message : 'Welcome failed' };
-      }
-    }
   }
 
   const profile = resolveExecutionRunIntentProfile(run.intent);

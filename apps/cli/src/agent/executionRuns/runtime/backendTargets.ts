@@ -11,7 +11,3 @@ export function areExecutionRunBackendTargetsEqual(
   if (!left || !right) return false;
   return buildBackendTargetKey(left) === buildBackendTargetKey(right);
 }
-
-export function resolveExecutionRunBuiltInAgentId(backendTarget: BackendTargetRefV1): string | null {
-  return backendTarget.kind === 'builtInAgent' ? backendTarget.agentId : null;
-}

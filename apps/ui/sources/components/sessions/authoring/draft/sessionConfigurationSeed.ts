@@ -37,7 +37,6 @@ export function buildNewSessionTempDataFromSessionConfiguration(params: Readonly
         permissionModeUpdatedAt: snapshot.permissionModeUpdatedAt,
         modelId: snapshot.modelId,
         modelUpdatedAt: snapshot.modelUpdatedAt,
-        mcpSelection: snapshot.mcpSelection,
         connectedServices: snapshot.connectedServices,
         terminal: null,
         experimentalCodexAcp: null,

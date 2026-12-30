@@ -69,14 +69,14 @@ describe('useFeatureDecision', () => {
     }, 30_000);
 
     it('returns enabled decision when the feature is available', async () => {
-        stubServerFeaturesFetch({ voiceEnabled: true });
+        stubServerFeaturesFetch({ automationsEnabled: true });
 
-        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 
         await getServerFeaturesSnapshot({ serverId: getActiveServerSnapshot().serverId, force: true });
 
         const { useFeatureDecision } = await import('./useFeatureDecision');
-        const seen = await renderHookAndCollectValues(() => useFeatureDecision('voice'));
+        const seen = await renderHookAndCollectValues(() => useFeatureDecision('automations'));
 
         expect(seen.at(-1)?.state).toBe('enabled');
         expect(seen.at(-1)?.blockedBy).toBeNull();
@@ -174,12 +174,12 @@ describe('useFeatureDecision', () => {
             })) as any,
         );
 
-        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 
         await getServerFeaturesSnapshot({ serverId: getActiveServerSnapshot().serverId, force: true });
 
         const { useFeatureDecision } = await import('./useFeatureDecision');
-        const seen = await renderHookAndCollectValues(() => useFeatureDecision('voice'));
+        const seen = await renderHookAndCollectValues(() => useFeatureDecision('automations'));
 
         expect(seen.at(-1)?.state).toBe('unsupported');
         expect(seen.at(-1)?.blockerCode).toBe('endpoint_missing');
@@ -188,12 +188,12 @@ describe('useFeatureDecision', () => {
     it('returns unknown when probing features fails', async () => {
         stubServerFeaturesFetchFailure();
 
-        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+        getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 
         await getServerFeaturesSnapshot({ serverId: getActiveServerSnapshot().serverId, force: true });
 
         const { useFeatureDecision } = await import('./useFeatureDecision');
-        const seen = await renderHookAndCollectValues(() => useFeatureDecision('voice'));
+        const seen = await renderHookAndCollectValues(() => useFeatureDecision('automations'));
 
         expect(seen.at(-1)?.state).toBe('unknown');
         expect(seen.at(-1)?.blockerCode).toBe('probe_failed');

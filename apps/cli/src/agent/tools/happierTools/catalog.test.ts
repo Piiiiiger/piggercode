@@ -27,7 +27,6 @@ describe('PIGGERCODE_BUILT_IN_TOOLS', () => {
     expect(byName.get('review_start')?.inputSchema).toBe(getActionSpec('review.start').inputSchema);
     expect(byName.get('subagents_plan_start')?.inputSchema).toBe(getActionSpec('subagents.plan.start').inputSchema);
     expect(byName.get('subagents_delegate_start')?.inputSchema).toBe(getActionSpec('subagents.delegate.start').inputSchema);
-    expect(byName.get('voice_agent_start')?.inputSchema).toBe(getActionSpec('voice_agent.start').inputSchema);
   });
 
   it('reuses ActionSpec inputSchema objects for execution run tools (no schema drift)', () => {

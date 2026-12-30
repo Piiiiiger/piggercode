@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import {
   BackendTargetRefSchema,
-  ExecutionRunIntentSchema,
+  ExecutionRunStartIntentSchema,
   ExecutionRunStartRequestSchema,
+  ExecutionRunStartResumeHandleSchema,
   normalizeConnectedServiceSelectionForRunStart,
 } from '@piggercode/protocol';
 import {
-  defaultIoModeForExecutionRunIntent,
+  DEFAULT_EXECUTION_RUN_CLASS,
+  DEFAULT_EXECUTION_RUN_IO_MODE,
   defaultPermissionModeForExecutionRunIntent,
-  defaultRunClassForExecutionRunIntent,
 } from '@/session/services/executionRunStartDefaults';
 
 export const changeTitleToolInputSchema = z.object({
@@ -22,15 +23,13 @@ export const actionExecuteToolInputSchema = z.object({
 
 export const executionRunStartToolInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
-  intent: ExecutionRunIntentSchema,
+  intent: ExecutionRunStartIntentSchema,
   backendTarget: BackendTargetRefSchema.optional(),
   backendId: z.string().min(1).optional(),
   instructions: z.string().optional(),
   display: z.unknown().optional(),
   intentInput: z.unknown().optional(),
-  initialContextMode: z.enum(['bootstrap', 'first_turn']).optional(),
-  resumeHandle: z.unknown().optional(),
-  replay: z.unknown().optional(),
+  resumeHandle: ExecutionRunStartResumeHandleSchema.nullable().optional(),
   permissionMode: z.string().min(1).optional(),
   retentionPolicy: z.enum(['ephemeral', 'resumable']).optional(),
   runClass: z.enum(['bounded', 'long_lived']).optional(),
@@ -98,11 +97,9 @@ export function normalizeExecutionRunStartToolInput(params: Readonly<{
     ...(typeof parsed.data.intentInput !== 'undefined' ? { intentInput: parsed.data.intentInput } : {}),
     permissionMode: parsed.data.permissionMode ?? defaultPermissionModeForExecutionRunIntent(parsed.data.intent),
     retentionPolicy: parsed.data.retentionPolicy ?? 'ephemeral',
-    runClass: parsed.data.runClass ?? defaultRunClassForExecutionRunIntent(parsed.data.intent),
-    ioMode: parsed.data.ioMode ?? defaultIoModeForExecutionRunIntent(parsed.data.intent),
-    ...(typeof parsed.data.initialContextMode !== 'undefined' ? { initialContextMode: parsed.data.initialContextMode } : {}),
+    runClass: parsed.data.runClass ?? DEFAULT_EXECUTION_RUN_CLASS,
+    ioMode: parsed.data.ioMode ?? DEFAULT_EXECUTION_RUN_IO_MODE,
     ...(typeof parsed.data.resumeHandle !== 'undefined' ? { resumeHandle: parsed.data.resumeHandle } : {}),
-    ...(typeof parsed.data.replay !== 'undefined' ? { replay: parsed.data.replay } : {}),
     ...(normalizedConnectedServices.bindings !== undefined
       ? { connectedServices: normalizedConnectedServices.bindings }
       : {}),

@@ -5,32 +5,32 @@ import { evaluateFeatureBuildPolicy, parseFeatureBuildPolicy } from './buildPoli
 describe('feature build policy', () => {
   it('parses allow and deny lists', () => {
     const parsed = parseFeatureBuildPolicy({
-      allowRaw: 'automations,voice,unknown-id',
-      denyRaw: 'voice,bugReports',
+      allowRaw: 'automations,social.friends,unknown-id',
+      denyRaw: 'social.friends,bugReports',
     });
 
-    expect(parsed.allow).toEqual(['automations', 'voice']);
-    expect(parsed.deny).toEqual(['voice', 'bugReports']);
+    expect(parsed.allow).toEqual(['automations', 'social.friends']);
+    expect(parsed.deny).toEqual(['social.friends', 'bugReports']);
   });
 
   it('applies deny over allow', () => {
     const parsed = parseFeatureBuildPolicy({
-      allowRaw: 'automations,voice',
-      denyRaw: 'voice',
+      allowRaw: 'automations,social.friends',
+      denyRaw: 'social.friends',
     });
 
     expect(evaluateFeatureBuildPolicy(parsed, 'automations')).toBe('allow');
-    expect(evaluateFeatureBuildPolicy(parsed, 'voice')).toBe('deny');
+    expect(evaluateFeatureBuildPolicy(parsed, 'social.friends')).toBe('deny');
     expect(evaluateFeatureBuildPolicy(parsed, 'bugReports')).toBe('deny');
   });
 
   it('treats missing allow entries as neutral when allowlist is empty', () => {
     const parsed = parseFeatureBuildPolicy({
       allowRaw: '',
-      denyRaw: 'voice',
+      denyRaw: 'social.friends',
     });
 
     expect(evaluateFeatureBuildPolicy(parsed, 'automations')).toBe('neutral');
-    expect(evaluateFeatureBuildPolicy(parsed, 'voice')).toBe('deny');
+    expect(evaluateFeatureBuildPolicy(parsed, 'social.friends')).toBe('deny');
   });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BackendTargetRefSchema, openAccountScopedBlobCiphertext, SessionMcpSelectionV1Schema } from '@piggercode/protocol';
+import { BackendTargetRefSchema, openAccountScopedBlobCiphertext } from '@piggercode/protocol';
 import type { CodexBackendMode } from '@piggercode/agents';
 
 import type { SpawnSessionOptions } from '@/rpc/handlers/registerSessionHandlers';
@@ -37,7 +37,6 @@ const TemplateSchema = z.object({
   permissionModeUpdatedAt: z.number().int().optional(),
   modelId: z.string().optional(),
   modelUpdatedAt: z.number().int().optional(),
-  mcpSelection: SessionMcpSelectionV1Schema.optional(),
   connectedServices: z.unknown().optional(),
   transcriptStorage: z.enum(['persisted', 'direct']).optional(),
   terminal: SpawnSessionTerminalSchema.optional(),
@@ -48,6 +47,8 @@ const TemplateSchema = z.object({
   codexBackendMode: z.enum(['mcp', 'acp', 'appServer']).optional(),
   agentModeId: z.string().optional(),
   existingSessionId: z.string().trim().min(1).optional(),
+  // Written by older apps: which MCP servers a session got. Nothing reads it any more.
+  mcpSelection: z.unknown().optional(),
   // The app writes these for a session a run used to be queued into. Nothing reads them any more.
   sessionEncryptionMode: z.enum(['e2ee', 'plain']).optional(),
   sessionEncryptionKeyBase64: z.string().optional(),
@@ -107,7 +108,6 @@ export type ParsedAutomationExecution = Readonly<{
   permissionModeUpdatedAt?: number;
   modelId?: string;
   modelUpdatedAt?: number;
-  mcpSelection?: SpawnSessionOptions['mcpSelection'];
   connectedServices?: SpawnSessionOptions['connectedServices'];
   transcriptStorage?: SpawnSessionOptions['transcriptStorage'];
   terminal?: SpawnSessionOptions['terminal'];
@@ -247,7 +247,6 @@ export function parseAutomationTemplateExecution(
       ...(typeof template.permissionModeUpdatedAt === 'number' ? { permissionModeUpdatedAt: template.permissionModeUpdatedAt } : {}),
       ...(template.modelId ? { modelId: template.modelId } : {}),
       ...(typeof template.modelUpdatedAt === 'number' ? { modelUpdatedAt: template.modelUpdatedAt } : {}),
-      ...(template.mcpSelection ? { mcpSelection: template.mcpSelection } : {}),
       ...(template.connectedServices !== undefined ? { connectedServices: template.connectedServices } : {}),
       ...(template.transcriptStorage !== undefined ? { transcriptStorage: template.transcriptStorage } : {}),
       ...(template.terminal !== undefined ? { terminal: template.terminal as SpawnSessionOptions['terminal'] } : {}),

@@ -117,7 +117,6 @@ rl.on('close', () => process.exit(0));
       const sent: Array<{ provider: string; body: ACPMessageData; meta?: Record<string, unknown> }> = [];
       const manager = new ExecutionRunManager({
         parentProvider: 'claude',
-        cwd,
         createBackend: (opts) =>
           new ClaudeSdkAgentBackend({
             cwd,
@@ -194,7 +193,6 @@ rl.on('close', () => process.exit(0));
 	      const sent: Array<{ provider: string; body: ACPMessageData; meta?: Record<string, unknown> }> = [];
 	      manager = new ExecutionRunManager({
 	        parentProvider: 'claude',
-	        cwd,
 	        createBackend: (opts) =>
 	          new ClaudeSdkAgentBackend({
 	            cwd,

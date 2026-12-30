@@ -11,11 +11,6 @@ describe('action settings target approval mapping', () => {
         expect(resolveActionSettingsApprovalSurface('session.archive', 'contextual_ui')).toBe('ui_button');
     });
 
-    it('offers no approval for voice, where nothing would ask', () => {
-        expect(resolveActionSettingsApprovalSurface('review.start', 'voice_tool')).toBeNull();
-        expect(resolveActionSettingsApprovalSurface('memory.search', 'voice_action_block')).toBeNull();
-    });
-
     it('identifies approval request actions as not approval-routeable', () => {
         expect(isActionSettingsApprovalAction('approval.request.create')).toBe(true);
         expect(isActionSettingsApprovalAction('approval.request.decide')).toBe(true);

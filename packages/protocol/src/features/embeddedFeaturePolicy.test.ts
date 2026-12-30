@@ -33,7 +33,7 @@ describe('embedded feature build policy', () => {
 
   it('merges env policy by union and preserves deny precedence', () => {
     const base = resolveEmbeddedFeatureBuildPolicy('production');
-    const merged = mergeFeatureBuildPolicies(base, { allow: ['voice'], deny: ['voice'] });
-    expect(evaluateFeatureBuildPolicy(merged, 'voice')).toBe('deny');
+    const merged = mergeFeatureBuildPolicies(base, { allow: ['automations'], deny: ['automations'] });
+    expect(evaluateFeatureBuildPolicy(merged, 'automations')).toBe('deny');
   });
 });

@@ -98,7 +98,6 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
     const platform = target.os === 'windows' ? 'win32' : target.os;
     const targetKey = `${platform}-${target.arch}`;
     const nativeTargets = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
-    const onnxPackages = ['node_modules/onnxruntime-node', 'node_modules/consumer/node_modules/onnxruntime-node'];
     const ptyPackages = ['node_modules/node-pty', 'node_modules/@homebridge/node-pty-prebuilt-multiarch'];
     const conptyVersions = ['1.23.251008001', '1.22.250204002'];
     const windowsModules = [
@@ -111,7 +110,7 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
       'prebuild-file-path', 'shared/retain', 'worker/retain'];
     const barePackages = ['bare-fs', 'bare-os', 'bare-url'];
     const bareTargets = [...nativeTargets, 'android-arm64', 'ios-arm64', 'ios-arm64-simulator'];
-    for (const packagePath of [...onnxPackages, ...ptyPackages]) {
+    for (const packagePath of ptyPackages) {
       await put(root, `${packagePath}/LICENSE`);
       await put(root, `${packagePath}/dist/index.js`);
       await put(root, `${packagePath}/dist/index.js.map`);
@@ -135,13 +134,6 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
     }
     for (const key of nativeTargets) {
       const [os, arch] = key.split('-');
-      for (const packagePath of onnxPackages) {
-        for (const napi of ['napi-v3', 'napi-v6']) {
-          for (const file of ['onnxruntime_binding.node', 'libonnxruntime.so', 'onnxruntime.dll', 'NOTICE']) {
-            await put(root, `${packagePath}/bin/${napi}/${os}/${arch}/${file}`);
-          }
-        }
-      }
       for (const packagePath of ptyPackages) {
         await put(root, `${packagePath}/prebuilds/${key}/pty.node`);
         await put(root, `${packagePath}/prebuilds/${key}/spawn-helper`);
@@ -164,15 +156,6 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
 
     await finalizeRuntimeArtifactPayload(root, target);
 
-    for (const packagePath of onnxPackages) {
-      for (const napi of ['napi-v3', 'napi-v6']) {
-        expect(await readdir(join(root, packagePath, 'bin', napi))).toEqual([platform]);
-        expect(await readdir(join(root, packagePath, 'bin', napi, platform))).toEqual([target.arch]);
-        expect(await readdir(join(root, packagePath, 'bin', napi, platform, target.arch))).toEqual([
-          'NOTICE', 'libonnxruntime.so', 'onnxruntime.dll', 'onnxruntime_binding.node',
-        ]);
-      }
-    }
     for (const packagePath of ptyPackages) {
       expect(await readdir(join(root, packagePath, 'prebuilds'))).toEqual([targetKey]);
       await expect(readFile(join(root, packagePath, 'prebuilds', targetKey, 'conpty', 'OpenConsole.exe'), 'utf8')).resolves.toContain('OpenConsole.exe');
@@ -214,7 +197,7 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
         }
       }
     }
-    for (const packagePath of [...onnxPackages, ...ptyPackages]) {
+    for (const packagePath of ptyPackages) {
       await expect(readFile(join(root, packagePath, 'LICENSE'), 'utf8')).resolves.toContain('LICENSE');
       await expect(readFile(join(root, packagePath, 'dist/index.js.map'), 'utf8')).resolves.toContain('index.js.map');
     }
@@ -481,23 +464,6 @@ describe('finalizeRuntimeArtifactPayload native target projection', () => {
     await expect(finalizeRuntimeArtifactPayload(root, {
       os: 'darwin', arch: 'arm64', bunTarget: 'bun-darwin-arm64', exeExt: '',
     })).rejects.toThrow(expectedMissing);
-  });
-
-  it.each([
-    'node_modules/onnxruntime-node',
-    'node_modules/@huggingface/transformers/node_modules/onnxruntime-node',
-  ])('rejects an ONNX payload missing its target binding in %s', async (packageRoot) => {
-    const root = await fixtureRoot();
-    await put(root, `${packageRoot}/package.json`, JSON.stringify({ name: 'onnxruntime-node', version: '1.21.0' }));
-    await put(root, `${packageRoot}/bin/napi-v3/linux/arm64/onnxruntime_binding.node`);
-    // A target directory or a different N-API binding cannot satisfy the
-    // installed 1.21.0 loader's fixed napi-v3 require path.
-    await put(root, `${packageRoot}/bin/napi-v3/darwin/arm64/libonnxruntime.1.21.0.dylib`);
-    await put(root, `${packageRoot}/bin/napi-v6/darwin/arm64/onnxruntime_binding.node`);
-
-    await expect(finalizeRuntimeArtifactPayload(root, {
-      os: 'darwin', arch: 'arm64', bunTarget: 'bun-darwin-arm64', exeExt: '',
-    })).rejects.toThrow('bin/napi-v3/darwin/arm64/onnxruntime_binding.node');
   });
 
   it.skipIf(process.platform === 'win32')('repairs the retained prebuild helper mode in a cross-target payload', async () => {

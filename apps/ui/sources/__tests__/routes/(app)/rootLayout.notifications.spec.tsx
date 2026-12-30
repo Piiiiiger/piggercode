@@ -216,11 +216,7 @@ vi.mock('@/sync/ops', () => ({
 }));
 
 vi.mock('@/sync/api/capabilities/getReadyServerFeatures', () => ({
-    getReadyServerFeatures: async () =>
-        createRootLayoutFeaturesResponse({
-            features: { voice: { enabled: false, happierVoice: { enabled: false } } },
-            capabilities: { voice: { configured: false, provider: null, requested: false, disabledByBuildPolicy: false } },
-        }),
+    getReadyServerFeatures: async () => createRootLayoutFeaturesResponse(),
 }));
 
 afterEach(async () => {

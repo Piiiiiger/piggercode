@@ -2,7 +2,6 @@ import type { ActionSettingsTargetId } from './actionSettingsTargetDefinitions';
 
 export {
     getActionSettingsTargetDefinition,
-    isVoiceTargetId,
     listActionSettingsTargetDefinitions,
     type ActionSettingsTargetCategory,
     type ActionSettingsTargetDefinition,
@@ -32,7 +31,3 @@ export {
     type ActionSettingsBooleanControlValue,
     type ActionSettingsTargetControlState,
 } from './resolveActionSettingsControlState';
-
-export function isMcpTarget(targetId: ActionSettingsTargetId): boolean {
-    return targetId === 'mcp';
-}

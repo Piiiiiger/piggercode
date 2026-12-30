@@ -7,7 +7,6 @@ import type {
     AgyAccountAssignmentV1,
     BackendTargetRefV1,
     SessionAuditMode,
-    SessionMcpSelectionV1,
     PendingFirstInputV1,
     TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
@@ -74,7 +73,6 @@ export interface SpawnSessionOptions {
     connectedServicesUpdatedAt?: number;
     agyAccountAssignmentV1?: AgyAccountAssignmentV1;
     terminalAccountAssignmentV1?: TerminalAccountAssignmentV1;
-    mcpSelection?: SessionMcpSelectionV1;
     /**
      * Internal daemon freshness barrier. Callers should normally omit this and let
      * `machineSpawnNewSession` capture a freshly flushed account-settings version.
@@ -112,7 +110,6 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
     connectedServicesUpdatedAt?: number
     agyAccountAssignmentV1?: AgyAccountAssignmentV1
     terminalAccountAssignmentV1?: TerminalAccountAssignmentV1
-    mcpSelection?: SessionMcpSelectionV1
     /**
      * Internal daemon freshness barrier captured immediately before the RPC.
      */
@@ -145,7 +142,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         connectedServicesUpdatedAt,
         agyAccountAssignmentV1,
         terminalAccountAssignmentV1,
-        mcpSelection,
         accountSettingsVersionHint,
     } = options;
 
@@ -207,7 +203,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
             : {}),
         ...(agyAccountAssignmentV1 ? { agyAccountAssignmentV1 } : {}),
         ...(terminalAccountAssignmentV1 ? { terminalAccountAssignmentV1 } : {}),
-        ...(mcpSelection ? { mcpSelection } : {}),
         ...(typeof accountSettingsVersionHint === 'number' && Number.isInteger(accountSettingsVersionHint) && accountSettingsVersionHint >= 0
             ? { accountSettingsVersionHint }
             : {}),

@@ -3,14 +3,13 @@ import { randomUUID } from 'node:crypto';
 import type { ACPProvider } from '@/api/session/sessionMessageTypes';
 import type { AcpSendFn } from '@/agent/acp/bridge/acpSessionForwarding';
 import type { ExecutionRunStructuredMeta } from '@/agent/executionRuns/profiles/ExecutionRunIntentProfile';
-import { resolveExecutionRunIntentProfile } from '@/agent/executionRuns/profiles/intentRegistry';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import { readBackendResumableChildSessionId } from '@/agent/executionRuns/controllers/types';
 import type { ExecutionRunState } from '@/agent/executionRuns/runtime/executionRunTypes';
 import type { ExecutionBudgetRegistry } from '@/daemon/executionBudget/ExecutionBudgetRegistry';
 import { writeExecutionRunMarker } from '@/daemon/executionRunRegistry';
 import { buildExecutionRunConnectedServicesLaunchV1 } from '@/daemon/connectedServices/runsBridge/contract';
-import { projectExecutionRunRequestedConfiguration, type ExecutionRunResumeHandle } from '@piggercode/protocol';
+import { projectExecutionRunRequestedConfiguration, type ExecutionRunStartResumeHandle } from '@piggercode/protocol';
 
 type EnqueueMarkerWrite = (runId: string, write: () => Promise<void>) => Promise<void>;
 
@@ -44,7 +43,7 @@ export function finishExecutionRun(args: Readonly<{
   toolResult: { output: any; isError?: boolean; meta?: Record<string, unknown> };
   structuredMeta?: ExecutionRunStructuredMeta;
   runs: Map<string, ExecutionRunState>;
-  controllers: Map<string, ExecutionRunController>;
+  controllers: Map<string, ExecutionRunBackendController>;
   budgetRegistry: ExecutionBudgetRegistry | null;
   parentProvider: ACPProvider;
   sendAcp: SendAcp;
@@ -55,7 +54,7 @@ export function finishExecutionRun(args: Readonly<{
   if (!existing) return;
   if (existing.status !== 'running') return;
 
-  const resumeHandle: ExecutionRunResumeHandle | null = (() => {
+  const resumeHandle: ExecutionRunStartResumeHandle | null = (() => {
     if (existing.retentionPolicy !== 'resumable') return null;
     const vendorSessionId = readBackendResumableChildSessionId(args.controllers.get(args.runId) ?? null);
     if (typeof vendorSessionId === 'string' && vendorSessionId.trim().length > 0) {
@@ -160,19 +159,15 @@ export function finishExecutionRun(args: Readonly<{
     return base;
   })();
 
-  const profile = resolveExecutionRunIntentProfile(existing.intent);
-  const shouldMaterializeInTranscript = profile.transcriptMaterialization !== 'none';
-  if (shouldMaterializeInTranscript) {
-    args.sendAcp(
-      args.parentProvider,
-      {
-        type: 'tool-result',
-        callId: existing.callId,
-        output: args.toolResult.output,
-        id: randomUUID(),
-        ...(args.toolResult.isError ? { isError: true } : {}),
-      },
-      Object.keys(mergedMeta).length > 0 ? { meta: mergedMeta } : undefined,
-    );
-  }
+  args.sendAcp(
+    args.parentProvider,
+    {
+      type: 'tool-result',
+      callId: existing.callId,
+      output: args.toolResult.output,
+      id: randomUUID(),
+      ...(args.toolResult.isError ? { isError: true } : {}),
+    },
+    Object.keys(mergedMeta).length > 0 ? { meta: mergedMeta } : undefined,
+  );
 }

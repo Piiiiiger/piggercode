@@ -5,10 +5,7 @@ import { ActionsSettingsV1Schema, DEFAULT_ACTIONS_SETTINGS_V1 } from '@piggercod
 import { setPreferredLanguageFromSettings, t } from '@/text';
 
 const ALL_AVAILABLE = {
-    memorySearchEnabled: true,
-    voiceEnabled: true,
     sessionHandoffEnabled: true,
-    mcpServersEnabled: true,
 };
 
 describe('buildActionSettingsEntries', () => {

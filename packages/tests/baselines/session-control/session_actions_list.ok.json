@@ -13,21 +13,14 @@
           "agent_input_chips",
           "session_action_menu",
           "command_palette",
-          "slash_command",
-          "voice_panel"
+          "slash_command"
         ],
         "slash": { "tokens": ["/review", "/h.review"] },
-        "bindings": { "voiceClientToolName": "startReview", "mcpToolName": "review_start" },
-        "examples": {
-          "voice": {
-            "argsExample": "{\"sessionId\":\"{{sessionId}}\",\"engineIds\":[\"codex\"],\"instructions\":\"Review this.\",\"changeType\":\"committed\",\"base\":{\"kind\":\"none\"}}"
-          }
-        },
+        "bindings": { "mcpToolName": "review_start" },
+        "examples": null,
         "surfaces": {
           "ui_button": true,
           "ui_slash_command": true,
-          "voice_tool": true,
-          "voice_action_block": true,
           "session_agent": true,
           "mcp": false,
           "cli": true

@@ -96,7 +96,6 @@ function writeCliRuntimePackageFixture(
         version: '0.0.0',
         dependencies: {
           sharp: '^0.35.5',
-          '@huggingface/transformers': '1.0.0',
           'node-pty': '1.0.0',
           '@homebridge/node-pty-prebuilt-multiarch': '1.0.0',
         },
@@ -283,18 +282,10 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-    const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
-    const ortCommonDir = join(repoRoot, 'node_modules', 'onnxruntime-common');
     const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
-    mkdirSync(ortDir, { recursive: true });
-    mkdirSync(ortCommonDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
     mkdirSync(homebridgePtyDir, { recursive: true });
     writeFileSync(join(repoRoot, 'package.json'), JSON.stringify({ name: 'repo', private: true }, null, 2));
@@ -305,33 +296,17 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    if (process.platform !== 'win32') {
-      const externalToolPath = join(repoRoot, 'external-transformers-tool.js');
-      writeFileSync(externalToolPath, 'console.log("tool");\n', 'utf8');
-      mkdirSync(join(transformersDir, 'node_modules', '.bin'), { recursive: true });
-      symlinkSync(externalToolPath, join(transformersDir, 'node_modules', '.bin', 'external-transformers-tool'));
-    }
-    writeFileSync(
-      join(ortDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: { 'onnxruntime-common': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortCommonDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-common', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(ortCommonDir, 'index.js'), 'module.exports = {};\n', 'utf8');
     writeFileSync(
       join(nodePtyDir, 'package.json'),
       JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
     );
     writeFileSync(join(nodePtyDir, 'index.js'), 'module.exports = { spawn() {} };\n', 'utf8');
+    if (process.platform !== 'win32') {
+      const externalToolPath = join(repoRoot, 'external-tool.js');
+      writeFileSync(externalToolPath, 'console.log("tool");\n', 'utf8');
+      mkdirSync(join(nodePtyDir, 'node_modules', '.bin'), { recursive: true });
+      symlinkSync(externalToolPath, join(nodePtyDir, 'node_modules', '.bin', 'external-tool'));
+    }
     writeFileSync(
       join(homebridgePtyDir, 'package.json'),
       JSON.stringify({ name: '@homebridge/node-pty-prebuilt-multiarch', version: '1.0.0', dependencies: {} }, null, 2),
@@ -369,7 +344,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     assert.equal(compileCalls[0].autoloadDotenv, false);
     assert.deepEqual(compileCalls[0].externals.sort(), [
       '@homebridge/node-pty-prebuilt-multiarch',
-      '@huggingface/transformers',
       'node-pty',
     ]);
     assert.equal(readFileSync(join(payloadDir, 'piggercode'), 'utf8'), '#!/bin/sh\necho piggercode\n');
@@ -397,10 +371,6 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
       readFileSync(join(payloadDir, 'scripts', 'childProcessOptions.cjs'), 'utf8'),
       'module.exports = { withWindowsHide: (input) => input };\n',
     );
-    assert.equal(
-      readFileSync(join(payloadDir, 'scripts', 'runtime', 'loadTransformersFromRuntime.mjs'), 'utf8'),
-      'export const env = {}; export async function pipeline() { return () => null; }\n',
-    );
     assert.equal(readFileSync(join(payloadDir, 'tools', 'unpacked', 'zellij'), 'utf8'), 'zellij 0.44.3 for x64-linux\n');
     assert.deepEqual(
       JSON.parse(readFileSync(join(payloadDir, 'tools', 'unpacked', '.piggercode-tools-manifest.json'), 'utf8')),
@@ -412,7 +382,7 @@ test('buildCliBinaryArtifactPayload compiles the local CLI binary into the paylo
     assert.equal(existsSync(join(payloadDir, 'tools', 'archives')), false);
     if (process.platform !== 'win32') {
       assert.equal(
-        existsSync(join(payloadDir, 'node_modules', '@huggingface', 'transformers', 'node_modules', '.bin')),
+        existsSync(join(payloadDir, 'node_modules', 'node-pty', 'node_modules', '.bin')),
         false,
         'runtime artifacts must not retain package-manager shims that escape the payload',
       );
@@ -429,18 +399,12 @@ test('buildCliBinaryArtifactPayload removes compile-generated node_modules befor
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-    const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
     const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
     const tarDir = join(repoRoot, 'node_modules', 'tar');
     const chownrDir = join(repoRoot, 'node_modules', 'chownr');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
-    mkdirSync(ortDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
     mkdirSync(homebridgePtyDir, { recursive: true });
     mkdirSync(tarDir, { recursive: true });
@@ -454,7 +418,6 @@ test('buildCliBinaryArtifactPayload removes compile-generated node_modules befor
           name: '@piggercode/cli',
           version: '0.0.0',
           dependencies: {
-            '@huggingface/transformers': '1.0.0',
             'node-pty': '1.0.0',
             '@homebridge/node-pty-prebuilt-multiarch': '1.0.0',
             tar: '7.0.0',
@@ -477,17 +440,6 @@ test('buildCliBinaryArtifactPayload removes compile-generated node_modules befor
     writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
     writeFileSync(
       join(nodePtyDir, 'package.json'),
       JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
@@ -565,18 +517,10 @@ test('buildCliBinaryArtifactPayload snapshots CLI dist before compile/copy so la
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-    const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
-    const ortCommonDir = join(repoRoot, 'node_modules', 'onnxruntime-common');
     const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliScriptsDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
-    mkdirSync(ortDir, { recursive: true });
-    mkdirSync(ortCommonDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
     mkdirSync(homebridgePtyDir, { recursive: true });
 
@@ -587,22 +531,6 @@ test('buildCliBinaryArtifactPayload snapshots CLI dist before compile/copy so la
     writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: { 'onnxruntime-common': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortCommonDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-common', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(ortCommonDir, 'index.js'), 'module.exports = {};\n', 'utf8');
     writeFileSync(
       join(nodePtyDir, 'package.json'),
       JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
@@ -652,14 +580,10 @@ test('buildCliBinaryArtifactPayload derives bundled workspace packages from apps
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
     const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
     mkdirSync(homebridgePtyDir, { recursive: true });
     writeFileSync(join(repoRoot, 'package.json'), JSON.stringify({ name: 'repo', private: true }, null, 2));
@@ -675,12 +599,6 @@ test('buildCliBinaryArtifactPayload derives bundled workspace packages from apps
     writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
     writeFileSync(
       join(nodePtyDir, 'package.json'),
       JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
@@ -728,16 +646,10 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
     const payloadDir = join(tempRoot, 'payload');
     const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
     const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-    const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
     const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
     const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
     mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
-    mkdirSync(ortDir, { recursive: true });
     mkdirSync(nodePtyDir, { recursive: true });
     mkdirSync(homebridgePtyDir, { recursive: true });
     writeFileSync(join(repoRoot, 'package.json'), JSON.stringify({ name: 'repo', private: true }, null, 2));
@@ -748,17 +660,6 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
     writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
     writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
     writeFileSync(
       join(nodePtyDir, 'package.json'),
       JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
@@ -793,99 +694,6 @@ test('buildCliBinaryArtifactPayload restores runtime sidecars after compile rewr
     });
 
     assert.equal(readFileSync(join(payloadDir, 'scripts', 'ripgrep_launcher.cjs'), 'utf8'), 'require("./childProcessOptions.cjs");\n');
-    assert.equal(
-      readFileSync(join(payloadDir, 'scripts', 'runtime', 'loadTransformersFromRuntime.mjs'), 'utf8'),
-      'export const env = {}; export async function pipeline() { return () => null; }\n',
-    );
-  } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test('buildCliBinaryArtifactPayload externalizes the separately acquired embeddings runtime', async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'component-artifacts-cli-embeddings-'));
-  try {
-    const repoRoot = join(tempRoot, 'repo');
-    const payloadDir = join(tempRoot, 'payload');
-    const cliDistDir = join(repoRoot, 'apps', 'cli', 'dist');
-    const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-    const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-    const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-    const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
-    const ortCommonDir = join(repoRoot, 'node_modules', 'onnxruntime-common');
-    const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
-    const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
-
-    mkdirSync(cliDistDir, { recursive: true });
-    mkdirSync(cliRuntimeDir, { recursive: true });
-    mkdirSync(transformersDir, { recursive: true });
-    mkdirSync(ortDir, { recursive: true });
-    mkdirSync(ortCommonDir, { recursive: true });
-    mkdirSync(nodePtyDir, { recursive: true });
-    mkdirSync(homebridgePtyDir, { recursive: true });
-    writeFileSync(join(repoRoot, 'package.json'), JSON.stringify({ name: 'repo', private: true }, null, 2));
-    writeCliRuntimePackageFixture(repoRoot);
-    writeCliDistFixture(cliDistDir);
-    writeFileSync(join(cliScriptsDir, 'childProcessOptions.cjs'), 'module.exports = { withWindowsHide: (input) => input };\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'ripgrep_launcher.cjs'), 'require("./childProcessOptions.cjs");\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
-    writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-    writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-    writeFileSync(
-      join(transformersDir, 'package.json'),
-      JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: { 'onnxruntime-common': '1.0.0' } }, null, 2),
-    );
-    writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(ortCommonDir, 'package.json'),
-      JSON.stringify({ name: 'onnxruntime-common', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(ortCommonDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-    writeFileSync(
-      join(nodePtyDir, 'package.json'),
-      JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(nodePtyDir, 'index.js'), 'module.exports = { spawn() {} };\n', 'utf8');
-    writeFileSync(
-      join(homebridgePtyDir, 'package.json'),
-      JSON.stringify({ name: '@homebridge/node-pty-prebuilt-multiarch', version: '1.0.0', dependencies: {} }, null, 2),
-    );
-    writeFileSync(join(homebridgePtyDir, 'index.js'), 'module.exports = { spawn() {} };\n', 'utf8');
-
-    const artifacts = await import('../dist/componentArtifacts/index.js');
-    const compileCalls = [];
-    await artifacts.buildCliBinaryArtifactPayload({
-      repoRoot,
-      payloadDir,
-      ensureWorkspacePackagesBuiltByName: acceptWorkspacePackageFixtures,
-      target: artifacts.resolveCurrentBinaryTarget({
-        availableTargets: artifacts.CLI_BINARY_TARGETS,
-        platform: 'linux',
-        arch: 'x64',
-      }),
-      commandProbe: () => true,
-      runCommand: () => {
-        mkdirSync(cliDistDir, { recursive: true });
-        writeCliDistFixture(cliDistDir);
-      },
-      compileBinary: async (args) => {
-        compileCalls.push(args);
-        writeFileSync(args.outfile, '#!/bin/sh\necho happier\n', 'utf8');
-      },
-    });
-
-    assert.deepEqual([...compileCalls[0].externals].sort(), [
-      '@huggingface/transformers',
-      'node-pty',
-      '@homebridge/node-pty-prebuilt-multiarch',
-    ].sort());
-    assert.equal(existsSync(join(payloadDir, 'node_modules', '@huggingface', 'transformers')), false);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

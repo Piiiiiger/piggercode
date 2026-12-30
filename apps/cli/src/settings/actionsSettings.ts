@@ -2,7 +2,6 @@ import {
   ActionsSettingsV1Schema,
   isActionEnabledByActionsSettings,
   isApprovalRequiredByActionsSettings,
-  listActionSpecs,
   type ActionId,
   type ActionsSettingsV1,
   type ActionSurfaces,
@@ -49,16 +48,4 @@ export function isActionApprovalRequiredByEnv(
   return isApprovalRequiredByActionsSettings(actionId, readActionsSettingsFromEnv(), {
     surface: ctx?.surface ?? null,
   });
-}
-
-export function listDisabledActionIdsForSurfaceFromEnv(surface: keyof ActionSurfaces): readonly ActionId[] {
-  const settings = readActionsSettingsFromEnv();
-  const disabled: ActionId[] = [];
-  for (const spec of listActionSpecs()) {
-    if (!isActionEnabledByActionsSettings(spec.id as any, settings as any, { surface, placement: null })) {
-      disabled.push(spec.id as any);
-    }
-  }
-  disabled.sort((a, b) => String(a).localeCompare(String(b)));
-  return disabled;
 }

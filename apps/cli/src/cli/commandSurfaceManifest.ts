@@ -27,7 +27,7 @@ const ROOT_HELP_COMMANDS: readonly CliCommandSurfaceEntry[] = [
   {
     command: 'mcp',
     rootHelpLabel: 'piggercode mcp',
-    rootHelpDescription: 'Expose the MCP server and manage MCP clients',
+    rootHelpDescription: 'Serve the PiggerCode tools to other programs over MCP',
   },
   {
     command: 'codex',

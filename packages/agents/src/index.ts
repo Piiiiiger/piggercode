@@ -300,21 +300,11 @@ export {
 } from './sessionControls/vendorHandoffPolicy.js';
 
 export {
-  buildHappierReplayPromptFromDialog,
-  PIGGERCODE_REPLAY_SEED_DISPATCH_RESERVED_CHARS,
-  type HappierReplayContinuity,
-  type HappierReplayDialogItem,
-  type HappierReplayInlinedTranscriptRangeV1,
-  type HappierReplayRetrievalPointerV1,
-  type HappierReplayStrategy,
-} from './sessions/replay/happierReplayPrompt.js';
-export {
   listVendorResumeIdMetadataKeys,
   projectCurrentAgentSessionView,
   type CurrentAgentSessionViewStatePolicyV1,
   type CurrentAgentSessionViewTargetV1,
 } from './sessions/state/projectCurrentAgentSessionView.js';
-export { normalizeVoiceAgentTurnTranscriptText } from './voice/normalizeVoiceAgentTurnTranscriptText.js';
 
 // Provider CLI runtime surface (used by bundled products like apps/cli via @piggercode/cli-common).
 export {
@@ -349,5 +339,3 @@ export {
 export * from './providers/providerCliInstallGuidance.js';
 
 export * from './providerSettings/index.js';
-
-export * from './voice/index.js';

@@ -94,7 +94,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
     vi.useRealTimers();
   });
 
-  it('confirms direct user messages before awaiting the sender echo', async () => {
+  it('confirms best-effort direct messages before awaiting the sender echo', async () => {
     vi.resetModules();
     sessionSocketStub = createApiSessionSocketStub({ connected: true });
     userSocketStub = createApiSessionSocketStub({ connected: true });
@@ -105,7 +105,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
 
     const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
     createdClients.push(client);
-    client.sendUserTextMessage('hello');
+    client.sendAgentMessage('claude', { type: 'message', message: 'hello' });
 
     await Promise.resolve();
 
@@ -114,7 +114,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
       expect.objectContaining({
         sid: 's1',
         echoToSender: true,
-        messageRole: 'user',
+        messageRole: 'agent',
       }),
     );
     expect(sessionSocketStub.emit).not.toHaveBeenCalledWith(
@@ -140,7 +140,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
 
     const client = new ApiSessionClient('tok', createPlainSessionFixture({ id: 's1' }));
     createdClients.push(client);
-    client.sendUserTextMessage('hello', { localId: 'direct-retry-1' });
+    client.sendAgentMessage('claude', { type: 'message', message: 'hello' }, { localId: 'direct-retry-1' });
 
     await Promise.resolve();
     await vi.runOnlyPendingTimersAsync();
@@ -190,7 +190,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
     createdClients.push(client);
 
     sessionSocketStub.connected = false;
-    client.sendUserTextMessage('hello', { localId: 'reconnect-replay-1' });
+    client.sendAgentMessage('claude', { type: 'message', message: 'hello' }, { localId: 'reconnect-replay-1' });
     await Promise.resolve();
 
     expect((client as any).queuedDisconnectedSessionMessages.has('reconnect-replay-1')).toBe(true);
@@ -202,7 +202,7 @@ describe('ApiSessionClient (PIGGERCODE_TRANSCRIPT_STORAGE=direct)', () => {
       'message',
       expect.objectContaining({
         localId: 'reconnect-replay-1',
-        messageRole: 'user',
+        messageRole: 'agent',
       }),
     );
   });

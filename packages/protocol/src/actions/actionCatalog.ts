@@ -64,7 +64,6 @@ function actionSearchText(spec: ActionSpec): string {
     spec.description ?? '',
     spec.inputHints?.title ?? '',
     spec.inputHints?.description ?? '',
-    spec.bindings?.voiceClientToolName ?? '',
     spec.bindings?.mcpToolName ?? '',
     ...(spec.slash?.tokens ?? []),
     fieldText,

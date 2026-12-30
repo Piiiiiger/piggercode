@@ -43,9 +43,6 @@ const SETTINGS_ROUTE_CHROME_DEFINITIONS: readonly SettingsRouteChromeDefinition[
     { name: 'machines', titleKey: 'settings.machines' },
     { name: 'machines/add', titleKey: 'settings.addMachine' },
     { name: 'machines/this-computer', titleKey: 'settings.machineSetupCurrentMachineTitle' },
-    { name: 'mcp-server', titleKey: 'settings.mcpServersEditorTitle' },
-    { name: 'mcp', titleKey: 'settings.mcpServers' },
-    { name: 'memory', titleKey: 'settings.memorySearch' },
     { name: 'notifications', titleKey: 'settings.notifications' },
     { name: 'notifications/push', titleKey: 'settingsNotifications.push.troubleshootTitle' },
     { name: 'password', titleKey: 'passwordLogin.settingsTitle' },
@@ -63,7 +60,6 @@ const SETTINGS_ROUTE_CHROME_DEFINITIONS: readonly SettingsRouteChromeDefinition[
     { name: 'session/runtime', titleKey: 'settingsSession.runtime.title' },
     { name: 'source-control', titleKey: 'navigation.sourceControl' },
     { name: 'system-status', titleKey: 'settings.systemStatus' },
-    { name: 'usage', titleKey: 'settings.usage' },
     { name: 'updates', titleKey: 'updates.title' },
 ] as const;
 

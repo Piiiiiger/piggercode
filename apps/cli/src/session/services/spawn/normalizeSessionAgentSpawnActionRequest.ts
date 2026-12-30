@@ -10,7 +10,6 @@ import {
   type ConnectedServiceBindingsV1,
   type SpawnConfigOptionValue,
   type SessionAgentSpawnPolicyV1,
-  type SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import {
   AGENT_IDS,
@@ -61,7 +60,6 @@ export type SessionAgentSpawnActionInput = Readonly<{
   environmentVariables?: Record<string, string>;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: unknown;
-  mcpSelection?: SessionMcpSelectionV1;
   transcriptStorage?: 'persisted' | 'direct';
   terminal?: CreateSpawnedSessionParams['terminal'];
   windowsRemoteSessionLaunchMode?: CreateSpawnedSessionParams['windowsRemoteSessionLaunchMode'];
@@ -132,7 +130,6 @@ export type SessionAgentSpawnActionSources = Partial<Record<
   | 'profileId'
   | 'environmentVariables'
   | 'connectedServices'
-  | 'mcpSelection'
   | 'transcriptStorage',
   SessionAgentSpawnActionSource
 >>;
@@ -236,7 +233,6 @@ function resolveDeniedExplicitPolicyField(params: Readonly<{
   if (!policy.allowConnectedServicesOverride && (hasValue(input.connectedServices) || hasValue(input.connectedServicesUpdatedAt))) {
     return hasValue(input.connectedServices) ? 'connectedServices' : 'connectedServicesUpdatedAt';
   }
-  if (!policy.allowMcpSelectionOverride && hasValue(input.mcpSelection)) return 'mcpSelection';
   if (!policy.allowTranscriptStorageOverride && hasValue(input.transcriptStorage)) return 'transcriptStorage';
   return null;
 }
@@ -663,15 +659,6 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
       : inherited.sources.connectedServices ?? { kind: 'default', key: 'connectedServicesDefaults' };
   }
 
-  const resolvedMcpSelection = input.mcpSelection ?? inherited.spawn.mcpSelection;
-  if (resolvedMcpSelection) {
-    sources.mcpSelection = sourceForExplicitOrInherited(
-      input.mcpSelection,
-      inherited.sources.mcpSelection,
-      'mcpSelection',
-    );
-  }
-
   if (input.transcriptStorage) {
     sources.transcriptStorage = { kind: 'explicit', key: 'transcriptStorage' };
   }
@@ -707,7 +694,6 @@ export async function normalizeSessionAgentSpawnActionRequest(params: Readonly<{
       ...(typeof resolvedConnectedServicesUpdatedAt === 'number' && Number.isFinite(resolvedConnectedServicesUpdatedAt)
         ? { connectedServicesUpdatedAt: resolvedConnectedServicesUpdatedAt }
         : {}),
-      ...(resolvedMcpSelection ? { mcpSelection: resolvedMcpSelection } : {}),
       ...(input.transcriptStorage ? { transcriptStorage: input.transcriptStorage } : {}),
       ...(input.terminal ? { terminal: input.terminal } : {}),
       ...(input.windowsRemoteSessionLaunchMode ? { windowsRemoteSessionLaunchMode: input.windowsRemoteSessionLaunchMode } : {}),

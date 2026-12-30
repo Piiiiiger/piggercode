@@ -30,29 +30,14 @@ export function createExternalMcpServer(params: Readonly<{
   const toolSurface = 'mcp' as const;
 
   const ctx = resolveSessionEncryptionContextFromCredentials(params.credentials);
-  let defaultSessionId: string | null = normalizeId(params.defaultSessionId) || null;
+  const defaultSessionId = normalizeId(params.defaultSessionId) || null;
 
-  const { executor } = createCliActionExecutorHarness(
-    {
-      token: params.credentials.token,
-      credentials: params.credentials,
-      sessionId: NO_CALLING_SESSION_ID,
-      ctx,
-    },
-    {
-      sessionTargetPrimarySet: async ({ sessionId }) => {
-        const normalized = typeof sessionId === 'string' && sessionId.trim().length > 0 ? sessionId.trim() : null;
-        defaultSessionId = normalized;
-        return { ok: true, sessionId: normalized };
-      },
-      sessionTargetTrackedSet: async ({ sessionIds }) => {
-        const trackedSessionIds = Array.isArray(sessionIds)
-          ? sessionIds.map((id) => String(id ?? '').trim()).filter(Boolean)
-          : [];
-        return { ok: true, sessionIds: trackedSessionIds };
-      },
-    },
-  );
+  const { executor } = createCliActionExecutorHarness({
+    token: params.credentials.token,
+    credentials: params.credentials,
+    sessionId: NO_CALLING_SESSION_ID,
+    ctx,
+  });
 
   const mcp = new McpServer({
     name: 'PiggerCode MCP',

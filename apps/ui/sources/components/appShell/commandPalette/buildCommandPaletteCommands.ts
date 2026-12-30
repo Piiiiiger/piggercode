@@ -37,7 +37,6 @@ export function buildCommandPaletteCommands(params: Readonly<{
   sessionsById: Record<string, any>;
   isDev: boolean;
   features: Readonly<{
-    memorySearchEnabled: boolean;
     petsCompanionEnabled?: boolean;
   }>;
   shortcutLabels?: Partial<Record<KeyboardCommandId, string>>;
@@ -101,17 +100,6 @@ export function buildCommandPaletteCommands(params: Readonly<{
       action: () => nav.push('/scan/terminal'),
     },
   ];
-
-  if (features.memorySearchEnabled) {
-    cmds.push({
-      id: 'memory-search',
-      title: t('commandPalette.commands.memorySearchTitle'),
-      subtitle: t('commandPalette.commands.memorySearchSubtitle'),
-      icon: 'magnifying-glass',
-      category: t('commandPalette.commands.navigationCategory'),
-      action: () => nav.push('/search'),
-    });
-  }
 
   if (features.petsCompanionEnabled === true) {
     const petCategory = t('commandPalette.pets.category');

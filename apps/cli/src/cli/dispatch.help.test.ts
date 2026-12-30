@@ -78,7 +78,7 @@ describe('dispatchCli root help', () => {
   it.each([
     ['server list --help', 'piggercode server - '],
     ['capabilities --help', 'piggercode capabilities - '],
-    ['mcp servers unbind --binding-id b --help', 'piggercode mcp servers unbind'],
+    ['mcp serve --session s --help', 'piggercode mcp serve'],
     ['tools call --source piggercode --tool t --args-json {} --session-id s --help', 'piggercode tools - '],
   ])('%s explains the command and does not run it', async (line, page) => {
     expect(await run(line)).toContain(page);

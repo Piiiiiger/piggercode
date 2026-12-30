@@ -23,7 +23,7 @@ describe('feature decision', () => {
   it('rejects blocker mismatches for enabled state', () => {
     expect(() =>
       FeatureDecisionSchema.parse({
-        featureId: 'voice',
+        featureId: 'automations',
         state: 'enabled',
         blockedBy: 'server',
         blockerCode: 'feature_disabled',

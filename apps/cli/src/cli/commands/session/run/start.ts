@@ -3,18 +3,18 @@ import chalk from 'chalk';
 import type { Credentials } from '@/persistence';
 import {
   ExecutionRunClassSchema,
-  ExecutionRunIntentSchema,
   ExecutionRunIoModeSchema,
   ExecutionRunRetentionPolicySchema,
+  ExecutionRunStartIntentSchema,
   ExecutionRunStartRequestSchema,
 } from '@piggercode/protocol';
 
 import { wantsJson, printJsonEnvelope, writeJsonStdout } from '@/cli/output/jsonEnvelope';
 import { hasFlag, readCommandPositionals, readFlagValue } from '@/cli/commands/shared/argvFlags';
 import {
-  defaultIoModeForExecutionRunIntent,
+  DEFAULT_EXECUTION_RUN_CLASS,
+  DEFAULT_EXECUTION_RUN_IO_MODE,
   defaultPermissionModeForExecutionRunIntent,
-  defaultRunClassForExecutionRunIntent,
 } from '@/session/services/executionRunStartDefaults';
 import { parseSingleBackendTargetFromFlag } from '@/cli/commands/session/shared/parseSingleBackendTargetFromFlag';
 import { createCliActionExecutor } from '@/session/actions/createCliActionExecutor';
@@ -31,7 +31,7 @@ import {
 } from '@/cli/commands/shared/parseProtocolEnumFlag';
 import { cmd, fail } from '@piggercode/cli-common/output';
 
-const EXECUTION_RUN_INTENT_USAGE = formatProtocolEnumUsage(ExecutionRunIntentSchema);
+const EXECUTION_RUN_INTENT_USAGE = formatProtocolEnumUsage(ExecutionRunStartIntentSchema);
 const EXECUTION_RUN_RETENTION_USAGE = formatProtocolEnumUsage(ExecutionRunRetentionPolicySchema);
 const EXECUTION_RUN_CLASS_USAGE = formatProtocolEnumUsage(ExecutionRunClassSchema);
 const EXECUTION_RUN_IO_MODE_USAGE = formatProtocolEnumUsage(ExecutionRunIoModeSchema);
@@ -64,7 +64,7 @@ export async function cmdSessionRunStart(
   const intent = parseProtocolEnumFlag({
     flag: '--intent',
     rawValue: intentRaw,
-    schema: ExecutionRunIntentSchema,
+    schema: ExecutionRunStartIntentSchema,
   });
 
   const backendTarget = parseSingleBackendTargetFromFlag(backendTargetRaw);
@@ -83,13 +83,13 @@ export async function cmdSessionRunStart(
   const runClassRaw = readFlagValue(argv, '--run-class');
   const runClass = parseProtocolEnumFlag({
     flag: '--run-class',
-    rawValue: runClassRaw ?? (hasFlag(argv, '--run-class') ? '' : defaultRunClassForExecutionRunIntent(intent)),
+    rawValue: runClassRaw ?? (hasFlag(argv, '--run-class') ? '' : DEFAULT_EXECUTION_RUN_CLASS),
     schema: ExecutionRunClassSchema,
   });
   const ioModeRaw = readFlagValue(argv, '--io-mode');
   const ioMode = parseProtocolEnumFlag({
     flag: '--io-mode',
-    rawValue: ioModeRaw ?? (hasFlag(argv, '--io-mode') ? '' : defaultIoModeForExecutionRunIntent(intent)),
+    rawValue: ioModeRaw ?? (hasFlag(argv, '--io-mode') ? '' : DEFAULT_EXECUTION_RUN_IO_MODE),
     schema: ExecutionRunIoModeSchema,
   });
 

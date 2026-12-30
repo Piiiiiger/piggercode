@@ -25,7 +25,6 @@ export {
 } from './actionApprovalMetadata.js';
 export {
   ACTION_SPECS,
-  ActionContextualDefaultSourceSchema,
   ActionContextualDefaultsSchema,
   ActionSafetySchema,
   ActionSpecSchema,
@@ -43,16 +42,10 @@ export {
   ActionInputOptionSchema,
   ActionInputWidgetSchema,
   getActionSpec,
-  isVoicePromptHotPathSpec,
   isActionSpecSurfacedOn,
   listActionSpecs,
   listActionSpecsForSurface,
-  listVoiceActionBlockSpecs,
-  listVoiceClientToolNames,
-  listVoicePromptHotPathSpecs,
-  listVoiceToolActionSpecs,
   type ActionSafety,
-  type ActionContextualDefaultSource,
   type ActionContextualDefaults,
   type ActionInputFieldHint,
   type ActionInputHints,
@@ -112,13 +105,6 @@ export {
 
 export { type EffectiveActionInputField } from './actionInputHintsRuntime.js';
 export {
-  describeActionInputFieldForVoice,
-  getActionInputFieldVoiceNotes,
-  getActionVoiceWorkflowNotes,
-} from './actionInputVoiceGuidance.js';
-export type { VoiceGuidanceAvailability } from './actionInputVoiceGuidance.js';
-export { describeActionForVoiceTool } from './actionVoiceToolSummary.js';
-export {
   findActionInputFieldHint,
   filterResolvedActionOptions,
   listActionSpecsForCatalogSurface,
@@ -130,6 +116,4 @@ export {
   type SerializedActionSpec,
 } from './actionCatalog.js';
 
-export { zodSchemaToJsonSchemaObject, type JsonSchemaObject } from './actionInputJsonSchema.js';
-export { actionSpecToElevenLabsClientToolParameters } from './actionInputElevenLabsToolSchema.js';
 export { resolveRequestedSessionModeId } from './sessionModeIds.js';

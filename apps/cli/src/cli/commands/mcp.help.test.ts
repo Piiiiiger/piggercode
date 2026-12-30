@@ -14,50 +14,14 @@ describe('piggercode mcp --help', () => {
 
       expect(readCredentials).not.toHaveBeenCalled();
       const output = logSpy.mock.calls.flat().join('\n');
-      expect(output).toContain('piggercode mcp');
       expect(output).toContain('piggercode mcp serve');
-      expect(output).toContain('piggercode mcp servers list');
     } finally {
       logSpy.mockRestore();
       errorSpy.mockRestore();
     }
   });
 
-  it('prints usage for `servers --help` without requiring authentication', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const readCredentials = vi.fn(async () => null);
-
-    try {
-      await handleMcpCommand(['servers', '--help'], { readCredentials } satisfies Partial<McpCommandDeps>);
-
-      expect(readCredentials).not.toHaveBeenCalled();
-      const output = logSpy.mock.calls.flat().join('\n');
-      expect(output).toContain('piggercode mcp servers');
-      expect(output).toContain('piggercode mcp servers list');
-      expect(output).toContain('piggercode mcp servers test');
-    } finally {
-      logSpy.mockRestore();
-      errorSpy.mockRestore();
-    }
-  });
-
-  it('prints usage when `servers` subcommand is missing', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const readCredentials = vi.fn(async () => null);
-
-    try {
-      await handleMcpCommand(['servers'], { readCredentials } satisfies Partial<McpCommandDeps>);
-
-      expect(readCredentials).not.toHaveBeenCalled();
-      const output = logSpy.mock.calls.flat().join('\n');
-      expect(output).toContain('piggercode mcp servers');
-      expect(output).toContain('piggercode mcp servers list');
-    } finally {
-      logSpy.mockRestore();
-      errorSpy.mockRestore();
-    }
+  it('says what there is when it is asked for the MCP servers it no longer manages', async () => {
+    await expect(handleMcpCommand(['servers', 'list'])).rejects.toThrow('Usage: piggercode mcp serve');
   });
 });
-

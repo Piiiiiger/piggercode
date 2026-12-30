@@ -33,24 +33,6 @@ const FEATURE_CATALOG_DEFINITION = {
     dependencies: [],
     representation: 'server',
   },
-  voice: {
-    description: 'PiggerCode voice assistant feature availability.',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'server',
-  },
-  'voice.happierVoice': {
-    description: 'PiggerCode-hosted voice backend availability (server-configured voice).',
-    defaultFailMode: 'fail_closed',
-    dependencies: ['voice'],
-    representation: 'server',
-  },
-  'voice.agent': {
-    description: 'Daemon-backed voice agent surfaces (requires execution runs substrate).',
-    defaultFailMode: 'fail_closed',
-    dependencies: ['voice', 'execution.runs'],
-    representation: 'client',
-  },
   connectedServices: {
     description: 'Connected services token sink and subscription/OAuth surfaces.',
     defaultFailMode: 'fail_closed',
@@ -369,18 +351,6 @@ const FEATURE_CATALOG_DEFINITION = {
     dependencies: [],
     representation: 'server',
   },
-  'mcp.servers': {
-    description: 'MCP servers management and injection support.',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'memory.search': {
-    description: 'Local memory search UI entry and configuration surfaces.',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
   'sessions.direct': {
     description: 'Direct sessions (provider-backed transcript).',
     defaultFailMode: 'fail_closed',
@@ -439,12 +409,6 @@ const FEATURE_CATALOG_DEFINITION = {
   },
   'zen.navigation': {
     description: 'Zen navigation entry and related UX.',
-    defaultFailMode: 'fail_closed',
-    dependencies: [],
-    representation: 'client',
-  },
-  'usage.reporting': {
-    description: 'Usage reporting surfaces and telemetry views.',
     defaultFailMode: 'fail_closed',
     dependencies: [],
     representation: 'client',

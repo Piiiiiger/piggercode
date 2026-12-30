@@ -116,7 +116,7 @@ graph LR
             R7[accountRoutes]
             R8[userRoutes / feedRoutes]
             R9[pushRoutes]
-            R10[connectRoutes / voiceRoutes]
+            R10[connectRoutes]
         end
     end
 
@@ -133,10 +133,10 @@ HTTP routes are organized by domain:
 - Artifacts (`artifactsRoutes`)
 - Access keys (`accessKeysRoutes`)
 - Key-value store (`kvRoutes`)
-- Account + usage (`accountRoutes`)
+- Account (`accountRoutes`)
 - Social + feed (`userRoutes`, `feedRoutes`)
 - Push tokens (`pushRoutes`)
-- Integrations (`connectRoutes`, `voiceRoutes`)
+- Integrations (`connectRoutes`)
 - Version checks (`versionRoutes`)
 - Dev-only logging (`devRoutes`)
 
@@ -212,7 +212,7 @@ Socket.IO connections are tagged by scope:
 ### Event router
 `EventRouter` (`sources/app/events/eventRouter.ts`) maintains per-user connection sets and routes:
 - **Persistent `update` events**: database-backed changes with a user-level monotonic `seq`.
-- **Ephemeral events**: presence/usage signals that are not persisted.
+- **Ephemeral events**: presence signals that are not persisted.
 
 The router implements recipient filters so updates go only to interested connections (e.g., all session listeners or a specific machine).
 
@@ -289,9 +289,7 @@ manager's cleanup registration and starts it at Session close or runtime
 termination, without waiting for the primary agent or transport to finish.
 Bounded runs release their backend when they end; a parked long-lived run
 remains usable until stopped or its owning Session closes. Backend disposal joins the existing per-backend
-cleanup rather than repeating native teardown. Voice owns chat and commit
-backends as soon as they are acquired, including while native session opening is
-pending, and releases them before waiting for an active turn to settle.
+cleanup rather than repeating native teardown.
 
 ## Storage and persistence
 ### Database (Prisma)
@@ -303,7 +301,6 @@ erDiagram
     Account ||--o{ Machine : owns
     Account ||--o{ Artifact : owns
     Account ||--o{ UserKVStore : owns
-    Account ||--o{ UsageReport : tracks
     Account ||--o{ UserRelationship : has
     Account ||--o{ UserFeedItem : receives
 
@@ -341,8 +338,9 @@ erDiagram
 - `Artifact`: encrypted header/body + per-artifact key.
 - `AccessKey`: encrypted per-session-per-machine access keys.
 - `UserKVStore`: encrypted values with optimistic versions.
-- `UsageReport`: usage aggregation per session/key.
 - `UserRelationship` + `UserFeedItem`: social graph and feed.
+- `UsageReport`, `VoiceSessionLease`, `VoiceConversation`: what versions up to 0.3.95 stored for features that are gone. No
+  row is added any more; the tables stay so that a relay can go back to such a version.
 
 ### Transactions and retries
 
@@ -417,7 +415,6 @@ graph TB
 ## Integrations
 - **GitHub**: OAuth connect + webhook verification, optional if env vars are set.
 - **AI vendors**: encrypted token storage for `openai` and `anthropic`.
-- **Voice**: RevenueCat subscription check + ElevenLabs token minting.
 - **Push tokens**: stored for later notification delivery.
 
 ## Observability

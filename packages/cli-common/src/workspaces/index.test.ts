@@ -1,4 +1,4 @@
-import { atomicReplaceDirSync, bundleInstalledPackageWithRuntimeDependencies, bundleWorkspacePackageWithRuntimeDependencies, copyDirSafeSync, vendorBundledPackageRuntimeDependencies } from './index';
+import { atomicReplaceDirSync, bundleWorkspacePackageWithRuntimeDependencies, copyDirSafeSync, vendorBundledPackageRuntimeDependencies } from './index';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -184,49 +184,6 @@ describe('bundleWorkspacePackageWithRuntimeDependencies', () => {
       './workspaceLockLease.mjs',
     );
     expect(readFileSync(resolve(destPackageDir, 'workspaceLockLease.mjs'), 'utf8')).toContain('canonical');
-  });
-});
-
-describe('Transformers runtime dependency closure', () => {
-  let rootDir: string | undefined;
-
-  afterEach(() => {
-    if (rootDir) rmSync(rootDir, { recursive: true, force: true });
-    rootDir = undefined;
-  });
-
-  it.each(['host', 'installed'] as const)('keeps the isolated Node import and distinct Web runtime loadable through %s vendoring', (kind) => {
-    rootDir = mkdtempSync(join(tmpdir(), 'happier-transformers-closure-'));
-    const sourceDir = join(rootDir, 'source');
-    const payloadDir = join(rootDir, 'payload');
-    const writePackage = (packageDir: string, name: string, version: string, code: string, dependencies: Record<string, string> = {}) => {
-      mkdirSync(packageDir, { recursive: true });
-      writeFileSync(join(packageDir, 'package.json'), JSON.stringify({ name, version, type: 'module', exports: './index.js', dependencies }));
-      writeFileSync(join(packageDir, 'index.js'), code);
-    };
-
-    writePackage(sourceDir, 'host', '1.0.0', '', { '@huggingface/transformers': '3.8.1' });
-    const transformersDir = join(sourceDir, 'node_modules', '@huggingface', 'transformers');
-    // Mirrors 3.8.1's distributed Node import and manifest: Common is imported directly,
-    // but is only declared by the Node/Web runtimes, which require different versions.
-    writePackage(transformersDir, '@huggingface/transformers', '3.8.1',
-      'import { version as direct } from "onnxruntime-common"; import { version as node } from "onnxruntime-node"; import { version as web } from "onnxruntime-web"; export const versions = { direct, node, web };',
-      { 'onnxruntime-node': '1.21.0', 'onnxruntime-web': '1.22.0-dev.20250409-89f8206ba4' });
-    for (const [runtime, version] of [['node', '1.21.0'], ['web', '1.22.0-dev.20250409-89f8206ba4']]) {
-      const runtimeDir = join(sourceDir, 'node_modules', `onnxruntime-${runtime}`);
-      writePackage(runtimeDir, `onnxruntime-${runtime}`, version, 'export { version } from "onnxruntime-common";', { 'onnxruntime-common': version });
-      writePackage(join(runtimeDir, 'node_modules', 'onnxruntime-common'), 'onnxruntime-common', version, `export const version = ${JSON.stringify(version)};`);
-    }
-
-    if (kind === 'host') {
-      vendorBundledPackageRuntimeDependencies({ srcPackageJsonPath: join(sourceDir, 'package.json'), destPackageDir: payloadDir });
-    } else {
-      bundleInstalledPackageWithRuntimeDependencies({ packageName: '@huggingface/transformers', resolveFromPackageJsonPath: join(sourceDir, 'package.json'), destNodeModulesDir: join(payloadDir, 'node_modules') });
-    }
-    const moduleUrl = pathToFileURL(join(payloadDir, 'node_modules', '@huggingface', 'transformers', 'index.js')).href;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', 'console.log(JSON.stringify((await import(process.argv[1])).versions))', moduleUrl], { encoding: 'utf8', cwd: payloadDir });
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ direct: '1.21.0', node: '1.21.0', web: '1.22.0-dev.20250409-89f8206ba4' });
   });
 });
 

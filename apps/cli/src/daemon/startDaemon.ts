@@ -230,7 +230,6 @@ import { createDaemonSpawnAttemptRegistry } from './spawn/daemonSpawnAttemptRegi
 import { failureReasonDetail, spawnValidationRefusal } from './spawn/spawnValidationRefusal';
 import { normalizeSpawnSessionDirectory } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { startAutomationWorker, type AutomationWorkerHandle } from './automation/automationWorker';
-import { startMemoryWorker, type MemoryWorkerHandle } from './memory/memoryWorker';
 import { createDaemonConnectivityCoordinator } from './connection/createDaemonConnectivityCoordinator';
 import {
   createDaemonServerWorkBudget,
@@ -2216,7 +2215,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
       });
       let apiMachineForSessions: ApiMachineClient | null = null;
       let automationWorker: AutomationWorkerHandle | null = null;
-      let memoryWorker: MemoryWorkerHandle | null = null;
       let cliUpdateMetadataPublisher: CliUpdateMetadataPublisher | null = null;
       let apiMachine: ApiMachineClient | null = null;
       const eventLoopStallMonitor = createDaemonEventLoopStallMonitor({
@@ -8069,18 +8067,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
               });
             }
 
-            memoryWorker = await (async () => {
-              try {
-                return await startMemoryWorker({
-                  credentials,
-                  machineId,
-                });
-              } catch (error) {
-                logger.warn('[DAEMON RUN] Failed to start memory worker (best-effort)', error);
-                return null;
-              }
-            })();
-
             if (connectedApiMachine) {
               await connectedApiMachine.recoverDaemonTerminalSessionMutationJournals().catch((error) => {
                 logger.warn('[DAEMON RUN] Failed to recover daemon terminal mutation journals at startup', {
@@ -8234,7 +8220,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                 requestShutdown: () => {
                   void beforeShutdown().finally(() => requestShutdown('happier-app'));
                 },
-                ...(memoryWorker ? { memory: memoryWorker } : {}),
                 daemonServerWorkScheduler,
                 machineTransferChannel: {
                   onEnvelope: (listener) => connectedApiMachine.onMachineTransferEnvelope(listener),
@@ -8651,9 +8636,6 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
         automationWorker.stop();
       }
       cliUpdateMetadataPublisher?.stop();
-      if (memoryWorker) {
-        memoryWorker.stop();
-      }
 
       // An unfinished Google login's agy runs in its own tmux server, which would outlive this daemon.
       await agyAccountLogins.dispose().catch(() => undefined);

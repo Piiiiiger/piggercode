@@ -4,7 +4,6 @@ import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSe
 import type {
     AcpConfigOptionOverridesV1,
     BackendTargetRefV1,
-    SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import type { CodexBackendMode } from '@piggercode/agents';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
@@ -29,7 +28,6 @@ export interface NewSessionData {
     acpSessionModeId?: string | null;
     sessionConfigOptionOverrides?: AcpConfigOptionOverridesV1 | null;
     codexBackendMode?: CodexBackendMode | null;
-    mcpSelection?: SessionMcpSelectionV1 | null;
     automationDraft?: NewSessionAutomationDraft | null;
     agentNewSessionOptionStateByAgentId?: Record<string, Record<string, unknown>>;
     resumeSessionId?: string;

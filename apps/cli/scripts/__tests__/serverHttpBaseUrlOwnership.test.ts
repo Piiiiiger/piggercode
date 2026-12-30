@@ -11,7 +11,6 @@ describe('server HTTP base URL helper ownership', () => {
       'src/api/client/serverHttpBaseUrl.ts',
       'src/session/transport/http/serverHttpBaseUrl.ts',
       'src/approvals/cliApprovalsArtifactStore.ts',
-      'src/agent/promptLibrary/resolveCliPromptStackSystemAppendBlocks.ts',
     ];
 
     const owners = trackedFiles.filter((relativePath) => {

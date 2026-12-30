@@ -13,7 +13,7 @@ describe('socketEventCollector', () => {
 
     socket.emit('connect');
     socket.emit('update', { body: { t: 'new-message' }, seq: 1 });
-    socket.emit('ephemeral', { type: 'usage' });
+    socket.emit('ephemeral', { type: 'activity' });
     socket.emit('disconnect', 'transport close');
 
     expect(collector.getEvents().map((event) => event.kind)).toEqual([

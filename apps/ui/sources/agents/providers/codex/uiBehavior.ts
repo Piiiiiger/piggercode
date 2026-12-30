@@ -10,9 +10,6 @@ export const CODEX_UI_BEHAVIOR: AgentUiBehavior = {
     guidance: {
         includeInSessionGettingStartedCliExamples: true,
     },
-    mcpServers: {
-        supportsDetectedConfigScan: true,
-    },
     newSession: {
         getInstallableDepKeys: (settings) => (
             resolveCodexSpawnExtrasFromSettings(settings).codexBackendMode === 'acp' ? [INSTALLABLE_KEYS.CODEX_ACP] : []

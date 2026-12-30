@@ -48,8 +48,6 @@ describe('FeaturesResponseSchema', () => {
     expect(parsed.features.sharing.session.enabled).toBe(false);
     expect(parsed.features.sharing.pendingQueueV2.enabled).toBe(false);
     expect(parsed.features.sharing.pendingDeliveryState.enabled).toBe(false);
-    expect(parsed.features.voice.enabled).toBe(false);
-    expect(parsed.features.voice.happierVoice.enabled).toBe(false);
     expect((parsed as any).features.terminal.embeddedPty.enabled).toBe(false);
     expect(parsed.features.social.friends.enabled).toBe(false);
     expect(parsed.features.encryption.plaintextStorage.enabled).toBe(false);
@@ -68,12 +66,6 @@ describe('FeaturesResponseSchema', () => {
     expect((parsed as any).features.e2ee.keylessAccounts.enabled).toBe(false);
 
     expect(parsed.capabilities.bugReports).toEqual(DEFAULT_BUG_REPORTS_CAPABILITIES);
-    expect(parsed.capabilities.voice).toEqual({
-      configured: false,
-      provider: null,
-      requested: false,
-      disabledByBuildPolicy: false,
-    });
     expect(parsed.capabilities.machines.transfer).toEqual(DEFAULT_MACHINE_TRANSFER_CAPABILITIES);
     expect(parsed.capabilities.sharing).toEqual(DEFAULT_SHARING_CAPABILITIES);
     expect(parsed.capabilities.connectedServices.credentialDelete.revisionGuard).toBe(false);
@@ -235,7 +227,9 @@ describe('FeaturesResponseSchema', () => {
   it('does not reject the whole payload when bugReports capabilities are malformed', () => {
     const parsed = FeaturesResponseSchema.parse({
       features: {
-        voice: { enabled: true },
+        updates: { ota: { enabled: true } },
+        // An older relay still reports its voice conversation.
+        voice: { enabled: true, happierVoice: { enabled: true } },
       },
       capabilities: {
         bugReports: {
@@ -244,9 +238,8 @@ describe('FeaturesResponseSchema', () => {
       },
     });
 
-    expect(parsed.features.voice.enabled).toBe(true);
-    // Fail closed: Happier Voice must be explicitly reported by the server via `features.voice.happierVoice.enabled`.
-    expect(parsed.features.voice.happierVoice.enabled).toBe(false);
+    expect(parsed.features.updates.ota.enabled).toBe(true);
+    expect(parsed.features).not.toHaveProperty('voice');
     expect(parsed.capabilities.bugReports).toEqual(DEFAULT_BUG_REPORTS_CAPABILITIES);
   });
 

@@ -37,6 +37,8 @@ export const DROPPED_ACCOUNT_SETTINGS_KEYS = new Set<string>([
     'experimentalFeatureToggles',
     'sessionMruOrderV1',
     'transcriptMessageTimestampsEnabled',
+    // The relay keeps it as it is: command lines of older versions still read it.
+    'mcpServersSettingsV1',
 ]);
 
 export function isDroppedLegacyServerSelectionKey(key: string): boolean {

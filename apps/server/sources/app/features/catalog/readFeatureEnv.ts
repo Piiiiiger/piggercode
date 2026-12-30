@@ -23,11 +23,6 @@ export type BugReportsFeatureEnv = Readonly<{
   contextWindowMs: number;
 }>;
 
-export type VoiceFeatureEnv = Readonly<{
-  enabled: boolean;
-  requireSubscription: boolean;
-}>;
-
 export type ConnectedServicesFeatureEnv = Readonly<{
   enabled: boolean;
   quotasEnabled: boolean;
@@ -236,14 +231,6 @@ export function readBugReportsFeatureEnv(env: NodeJS.ProcessEnv): BugReportsFeat
       min: 1000,
       max: 24 * 60 * 60 * 1000,
     }),
-  };
-}
-
-export function readVoiceFeatureEnv(env: NodeJS.ProcessEnv): VoiceFeatureEnv {
-  const isProduction = env.NODE_ENV === 'production';
-  return {
-    enabled: parseBooleanEnv(env[FEATURE_ENV_KEYS.voiceEnabled], true),
-    requireSubscription: parseBooleanEnv(env[FEATURE_ENV_KEYS.voiceRequireSubscription], isProduction),
   };
 }
 

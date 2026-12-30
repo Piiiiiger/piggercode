@@ -19,7 +19,6 @@ type ActionExecutorLike = Readonly<{
     input: unknown,
     ctx: Readonly<{
       defaultSessionId: string;
-      defaultSessionMachineId?: string | null;
       surface: 'mcp' | 'cli' | 'session_agent';
       approvalOrigin?: ApprovalRequestOriginV1 | null;
       callerPermissionMode?: string | null;
@@ -101,7 +100,6 @@ export function createActionToolExecutorBridge(params: Readonly<{
   surface?: 'mcp' | 'cli' | 'session_agent';
   actionsSettings?: ActionsSettingsV1 | null;
   resolveCallerPermissionMode?: (() => string | null | undefined) | null;
-  defaultSessionMachineId?: string | null;
 }>): Readonly<{
   executeActionByToolName: (toolName: string, toolArgs: unknown, defaultSessionId: string, options?: ActionToolExecutionOptions) => Promise<ActionToolBridgeResult>;
   resolveActionOptions: (args: Readonly<{
@@ -126,7 +124,6 @@ export function createActionToolExecutorBridge(params: Readonly<{
       const actionRequestId = readActionRequestId(options?.approvalOrigin);
       const context = {
         defaultSessionId,
-        ...(params.defaultSessionMachineId ? { defaultSessionMachineId: params.defaultSessionMachineId } : {}),
         surface,
         ...(options?.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
         ...(callerPermissionMode ? { callerPermissionMode } : {}),

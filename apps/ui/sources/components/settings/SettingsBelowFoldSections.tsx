@@ -19,8 +19,6 @@ type SettingsBelowFoldSectionsProps = Readonly<{
     connectedServicesEnabled: boolean;
     devModeEnabled: boolean;
     handleVersionClick: () => void;
-    mcpServersEnabled: boolean;
-    memorySearchEnabled: boolean;
     router: SettingsBelowFoldSectionsRouter;
     sourceControlEnabled: boolean;
     stage: number;
@@ -34,8 +32,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
     connectedServicesEnabled,
     devModeEnabled,
     handleVersionClick,
-    mcpServersEnabled,
-    memorySearchEnabled,
     router,
     sourceControlEnabled,
     stage,
@@ -47,8 +43,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
             {stage >= 1 ? (
                 <SettingsAiAndAgentsSection
                     connectedServicesEnabled={connectedServicesEnabled}
-                    mcpServersEnabled={mcpServersEnabled}
-                    memorySearchEnabled={memorySearchEnabled}
                     router={router}
                     theme={theme}
                     useProfiles={useProfiles}
@@ -86,8 +80,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
 
 type SettingsAiAndAgentsSectionProps = Readonly<Pick<SettingsBelowFoldSectionsProps,
     | 'connectedServicesEnabled'
-    | 'mcpServersEnabled'
-    | 'memorySearchEnabled'
     | 'router'
     | 'theme'
     | 'useProfiles'
@@ -95,8 +87,6 @@ type SettingsAiAndAgentsSectionProps = Readonly<Pick<SettingsBelowFoldSectionsPr
 
 const SettingsAiAndAgentsSection = React.memo(function SettingsAiAndAgentsSection({
     connectedServicesEnabled,
-    mcpServersEnabled,
-    memorySearchEnabled,
     router,
     theme,
     useProfiles,
@@ -123,23 +113,6 @@ const SettingsAiAndAgentsSection = React.memo(function SettingsAiAndAgentsSectio
                     subtitle={t('settings.connectedServicesSubtitle')}
                     icon={<Icon name="key" size={29} color={theme.colors.accent.blue} />}
                     onPress={() => router.push('/settings/connected-services')}
-                />
-            ) : null}
-            {mcpServersEnabled && (
-                <Item
-                    testID="settings-mcp-servers-item"
-                    title={t('settings.mcpServers')}
-                    subtitle={t('settings.mcpServersSubtitle')}
-                    icon={<Icon name="puzzle-piece" size={29} color={theme.colors.accent.purple} />}
-                    onPress={() => router.push('/settings/mcp')}
-                />
-            )}
-            {memorySearchEnabled ? (
-                <Item
-                    title={t('settings.memorySearch')}
-                    subtitle={t('settings.memorySearchSubtitle')}
-                    icon={<Icon name="magnifying-glass" size={29} color={theme.colors.state.success.foreground} />}
-                    onPress={() => router.push('/settings/memory')}
                 />
             ) : null}
         </ItemGroup>

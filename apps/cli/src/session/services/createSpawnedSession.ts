@@ -2,7 +2,6 @@ import type {
   AcpConfigOptionOverridesV1,
   BackendTargetRefV1,
   ConnectedServiceBindingsV1,
-  SessionMcpSelectionV1,
 } from '@piggercode/protocol';
 import { randomUUID } from 'node:crypto';
 import { createPendingFirstInput } from '@/daemon/spawn/pendingFirstInput';
@@ -62,7 +61,6 @@ export type CreateSpawnedSessionParams = Readonly<{
   environmentVariables?: Record<string, string>;
   connectedServices?: ConnectedServiceBindingsV1;
   connectedServicesUpdatedAt?: number;
-  mcpSelection?: SessionMcpSelectionV1;
   transcriptStorage?: 'persisted' | 'direct';
   terminal?: SpawnDaemonSessionRequest['terminal'];
   windowsRemoteSessionLaunchMode?: SpawnDaemonSessionRequest['windowsRemoteSessionLaunchMode'];
@@ -290,7 +288,6 @@ export async function createSpawnedSession(
     ...(typeof params.connectedServicesUpdatedAt === 'number' && Number.isFinite(params.connectedServicesUpdatedAt)
       ? { connectedServicesUpdatedAt: params.connectedServicesUpdatedAt }
       : {}),
-    ...(params.mcpSelection ? { mcpSelection: params.mcpSelection } : {}),
     ...(params.transcriptStorage ? { transcriptStorage: params.transcriptStorage } : {}),
     ...(params.terminal ? { terminal: params.terminal } : {}),
     ...(params.windowsRemoteSessionLaunchMode ? { windowsRemoteSessionLaunchMode: params.windowsRemoteSessionLaunchMode } : {}),

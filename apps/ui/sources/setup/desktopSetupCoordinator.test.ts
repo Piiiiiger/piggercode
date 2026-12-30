@@ -617,7 +617,7 @@ describe('desktopSetupCoordinator', () => {
 
     it('records the identity the app had when the ambient read was requested, not when it settled (INV7)', async () => {
         // The ambient read acquires and installs the managed CLI, so it is open for seconds. A
-        // navigation-, notification-, deep-link-, voice- or focus-driven switch can land inside
+        // navigation-, notification-, deep-link- or focus-driven switch can land inside
         // that window. Capturing the app identity only once the read settles would make such a
         // switch invisible to the relay-change discriminator: it would read as ordinary entry
         // convergence and mutate the daemon onto a relay the user never chose (INV7), and a

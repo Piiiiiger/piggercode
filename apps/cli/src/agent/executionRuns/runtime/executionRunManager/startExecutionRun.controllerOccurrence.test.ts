@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentBackend, SessionId } from '@/agent/core/AgentBackend';
-import type { ExecutionRunController } from '@/agent/executionRuns/controllers/types';
+import type { ExecutionRunBackendController } from '@/agent/executionRuns/controllers/types';
 import { ExecutionRunManager } from '@/agent/executionRuns/runtime/ExecutionRunManager';
 import { settleExecutionRunControllerOccurrence } from '@/agent/executionRuns/runtime/settleExecutionRunControllerOccurrence';
 
@@ -26,11 +26,11 @@ function createProvisioningBackend(provision: Promise<{ sessionId: SessionId }>,
   };
 }
 
-function readControllers(manager: ExecutionRunManager): Map<string, ExecutionRunController> {
-  return (manager as unknown as { controllers: Map<string, ExecutionRunController> }).controllers;
+function readControllers(manager: ExecutionRunManager): Map<string, ExecutionRunBackendController> {
+  return (manager as unknown as { controllers: Map<string, ExecutionRunBackendController> }).controllers;
 }
 
-async function waitForController(manager: ExecutionRunManager): Promise<[string, ExecutionRunController]> {
+async function waitForController(manager: ExecutionRunManager): Promise<[string, ExecutionRunBackendController]> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const entry = readControllers(manager).entries().next().value;
     if (entry) return entry;
@@ -57,7 +57,6 @@ describe('settleExecutionRunControllerOccurrence', () => {
     const oldDispose = vi.fn(async () => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createProvisioningBackend(provision.promise, oldDispose),
       sendAcp: () => {},
     });
@@ -79,11 +78,9 @@ describe('settleExecutionRunControllerOccurrence', () => {
     const successorResolveTerminal = vi.fn();
     const successor = {
       ...oldController,
-      ...(oldController.kind === 'backend'
-        ? { backend: { ...oldController.backend, dispose: successorDispose } }
-        : {}),
+      backend: { ...oldController.backend, dispose: successorDispose },
       resolveTerminal: successorResolveTerminal,
-    } as ExecutionRunController;
+    };
     controllers.set(started.runId, successor);
 
     provision.reject(new Error('old occurrence provision failed'));
@@ -104,7 +101,6 @@ describe('settleExecutionRunControllerOccurrence', () => {
     const oldDispose = vi.fn(async () => {});
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => createProvisioningBackend(provision.promise, oldDispose),
       sendAcp: () => {},
     });
@@ -127,11 +123,9 @@ describe('settleExecutionRunControllerOccurrence', () => {
     const successorResolveTerminal = vi.fn();
     const successor = {
       ...oldController,
-      ...(oldController.kind === 'backend'
-        ? { backend: { ...oldController.backend, dispose: successorDispose } }
-        : {}),
+      backend: { ...oldController.backend, dispose: successorDispose },
       resolveTerminal: successorResolveTerminal,
-    } as ExecutionRunController;
+    };
     controllers.set(runId, successor);
 
     provision.reject(new Error('old occurrence start failed'));
@@ -160,7 +154,6 @@ describe('settleExecutionRunControllerOccurrence', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
     });
@@ -203,7 +196,6 @@ describe('settleExecutionRunControllerOccurrence', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
     });
@@ -244,7 +236,6 @@ describe('settleExecutionRunControllerOccurrence', () => {
     };
     const manager = new ExecutionRunManager({
       parentProvider: 'claude',
-      cwd: process.cwd(),
       createBackend: () => backend,
       sendAcp: () => {},
     });

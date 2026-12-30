@@ -67,12 +67,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
         },
         connectedServices: connectedServices(),
         connectedServicesUpdatedAt: 105,
-        mcpSelectionV1: {
-          v: 1,
-          managedServersEnabled: false,
-          forceIncludeServerIds: ['repo-tools'],
-          forceExcludeServerIds: ['legacy-tool'],
-        },
         profileId: 'standalone-profile',
       },
       currentSession: {
@@ -109,12 +103,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
       profileId: 'standalone-profile',
       connectedServices: connectedServices(),
       connectedServicesUpdatedAt: 105,
-      mcpSelection: {
-        v: 1,
-        managedServersEnabled: false,
-        forceIncludeServerIds: ['repo-tools'],
-        forceExcludeServerIds: ['legacy-tool'],
-      },
       title: 'Child analysis',
       initialMessage: 'Inspect the repo',
     });
@@ -128,7 +116,6 @@ describe('normalizeSessionAgentSpawnActionRequest', () => {
       agentModeId: { kind: 'metadata', key: 'sessionModeOverrideV1' },
       sessionConfigOptionOverrides: { kind: 'metadata', key: 'sessionConfigOptionOverridesV1' },
       connectedServices: { kind: 'metadata', key: 'connectedServices' },
-      mcpSelection: { kind: 'metadata', key: 'mcpSelectionV1' },
       profileId: { kind: 'metadata', key: 'profileId' },
     });
     expect(noConnectedServiceDefaults).not.toHaveBeenCalled();

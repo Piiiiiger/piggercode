@@ -44,20 +44,6 @@ const IGNORED_UNTRANSLATED_KEY_PREFIXES = [
 // of explicitly allowlisted scopes in `apps/ui/tools/i18n/translationAudit.ts`.
 const MAX_UNTRANSLATED_STRINGS = 0;
 
-const FUNCTION_SAMPLE_ARGS_BY_KEY = new Map<string, unknown[]>([
-    ['memorySearchSettings.indexContents.subtitle', [{ sessions: 2, lightShards: 3, deepChunks: 4 }]],
-    ['memorySearchSettings.queue.subtitle', [{ selected: 1, queued: 2, indexing: 3, indexed: 4, empty: 5, failed: 6, waiting: 7 }]],
-    ['memorySearchSettings.queue.workerPhase', [{ phase: 'backfill' }]],
-    ['memorySearchSettings.lastRun.subtitle', [{ considered: 2, processed: 3, semanticRows: 4, failures: 5 }]],
-]);
-
-type SampledTranslationFunction = (arg: unknown) => unknown;
-
-function evaluateTranslationFunction(fn: SampledTranslationFunction, arg: unknown): string | null {
-    const value = fn(arg);
-    return typeof value === 'string' ? value : null;
-}
-
 describe('i18n integrity', () => {
     it('does not increase the number of untranslated English strings', () => {
         const locales = [
@@ -94,75 +80,6 @@ describe('i18n integrity', () => {
         }
 
         expect(untranslated.length).toBeLessThanOrEqual(MAX_UNTRANSLATED_STRINGS);
-
-        const enLeaves = new Map(flattenTranslationLeaves(en).map((leaf) => [leaf.key, leaf]));
-        const missingFunctionOutputs = locales.flatMap((locale) => {
-            const localeLeaves = new Map(flattenTranslationLeaves(locale.root).map((leaf) => [leaf.key, leaf]));
-            return Array.from(FUNCTION_SAMPLE_ARGS_BY_KEY.keys()).flatMap((key) => {
-                const enLeaf = enLeaves.get(key);
-                if (enLeaf?.kind !== 'function') return [];
-                const localeLeaf = localeLeaves.get(key);
-                if (localeLeaf?.kind === 'function') return [];
-                return [{
-                    locale: locale.code,
-                    key,
-                    actualKind: localeLeaf?.kind ?? 'missing',
-                }];
-            });
-        });
-
-        if (missingFunctionOutputs.length > 0) {
-            const sample = missingFunctionOutputs
-                .slice(0, 40)
-                .map((entry) => `${entry.locale}: ${entry.key} (${entry.actualKind})`)
-                .join('\n');
-            throw new Error(
-                [
-                    `Found ${missingFunctionOutputs.length} missing sampled translation function keys.`,
-                    'Add locale functions for these guarded keys so runtime fallback does not return English.',
-                    '',
-                    'Sample:',
-                    sample,
-                ].join('\n')
-            );
-        }
-
-        const untranslatedFunctionOutputs = locales.flatMap((locale) => {
-            const localeLeaves = new Map(flattenTranslationLeaves(locale.root).map((leaf) => [leaf.key, leaf]));
-            return Array.from(FUNCTION_SAMPLE_ARGS_BY_KEY.entries()).flatMap(([key, sampleArgs]) => {
-                const enLeaf = enLeaves.get(key);
-                const localeLeaf = localeLeaves.get(key);
-                if (enLeaf?.kind !== 'function' || localeLeaf?.kind !== 'function') return [];
-
-                return sampleArgs.flatMap((sampleArg, sampleIndex) => {
-                    const enValue = evaluateTranslationFunction(enLeaf.value as SampledTranslationFunction, sampleArg);
-                    const localeValue = evaluateTranslationFunction(localeLeaf.value as SampledTranslationFunction, sampleArg);
-                    if (!enValue || !localeValue || localeValue !== enValue) return [];
-                    return [{
-                        locale: locale.code,
-                        key,
-                        sampleIndex,
-                        value: localeValue,
-                    }];
-                });
-            });
-        });
-
-        if (untranslatedFunctionOutputs.length > 0) {
-            const sample = untranslatedFunctionOutputs
-                .slice(0, 40)
-                .map((entry) => `${entry.locale}: ${entry.key}[${entry.sampleIndex}] = ${JSON.stringify(entry.value)}`)
-                .join('\n');
-            throw new Error(
-                [
-                    `Found ${untranslatedFunctionOutputs.length} untranslated function outputs identical to English.`,
-                    'Translate these function-returned strings in sources/text/translations/.',
-                    '',
-                    'Sample:',
-                    sample,
-                ].join('\n')
-            );
-        }
     });
 
     it('leaves no text with placeholders in English', () => {

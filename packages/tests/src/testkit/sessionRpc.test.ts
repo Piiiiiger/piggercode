@@ -20,7 +20,7 @@ describe('callLegacyEncryptedSessionRpc', () => {
       callLegacyEncryptedSessionRpc({
         ui,
         sessionId: 'sess_1',
-        method: 'execution.run.stream.start',
+        method: 'execution.run.send',
         req: { runId: 'run_1', message: 'hello' },
         secret,
         schema: { safeParse: () => ({ success: false }) },

@@ -3,7 +3,6 @@
   "include": [
     "src/index.ts",
     "src/mcp/bridges/remoteMcpStdioBridge.ts",
-    "src/mcp/launchers/stdioMcpServerLauncher.ts",
     "src/terminal/statusline/cliStatuslineEntrypoint.ts"
   ],
   "exclude": [

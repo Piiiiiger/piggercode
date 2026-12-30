@@ -1,9 +1,9 @@
 import type {
   BackendTargetRefV1,
   ExecutionRunClass,
-  ExecutionRunIntent,
   ExecutionRunIoMode,
   ExecutionRunRetentionPolicy,
+  ExecutionRunStartIntent,
 } from '@piggercode/protocol';
 
 export type ExecutionRunProfileStartParams = Readonly<{
@@ -11,7 +11,7 @@ export type ExecutionRunProfileStartParams = Readonly<{
   runId: string;
   callId: string;
   sidechainId: string;
-  intent: ExecutionRunIntent;
+  intent: ExecutionRunStartIntent;
   backendId: string;
   backendTarget: BackendTargetRefV1;
   instructions: string;
@@ -56,8 +56,7 @@ export type ExecutionRunProfileActionResult = Readonly<{
 }>;
 
 export type ExecutionRunIntentProfile = Readonly<{
-  intent: ExecutionRunIntent;
-  transcriptMaterialization: 'full' | 'none';
+  intent: ExecutionRunStartIntent;
   buildPrompt: (params: ExecutionRunProfileStartParams) => string;
   onBoundedComplete: (params: ExecutionRunProfileBoundedCompleteParams) => ExecutionRunProfileBoundedCompleteResult;
   listAvailableActionIds?: (params: Readonly<{

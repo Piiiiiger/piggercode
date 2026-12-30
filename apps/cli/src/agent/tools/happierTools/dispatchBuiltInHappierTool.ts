@@ -85,8 +85,6 @@ function getExecutionRunStartEquivalentActionId(args: unknown): ActionId | null 
       return 'subagents.plan.start';
     case 'delegate':
       return 'subagents.delegate.start';
-    case 'voice_agent':
-      return 'voice_agent.start';
     default:
       return null;
   }
@@ -95,7 +93,6 @@ function getExecutionRunStartEquivalentActionId(args: unknown): ActionId | null 
 const EXECUTION_RUN_START_ACTION_TOOL_NAME_BY_INTENT = Object.freeze({
   plan: 'subagents_plan_start',
   delegate: 'subagents_delegate_start',
-  voice_agent: 'voice_agent_start',
 } as const);
 
 function ok(result: unknown): HappierBuiltInToolDispatchResult {
@@ -221,7 +218,7 @@ export async function dispatchBuiltInHappierTool(params: Readonly<{
       const intent = parsed.data.intent;
       const actionToolName = EXECUTION_RUN_START_ACTION_TOOL_NAME_BY_INTENT[intent as keyof typeof EXECUTION_RUN_START_ACTION_TOOL_NAME_BY_INTENT];
 
-      // Prefer action-backed intent starts (plan/delegate/voice) for convergence across CLI/MCP/built-in tools.
+      // Prefer action-backed intent starts (plan/delegate) for convergence across CLI/MCP/built-in tools.
       // Fall back to the legacy execution.run.start path for older payloads that cannot satisfy action schemas.
       const instructions = typeof parsed.data.instructions === 'string' ? parsed.data.instructions.trim() : '';
       if (actionToolName && instructions) {

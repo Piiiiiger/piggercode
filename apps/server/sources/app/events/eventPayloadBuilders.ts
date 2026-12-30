@@ -446,17 +446,6 @@ export function buildMachineActivityEphemeral(machineId: string, active: boolean
     };
 }
 
-export function buildUsageEphemeral(sessionId: string, key: string, tokens: Record<string, number>, cost: Record<string, number>): EphemeralPayload {
-    return {
-        type: 'usage',
-        id: sessionId,
-        key,
-        tokens,
-        cost,
-        timestamp: Date.now()
-    };
-}
-
 export function buildNewArtifactUpdate(artifact: {
     id: string;
     seq: number;

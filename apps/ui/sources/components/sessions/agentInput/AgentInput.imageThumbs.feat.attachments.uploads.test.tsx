@@ -106,10 +106,8 @@ vi.mock('expo-linear-gradient', () => ({
     LinearGradient: 'LinearGradient',
 }));
 
-const featureEnabledState: Record<string, boolean> = { voice: false };
-
 vi.mock('@/hooks/server/useFeatureEnabled', () => ({
-    useFeatureEnabled: (featureId: string) => featureEnabledState[featureId] === true,
+    useFeatureEnabled: () => false,
 }));
 
 vi.mock('@/hooks/ui/useKeyboardHeight', () => ({

@@ -7,16 +7,6 @@ import {
 } from './replaySeedBudget.js';
 
 export const HappierReplayStrategySchema = z.enum(['recent_messages', 'summary_plus_recent']);
-export type HappierReplayStrategy = z.infer<typeof HappierReplayStrategySchema>;
-
-export const HappierReplayDialogItemSchema = z
-  .object({
-    role: z.enum(['User', 'Assistant']),
-    createdAt: z.number().finite(),
-    text: z.string().min(1).max(50_000),
-  })
-  .strict();
-export type HappierReplayDialogItem = z.infer<typeof HappierReplayDialogItemSchema>;
 
 export const HappierReplaySeedModeSchema = z.enum(['draft', 'daemon_initial_prompt']);
 export type HappierReplaySeedMode = z.infer<typeof HappierReplaySeedModeSchema>;

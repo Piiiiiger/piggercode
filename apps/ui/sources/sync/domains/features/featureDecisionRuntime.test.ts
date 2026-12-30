@@ -29,17 +29,12 @@ vi.mock('@/sync/domains/server/serverRuntime', () => ({
     },
 }));
 
-function createFeaturesPayload(params: { voiceEnabled: boolean }) {
+function createFeaturesPayload(params: { automationsEnabled: boolean }) {
     return FeaturesResponseSchema.parse({
         features: {
-            voice: { enabled: params.voiceEnabled },
+            automations: { enabled: params.automationsEnabled },
         },
-        capabilities: {
-            voice: {
-                configured: params.voiceEnabled,
-                provider: params.voiceEnabled ? 'elevenlabs' : null,
-            },
-        },
+        capabilities: {},
     });
 }
 
@@ -71,18 +66,18 @@ describe('featureDecisionRuntime', () => {
         const previousDenyPublic = process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
         const previousDenyPrivate = process.env.PIGGERCODE_BUILD_FEATURES_DENY;
         delete process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
-        process.env.PIGGERCODE_BUILD_FEATURES_DENY = 'voice';
+        process.env.PIGGERCODE_BUILD_FEATURES_DENY = 'automations';
 
 	        try {
 	            const { getStorage } = await import('@/sync/domains/state/storage');
-	            getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+	            getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 	            const settings = getStorage().getState().settings;
 	            const { resolveRuntimeFeatureDecisionFromSnapshot } = await import('./featureDecisionRuntime');
 
             // When server features are still loading, a server-required feature should remain unresolved
             // unless it is blocked by a *public* build policy.
             const decision = resolveRuntimeFeatureDecisionFromSnapshot({
-                featureId: 'voice',
+                featureId: 'automations',
                 settings,
                 snapshot: { status: 'loading' },
                 scope: { scopeKind: 'runtime' },
@@ -101,16 +96,16 @@ describe('featureDecisionRuntime', () => {
 	        vi.resetModules();
 
         const previousDeny = process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY;
-        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'voice';
+        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'automations';
 
 	        try {
 	            const { getStorage } = await import('@/sync/domains/state/storage');
-	            getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: { voice: true } });
+	            getStorage().getState().applySettingsLocal({ experiments: true, featureToggles: {} });
 	            const settings = getStorage().getState().settings;
 	            const { resolveRuntimeFeatureDecisionFromSnapshot } = await import('./featureDecisionRuntime');
 
             const decision = resolveRuntimeFeatureDecisionFromSnapshot({
-                featureId: 'voice',
+                featureId: 'automations',
                 settings,
                 snapshot: { status: 'loading' },
                 scope: { scopeKind: 'runtime' },
@@ -137,11 +132,11 @@ describe('featureDecisionRuntime', () => {
                     json: async () => ({ ok: true }),
                 } as Response;
             }
-            const voiceEnabled = raw.includes('server-a.example.test');
+            const automationsEnabled = raw.includes('server-a.example.test');
             return {
                 ok: true,
                 status: 200,
-                json: async () => createFeaturesPayload({ voiceEnabled }),
+                json: async () => createFeaturesPayload({ automationsEnabled }),
             } as Response;
         });
         vi.stubGlobal('fetch', fetchMock as any);
@@ -171,7 +166,7 @@ describe('featureDecisionRuntime', () => {
         ).toBe(true);
         expect(seen.some((entry) => entry?.status === 'ready')).toBe(true);
         const firstReady = seen.find((entry) => entry?.status === 'ready') as any;
-        expect(firstReady.features.features.voice.enabled).toBe(true);
+        expect(firstReady.features.features.automations.enabled).toBe(true);
 
         await act(async () => {
             emitActiveServerChanged({
@@ -189,7 +184,7 @@ describe('featureDecisionRuntime', () => {
         ).toBe(true);
         const last = seen.at(-1) as any;
         expect(last?.status).toBe('ready');
-        expect(last.features.features.voice.enabled).toBe(false);
+        expect(last.features.features.automations.enabled).toBe(false);
     });
 
     it('refreshes the runtime server feature snapshot after the cache TTL expires', async () => {
@@ -207,12 +202,12 @@ describe('featureDecisionRuntime', () => {
                     json: async () => ({ ok: true }),
                 } as Response;
             }
-            const voiceEnabled = fetchCallIndex === 0;
+            const automationsEnabled = fetchCallIndex === 0;
             fetchCallIndex += 1;
             return {
                 ok: true,
                 status: 200,
-                json: async () => createFeaturesPayload({ voiceEnabled }),
+                json: async () => createFeaturesPayload({ automationsEnabled }),
             } as Response;
         });
         vi.stubGlobal('fetch', fetchMock as any);
@@ -238,7 +233,7 @@ describe('featureDecisionRuntime', () => {
         expect(countFeaturesFetchCalls(fetchMock)).toBe(1);
         expect(seen.some((entry) => entry?.status === 'ready')).toBe(true);
         const firstReady = seen.find((entry) => entry?.status === 'ready') as any;
-        expect(firstReady.features.features.voice.enabled).toBe(true);
+        expect(firstReady.features.features.automations.enabled).toBe(true);
 
         // Advance beyond TTL_READY_MS (10 minutes) so the cached snapshot should be treated as stale.
         now = 10 * 60 * 1000 + 1;
@@ -252,7 +247,7 @@ describe('featureDecisionRuntime', () => {
         expect(countFeaturesFetchCalls(fetchMock)).toBe(2);
         const last = seen.at(-1) as any;
         expect(last?.status).toBe('ready');
-        expect(last.features.features.voice.enabled).toBe(false);
+        expect(last.features.features.automations.enabled).toBe(false);
 
         nowSpy.mockRestore();
     });
@@ -282,7 +277,7 @@ describe('featureDecisionRuntime', () => {
         const fetchMock = vi.fn(async () => ({
             ok: true,
             status: 200,
-            json: async () => createFeaturesPayload({ voiceEnabled: true }),
+            json: async () => createFeaturesPayload({ automationsEnabled: true }),
         }) as Response);
         vi.stubGlobal('fetch', fetchMock as any);
 

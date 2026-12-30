@@ -74,18 +74,10 @@ module.exports = { unpackTools };
 function writeCliArtifactFixtures(repoRoot) {
   const cliDir = join(repoRoot, 'apps', 'cli');
   const cliScriptsDir = join(repoRoot, 'apps', 'cli', 'scripts');
-  const cliRuntimeDir = join(cliScriptsDir, 'runtime');
-  const transformersDir = join(repoRoot, 'node_modules', '@huggingface', 'transformers');
-  const ortDir = join(repoRoot, 'node_modules', 'onnxruntime-node');
-  const ortCommonDir = join(repoRoot, 'node_modules', 'onnxruntime-common');
   const nodePtyDir = join(repoRoot, 'node_modules', 'node-pty');
   const homebridgePtyDir = join(repoRoot, 'node_modules', '@homebridge', 'node-pty-prebuilt-multiarch');
 
   mkdirSync(cliDir, { recursive: true });
-  mkdirSync(cliRuntimeDir, { recursive: true });
-  mkdirSync(transformersDir, { recursive: true });
-  mkdirSync(ortDir, { recursive: true });
-  mkdirSync(ortCommonDir, { recursive: true });
   mkdirSync(nodePtyDir, { recursive: true });
   mkdirSync(homebridgePtyDir, { recursive: true });
 
@@ -97,7 +89,6 @@ function writeCliArtifactFixtures(repoRoot) {
         name: '@piggercode/cli',
         version: '0.0.0',
         dependencies: {
-          '@huggingface/transformers': '1.0.0',
           'node-pty': '1.0.0',
           '@homebridge/node-pty-prebuilt-multiarch': '1.0.0',
           sharp: '^0.35.5',
@@ -127,22 +118,6 @@ function writeCliArtifactFixtures(repoRoot) {
   writeFileSync(join(cliScriptsDir, 'terminal_launch_spec_runner.cjs'), 'console.log("terminal launch spec");\n', 'utf8');
   writeFileSync(join(cliScriptsDir, 'process_tree.cjs'), 'console.log("process tree");\n', 'utf8');
   writeFileSync(join(cliScriptsDir, 'node_pty_relay.cjs'), 'console.log("node pty relay");\n', 'utf8');
-  writeFileSync(join(cliRuntimeDir, 'loadTransformersFromRuntime.mjs'), 'export const env = {}; export async function pipeline() { return () => null; }\n', 'utf8');
-  writeFileSync(
-    join(transformersDir, 'package.json'),
-    JSON.stringify({ name: '@huggingface/transformers', version: '1.0.0', dependencies: { 'onnxruntime-node': '1.0.0' } }, null, 2),
-  );
-  writeFileSync(join(transformersDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-  writeFileSync(
-    join(ortDir, 'package.json'),
-    JSON.stringify({ name: 'onnxruntime-node', version: '1.0.0', dependencies: { 'onnxruntime-common': '1.0.0' } }, null, 2),
-  );
-  writeFileSync(join(ortDir, 'index.js'), 'module.exports = {};\n', 'utf8');
-  writeFileSync(
-    join(ortCommonDir, 'package.json'),
-    JSON.stringify({ name: 'onnxruntime-common', version: '1.0.0', dependencies: {} }, null, 2),
-  );
-  writeFileSync(join(ortCommonDir, 'index.js'), 'module.exports = {};\n', 'utf8');
   writeFileSync(
     join(nodePtyDir, 'package.json'),
     JSON.stringify({ name: 'node-pty', version: '1.0.0', dependencies: {} }, null, 2),

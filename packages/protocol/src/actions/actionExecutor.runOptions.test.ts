@@ -27,15 +27,9 @@ function createDeps(overrides: Partial<ActionExecutorDeps> = {}): ActionExecutor
     sessionUserActionAnswer: async () => ({}),
     sessionModeSet: async () => ({}),
     sessionModesList: async () => ({ items: [] }),
-    sessionTargetPrimarySet: async () => ({}),
-    sessionTargetTrackedSet: async () => ({}),
     sessionList: async () => ({}),
     sessionActivityGet: async () => ({}),
     sessionRecentMessagesGet: async () => ({}),
-    daemonMemorySearch: async () => ({ v: 1, ok: true as const, hits: [] }),
-    daemonMemoryGetWindow: async () => ({ v: 1, snippets: [], citations: [] }),
-    daemonMemoryEnsureUpToDate: async () => ({ ok: true }),
-    resetGlobalVoiceAgent: async () => {},
     ...overrides,
   };
 }
@@ -118,6 +112,70 @@ describe('createActionExecutor model/effort run-option parity', () => {
     expect(overrides?.overrides.reasoning_effort?.value).toBe('xhigh');
     // configOptions shorthand must be merged away, not forwarded as a second vocabulary.
     expect((request as { configOptions?: unknown }).configOptions).toBeUndefined();
+  });
+
+  it.each([
+    { name: 'the voice conversation', change: { intent: 'voice_agent' } },
+    { name: 'memory hints', change: { intent: 'memory_hints' } },
+    {
+      name: 'the sessions of a voice conversation',
+      change: {
+        resumeHandle: {
+          kind: 'voice_agent_sessions.v1',
+          backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+          chatVendorSessionId: 'chat_1',
+          commitVendorSessionId: 'commit_1',
+        },
+      },
+    },
+  ])('refuses to start $name before it reaches a session', async ({ change }) => {
+    const executionRunStart = vi.fn(async () => ({ runId: 'run_1', callId: 'call_1', sidechainId: 'call_1' }));
+    const executor = createActionExecutor(createDeps({ executionRunStart }));
+
+    const res = await executor.execute(
+      'execution.run.start',
+      {
+        sessionId: 's1',
+        intent: 'delegate',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        permissionMode: 'read_only',
+        retentionPolicy: 'resumable',
+        runClass: 'long_lived',
+        ioMode: 'streaming',
+        ...change,
+      },
+      { defaultSessionId: 's1' },
+    );
+
+    expect(res).toMatchObject({ ok: false, errorCode: 'invalid_parameters' });
+    expect(executionRunStart).not.toHaveBeenCalled();
+  });
+
+  it('starts a run that continues a session of the agent', async () => {
+    const executionRunStart = vi.fn(async () => ({ runId: 'run_1', callId: 'call_1', sidechainId: 'call_1' }));
+    const executor = createActionExecutor(createDeps({ executionRunStart }));
+    const resumeHandle = {
+      kind: 'vendor_session.v1',
+      backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+      vendorSessionId: 'vendor_1',
+    };
+
+    const res = await executor.execute(
+      'execution.run.start',
+      {
+        intent: 'delegate',
+        backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
+        permissionMode: 'read_only',
+        retentionPolicy: 'resumable',
+        runClass: 'long_lived',
+        ioMode: 'streaming',
+        resumeHandle,
+      },
+      { defaultSessionId: 's1' },
+    );
+
+    expect(res.ok).toBe(true);
+    expect(executionRunStart).toHaveBeenCalledWith('s1', expect.objectContaining({ resumeHandle }), undefined);
   });
 
   it('rejects conflicting configOptions vs sessionConfigOptionOverrides with typed invalid_parameters', async () => {

@@ -372,20 +372,20 @@ describe('piggercode session run start (integration)', () => {
       expect(parsed.ok).toBe(false);
       expect(parsed.kind).toBe('session_run_start');
       expect(parsed.error?.code).toBe('invalid_arguments');
-      expect(parsed.error?.message).toBe('Usage: piggercode session run start <session-id-or-prefix-or-tag> --intent <review|plan|delegate|voice_agent|memory_hints> --backend <backend-target> [--instructions <text>] [--permission-mode <mode>] [--retention <ephemeral|resumable>] [--run-class <bounded|long_lived>] [--io-mode <request_response|streaming>] [--json]');
+      expect(parsed.error?.message).toBe('Usage: piggercode session run start <session-id-or-prefix-or-tag> --intent <review|plan|delegate> --backend <backend-target> [--instructions <text>] [--permission-mode <mode>] [--retention <ephemeral|resumable>] [--run-class <bounded|long_lived>] [--io-mode <request_response|streaming>] [--json]');
     } finally {
       output.restore();
     }
   });
 
-  it('returns a stable invalid_arguments error for an unsupported intent', async () => {
+  it.each(['qa_cli_run', 'voice_agent', 'memory_hints'])('returns a stable invalid_arguments error for the unsupported intent %s', async (intent) => {
     const { handleSessionCommand } = await import('../index');
     const output = captureConsoleJsonOutput();
     const readCredentialsFn = vi.fn(async () => null);
 
     try {
       await handleSessionCommand(
-        ['run', 'start', 'sess_integration_run_start_123', '--intent', 'qa_cli_run', '--backend', 'codex', '--json'],
+        ['run', 'start', 'sess_integration_run_start_123', '--intent', intent, '--backend', 'codex', '--json'],
         { readCredentialsFn },
       );
 
@@ -394,7 +394,7 @@ describe('piggercode session run start (integration)', () => {
       expect(parsed.kind).toBe('session_run_start');
       expect(parsed.error).toEqual({
         code: 'invalid_arguments',
-        message: 'Invalid --intent "qa_cli_run". Expected one of: review, plan, delegate, voice_agent, memory_hints.',
+        message: `Invalid --intent "${intent}". Expected one of: review, plan, delegate.`,
       });
       expect(readCredentialsFn).not.toHaveBeenCalled();
     } finally {
@@ -556,61 +556,6 @@ describe('piggercode session run start (integration)', () => {
       expect(parsed.ok).toBe(true);
       expect(parsed.kind).toBe('session_run_start');
       expect(parsed.data?.sessionId).toBe('sess_integration_run_start_123');
-      expect(parsed.data?.backendId).toBe('claude');
-      expect(parsed.data?.backendTarget).toEqual({ kind: 'builtInAgent', agentId: 'claude' });
-    } finally {
-      output.restore();
-    }
-  });
-
-  it('uses long-lived streaming defaults for voice_agent starts', async () => {
-    const { handleSessionCommand } = await import('../index');
-
-    const output = captureConsoleJsonOutput();
-
-    const socket = createApiSessionSocketStub({
-      emit: async (event: string, args: unknown[]) => {
-        const [data, cb] = args as [any, ((value: unknown) => void) | undefined];
-        if (event !== SOCKET_RPC_EVENTS.CALL) return;
-        const { decodeBase64, decrypt, encodeBase64: encodeBase64Rpc, encrypt } = await import('@/api/encryption');
-        const decodedParams = decodeBase64(String(data.params ?? ''), 'base64');
-        const decrypted = decrypt(new Uint8Array(32).fill(3), 'dataKey', decodedParams) as any;
-        expect(decrypted).toMatchObject({
-          intent: 'voice_agent',
-          backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-          runClass: 'long_lived',
-          ioMode: 'streaming',
-        });
-
-        const resultPayload = { runId: 'run_voice_1', callId: 'call_voice_1', sidechainId: 'call_voice_1' };
-        cb?.({
-          ok: true,
-          result: encodeBase64Rpc(encrypt(new Uint8Array(32).fill(3), 'dataKey', resultPayload), 'base64'),
-        });
-      },
-    });
-    bindApiSessionSocketMock(mockIo, socket);
-
-    try {
-      const machineKeySeed = new Uint8Array(32).fill(8);
-      await handleSessionCommand(
-        ['run', 'start', 'sess_integration_run_start_123', '--intent', 'voice_agent', '--backend', 'claude', '--json'],
-        {
-          readCredentialsFn: async () => ({
-            token: 'token_test',
-            encryption: {
-              type: 'dataKey',
-              publicKey: deriveBoxPublicKeyFromSeed(machineKeySeed),
-              machineKey: machineKeySeed,
-            },
-          }),
-        },
-      );
-
-      const parsed = output.json();
-      expect(parsed.ok).toBe(true);
-      expect(parsed.kind).toBe('session_run_start');
-      expect(parsed.data?.runId).toBe('run_voice_1');
       expect(parsed.data?.backendId).toBe('claude');
       expect(parsed.data?.backendTarget).toEqual({ kind: 'builtInAgent', agentId: 'claude' });
     } finally {

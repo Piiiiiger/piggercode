@@ -105,10 +105,10 @@ describe('FeaturesSettingsScreen gating', () => {
     });
 
     it('hides build-policy denied feature toggles from the list', async () => {
-        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'memory.search,social.friends,scm.writeOperations';
+        process.env.EXPO_PUBLIC_PIGGERCODE_BUILD_FEATURES_DENY = 'files.markdownRichEditor,social.friends,scm.writeOperations';
         vi.resetModules();
         const { getFeatureBuildPolicyDecision } = await import('@/sync/domains/features/featureBuildPolicy');
-        expect(getFeatureBuildPolicyDecision('memory.search')).toBe('deny');
+        expect(getFeatureBuildPolicyDecision('files.markdownRichEditor')).toBe('deny');
 
         const { default: FeaturesSettingsScreen } = await import('@/app/(app)/settings/features');
 
@@ -120,7 +120,7 @@ describe('FeaturesSettingsScreen gating', () => {
         expect(allTitles).not.toContain('settingsFeatures.hideInactiveSessions');
         expect(allTitles).not.toContain('settingsFeatures.sessionListActiveGrouping');
         expect(allTitles).not.toContain('settingsFeatures.sessionListInactiveGrouping');
-        expect(titles).not.toContain('settingsFeatures.expMemorySearch');
+        expect(titles).not.toContain('settingsFeatures.expMarkdownRichEditor');
         expect(titles).not.toContain('settingsFeatures.expFriends');
         expect(titles).not.toContain('settingsFeatures.expScmOperations');
     });
@@ -165,11 +165,7 @@ describe('FeaturesSettingsScreen gating', () => {
             snapshotsByServerId: {
                 'server-1': {
                     status: 'ready',
-                    features: createRootLayoutFeaturesResponse({
-                        features: {
-                            voice: { enabled: true, happierVoice: { enabled: false } },
-                        },
-                    }),
+                    features: createRootLayoutFeaturesResponse(),
                 },
             },
         });
@@ -177,7 +173,7 @@ describe('FeaturesSettingsScreen gating', () => {
         const { default: FeaturesSettingsScreen } = await import('@/app/(app)/settings/features');
 
         const screen = await renderSettingsView(React.createElement(FeaturesSettingsScreen));
-        expect(screen.findRowByTitle('settingsFeatures.expMemorySearch')).toBeTruthy();
+        expect(screen.findRowByTitle('settingsFeatures.expMarkdownRichEditor')).toBeTruthy();
     });
 
     it('offers no switch for features the app no longer has', async () => {
@@ -185,7 +181,7 @@ describe('FeaturesSettingsScreen gating', () => {
 
         const titles = listTitles(await renderSettingsView(React.createElement(FeaturesSettingsScreen)));
 
-        expect(titles).toContain('settingsFeatures.expMemorySearch');
+        expect(titles).toContain('settingsFeatures.expMarkdownRichEditor');
         expect(titles.filter((title) => /voice|automations|executionRuns|zen|channelBridges|attachments|pathPicker/i.test(title))).toEqual([]);
     });
 

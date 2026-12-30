@@ -27,15 +27,9 @@ function createDeps(overrides: Partial<ActionExecutorDeps> = {}): ActionExecutor
     sessionUserActionAnswer: async () => ({}),
     sessionModeSet: async () => ({}),
     sessionModesList: async () => ({ items: [] }),
-    sessionTargetPrimarySet: async () => ({}),
-    sessionTargetTrackedSet: async () => ({}),
     sessionList: async () => ({}),
     sessionActivityGet: async () => ({}),
     sessionRecentMessagesGet: async () => ({}),
-    daemonMemorySearch: async () => ({ v: 1, ok: true as const, hits: [] }),
-    daemonMemoryGetWindow: async () => ({ v: 1, snippets: [], citations: [] }),
-    daemonMemoryEnsureUpToDate: async () => ({ ok: true }),
-    resetGlobalVoiceAgent: async () => {},
     ...overrides,
   };
 }

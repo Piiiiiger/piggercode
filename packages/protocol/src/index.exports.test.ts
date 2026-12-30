@@ -59,15 +59,6 @@ describe('protocol package root exports', () => {
         expect(parsed.t).toBe('automation-upsert');
     });
 
-    it('exports execution run streaming schemas', () => {
-        expect(typeof (protocol as any).ExecutionRunTurnStreamStartRequestSchema).toBe('object');
-        expect(typeof (protocol as any).ExecutionRunTurnStreamStartV2RequestSchema).toBe('object');
-        expect(typeof (protocol as any).ExecutionRunUserTranscriptDirectiveSchema).toBe('object');
-        expect(typeof (protocol as any).ExecutionRunUserTranscriptCommitRequestSchema).toBe('object');
-        expect(typeof (protocol as any).ExecutionRunTurnStreamReadResponseSchema).toBe('object');
-        expect(typeof (protocol as any).ExecutionRunTurnStreamCancelRequestSchema).toBe('object');
-    });
-
     it('exports session transcript and events action input schemas', () => {
         expect(typeof (protocol as any).SessionTranscriptGetInputSchema?.safeParse).toBe('function');
         expect(typeof (protocol as any).SessionEventsGetInputSchema?.safeParse).toBe('function');
@@ -107,13 +98,6 @@ describe('protocol package root exports', () => {
         expect(typeof (protocol as any).DaemonTerminalEnsureRequestSchema?.safeParse).toBe('function');
         expect(typeof (protocol as any).DaemonTerminalStreamReadResponseSchema?.safeParse).toBe('function');
         expect(typeof (protocol as any).DaemonTerminalStreamEventSchema?.safeParse).toBe('function');
-    });
-
-    it('exports daemon MCP servers schemas', () => {
-        expect(typeof (protocol as any).DaemonMcpServersTestRequestSchema?.safeParse).toBe('function');
-        expect(typeof (protocol as any).DaemonMcpServersTestResponseSchema?.safeParse).toBe('function');
-        expect(typeof (protocol as any).DaemonMcpServersDetectRequestSchema?.safeParse).toBe('function');
-        expect(typeof (protocol as any).DaemonMcpServersDetectResponseSchema?.safeParse).toBe('function');
     });
 
     it('exports pet package and daemon RPC schemas', () => {

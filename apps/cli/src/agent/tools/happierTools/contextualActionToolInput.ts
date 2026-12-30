@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 export type SessionBoundActionToolContext = Readonly<{
   defaultSessionId?: string | null;
-  defaultSessionMachineId?: string | null;
 }>;
 
 function normalizeContextValue(value: string | null | undefined): string | null {
@@ -17,15 +16,6 @@ function isInputRecord(value: unknown): value is Record<string, unknown> {
 
 function hasUsableExplicitValue(value: unknown): boolean {
   return typeof value !== 'string' || value.trim().length > 0;
-}
-
-function resolveContextValue(
-  source: 'current_session' | 'current_session_machine',
-  context: SessionBoundActionToolContext,
-): string | null {
-  return source === 'current_session'
-    ? normalizeContextValue(context.defaultSessionId)
-    : normalizeContextValue(context.defaultSessionMachineId);
 }
 
 function getContextualDefaults(actionId: string): ActionContextualDefaults {
@@ -43,17 +33,12 @@ export function bindContextualActionToolInput(params: Readonly<{
 }>): unknown {
   if (!isInputRecord(params.input)) return params.input;
 
-  let result = params.input;
-  for (const [field, source] of Object.entries(getContextualDefaults(params.actionId))) {
-    if (Object.prototype.hasOwnProperty.call(result, field) && hasUsableExplicitValue(result[field])) {
-      continue;
-    }
-    const contextualValue = resolveContextValue(source, params.context);
-    if (!contextualValue) continue;
-    if (result === params.input) result = { ...params.input };
-    result[field] = contextualValue;
+  if (!getContextualDefaults(params.actionId).sessionId) return params.input;
+  if (Object.prototype.hasOwnProperty.call(params.input, 'sessionId') && hasUsableExplicitValue(params.input.sessionId)) {
+    return params.input;
   }
-  return result;
+  const sessionId = normalizeContextValue(params.context.defaultSessionId);
+  return sessionId ? { ...params.input, sessionId } : params.input;
 }
 
 export function projectContextualActionToolInputSchema(params: Readonly<{
@@ -63,13 +48,9 @@ export function projectContextualActionToolInputSchema(params: Readonly<{
 }>): unknown {
   if (!params.actionId || !(params.inputSchema instanceof z.ZodObject)) return params.inputSchema;
 
-  const shape = params.inputSchema.shape as Record<string, z.ZodTypeAny>;
-  const overrides: Record<string, z.ZodTypeAny> = {};
-  for (const [field, source] of Object.entries(getContextualDefaults(params.actionId))) {
-    if (!shape[field] || !resolveContextValue(source, params.context)) continue;
-    overrides[field] = shape[field].optional();
-  }
-  return Object.keys(overrides).length > 0
-    ? params.inputSchema.safeExtend(overrides)
+  const sessionId = (params.inputSchema.shape as Record<string, z.ZodTypeAny>).sessionId;
+  if (!sessionId || !getContextualDefaults(params.actionId).sessionId) return params.inputSchema;
+  return normalizeContextValue(params.context.defaultSessionId)
+    ? params.inputSchema.safeExtend({ sessionId: sessionId.optional() })
     : params.inputSchema;
 }

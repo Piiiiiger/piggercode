@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { ActionApprovalSchema } from '../actions/actionApprovalMetadata.js';
-import { ActionIdSchema } from '../actions/actionIds.js';
 
 export const ApprovalRequestStatusSchema = z.enum(['open', 'approved', 'rejected', 'executed', 'failed', 'canceled']);
 export type ApprovalRequestStatus = z.infer<typeof ApprovalRequestStatusSchema>;
@@ -9,6 +8,7 @@ export type ApprovalRequestStatus = z.infer<typeof ApprovalRequestStatusSchema>;
 const ApprovalRequestedSurfaceSchema = z.string().min(1);
 
 export const ApprovalRequestCreatedBySchema = z.object({
+  // `voice` only comes from requests written up to CLI 0.3.88.
   surface: z.enum(['voice', 'session_agent', 'mcp', 'cli', 'system']),
   agentId: z.string().min(1).optional(),
   sessionId: z.string().min(1).optional(),
@@ -57,7 +57,8 @@ export const ApprovalRequestV1Schema = z.object({
   updatedAtMs: z.number().int().min(0),
   createdBy: ApprovalRequestCreatedBySchema,
   requestedSurface: ApprovalRequestedSurfaceSchema.optional(),
-  actionId: ActionIdSchema,
+  // A stored request outlives its version: the action may have been renamed or removed since.
+  actionId: z.string().min(1),
   actionArgs: z.unknown(),
   summary: z.string().min(1),
   approval: ActionApprovalSchema.optional(),

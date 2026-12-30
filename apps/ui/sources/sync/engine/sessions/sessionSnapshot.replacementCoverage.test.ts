@@ -5,11 +5,6 @@ import type { V2SessionRecord } from '@piggercode/protocol';
 
 import { fetchAndApplySessions, type SessionListEncryption } from './sessionSnapshot';
 
-/**
- * Voice announcements are a genuine side-effect boundary reached by the hydrated
- * apply path; the session-list logic under test runs unchanged beneath it.
- */
-
 vi.mock('@/sync/domains/server/serverRuntime', () => ({
     getActiveServerSnapshot: () => ({
         serverId: 'test',

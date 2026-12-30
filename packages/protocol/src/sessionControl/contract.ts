@@ -5,8 +5,6 @@ import { decodeBase64, encodeBase64 } from '../crypto/base64.js';
 
 import {
   ExecutionRunPublicStateSchema,
-  ExecutionRunTurnStreamReadResponseSchema,
-  ExecutionRunTurnStreamStartResponseSchema,
 } from '../executionRuns.js';
 import { ActionIdSchema, ActionInputHintsSchema, ActionSafetySchema, ActionSurfaceSchema } from '../actions/index.js';
 import { ActionUiPlacementSchema } from '../actions/actionUiPlacements.js';
@@ -134,7 +132,6 @@ export const SessionControlErrorCodeSchema = z.enum([
   'execution_run_not_found',
   'execution_run_action_not_supported',
   'execution_run_invalid_action_input',
-  'execution_run_stream_not_found',
   'execution_run_not_allowed',
   'execution_run_protocol_unsupported',
   'execution_run_target_unavailable',
@@ -268,7 +265,7 @@ export type SessionMetadata = z.infer<typeof SessionMetadataSchema>;
 
 export function readSystemSessionMetadataFromMetadata(params: Readonly<{ metadata: unknown }>): SessionSystemSessionV1 | null {
   // Hot path: this runs inside per-session loops on store notifications (session list
-  // filtering, voice lookups, CLI row building). Parse only the marker field itself —
+  // filtering, CLI row building). Parse only the marker field itself —
   // validating the whole metadata blob here is both wasteful and wrong (a malformed
   // sibling field must not hide a system session).
   const metadata = params.metadata;
@@ -660,34 +657,6 @@ export const SessionRunWaitResultSchema = z.object({
 }).passthrough();
 export type SessionRunWaitResult = z.infer<typeof SessionRunWaitResultSchema>;
 
-export const SessionRunStreamStartResultSchema = z
-  .object({
-    sessionId: z.string().min(1),
-    runId: z.string().min(1),
-  })
-  .merge(ExecutionRunTurnStreamStartResponseSchema)
-  .passthrough();
-export type SessionRunStreamStartResult = z.infer<typeof SessionRunStreamStartResultSchema>;
-
-export const SessionRunStreamReadResultSchema = z
-  .object({
-    sessionId: z.string().min(1),
-    runId: z.string().min(1),
-  })
-  .merge(ExecutionRunTurnStreamReadResponseSchema)
-  .passthrough();
-export type SessionRunStreamReadResult = z.infer<typeof SessionRunStreamReadResultSchema>;
-
-export const SessionRunStreamCancelResultSchema = z
-  .object({
-    sessionId: z.string().min(1),
-    runId: z.string().min(1),
-    streamId: z.string().min(1),
-    cancelled: z.literal(true),
-  })
-  .passthrough();
-export type SessionRunStreamCancelResult = z.infer<typeof SessionRunStreamCancelResultSchema>;
-
 export const SessionListEnvelopeSchema = SessionControlEnvelopeSuccessSchema.extend({
   kind: z.literal('session_list'),
   data: SessionListResultSchema,
@@ -783,21 +752,6 @@ export const SessionRunWaitEnvelopeSchema = SessionControlEnvelopeSuccessSchema.
   data: SessionRunWaitResultSchema,
 });
 
-export const SessionRunStreamStartEnvelopeSchema = SessionControlEnvelopeSuccessSchema.extend({
-  kind: z.literal('session_run_stream_start'),
-  data: SessionRunStreamStartResultSchema,
-});
-
-export const SessionRunStreamReadEnvelopeSchema = SessionControlEnvelopeSuccessSchema.extend({
-  kind: z.literal('session_run_stream_read'),
-  data: SessionRunStreamReadResultSchema,
-});
-
-export const SessionRunStreamCancelEnvelopeSchema = SessionControlEnvelopeSuccessSchema.extend({
-  kind: z.literal('session_run_stream_cancel'),
-  data: SessionRunStreamCancelResultSchema,
-});
-
 export const AuthStatusEnvelopeSchema = SessionControlEnvelopeSuccessSchema.extend({
   kind: z.literal('auth_status'),
   data: AuthStatusResultSchema,
@@ -818,20 +772,12 @@ export const SessionControlActionSpecSummarySchema = z
       .nullable(),
     bindings: z
       .object({
-        voiceClientToolName: z.string().min(1).optional(),
         mcpToolName: z.string().min(1).optional(),
       })
       .passthrough()
       .nullable(),
     examples: z
       .object({
-        voice: z
-          .object({
-            argsExample: z.string().min(1).optional(),
-          })
-          .passthrough()
-          .nullable()
-          .optional(),
         mcp: z
           .object({
             argsExample: z.string().min(1).optional(),
