@@ -73,6 +73,7 @@ export type AutomationTemplate = Readonly<{
     backendTarget?: BackendTargetRefV1;
     connectedServices?: unknown;
     transcriptStorage?: 'persisted' | 'direct';
+    /** Names a launch profile, written by apps up to 0.4.6. Nothing reads it; a template that is written again keeps it. */
     profileId?: string;
     environmentVariables?: Record<string, string>;
     resume?: string;

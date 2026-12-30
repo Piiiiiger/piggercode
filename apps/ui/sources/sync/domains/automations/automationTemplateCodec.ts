@@ -88,7 +88,6 @@ function normalizeTemplate(template: AutomationTemplate): AutomationTemplate {
         ...(normalizeOptionalString(template.displayText) ? { displayText: normalizeOptionalString(template.displayText) } : {}),
         ...(normalizeOptionalString(template.agent) ? { agent: normalizeOptionalString(template.agent) } : {}),
         ...(template.backendTarget ? { backendTarget: template.backendTarget } : {}),
-        ...(normalizeOptionalString(template.profileId) ? { profileId: normalizeOptionalString(template.profileId) } : {}),
         ...(normalizeOptionalString(template.resume) ? { resume: normalizeOptionalString(template.resume) } : {}),
         ...(normalizeOptionalString(template.permissionMode) ? { permissionMode: normalizeOptionalString(template.permissionMode) } : {}),
         ...(normalizeOptionalString(template.modelId) ? { modelId: normalizeOptionalString(template.modelId) } : {}),

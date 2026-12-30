@@ -36,6 +36,12 @@ describe('automationTemplateCodec', () => {
         expect(JSON.parse(encodeAutomationTemplate(decoded!))).toEqual({ directory: '/tmp/project' });
     });
 
+    it('keeps the launch profile and the variables that an older app stored when it writes the template again', () => {
+        const stored = { directory: '/tmp/project', profileId: 'work', environmentVariables: { GATEWAY_URL: 'https://gateway.example' } };
+
+        expect(JSON.parse(encodeAutomationTemplate(decodeAutomationTemplate(JSON.stringify(stored))!))).toEqual(stored);
+    });
+
     it('returns null when payload is not valid JSON or schema-compatible', () => {
         expect(decodeAutomationTemplate('')).toBeNull();
         expect(decodeAutomationTemplate('{')).toBeNull();
