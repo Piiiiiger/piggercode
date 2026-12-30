@@ -25,7 +25,6 @@ Upstream changes that apply to PiggerCode but wait for a later round.
 | 9351d35, a3ec3cc, d54c905 | Lazy schema and SDK loading for startup memory. | Broad codemods, much of it in chat code that is going away; measure after that. |
 | e6c1097, 288b7a2, c07045b, 9bc2a94 | Cached Claude titles for the resume picker. | Measure a picker listing on a large `~/.claude/projects` first; port the four together. |
 | 400e88d, 9c0f796 | The Codex resume picker falls back to raw prompts when `codex app-server` answers slowly. | Measure first (`[directSessions.codex.appServerCandidates] list finished` with `timedOut: true`). |
-| 0d3cb9e, ee9803cd57 | A resumed session loses the environment profile it started with, and profile env resolution edge cases. | Only matters when environment profiles are used. |
 | 2bf9685 | `self update` runs its repair step with the old binary. | Low impact; touches renamed release-runtime ids. |
 | 67123c8 | Release builds stage native PTY addons per target. | Needs the fork's release flow checked first. |
 | 698c8f3, 305d862 | Back and Forward through session visits in the desktop app. | A product choice, not a defect. |
@@ -92,8 +91,8 @@ Ported:
 
 Offered as optional and not taken: 89ab4f5514 (CJK/emoji tokenization in client-side search), c92a4cdc1b (allow
 mobile-browser double-tap zoom on web), 64178d8781 (persist `maximized` in the macOS Tauri window-frame state).
-Deferred: see the table above (ee9803cd57, 98e5fd6b89, 1ae034263d, 73ccf009a3, 2ff8f37b72, 484167b452, 9d23301296,
-4df6e9e1a1, 28c9a4742f). Not applicable (150 checked commits + 42 deleted-file commits + 25 tests/docs-only commits):
+Deferred: see the table above (98e5fd6b89, 1ae034263d, 73ccf009a3, 2ff8f37b72, 484167b452, 9d23301296, 4df6e9e1a1,
+28c9a4742f; ee9803cd57 left it when the launch profiles it repairs were removed). Not applicable (150 checked commits + 42 deleted-file commits + 25 tests/docs-only commits):
 chat runners, transcripts, composer and unified-terminal prompt injection; `agy` connected-service home materialization
 (3a7338c3a2's `agy` half: PiggerCode manages `agy` logins through native `~/.gemini/antigravity-cli` snapshots);
 `d172814e3d`'s Android `appConfig.ts` transport hunk (absent in the fork); Redis cluster RPC routing (`f856f8f7c5`'s

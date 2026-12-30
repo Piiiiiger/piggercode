@@ -265,13 +265,10 @@ catalog before resolving any credential or reading the provider-owned cache. The
 is a local kill switch and cannot re-enable discovery after the account setting disables it.
 
 Provider-owned probing:
-- The CLI capability RPC resolves the selected backend profile once before any model, mode, or
-  config-option or native-catalog probe. It uses the same profile environment and Saved Secret resolver
-  as session startup, layers selected session environment overrides, then prepares connected-service
-  materialization. A native-catalog request with an explicit GUI-materialized environment map uses
-  that map as the profile authority, including an empty map for machine-environment secret choices.
-  Provider adapters consume the
-  resulting `processEnv`; they must not rebuild a competing profile environment from ambient state.
+- The CLI capability RPC builds the environment of a model, mode, config-option or native-catalog probe once: the
+  machine's without the variables that choose a login, the environment variables of the request on top, then the
+  connected-service materialization. Provider adapters consume the resulting `processEnv`; they must not rebuild a
+  competing one from ambient state.
 - In development source, adapters declare selected-account preparation for each discovery method:
   `provider-owned` resolves credentials inside its account-aware owner, `materialized-env` uses
   the shared materializer, and `not-required` describes authentication-independent static data.
@@ -351,8 +348,8 @@ actual verified token fingerprint; a different current token invalidates that
 unscoped evidence. Local entries use the existing freshness and polling budget
 without establishing global usage aliases.
 Runtime failure attribution and direct-account recovery compare that same
-context; an ambiguous live identity cannot authorize mutation of the runner's
-old launch profile. The public Session runtime-issue shape is unchanged.
+context; an ambiguous live identity cannot authorize a change of the account the
+runner was started with. The public Session runtime-issue shape is unchanged.
 
 Credential metadata projects the attested organization through the protocol
 credential builder. The server invalidates usage-source aliases when that account

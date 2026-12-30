@@ -314,8 +314,8 @@ Decided on the computer that runs the agent: one with an older CLI behaves as be
 
 - **An account's login goes only to its own provider.** Sessions, background runs and the model list used to follow an
   address in the computer's own environment, `settings.json` or `config.toml`. A relay's or gateway's key that is stored as
-  an Anthropic API-key account now needs its address at the start, from a profile or `--env ANTHROPIC_BASE_URL=…`;
-  without it the key goes to Anthropic, which refuses it. A Codex session on an OpenAI API-key account uses that key; it
+  an Anthropic API-key account now needs its address at the start, with `--env ANTHROPIC_BASE_URL=…`; without it the key
+  goes to Anthropic, which refuses it. A Codex session on an OpenAI API-key account uses that key; it
   used to ignore it.
 - **An Anthropic API-key account's folder keeps its `.claude.json`**, without the login fields. It used to be deleted at
   every start.
@@ -326,8 +326,7 @@ Decided on the computer that runs the agent: one with an older CLI behaves as be
 - **A folder nobody has trusted yet** no longer runs its own hooks, key helper or MCP servers in look-ups and background
   runs ([how](cli-architecture.md#folders-nobody-has-trusted-yet)). Trusting it in Claude Code, Codex or agy is enough.
 - **The app no longer asks whether an agent is signed in on the computer itself**; since the accounts moved to PiggerCode
-  that decided nothing. The CLI still answers older apps. A profile's stored `authMode`, `requiresMachineLogin` and
-  `requiresMachineLoginTargetKey` stay and have no effect.
+  that decided nothing. The CLI still answers older apps.
 
 ### Switching an account's encryption (after relay 0.3.94, app 0.4.4)
 
@@ -351,9 +350,9 @@ the first page, the second and the third only knew conversations of the removed 
 voice conversation any more. The plan limits under “Accounts & usage” are something else and stay.
 
 - **The MCP servers in the account's settings** (`mcpServersSettingsV1`) are ignored. The relay keeps the value,
-  including stored environment variables and headers, and older apps and CLIs keep using it. Someone who wants it gone
-  deletes the servers in an older app before updating. The servers in an agent's own files are not affected, and
-  `piggercode mcp serve` stays.
+  including stored environment variables and headers, and older apps and CLIs keep using it. App 0.4.6 loses it
+  when it switches the account's encryption. Someone who wants it gone deletes the servers in an older app before
+  updating. The servers in an agent's own files are not affected, and `piggercode mcp serve` stays.
 - **A choice of MCP servers** (`mcpSelection`) in an automation template, a stored draft of a new session or a request
   waiting for approval is ignored, and so is `allowMcpSelectionOverride` in the rules for sessions that agents start.
   The rest of each still applies.
@@ -394,6 +393,37 @@ voice conversation any more. The plan limits under “Accounts & usage” are so
   computer that is asleep; the agent is told that, and reads single files as before. Going back needs nothing.
 - **Codex goes by the user's own file rules in these runs too.** CLI 0.3.88 gave them a permission profile of its own
   without the `deny` entries of the user's default profile, so a run could read files the user had forbidden.
+
+### Launch profiles and Difftastic removed (after CLI 0.3.89, relay 0.3.96, app 0.4.6)
+
+A launch profile was a set of environment variables for new sessions, kept in the account together with its keys. The
+setting that switched it on was off by default. Its pages “Profiles” and “Secrets” are gone, and so are the choice in a new
+session, `piggercode profiles`, and `--profile` and `--launch-profile` of `piggercode session create`, which are refused
+in words. The key and the address of a service belong into a
+[third-party account](claude-feature-matrix.md#third-party-accounts), other variables into
+`piggercode session create --env`. `piggercode connect <target> --profile <id>` names an account and stays.
+
+- **The account's settings** `useProfiles`, `profiles`, `lastUsedProfile`, `profileEnabledById`, `favoriteProfiles`,
+  `secrets` and `secretBindingsByProfileId` are not read any more. The relay keeps them, with the keys sealed or readable
+  as the account stores its data, and older apps and CLIs keep using them. The app carries them along where it writes the
+  whole document, which is when it switches the account's encryption, and it still sends a change to them that was waiting
+  on the device when the app was updated (`retiredLaunchProfileSettings.ts`). Someone who wants them gone deletes the
+  profiles and keys in an older app before updating.
+- **A start that names a profile** (`profileId` in `session.spawn_new`, in an automation or in a request waiting for
+  approval) runs without it. Environment variables sent or stored beside it are used as before, so an older app and its
+  automations keep starting sessions with the profile's variables. A profile chosen in a stored draft is dropped.
+- **`preview-env`** has no handler: with it an older app asked the computer whether a profile's variables are set there.
+  A profile whose required key comes from the computer's own environment counts as incomplete now: the older app asks for
+  the key and starts nothing, and never starts the session on something else.
+- **Sessions keep the `profileId` they were recorded with**, and nothing reads it. A profile's own choice of the
+  PiggerCode instructions for the agent (`codingPromptBehaviorV1`) no longer applies; the account's does.
+- **`allowProfileOverride`** in the rules for sessions that agents start is ignored, and the other rules still apply. It is
+  left out when the rules are saved again; an older version then sees it at its default, which is “allowed”.
+- **Two actions are gone**: `sessions.spawn.profiles.list` and `sessions.spawn.profiles.available`.
+- **Difftastic** is no longer among the programs of a computer. Its package was never published, and nothing in the app
+  used it. A stored installation rule for it is kept and ignored. An older app still lists it for a computer with a newer
+  CLI and cannot tell its state or install it.
+- **Going back** to an older version needs nothing; there is no migration.
 
 ### Connected-service reader support in 0.2 development
 

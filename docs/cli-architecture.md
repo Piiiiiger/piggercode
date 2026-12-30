@@ -1475,8 +1475,8 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   account of the agent's own services reads the account an automatic launch would run on: `previewLaunchSelection`,
   the broker's ranking from the quotas already known, which claims nothing and refreshes nothing
   (`setProcessLaunchAccountPreview`; a session process installs none, since its environment is its account). It asks
-  only for methods whose adapter needs a login (`connectedServiceAuth`), and never when the backend profile or
-  environment brings its own credential or endpoint (`environmentSelectsAuth`), so a subscription token is not sent to
+  only for methods whose adapter needs a login (`connectedServiceAuth`), and never when the environment of the
+  request brings its own credential or endpoint (`environmentSelectsAuth`), so a subscription token is not sent to
   a custom gateway. When the broker refuses, the probe fails with the launch's reason, which the app shows above its
   built-in model list.
 - **An account's login goes only to its own provider.** What the computer is set to never decides which login a session,
