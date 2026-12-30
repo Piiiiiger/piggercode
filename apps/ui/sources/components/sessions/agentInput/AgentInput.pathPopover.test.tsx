@@ -10,7 +10,6 @@ import { installAgentInputCommonModuleMocks } from './agentInputTestHelpers';
 
 const storageSettings: Settings = {
     ...settingsDefaults,
-    profiles: [],
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'wrap',
     agentInputChipDensity: 'labels',

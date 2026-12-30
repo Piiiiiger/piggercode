@@ -46,7 +46,6 @@ installNewSessionComponentsCommonModuleMocks({
         const { createPartialStorageModuleMock } = await import('@/dev/testkit/mocks/storage');
         return createPartialStorageModuleMock(importOriginal, {
             useSettings: () => ({
-                profiles: [],
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
@@ -162,8 +161,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     }))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();
@@ -217,8 +214,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             const scaffold = tree.root.findByType('ComposerKeyboardScaffold');
@@ -280,8 +275,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             const latestCall = AgentInputMock.mock.calls.at(-1);
@@ -339,8 +332,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             const dismissPressable = tree.root.findAllByType('Pressable').find((node) => {
@@ -399,69 +390,10 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             const scaffold = tree.root.findByType('ComposerKeyboardScaffold');
             expect(scaffold.props.mode).toBe('newSession');
-        } finally {
-            act(() => {
-                tree?.unmount();
-            });
-        }
-    });
-
-    it('passes the shared profile popover to AgentInput and suppresses separate env/profile click handlers', async () => {
-        const { NewSessionSimplePanel } = await import('./NewSessionSimplePanel');
-
-        AgentInputMock.mockClear();
-        let tree: renderer.ReactTestRenderer | undefined;
-        try {
-            tree = (await renderScreen(React.createElement(NewSessionSimplePanel, {
-                        popoverBoundaryRef: { current: null } as unknown as React.RefObject<any>,
-                        headerHeight: 44,
-                        safeAreaTop: 0,
-                        safeAreaBottom: 0,
-                        newSessionTopPadding: 0,
-                        newSessionSidePadding: 0,
-                        newSessionBottomPadding: 0,
-                        containerStyle: {},
-                        promptStore: createNewSessionPromptStore(''),
-                        setSessionPrompt: () => {},
-                        handleCreateSession: () => {},
-                        canCreate: true,
-                        isCreating: false,
-                        emptyAutocompleteKinds: [],
-                        emptyAutocompleteSuggestions: async () => [],
-                        sessionPromptInputMaxHeight: 200,
-                        agentType: 'codex',
-                        handleAgentClick: () => {},
-                        permissionMode: 'default',
-                        handlePermissionModeChange: () => {},
-                        modelMode: 'default',
-                        setModelMode: () => {},
-                        modelOptions: [{ value: 'default', label: 'Default', description: '' }],
-                        connectionStatus: undefined,
-                        machineName: undefined,
-                        selectedPath: '',
-                        showResumePicker: false,
-                        resumeSessionId: null,
-                        useProfiles: true,
-                        selectedProfileId: 'profile-1',
-                        profilePopover: {
-                            renderContent: () => null,
-                        },
-                    } as any))).tree;
-
-            expect(AgentInputMock).toHaveBeenCalled();
-            const props = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as any;
-            expect(props.profileId).toBe('profile-1');
-            expect(typeof props.profilePopover?.renderContent).toBe('function');
-            expect(props.onProfileClick).toBeUndefined();
-            expect(props.envVarsCount).toBeUndefined();
-            expect(props.envVarsPopover).toBeUndefined();
-            expect(props.onEnvVarsClick).toBeUndefined();
         } finally {
             act(() => {
                 tree?.unmount();
@@ -507,8 +439,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         showResumePicker: true,
                         resumeSessionId: 'resume-1',
                         resumePopover: { renderContent: () => null },
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             const props = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as any;
@@ -560,8 +490,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         resumePopover: {
                             renderContent: () => null,
                         },
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();
@@ -619,8 +547,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();
@@ -695,8 +621,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();
@@ -774,8 +698,6 @@ describe('NewSessionSimplePanel (modelOptionsOverride)', () => {
                         selectedPath: '',
                         showResumePicker: false,
                         resumeSessionId: null,
-                        useProfiles: false,
-                        selectedProfileId: null,
                     } as any))).tree;
 
             expect(AgentInputMock).toHaveBeenCalled();

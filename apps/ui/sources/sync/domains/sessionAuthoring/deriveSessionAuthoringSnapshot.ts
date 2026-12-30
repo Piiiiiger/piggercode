@@ -52,7 +52,6 @@ export function deriveSessionAuthoringSnapshot(params: Readonly<{
         directory: normalizeOptionalString(metadata?.path) ?? normalizeOptionalString(metadata?.homeDir) ?? '',
         agentId: backendTarget && isBuiltInAgentTarget(backendTarget) ? backendTarget.agentId : null,
         backendTarget,
-        profileId: normalizeOptionalString(metadata?.profileId),
         permissionMode: permissionOverride?.permissionMode ?? metadataPermissionMode,
         permissionModeUpdatedAt: permissionOverride?.permissionModeUpdatedAt ?? metadataPermissionModeUpdatedAt,
         agentModeId: sessionModeOverride?.state === 'set' ? sessionModeOverride.value : null,

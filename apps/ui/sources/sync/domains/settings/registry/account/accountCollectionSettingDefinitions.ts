@@ -23,12 +23,6 @@ export const ACCOUNT_COLLECTION_SETTING_DEFINITIONS = defineSettingDefinitions({
         description: 'User-defined favorite machines (machine IDs) for quick access in machine selection',
         storageScope: 'account',
     },
-    favoriteProfiles: {
-        schema: z.array(z.string()),
-        default: [],
-        description: 'User-defined favorite profiles (profile IDs) for quick access in profile selection',
-        storageScope: 'account',
-    },
     favoriteModelSelectionsV1: {
         schema: z.array(FavoriteModelSelectionV1Schema),
         default: [],

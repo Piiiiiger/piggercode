@@ -74,7 +74,6 @@ installAgentInputCommonModuleMocks({
     return createStorageModuleStub({
       useSetting: (key: string) => {
         if (key in localSettingState.values) return localSettingState.values[key as keyof typeof localSettingState.values];
-        if (key === 'profiles') return [];
         if (key === 'agentInputEnterToSend') return true;
         if (key === 'agentInputActionBarLayout') return 'wrap';
         if (key === 'agentInputChipDensity') return 'labels';
@@ -82,7 +81,6 @@ installAgentInputCommonModuleMocks({
         return null;
       },
       useSettings: () => ({
-        profiles: [],
         keyboardShortcutsV2Enabled: localSettingState.values.keyboardShortcutsV2Enabled,
         keyboardSingleKeyShortcutsEnabled: localSettingState.values.keyboardSingleKeyShortcutsEnabled,
         keyboardShortcutOverridesV1: localSettingState.values.keyboardShortcutOverridesV1,

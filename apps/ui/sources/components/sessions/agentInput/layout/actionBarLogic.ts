@@ -2,8 +2,6 @@ export type AgentInputActionBarLayout = 'wrap' | 'scroll' | 'collapsed';
 
 export type AgentInputActionBarActionFlags = Readonly<{
     showPermissionChip: boolean;
-    hasProfile: boolean;
-    hasEnvVars: boolean;
     hasAgent: boolean;
     hasRecipient: boolean;
     hasDelivery: boolean;
@@ -17,8 +15,6 @@ export type AgentInputActionBarActionFlags = Readonly<{
 export function getHasAnyAgentInputActions(flags: AgentInputActionBarActionFlags): boolean {
     return Boolean(
         flags.showPermissionChip ||
-        flags.hasProfile ||
-        flags.hasEnvVars ||
         flags.hasAgent ||
         flags.hasRecipient ||
         flags.hasDelivery ||

@@ -18,8 +18,7 @@ import {
 import { TokenStorage } from '@/auth/storage/tokenStorage';
 import { promptSignedOutServerSwitchConfirmation } from '@/components/settings/server/modals/ServerSwitchAuthPrompt';
 import { fireAndForget } from '@/utils/system/fireAndForget';
-import { safeRouterBack } from '@/utils/navigation/safeRouterBack';
-import { buildNewSessionPickerFallbackHref, setNewSessionPickerReturnParams } from '@/components/sessions/new/navigation/setNewSessionPickerReturnParams';
+import { replaceNewSessionRouteParams } from '@/components/sessions/new/navigation/newSessionRouteParams';
 import { Icon } from '@/components/ui/icons/Icon';
 
 type ServerSelectionParams = Readonly<{
@@ -98,7 +97,6 @@ export function NewSessionServerSelectionContent(props: NewSessionServerSelectio
     const router = useRouter();
     const navigation = useNavigation();
     const params = useLocalSearchParams<ServerSelectionParams>();
-    const pickerFallbackHref = React.useMemo(() => buildNewSessionPickerFallbackHref(params), [params]);
     const serverSelectionGroups = useSetting('serverSelectionGroups');
     const serverSelectionActiveTargetKind = useSetting('serverSelectionActiveTargetKind');
     const serverSelectionActiveTargetId = useSetting('serverSelectionActiveTargetId');
@@ -169,24 +167,18 @@ export function NewSessionServerSelectionContent(props: NewSessionServerSelectio
 
     const commitSelectedServer = React.useCallback((serverId: string) => {
         const dataId = typeof params.dataId === 'string' ? params.dataId : undefined;
-        const returnMode = setNewSessionPickerReturnParams({
+        replaceNewSessionRouteParams({
             navigation,
             router,
             routeParams: {
-                spawnServerId: serverId,
-            },
-            replaceParams: {
                 ...(dataId ? { dataId } : {}),
                 spawnServerId: serverId,
             },
         });
-        if (returnMode === 'dispatch') {
-            safeRouterBack({ router, navigation, fallbackHref: pickerFallbackHref });
-        }
         if (dismissOnSelection) {
             onClose();
         }
-    }, [dismissOnSelection, navigation, onClose, params.dataId, pickerFallbackHref, router]);
+    }, [dismissOnSelection, navigation, onClose, params.dataId, router]);
 
     const handleServerPress = React.useCallback((serverId: string) => {
         fireAndForget((async () => {

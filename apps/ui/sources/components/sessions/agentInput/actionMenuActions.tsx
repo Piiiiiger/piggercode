@@ -9,17 +9,12 @@ export function buildAgentInputActionMenuActions(opts: {
     hasAnyActions: boolean;
     tint: string;
     agentId: AgentId | null;
-    profileLabel: string | null;
-    profileIcon: string;
-    envVarsCount?: number;
     engineLabel?: string | null;
     agentType?: AgentId;
     machineName?: string | null;
     currentPath?: string | null;
     resumeSessionId?: string | null;
     sessionId?: string;
-    onProfileClick?: () => void;
-    onEnvVarsClick?: () => void;
     onAgentClick?: () => void;
     sessionModeLabel?: string | null;
     onSessionModeClick?: () => void;

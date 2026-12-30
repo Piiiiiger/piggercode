@@ -23,12 +23,6 @@ export function buildAgentInputSelectionOverlayViewModel(params: Readonly<{
     showResumePopover: boolean;
     resumePopoverAnchor: AgentInputPopoverAnchor;
     closeResumePopover: () => void;
-    showProfilePopover: boolean;
-    profilePopoverAnchor: AgentInputPopoverAnchor;
-    closeProfilePopover: () => void;
-    showEnvVarsPopover: boolean;
-    envVarsPopoverAnchor: AgentInputPopoverAnchor;
-    closeEnvVarsPopover: () => void;
     activeExtraCollapsedPopoverChip: AgentInputExtraActionChip | null;
     activeExtraCollapsedPopoverAnchor: AgentInputPopoverAnchor;
     closeActiveExtraCollapsedPopoverChip: () => void;
@@ -53,12 +47,6 @@ export function buildAgentInputSelectionOverlayViewModel(params: Readonly<{
         showResumePopover: activeOverlay?.id === 'resume',
         resumePopoverAnchor: activeOverlay?.id === 'resume' ? activeOverlay.anchor : 'chip',
         closeResumePopover: () => params.closeSelectionOverlay('resume'),
-        showProfilePopover: activeOverlay?.id === 'profile',
-        profilePopoverAnchor: activeOverlay?.id === 'profile' ? activeOverlay.anchor : 'chip',
-        closeProfilePopover: () => params.closeSelectionOverlay('profile'),
-        showEnvVarsPopover: activeOverlay?.id === 'envVars',
-        envVarsPopoverAnchor: activeOverlay?.id === 'envVars' ? activeOverlay.anchor : 'chip',
-        closeEnvVarsPopover: () => params.closeSelectionOverlay('envVars'),
         activeExtraCollapsedPopoverChip: activeOverlay?.id === 'collapsedExtra'
             ? params.activeExtraCollapsedPopoverChip
             : null,

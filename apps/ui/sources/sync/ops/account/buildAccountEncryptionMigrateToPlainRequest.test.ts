@@ -17,6 +17,8 @@ import {
 } from '@piggercode/protocol';
 
 import { resolveAccountScopedCryptoMaterialFromCredentials } from '@/sync/domains/connectedServices/resolveAccountScopedCryptoMaterialFromCredentials';
+import { settingsParse } from '@/sync/domains/settings/settings';
+import { deriveSettingsSecretsKeySet } from '@/sync/encryption/secretSettings';
 
 import { buildAccountEncryptionMigrateToPlainRequest } from './buildAccountEncryptionMigrateToPlainRequest';
 import { encodeAutomationTemplateForTransport } from '@/sync/domains/automations/automationTemplateTransport';
@@ -113,6 +115,40 @@ describe('buildAccountEncryptionMigrateToPlainRequest', () => {
         expectedRevision: 8,
         content: { t: 'plain', v: { v: 1, address, document } },
       }],
+    });
+  });
+
+  it('keeps the settings of pages that are gone, with their keys readable in the plain account', async () => {
+    const credentials = createLegacyCredentials();
+    const { writeKey } = deriveSettingsSecretsKeySet(resolveAccountScopedCryptoMaterialFromCredentials(credentials));
+    const gone = {
+      mcpServersSettingsV1: { v: 1, strictMode: false, servers: [{ id: 'server-a', name: 'a' }], bindings: [] },
+      useProfiles: true,
+      profiles: [{ id: 'profile-1', name: 'Work' }],
+      lastUsedProfile: 'profile-1',
+      profileEnabledById: { anthropic: false },
+      favoriteProfiles: ['profile-1'],
+      secretBindingsByProfileId: { 'profile-1': { API_KEY: 'key-1' } },
+    };
+    const key = { id: 'key-1', name: 'Key', kind: 'apiKey', createdAt: 1, updatedAt: 1 };
+    const sealed = encryptSecretStringV1('sk-first', writeKey, (length) => new Uint8Array(length).fill(4));
+
+    const request = await buildAccountEncryptionMigrateToPlainRequest({
+      credentials,
+      expectedSettingsVersion: 7,
+      settings: settingsParse({ ...gone, secrets: [{ ...key, encryptedValue: { _isSecretValue: true, encryptedValue: sealed } }] }),
+      connectedServiceProfiles: [],
+      automations: [],
+      fetchConnectedServiceCredentialSealed: async () => {
+        throw new Error('unexpected fetchConnectedServiceCredentialSealed');
+      },
+      decryptAutomationTemplateRaw: async () => null,
+    });
+
+    if (request.settingsContent?.t !== 'plain') throw new Error('Expected plain settings');
+    expect(request.settingsContent.v).toMatchObject({
+      ...gone,
+      secrets: [{ ...key, encryptedValue: { _isSecretValue: true, value: 'sk-first' } }],
     });
   });
 

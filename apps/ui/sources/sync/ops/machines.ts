@@ -1088,34 +1088,6 @@ export async function machineDeletePath(
     }
 }
 
-export type EnvPreviewSecretsPolicy = 'none' | 'redacted' | 'full';
-
-export type PreviewEnvSensitivitySource = 'forced' | 'hinted' | 'none';
-
-export interface PreviewEnvValue {
-    value: string | null;
-    isSet: boolean;
-    isSensitive: boolean;
-    isForcedSensitive: boolean;
-    sensitivitySource: PreviewEnvSensitivitySource;
-    display: 'full' | 'redacted' | 'hidden' | 'unset';
-}
-
-export interface PreviewEnvResponse {
-    policy: EnvPreviewSecretsPolicy;
-    values: Record<string, PreviewEnvValue>;
-}
-
-interface PreviewEnvRequest {
-    keys: string[];
-    extraEnv?: Record<string, string>;
-    sensitiveKeys?: string[];
-}
-
-export type MachinePreviewEnvResult =
-    | { supported: true; response: PreviewEnvResponse }
-    | { supported: false };
-
 export type BugReportCollectDiagnosticsResult = {
     daemonState: {
         pid: number;
@@ -1128,103 +1100,6 @@ export type BugReportCollectDiagnosticsResult = {
     daemonLogs: Array<{ file: string; path: string; modifiedAt: string }>;
     runtime: { cwd: string; platform: string; nodeVersion: string };
 };
-
-/**
- * Preview environment variables exactly as the daemon will spawn them.
- *
- * This calls the daemon's `preview-env` RPC (if supported). The daemon computes:
- * - effective env = { ...daemon.process.env, ...expand(extraEnv) }
- * - applies `PIGGERCODE_ENV_PREVIEW_SECRETS` policy for sensitive variables
- *
- * If the daemon is old and doesn't support `preview-env`, returns `{ supported: false }`.
- */
-export async function machinePreviewEnv(
-    machineId: string,
-    params: PreviewEnvRequest,
-    options?: { serverId?: string | null },
-): Promise<MachinePreviewEnvResult> {
-    try {
-        const result = await machineRpcWithServerScope<unknown, PreviewEnvRequest>({
-            machineId,
-            method: RPC_METHODS.PREVIEW_ENV,
-            payload: params,
-            serverId: options?.serverId,
-        });
-
-        // Older daemons (or errors) return an encrypted `{ error: ... }` payload.
-        // Treat method-not-found as “unsupported” and fallback to bash-based probing.
-        if (isRpcMethodNotFoundResult(result)) return { supported: false };
-        // For any other error, degrade gracefully in UI by using fallback behavior.
-        if (isPlainObject(result) && typeof result.error === 'string') return { supported: false };
-
-        // Basic shape validation (be defensive for mixed daemon versions).
-        if (
-            !isPlainObject(result) ||
-            (result.policy !== 'none' && result.policy !== 'redacted' && result.policy !== 'full') ||
-            !isPlainObject(result.values)
-        ) {
-            return { supported: false };
-        }
-
-        const response: PreviewEnvResponse = {
-            policy: result.policy as EnvPreviewSecretsPolicy,
-            values: Object.fromEntries(
-                Object.entries(result.values as Record<string, unknown>).map(([k, v]) => {
-                    if (!isPlainObject(v)) {
-                        const fallback: PreviewEnvValue = {
-                            value: null,
-                            isSet: false,
-                            isSensitive: false,
-                            isForcedSensitive: false,
-                            sensitivitySource: 'none',
-                            display: 'unset',
-                        };
-                        return [k, fallback] as const;
-                    }
-
-                    const display = v.display;
-                    const safeDisplay =
-                        display === 'full' || display === 'redacted' || display === 'hidden' || display === 'unset'
-                            ? display
-                            : 'unset';
-
-                    const value = v.value;
-                    const safeValue = typeof value === 'string' ? value : null;
-
-                    const isSet = v.isSet;
-                    const safeIsSet = typeof isSet === 'boolean' ? isSet : safeValue !== null;
-
-                    const isSensitive = v.isSensitive;
-                    const safeIsSensitive = typeof isSensitive === 'boolean' ? isSensitive : false;
-
-                    // Back-compat for intermediate daemons: default to “not forced” if missing.
-                    const isForcedSensitive = v.isForcedSensitive;
-                    const safeIsForcedSensitive = typeof isForcedSensitive === 'boolean' ? isForcedSensitive : false;
-
-                    const sensitivitySource = v.sensitivitySource;
-                    const safeSensitivitySource: PreviewEnvSensitivitySource =
-                        sensitivitySource === 'forced' || sensitivitySource === 'hinted' || sensitivitySource === 'none'
-                            ? sensitivitySource
-                            : (safeIsSensitive ? 'hinted' : 'none');
-
-                    const entry: PreviewEnvValue = {
-                        value: safeValue,
-                        isSet: safeIsSet,
-                        isSensitive: safeIsSensitive,
-                        isForcedSensitive: safeIsForcedSensitive,
-                        sensitivitySource: safeSensitivitySource,
-                        display: safeDisplay,
-                    };
-
-                    return [k, entry] as const;
-                }),
-            ) as Record<string, PreviewEnvValue>,
-        };
-        return { supported: true, response };
-    } catch {
-        return { supported: false };
-    }
-}
 
 export async function machineCollectBugReportDiagnostics(
     machineId: string,

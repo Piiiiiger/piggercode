@@ -3,9 +3,6 @@ import type { NewSessionTargetFolderV1 } from '@/sync/domains/session/folders/ne
 
 export type NewSessionDraftLocalState = Readonly<Pick<NewSessionDraft,
     | 'entryIntent'
-    | 'selectedSecretId'
-    | 'selectedSecretIdByProfileIdByEnvVarName'
-    | 'sessionOnlySecretValueEncByProfileIdByEnvVarName'
     | 'sessionConfigOptionOverrides'
     | 'agentNewSessionOptionStateByAgentId'
 > & {
@@ -20,9 +17,6 @@ export function buildNewSessionDraftLocalState(
 ): NewSessionDraftLocalState {
     return {
         entryIntent: draft.entryIntent ?? null,
-        selectedSecretId: draft.selectedSecretId ?? null,
-        selectedSecretIdByProfileIdByEnvVarName: draft.selectedSecretIdByProfileIdByEnvVarName ?? null,
-        sessionOnlySecretValueEncByProfileIdByEnvVarName: draft.sessionOnlySecretValueEncByProfileIdByEnvVarName ?? null,
         sessionConfigOptionOverrides: draft.sessionConfigOptionOverrides ?? null,
         agentNewSessionOptionStateByAgentId: draft.agentNewSessionOptionStateByAgentId ?? null,
         ...(extras?.targetFolder ? { targetFolder: extras.targetFolder } : {}),

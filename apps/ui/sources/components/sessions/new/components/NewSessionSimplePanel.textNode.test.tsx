@@ -52,14 +52,12 @@ installNewSessionComponentsCommonModuleMocks({
         const { createPartialStorageModuleMock } = await import('@/dev/testkit/mocks/storage');
         return createPartialStorageModuleMock(importOriginal, {
             useSetting: (key: string) => {
-                if (key === 'profiles') return [];
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
                 if (key === 'agentInputChipDensity') return 'labels';
                 return null;
             },
             useSettings: () => ({
-                profiles: [],
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
@@ -309,8 +307,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
                 containerStyle={{ flex: 0 }}
             />,
         );
@@ -358,8 +354,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />,
         );
 
@@ -406,8 +400,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />,
         );
 
@@ -456,8 +448,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />,
         );
 
@@ -498,8 +488,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />,
         );
 
@@ -540,8 +528,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />,
         );
 
@@ -589,8 +575,6 @@ describe('NewSessionSimplePanel', () => {
                 selectedPath=""
                 showResumePicker={false}
                 resumeSessionId={null}
-                useProfiles={false}
-                selectedProfileId={null}
             />
         );
 
@@ -646,8 +630,6 @@ describe('NewSessionSimplePanel', () => {
                     selectedPath=""
                     showResumePicker={false}
                     resumeSessionId={null}
-                    useProfiles={false}
-                    selectedProfileId={null}
         />);
 
         const sendButton = screen.findByTestId('new-session-composer-send');
@@ -694,8 +676,6 @@ describe('NewSessionSimplePanel', () => {
                     selectedPath=""
                     showResumePicker={false}
                     resumeSessionId={null}
-                    useProfiles={false}
-                    selectedProfileId={null}
         />);
 
         expect(agentInputPropsRef.current?.canSendWithoutText).toBe(true);

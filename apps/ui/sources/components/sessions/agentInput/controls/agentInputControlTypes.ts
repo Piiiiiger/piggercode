@@ -6,8 +6,6 @@ export type AgentInputControlId =
     | 'goal'
     | 'permission'
     | 'actionMenu'
-    | 'profile'
-    | 'env'
     | 'server'
     | 'connectedServices'
     | 'mcp'

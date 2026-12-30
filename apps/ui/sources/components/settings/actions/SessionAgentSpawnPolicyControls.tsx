@@ -80,12 +80,6 @@ const POLICY_TOGGLE_DEFINITIONS: readonly PolicyToggleDefinition[] = [
         icon: 'sliders-horizontal',
     },
     {
-        key: 'allowProfileOverride',
-        titleKey: 'settingsActions.spawnPolicy.toggles.allowProfileOverride.title',
-        subtitleKey: 'settingsActions.spawnPolicy.toggles.allowProfileOverride.subtitle',
-        icon: 'user-circle',
-    },
-    {
         key: 'allowEnvironmentVariables',
         titleKey: 'settingsActions.spawnPolicy.toggles.allowEnvironmentVariables.title',
         subtitleKey: 'settingsActions.spawnPolicy.toggles.allowEnvironmentVariables.subtitle',

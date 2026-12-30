@@ -8,7 +8,6 @@ import {
     renderScreen,
 } from '@/dev/testkit';
 import { storage as storageStore } from '@/sync/domains/state/storageStore';
-import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { NewSessionDraft } from '@/sync/domains/state/persistence';
 import { buildNewSessionAuthoringDraftFromPersistedDraft } from '@/components/sessions/authoring/draft/sessionAuthoringDraftAdapters';
 import {
@@ -86,16 +85,10 @@ const preflightConfigOptionsByTargetKeyState = vi.hoisted(() => ({
     }>>,
 }));
 
-const profileCompatibilityState = vi.hoisted(() => ({
-    isProfileCompatibleWithAgent: (((_profile: any, _agentId: string) => true) as (profile: any, agentId: string) => boolean),
-    isProfileCompatibleWithBackendTarget: (((_profile: any, _target: any) => true) as (profile: any, target: any) => boolean),
-}));
-
 const testSettingsDefaults = vi.hoisted(() => ({
     recentMachinePaths: [] as Array<{ machineId: string; path: string }>,
     lastUsedAgent: 'codex',
     useEnhancedSessionWizard: false,
-    useProfiles: false,
     sessionDefaultPermissionModeByTargetKey: {},
     actionsSettingsV1: {},
     experiments: false,
@@ -105,10 +98,6 @@ const testSettingsDefaults = vi.hoisted(() => ({
     sessionTmuxByMachineId: {},
     favoriteDirectories: [],
     favoriteMachines: [],
-    favoriteProfiles: [],
-    profiles: [] as AIBackendProfile[],
-    secrets: [],
-    secretBindingsByProfileId: {},
     serverSelectionGroups: [],
     serverSelectionActiveTargetKind: null,
     serverSelectionActiveTargetId: null,
@@ -168,8 +157,6 @@ const persistedDraft = vi.hoisted(() => ({
     input: '',
     selectedMachineId: 'machine-1',
     selectedPath: '/repo',
-    selectedProfileId: null as string | null,
-    selectedSecretId: null,
     agentType: 'codex' as string,
     permissionMode: 'default',
     modelMode: 'default',
@@ -466,34 +453,9 @@ vi.mock('@/sync/domains/settings/settings', async (importOriginal) => {
     };
 });
 
-vi.mock('@/sync/domains/profiles/profileCompatibility', async (importOriginal) => {
-    const actual = await importOriginal<any>();
-    return {
-        ...actual,
-        getProfileEnvironmentVariables: () => [],
-        isProfileCompatibleWithAgent: (profile: any, agentId: string) =>
-            profileCompatibilityState.isProfileCompatibleWithAgent(profile, agentId),
-        isProfileCompatibleWithBackendTarget: (profile: any, target: any) =>
-            profileCompatibilityState.isProfileCompatibleWithBackendTarget(profile, target),
-    };
-});
-
-vi.mock('@/sync/domains/profiles/profileUtils', () => ({
-    getBuiltInProfile: () => null,
-    DEFAULT_PROFILES: [],
-    isProfileEnabled: (profile: { id: string; defaultEnabled?: boolean }, profileEnabledById?: Record<string, boolean> | null) => {
-        const override = profileEnabledById?.[profile.id];
-        return typeof override === 'boolean' ? override : profile.defaultEnabled !== false;
-    },
-}));
-
 vi.mock('@/agents/runtime/cliWarnings', () => ({
     applyCliWarningDismissal: () => ({}),
     isCliWarningDismissed: () => false,
-}));
-
-vi.mock('@/utils/secrets/secretSatisfaction', () => ({
-    getSecretSatisfaction: () => ({ missingRequired: [], missingOptional: [] }),
 }));
 
 vi.mock('@/hooks/ui/useKeyboardHeight', () => ({
@@ -543,22 +505,6 @@ vi.mock('@/components/sessions/new/hooks/screenModel/useNewSessionPreflightConfi
     },
 }));
 
-vi.mock('@/hooks/machine/useMachineEnvPresence', () => ({
-    useMachineEnvPresence: () => ({ isPreviewEnvSupported: true, isLoading: false, meta: {}, refresh: vi.fn() }),
-}));
-
-vi.mock('@/components/sessions/new/hooks/useSecretRequirementFlow', () => ({
-    useSecretRequirementFlow: () => ({
-        openSecretRequirementModal: vi.fn(),
-        openSecretRequirementModalByKey: vi.fn(),
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        setSelectedSecretIdByProfileIdByEnvVarName: vi.fn(),
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
-        setSessionOnlySecretValueByProfileIdByEnvVarName: vi.fn(),
-        openSecretValueEdit: vi.fn(),
-    }),
-}));
-
 vi.mock('@/utils/timing/runAfterInteractionsWithFallback', () => ({
     runAfterInteractionsWithFallback: (fn: () => void) => {
         fn();
@@ -569,26 +515,18 @@ vi.mock('@/utils/timing/runAfterInteractionsWithFallback', () => ({
 vi.mock('@/components/sessions/new/hooks/useNewSessionWizardProps', () => ({
     useNewSessionWizardProps: (params: any) => {
         React.useMemo(() => null, []);
-        return {
-            profiles: {
-                selectedProfileId: params.selectedProfileId,
-                onPressProfile: params.onPressProfile,
-                getProfileDisabled: params.getProfileDisabled,
-            },
-            // Mirrors the real hook: the wizard-only sections exist only when the wizard is the
-            // rendered variant.
-            wizardSections: params.enabled
-                ? {
-                    layout: {},
-                    agent: {
-                        agentType: params.agentType,
-                        agentLabel: params.agentLabel,
-                    },
-                    machine: {},
-                    footer: {},
-                }
-                : null,
-        };
+        // Mirrors the real hook: the sections exist only when the wizard is the rendered variant.
+        return params.enabled
+            ? {
+                layout: {},
+                agent: {
+                    agentType: params.agentType,
+                    agentLabel: params.agentLabel,
+                },
+                machine: {},
+                footer: {},
+            }
+            : null;
     },
 }));
 
@@ -604,18 +542,12 @@ describe('useNewSessionScreenModel (installables)', () => {
         agentInputActionChipActionIdsState.value = [];
         settingsRuntimeState.current = settingsState;
         settingsState.useEnhancedSessionWizard = false;
-        settingsState.useProfiles = false;
-        settingsState.profiles = [];
         settingsState.codexBackendMode = 'acp';
         settingsState.lastUsedAgent = 'codex';
         settingsState.sessionDefaultPermissionModeByTargetKey = {};
         settingsState.backendEnabledByTargetKey = {};
         storageStore.getState().activateProfileScope(TEST_DRAFT_SCOPE);
-        profileCompatibilityState.isProfileCompatibleWithAgent = () => true;
-        profileCompatibilityState.isProfileCompatibleWithBackendTarget = () => true;
         persistedDraft.agentType = 'codex';
-        persistedDraft.selectedProfileId = null;
-        persistedDraft.selectedSecretId = null;
         persistedDraft.permissionMode = 'default';
         persistedDraft.modelMode = 'default';
         persistedDraft.acpSessionModeId = 'plan';
@@ -736,7 +668,7 @@ describe('useNewSessionScreenModel (installables)', () => {
             expect(nativeCalls()).toEqual([expect.objectContaining({
                 machineId: 'machine-1', serverId: 's1',
                 payload: expect.objectContaining({ params: expect.objectContaining({
-                    cwd: '/repo', backendTarget: { kind: 'builtInAgent', agentId: 'codex' }, environmentVariables: {},
+                    cwd: '/repo', backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
                 }) }),
             })]);
         } finally {
@@ -875,57 +807,6 @@ describe('useNewSessionScreenModel (installables)', () => {
         let model = hook.getCurrent();
 
         expect(model?.simpleProps?.permissionMode).toBe('read-only');
-    });
-
-    it('keeps the current backend when a selected profile has no selectable compatible backend', async () => {
-        settingsState.useEnhancedSessionWizard = true;
-        settingsState.useProfiles = true;
-        settingsState.lastUsedAgent = 'codex';
-        settingsState.profiles = [{
-            id: 'profile-1',
-            name: 'Profile One',
-            environmentVariables: [],
-            defaultPermissionModeByAgent: {},
-            defaultPermissionModeByTargetKey: {},
-            defaultPersistenceModeByAgent: {},
-            defaultPersistenceModeByTargetKey: {},
-            compatibility: {},
-            compatibilityByTargetKey: {
-                [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: true,
-            },
-            envVarRequirements: [],
-            isBuiltIn: false,
-            createdAt: 0,
-            updatedAt: 0,
-            version: '1.0.0',
-        }] as any;
-        profileCompatibilityState.isProfileCompatibleWithBackendTarget = (profile: any, target: any) =>
-            profile?.compatibilityByTargetKey?.[buildBackendTargetKey(target)] ?? false;
-        persistedDraft.agentType = 'codex';
-        persistedDraft.selectedProfileId = null;
-        enabledAgentIdsState.value = ['claude', 'codex'];
-        cliAvailabilityState.value = {
-            timestamp: 1,
-            available: { claude: false, codex: true },
-        };
-
-        const hook = await renderNewSessionScreenModel();
-        let model = hook.getCurrent();
-
-        expect(model?.variant).toBe('wizard');
-        expect(model?.wizardProps?.agent.agentType).toBe('codex');
-        expect(model?.wizardProps?.profiles.getProfileDisabled?.({ id: 'profile-1' })).toBe(false);
-
-        await invokeHookAction(() => model?.variant === 'wizard'
-            ? model.wizardProps.profiles.onPressProfile(settingsState.profiles[0] as AIBackendProfile)
-            : undefined);
-
-        model = hook.getCurrent();
-
-        expect(model?.variant).toBe('wizard');
-        expect(model?.wizardProps?.profiles.selectedProfileId).toBe('profile-1');
-        expect(model?.wizardProps?.agent.agentType).toBe('codex');
-        expect(model?.wizardProps?.agent.agentLabel).toBe('agentInput.agent.codex');
     });
 
     /**

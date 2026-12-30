@@ -92,9 +92,6 @@ vi.mock('@/components/sessions/new/components/PathSelectionList', () => ({
         return null;
     },
 }));
-vi.mock('@/components/profiles/ProfilesList', () => ({
-    ProfilesList: () => null,
-}));
 vi.mock('@/components/sessions/attachments/AttachmentFilePicker', () => ({
     AttachmentFilePicker: () => null,
 }));
@@ -192,32 +189,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             }}
-            profiles={{
-                useProfiles: false,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                getSecretOverrideReady: () => false,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                getSecretMachineEnvOverride: () => null,
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                setSecretBindingChoice: () => {},
-                setSessionOnlySecretValueEnc: () => {},
-            } as any}
             agent={{
                 cliAvailability: { available: true },
                 enabledAgentIds: ['codex'],
@@ -313,27 +284,6 @@ describe('NewSessionWizard', () => {
                     newSessionSidePadding: 0,
                     newSessionBottomPadding: 0,
                 }}
-                profiles={{
-                    useProfiles: false,
-                    profiles: [],
-                    favoriteProfileIds: [],
-                    setFavoriteProfileIds: () => {},
-                    selectedProfileId: null,
-                    onPressDefaultEnvironment: () => {},
-                    onPressProfile: () => {},
-                    selectedMachineId: 'machine-1',
-                    getProfileDisabled: () => false,
-                    getProfileSubtitleExtra: () => null,
-                    handleAddProfile: () => {},
-                    openProfileEdit: () => {},
-                    handleDuplicateProfile: () => {},
-                    handleDeleteProfile: () => {},
-                    openProfileEnvVarsPreview: () => {},
-                    openSecretRequirementModal: () => {},
-                    profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                    getSecretOverrideReady: () => true,
-                    getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-                } as any}
                 agent={{
                     cliAvailability: { available: {}, isLoaded: true } as any,
                     enabledAgentIds: ['codex'] as any,
@@ -345,7 +295,6 @@ describe('NewSessionWizard', () => {
                     modelOptions: [{ value: 'default', label: 'Default', description: '' }] as any,
                     setModelMode: () => {},
                     selectedIndicatorColor: '#000',
-                    profileMap: new Map(),
                     permissionMode: 'default',
                     handlePermissionModeChange: () => {},
                 } as any}
@@ -434,27 +383,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             }}
-            profiles={{
-                useProfiles: false,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                getSecretOverrideReady: () => true,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-            } as any}
             agent={{
                 cliAvailability: { available: { codex: false }, isLoaded: true } as any,
                 enabledAgentIds: ['codex'] as any,
@@ -466,7 +394,6 @@ describe('NewSessionWizard', () => {
                 modelOptions: [{ value: 'default', label: 'Default', description: '' }] as any,
                 setModelMode: () => {},
                 selectedIndicatorColor: '#000',
-                profileMap: new Map(),
                 permissionMode: 'default',
                 handlePermissionModeChange: () => {},
             } as any}
@@ -545,27 +472,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             }}
-            profiles={{
-                useProfiles: false,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                getSecretOverrideReady: () => true,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-            } as any}
             agent={{
                 cliAvailability: { available: {}, isLoaded: true } as any,
                 enabledAgentIds: ['codex'] as any,
@@ -577,7 +483,6 @@ describe('NewSessionWizard', () => {
                 modelOptions: [{ value: 'default', label: 'Default', description: '' }] as any,
                 setModelMode: () => {},
                 selectedIndicatorColor: '#000',
-                profileMap: new Map(),
                 permissionMode: 'default',
                 handlePermissionModeChange: () => {},
             } as any}
@@ -660,27 +565,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             }}
-            profiles={{
-                useProfiles: false,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                getSecretOverrideReady: () => true,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-            } as any}
             agent={{
                 cliAvailability: { available: { codex: true, claude: true }, isLoaded: true } as any,
                 enabledAgentIds: ['codex', 'claude'] as any,
@@ -690,7 +574,6 @@ describe('NewSessionWizard', () => {
                 modelOptions: [] as any,
                 setModelMode: () => {},
                 selectedIndicatorColor: '#000',
-                profileMap: new Map(),
                 permissionMode: 'default',
                 handlePermissionModeChange: () => {},
             } as any}
@@ -812,27 +695,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             } as any}
-            profiles={{
-                useProfiles: true,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                getSecretOverrideReady: () => true,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-            } as any}
             agent={{
                 cliAvailability: { available: { codex: true }, isLoaded: true } as any,
                 enabledAgentIds: ['codex'] as any,
@@ -842,7 +704,6 @@ describe('NewSessionWizard', () => {
                 modelOptions: [] as any,
                 setModelMode: () => {},
                 selectedIndicatorColor: '#000',
-                profileMap: new Map(),
                 permissionMode: 'default',
                 handlePermissionModeChange: () => {},
             } as any}
@@ -927,27 +788,6 @@ describe('NewSessionWizard', () => {
                     newSessionSidePadding: 123,
                     newSessionBottomPadding: 0,
                 }}
-                profiles={{
-                    useProfiles: false,
-                    profiles: [],
-                    favoriteProfileIds: [],
-                    setFavoriteProfileIds: () => {},
-                    selectedProfileId: null,
-                    onPressDefaultEnvironment: () => {},
-                    onPressProfile: () => {},
-                    selectedMachineId: 'machine-1',
-                    getProfileDisabled: () => false,
-                    getProfileSubtitleExtra: () => null,
-                    handleAddProfile: () => {},
-                    openProfileEdit: () => {},
-                    handleDuplicateProfile: () => {},
-                    handleDeleteProfile: () => {},
-                    openProfileEnvVarsPreview: () => {},
-                    openSecretRequirementModal: () => {},
-                    profilesGroupTitles: { favorites: 'Favorites', custom: 'Custom', builtIn: 'Built in' },
-                    getSecretOverrideReady: () => true,
-                    getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-                } as any}
                 agent={{
                     cliAvailability: { available: {}, isLoaded: true } as any,
                     enabledAgentIds: ['codex'] as any,
@@ -959,7 +799,6 @@ describe('NewSessionWizard', () => {
                     modelOptions: [{ value: 'default', label: 'Default', description: '' }] as any,
                     setModelMode: () => {},
                     selectedIndicatorColor: '#000',
-                    profileMap: new Map(),
                     permissionMode: 'default',
                     handlePermissionModeChange: () => {},
                 } as any}
@@ -1050,32 +889,6 @@ describe('NewSessionWizard', () => {
                                 newSessionSidePadding: 0,
                                 newSessionBottomPadding: 0,
                             }}
-                            profiles={{
-                                useProfiles: false,
-                                profiles: [],
-                                favoriteProfileIds: [],
-                                setFavoriteProfileIds: () => {},
-                                selectedProfileId: null,
-                                onPressDefaultEnvironment: () => {},
-                                onPressProfile: () => {},
-                                selectedMachineId: 'machine-1',
-                                getProfileDisabled: () => false,
-                                getProfileSubtitleExtra: () => null,
-                                handleAddProfile: () => {},
-                                openProfileEdit: () => {},
-                                handleDuplicateProfile: () => {},
-                                handleDeleteProfile: () => {},
-                                openProfileEnvVarsPreview: () => {},
-                                openSecretRequirementModal: () => {},
-                                profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                                getSecretOverrideReady: () => false,
-                                getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                                getSecretMachineEnvOverride: () => null,
-                                secretBindingsByProfileId: {},
-                                selectedSecretIdByProfileIdByEnvVarName: {},
-                                setSecretBindingChoice: () => {},
-                                setSessionOnlySecretValueEnc: () => {},
-                            } as any}
                             agent={{
                                 cliAvailability: { available: true },
                                 enabledAgentIds: ['codex'],
@@ -1162,7 +975,6 @@ describe('NewSessionWizard', () => {
         const screen = await renderScreen(<NewSessionWizard
                         popoverBoundaryRef={{ current: null } as any}
                         sectionPresentation={{
-                            profiles: 'dropdown',
                             backends: 'dropdown',
                             models: 'dropdown',
                             machines: 'dropdown',
@@ -1188,32 +1000,6 @@ describe('NewSessionWizard', () => {
                         newSessionSidePadding: 0,
                         newSessionBottomPadding: 0,
                     }}
-                    profiles={{
-                        useProfiles: true,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: 'machine-1',
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                        getSecretMachineEnvOverride: () => null,
-                        secretBindingsByProfileId: {},
-                        selectedSecretIdByProfileIdByEnvVarName: {},
-                        setSecretBindingChoice: () => {},
-                        setSessionOnlySecretValueEnc: () => {},
-                    } as any}
                     agent={{
                         cliAvailability: { available: true },
                         enabledAgentIds: ['codex'],
@@ -1302,7 +1088,6 @@ describe('NewSessionWizard', () => {
 
         const itemTestIds = screen.findAllByType('Item' as any).map((node: any) => node.props?.testID).filter(Boolean);
         expect(itemTestIds).toEqual(expect.arrayContaining([
-            'new-session-profile-dropdown-trigger',
             'new-session-agent-dropdown-trigger',
             'new-session-model-dropdown-trigger',
             'new-session-permission-dropdown-trigger',
@@ -1376,32 +1161,6 @@ describe('NewSessionWizard', () => {
                         newSessionSidePadding: 0,
                         newSessionBottomPadding: 0,
                     }}
-                    profiles={{
-                        useProfiles: false,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: 'machine-1',
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                        getSecretMachineEnvOverride: () => null,
-                        secretBindingsByProfileId: {},
-                        selectedSecretIdByProfileIdByEnvVarName: {},
-                        setSecretBindingChoice: () => {},
-                        setSessionOnlySecretValueEnc: () => {},
-                    } as any}
                     agent={{
                         cliAvailability: { available: true },
                         enabledAgentIds: ['codex'],
@@ -1505,32 +1264,6 @@ describe('NewSessionWizard', () => {
                 newSessionSidePadding: 0,
                 newSessionBottomPadding: 0,
             }}
-            profiles={{
-                useProfiles: false,
-                profiles: [],
-                favoriteProfileIds: [],
-                setFavoriteProfileIds: () => {},
-                selectedProfileId: null,
-                onPressDefaultEnvironment: () => {},
-                onPressProfile: () => {},
-                selectedMachineId: 'machine-1',
-                getProfileDisabled: () => false,
-                getProfileSubtitleExtra: () => null,
-                handleAddProfile: () => {},
-                openProfileEdit: () => {},
-                handleDuplicateProfile: () => {},
-                handleDeleteProfile: () => {},
-                openProfileEnvVarsPreview: () => {},
-                openSecretRequirementModal: () => {},
-                profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                getSecretOverrideReady: () => false,
-                getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                getSecretMachineEnvOverride: () => null,
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                setSecretBindingChoice: () => {},
-                setSessionOnlySecretValueEnc: () => {},
-            } as any}
             agent={{
                 cliAvailability: { available: true },
                 enabledAgentIds: ['codex'],
@@ -1615,32 +1348,6 @@ describe('NewSessionWizard', () => {
                         newSessionSidePadding: 0,
                         newSessionBottomPadding: 0,
                     }}
-                    profiles={{
-                        useProfiles: false,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: 'machine-1',
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                        getSecretMachineEnvOverride: () => null,
-                        secretBindingsByProfileId: {},
-                        selectedSecretIdByProfileIdByEnvVarName: {},
-                        setSecretBindingChoice: () => {},
-                        setSessionOnlySecretValueEnc: () => {},
-                    } as any}
                     agent={{
                         cliAvailability: { available: true },
                         enabledAgentIds: ['codex'],
@@ -1757,32 +1464,6 @@ describe('NewSessionWizard', () => {
                         newSessionSidePadding: 0,
                         newSessionBottomPadding: 0,
                     }}
-                    profiles={{
-                        useProfiles: false,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: 'machine-offline',
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                        getSecretMachineEnvOverride: () => null,
-                        secretBindingsByProfileId: {},
-                        selectedSecretIdByProfileIdByEnvVarName: {},
-                        setSecretBindingChoice: () => {},
-                        setSessionOnlySecretValueEnc: () => {},
-                    } as any}
                     agent={{
                         cliAvailability: { available: true },
                         enabledAgentIds: ['codex'],
@@ -1871,106 +1552,6 @@ describe('NewSessionWizard', () => {
                                 </React.Fragment>
                             ),
                         }],
-                    }}
-                />)).tree;
-
-        expect(collectUnexpectedRawTextNodes(tree.toJSON())).toEqual([]);
-    });
-
-    it('does not emit raw text nodes from the profile header when icons render as text on web', async () => {
-        const { NewSessionWizard } = await import('./NewSessionWizard');
-
-        let tree!: renderer.ReactTestRenderer;
-        tree = (await renderScreen(<NewSessionWizard
-                        popoverBoundaryRef={{ current: null } as any}
-                        layout={{
-                            theme: {
-                                colors: {
-                                    divider: '#ddd',
-                                shadow: { color: '#000' },
-                                groupped: { background: '#fff' },
-                                text: '#000',
-                                textSecondary: '#666',
-                                input: { background: '#fff' },
-                                button: { secondary: { tint: '#000' } },
-                                warning: '#d97706',
-                                box: { warning: { background: '#fff8e1', border: '#f5d38f' } },
-                            },
-                        } as any,
-                        styles: {} as any,
-                        safeAreaBottom: 0,
-                        headerHeight: 44,
-                        newSessionSidePadding: 0,
-                        newSessionBottomPadding: 0,
-                    }}
-                    profiles={{
-                        useProfiles: true,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: null,
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-                        getSecretMachineEnvOverride: () => null,
-                        secretBindingsByProfileId: {},
-                        selectedSecretIdByProfileIdByEnvVarName: {},
-                        setSecretBindingChoice: () => {},
-                        setSessionOnlySecretValueEnc: () => {},
-                    } as any}
-                    agent={{
-                        cliAvailability: { available: true },
-                        enabledAgentIds: ['codex'],
-                        isAgentSelectable: () => true,
-                        isCliBannerDismissed: () => true,
-                        dismissCliBanner: () => {},
-                        agentType: 'codex',
-                        setAgentType: () => {},
-                        selectedIndicatorColor: '#000',
-                        permissionMode: 'default',
-                        handlePermissionModeChange: () => {},
-                        modelOptions: [],
-                        modelMode: 'default',
-                        setModelMode: () => {},
-                    } as any}
-                    machine={{
-                        machines: [],
-                        serverId: null,
-                        selectedMachine: null,
-                        recentMachines: [],
-                        favoriteMachineItems: [],
-                        useMachinePickerSearch: false,
-                        onRefreshMachines: () => {},
-                        setSelectedMachineId: () => {},
-                        getBestPathForMachine: () => '',
-                        setSelectedPath: () => {},
-                        favoriteMachines: [],
-                        setFavoriteMachines: () => {},
-                        selectedPath: '',
-                        recentPaths: [],
-                        favoriteDirectories: [],
-                        setFavoriteDirectories: () => {},
-                    } as any}
-                    footer={{
-                        promptStore: createNewSessionPromptStore(''),
-                        setSessionPrompt: () => {},
-                        handleCreateSession: () => {},
-                        canCreate: false,
-                        isCreating: false,
-                        emptyAutocompleteKinds: [],
-                        emptyAutocompleteSuggestions: async () => [],
-                        agentInputExtraActionChips: [],
                     }}
                 />)).tree;
 

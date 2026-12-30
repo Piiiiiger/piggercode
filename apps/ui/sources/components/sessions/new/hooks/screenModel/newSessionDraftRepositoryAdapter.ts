@@ -36,8 +36,6 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
         displayText: prompt,
         agentId: authoring.agentId ?? null,
         backendTarget: authoring.backendTarget ?? null,
-        profileId: authoring.profileId ?? null,
-        environmentVariables: null,
         resumeSessionId: authoring.resumeSessionId ?? null,
         permissionMode: authoring.permissionMode ?? null,
         permissionModeUpdatedAt: null,
@@ -54,9 +52,6 @@ export function readNewSessionDraftFromSnapshot(snapshot: SessionDraftSnapshot |
     const persisted = buildPersistedNewSessionDraftFromAuthoringDraft({
         draft: authoringDraft,
         machineId: authoring.machineId ?? null,
-        selectedSecretId: snapshot.localSupplement.newSessionLocalState?.selectedSecretId ?? null,
-        selectedSecretIdByProfileIdByEnvVarName: snapshot.localSupplement.newSessionLocalState?.selectedSecretIdByProfileIdByEnvVarName ?? null,
-        sessionOnlySecretValueEncByProfileIdByEnvVarName: snapshot.localSupplement.newSessionLocalState?.sessionOnlySecretValueEncByProfileIdByEnvVarName ?? null,
         agentNewSessionOptionStateByAgentId: snapshot.localSupplement.newSessionLocalState?.agentNewSessionOptionStateByAgentId ?? null,
         targetServerId: authoring.serverId ?? null,
         updatedAt: snapshot.updatedAt,

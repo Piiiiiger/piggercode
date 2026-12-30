@@ -7,7 +7,6 @@ import type {
     NewSessionWizardFooterProps,
     NewSessionWizardLayoutProps,
     NewSessionWizardMachineProps,
-    NewSessionWizardProfilesProps,
 } from '@/components/sessions/new/components/NewSessionWizard';
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
 import type {
@@ -35,7 +34,6 @@ export type NewSessionScreenModel = Readonly<{
             layout: NewSessionWizardLayoutProps;
             sectionPresentation?: Partial<Record<NewSessionWizardSelectionSectionId, NewSessionWizardSectionPresentation>>;
             useColumnLayout?: boolean;
-            profiles: NewSessionWizardProfilesProps;
             agent: NewSessionWizardAgentProps;
             machine: NewSessionWizardMachineProps;
             footer: NewSessionWizardFooterProps;

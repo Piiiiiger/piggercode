@@ -28,7 +28,6 @@ export function AgentInputModelDiscoveryDetail(props: Readonly<{
         selectedMachineId: discovery?.selectedMachineId ?? null,
         capabilityServerId: discovery?.capabilityServerId ?? '',
         cwd: discovery?.cwd,
-        profileId: discovery?.profileId,
         probeContext: discovery?.probeContext,
         connectedServices: discovery?.connectedServices,
         enabled: Boolean(discovery) && discovery?.enabled !== false,

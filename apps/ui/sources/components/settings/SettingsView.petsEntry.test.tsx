@@ -38,7 +38,6 @@ installSettingsViewCommonModuleMocks({
                     if (key === 'serverSelectionActiveTargetId') return null;
                     if (key === 'experiments') return false;
                     if (key === 'featureToggles') return {};
-                    if (key === 'useProfiles') return false;
                     if (key === 'sessionUseTmux') return false;
                     return null;
                 },

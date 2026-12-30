@@ -86,7 +86,6 @@ describe('FeaturesSettingsScreen gating', () => {
         useSettingMutableMock.mockImplementation((key: string) => {
             if (key === 'experiments') return createNoopMutable(true);
             if (key === 'featureToggles') return createNoopMutable({});
-            if (key === 'useProfiles') return createNoopMutable(false);
             if (key === 'agentInputEnterToSend') return createNoopMutable(false);
             if (key === 'agentInputHistoryScope') return createNoopMutable('perSession');
             if (key === 'hideInactiveSessions') return createNoopMutable(false);
@@ -192,7 +191,6 @@ describe('FeaturesSettingsScreen gating', () => {
         useSettingMutableMock.mockImplementation((key: string) => {
             if (key === 'experiments') return createNoopMutable(true);
             if (key === 'featureToggles') return [{ connectedServices: true, 'connectedServices.quotas': true }, setFeatureToggles] as const;
-            if (key === 'useProfiles') return createNoopMutable(false);
             if (key === 'agentInputEnterToSend') return createNoopMutable(false);
             if (key === 'agentInputHistoryScope') return createNoopMutable('perSession');
             if (key === 'hideInactiveSessions') return createNoopMutable(false);
@@ -226,7 +224,6 @@ describe('FeaturesSettingsScreen gating', () => {
         useSettingMutableMock.mockImplementation((key: string) => {
             if (key === 'experiments') return createNoopMutable(true);
             if (key === 'featureToggles') return [{ connectedServices: false, 'connectedServices.quotas': true }, setFeatureToggles] as const;
-            if (key === 'useProfiles') return createNoopMutable(false);
             if (key === 'agentInputEnterToSend') return createNoopMutable(false);
             if (key === 'agentInputHistoryScope') return createNoopMutable('perSession');
             if (key === 'hideInactiveSessions') return createNoopMutable(false);
@@ -252,7 +249,6 @@ describe('FeaturesSettingsScreen gating', () => {
         useSettingMutableMock.mockImplementation((key: string) => {
             if (key === 'experiments') return createNoopMutable(true);
             if (key === 'featureToggles') return createNoopMutable({ 'terminal.embeddedPty': true });
-            if (key === 'useProfiles') return createNoopMutable(false);
             if (key === 'agentInputEnterToSend') return createNoopMutable(false);
             if (key === 'agentInputHistoryScope') return createNoopMutable('perSession');
             if (key === 'hideInactiveSessions') return createNoopMutable(false);

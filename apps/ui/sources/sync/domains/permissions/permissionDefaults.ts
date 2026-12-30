@@ -39,25 +39,14 @@ export function resolveNewSessionDefaultPermissionMode(params: Readonly<{
     agentType: AgentId;
     backendTarget?: BackendTargetRefV1 | null;
     accountDefaults: AccountPermissionDefaults;
-    profileDefaultsByTargetKey?: Record<string, PermissionMode | undefined> | null;
-    legacyProfileDefaultPermissionMode?: PermissionMode | null | undefined;
 }>): PermissionMode {
-    const { agentType, backendTarget, accountDefaults, profileDefaultsByTargetKey, legacyProfileDefaultPermissionMode } = params;
+    const { agentType, backendTarget, accountDefaults } = params;
     const effectiveTarget = backendTarget ?? { kind: 'builtInAgent', agentId: agentType } satisfies BackendTargetRefV1;
     const targetKey = buildBackendTargetKey(effectiveTarget);
-
-    const directProfileMode = profileDefaultsByTargetKey?.[targetKey];
-    if (directProfileMode) {
-        return normalizeForAgentType(directProfileMode, agentType);
-    }
 
     const directAccountMode = accountDefaults.byTargetKey[targetKey];
     if (directAccountMode) {
         return normalizeForAgentType(directAccountMode, agentType);
-    }
-
-    if (legacyProfileDefaultPermissionMode) {
-        return normalizeForAgentType(legacyProfileDefaultPermissionMode, agentType);
     }
 
     return normalizeForAgentType('default', agentType);

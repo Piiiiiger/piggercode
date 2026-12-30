@@ -19,7 +19,6 @@ describe('projectSyncedSessionAuthoringFields', () => {
             agentId: 'codex',
             backendTarget: null,
             transcriptStorage: 'persisted',
-            profileId: 'profile-a',
             environmentVariables: { SECRET: 'never-sync' },
             resumeSessionId: null,
             permissionMode: 'acceptEdits',

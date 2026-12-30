@@ -116,8 +116,6 @@ function buildNewSessionAuthoringDraftInternal(
         agentId: normalizeOptionalString(params.agentId),
         backendTarget: params.backendTarget ?? null,
         transcriptStorage: null,
-        profileId: params.profileId === '' ? '' : normalizeOptionalString(params.profileId),
-        environmentVariables: params.environmentVariables ?? null,
         resumeSessionId: normalizeOptionalString(params.resumeSessionId),
         permissionMode: normalizeOptionalString(params.permissionMode),
         permissionModeUpdatedAt: normalizeOptionalNumber(params.permissionModeUpdatedAt),
@@ -152,8 +150,6 @@ type ResolvedNewSessionAuthoringDraftInputs = Readonly<{
     displayText?: string | null;
     agentId?: SessionAuthoringDraft['agentId'];
     backendTarget?: SessionAuthoringDraft['backendTarget'];
-    profileId?: SessionAuthoringDraft['profileId'];
-    environmentVariables?: SessionAuthoringDraft['environmentVariables'];
     resumeSessionId?: SessionAuthoringDraft['resumeSessionId'];
     permissionMode?: SessionAuthoringDraft['permissionMode'];
     permissionModeUpdatedAt?: SessionAuthoringDraft['permissionModeUpdatedAt'];
@@ -179,8 +175,6 @@ export function buildNewSessionAuthoringDraftFromResolvedInputs(
         displayText: params.displayText ?? params.prompt,
         agentId: params.agentId ?? null,
         backendTarget: params.backendTarget ?? null,
-        profileId: params.profileId ?? null,
-        environmentVariables: params.environmentVariables ?? null,
         resumeSessionId: params.resumeSessionId ?? null,
         permissionMode: params.permissionMode ?? null,
         permissionModeUpdatedAt: params.permissionModeUpdatedAt ?? null,
@@ -210,8 +204,6 @@ export function buildLiveNewSessionAuthoringDraftFromResolvedInputs(
         displayText: params.displayText,
         agentId: params.agentId ?? null,
         backendTarget: params.backendTarget ?? null,
-        profileId: params.profileId ?? null,
-        environmentVariables: params.environmentVariables ?? null,
         resumeSessionId: params.resumeSessionId ?? null,
         permissionMode: params.permissionMode ?? null,
         permissionModeUpdatedAt: params.permissionModeUpdatedAt ?? null,
@@ -247,12 +239,6 @@ function resolveNewSessionSourcePrompt(source: NewSessionAuthoringDraftSource): 
         : source.source.input;
 }
 
-function resolveNewSessionSourceProfileId(source: NewSessionAuthoringDraftSource): string | null | undefined {
-    return source.kind === 'tempData'
-        ? source.source.selectedProfileId
-        : source.source.selectedProfileId;
-}
-
 function resolveNewSessionSourceModelId(source: NewSessionAuthoringDraftSource): string | null {
     const rawModelMode = source.source.modelMode;
     if (!isModelMode(rawModelMode)) {
@@ -275,8 +261,6 @@ function buildNewSessionAuthoringDraftFromSource(source: NewSessionAuthoringDraf
         displayText: resolveNewSessionSourcePrompt(source) ?? '',
         agentId,
         backendTarget,
-        profileId: resolveNewSessionSourceProfileId(source) ?? null,
-        environmentVariables: null,
         resumeSessionId: source.source.resumeSessionId ?? null,
         permissionMode: source.source.permissionMode ?? null,
         permissionModeUpdatedAt: null,
@@ -325,10 +309,6 @@ export function buildSpawnSessionOptionsFromAuthoringDraft(params: Readonly<{
         throw new Error('Session authoring draft requires backendTarget to spawn a session');
     }
 
-    const normalizedProfileId = typeof params.draft.profileId === 'string'
-        ? params.draft.profileId.trim()
-        : '';
-
     return {
         machineId: params.machineId,
         ...(typeof params.serverId === 'string' || params.serverId === null ? { serverId: params.serverId } : {}),
@@ -337,8 +317,6 @@ export function buildSpawnSessionOptionsFromAuthoringDraft(params: Readonly<{
             ? { approvedNewDirectoryCreation: params.approvedNewDirectoryCreation }
             : {}),
         backendTarget,
-        ...(normalizedProfileId.length > 0 ? { profileId: normalizedProfileId } : {}),
-        ...(params.draft.environmentVariables ? { environmentVariables: params.draft.environmentVariables } : {}),
         ...(normalizeOptionalString(params.draft.resumeSessionId) ? { resume: params.draft.resumeSessionId!.trim() } : {}),
         ...(normalizeOptionalString(params.draft.permissionMode) ? { permissionMode: params.draft.permissionMode!.trim() as SpawnSessionOptions['permissionMode'] } : {}),
         ...(typeof params.draft.permissionModeUpdatedAt === 'number'
@@ -400,7 +378,6 @@ export function buildNewSessionTempDataFromAuthoringDraft(params: Readonly<{
                 ? backendTarget.agentId
                 : undefined),
         backendTarget: backendTarget ?? undefined,
-        selectedProfileId: params.draft.profileId,
         permissionMode: isPermissionMode(params.draft.permissionMode) ? params.draft.permissionMode : undefined,
         modelMode: params.draft.modelId ?? undefined,
         acpSessionModeId: params.draft.acpSessionModeId ?? null,
@@ -417,9 +394,6 @@ export function buildPersistedNewSessionDraftFromAuthoringDraft(params: Readonly
     checkoutSelectionExplicit?: boolean;
     machineId: string | null;
     entryIntent?: NewSessionDraft['entryIntent'];
-    selectedSecretId: string | null;
-    selectedSecretIdByProfileIdByEnvVarName: NewSessionDraft['selectedSecretIdByProfileIdByEnvVarName'];
-    sessionOnlySecretValueEncByProfileIdByEnvVarName: NewSessionDraft['sessionOnlySecretValueEncByProfileIdByEnvVarName'];
     agentNewSessionOptionStateByAgentId: NewSessionDraft['agentNewSessionOptionStateByAgentId'];
     targetServerId?: NewSessionDraft['targetServerId'];
     updatedAt: number;
@@ -444,14 +418,6 @@ export function buildPersistedNewSessionDraftFromAuthoringDraft(params: Readonly
         ...(params.draft.checkoutCreationDraft || params.checkoutSelectionExplicit
             ? { checkoutCreationDraft: params.draft.checkoutCreationDraft }
             : {}),
-        selectedProfileId: params.draft.profileId ?? null,
-        selectedSecretId: params.selectedSecretId,
-        ...(params.selectedSecretIdByProfileIdByEnvVarName ? {
-            selectedSecretIdByProfileIdByEnvVarName: params.selectedSecretIdByProfileIdByEnvVarName,
-        } : {}),
-        ...(params.sessionOnlySecretValueEncByProfileIdByEnvVarName ? {
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: params.sessionOnlySecretValueEncByProfileIdByEnvVarName,
-        } : {}),
         agentType,
         ...(params.draft.backendTarget ? { backendTarget: params.draft.backendTarget } : {}),
         permissionMode: isPermissionMode(params.draft.permissionMode) ? params.draft.permissionMode : 'default',

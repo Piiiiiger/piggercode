@@ -5,7 +5,6 @@ import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permi
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
 import { localSettingsDefaults } from '@/sync/domains/settings/localSettings';
 import { profileDefaults } from '@/sync/domains/profiles/profile';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { createMachineFixture, createSessionFixture, renderScreen } from '@/dev/testkit';
 import { installNewSessionScreenModelCommonModuleMocks } from './newSessionScreenModelTestHelpers';
 import { createNewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
@@ -55,7 +54,6 @@ async function setupHarness(options?: Readonly<{
     _text: string,
     _displayText?: string,
     _metaOverrides?: Record<string, unknown>,
-    _options?: Readonly<{ profileId?: string | null }>,
   ) => {});
   const machineSpawnNewSessionSpy = vi.fn(async (..._args: any[]) => ({ type: 'success', sessionId: 'sess_new' }));
   const followUpSpawnedSessionWithServerScopeSpy = vi.fn(async (params: {
@@ -211,13 +209,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
 
     let handleCreateSession: null | (() => Promise<void>) = null;
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     function Test() {
       const hook = useCreateNewSession({
@@ -229,9 +220,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -240,11 +228,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         promptStore: createNewSessionPromptStore('hello'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);
@@ -273,13 +256,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
 
     let handleCreateSession: null | (() => Promise<void>) = null;
     const settings = { codexBackendMode: 'appServer' } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     function Test() {
       const hook = useCreateNewSession({
@@ -291,9 +267,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -309,11 +282,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         promptStore: createNewSessionPromptStore('hello'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);
@@ -346,13 +314,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
 
     let handleCreateSession: null | (() => Promise<void>) = null;
     const settings = { codexBackendMode: 'acp' } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     function Test() {
       const hook = useCreateNewSession({
@@ -364,9 +325,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         selectedMachine: { metadata: {} },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -375,11 +333,6 @@ describe('useCreateNewSession (ACP mode seeding)', () => {
         promptStore: createNewSessionPromptStore('hello'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: ['server-a'],
       } as any);

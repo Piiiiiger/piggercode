@@ -127,10 +127,6 @@ vi.mock('@/components/sessions/attachments/useAttachmentsUploadConfig', () => ({
     useAttachmentsUploadConfig: () => ({ maxFileBytes: 1 }),
 }));
 
-vi.mock('@/components/profiles/ProfilesList', () => ({
-    ProfilesList: () => null,
-}));
-
 vi.mock('@/components/sessions/new/components/MachineSelector', () => ({
     MachineSelector: () => null,
 }));
@@ -272,27 +268,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
             newSessionBottomPadding: 12,
             shouldBottomAnchor: true,
         },
-        profiles: {
-            useProfiles: false,
-            profiles: [],
-            favoriteProfileIds: [],
-            setFavoriteProfileIds: () => {},
-            selectedProfileId: null,
-            onPressDefaultEnvironment: () => {},
-            onPressProfile: () => {},
-            selectedMachineId: 'machine-1',
-            getProfileDisabled: () => false,
-            getProfileSubtitleExtra: () => null,
-            handleAddProfile: () => {},
-            openProfileEdit: () => {},
-            handleDuplicateProfile: () => {},
-            handleDeleteProfile: () => {},
-            openSecretRequirementModal: () => {},
-            profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-            getSecretOverrideReady: () => false,
-            getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-            getSecretMachineEnvOverride: () => null,
-        },
         agent: {
             cliAvailability: buildCliAvailability(),
             enabledAgentIds: ['codex'],
@@ -300,7 +275,6 @@ function buildWizardProps(): NewSessionWizardTestProps {
             agentType: 'codex',
             setAgentType: () => {},
             selectedIndicatorColor: '#000',
-            profileMap: new Map(),
             permissionMode: 'default',
             handlePermissionModeChange: () => {},
             modelOptions: [{ value: 'default', label: 'Default', description: '' }],

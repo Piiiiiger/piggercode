@@ -37,13 +37,7 @@ export const ACCOUNT_CORE_SETTING_DEFINITIONS = defineSettingDefinitions({
     useEnhancedSessionWizard: {
         schema: z.boolean(),
         default: false,
-        description: 'A/B test flag: Use enhanced profile-based session wizard UI',
-        storageScope: 'account',
-    },
-    useProfiles: {
-        schema: z.boolean(),
-        default: false,
-        description: 'Whether to enable AI backend profiles feature',
+        description: 'A/B test flag: Use the enhanced session wizard UI',
         storageScope: 'account',
     },
     sessionUseTmux: {

@@ -11,7 +11,6 @@ import { NEW_SESSION_CHECKOUT_MODES } from '@/sync/domains/state/newSessionCheck
 const NewSessionDefaultCheckoutModeV1Schema = z.enum(NEW_SESSION_CHECKOUT_MODES);
 
 export const NEW_SESSION_WIZARD_SELECTION_SECTION_IDS = [
-    'profiles',
     'backends',
     'models',
     'machines',

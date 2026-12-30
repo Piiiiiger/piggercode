@@ -26,8 +26,6 @@ import {
 import { describeFailure } from '@/utils/errors/describeFailure';
 import { HappyError } from '@/utils/errors/errors';
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
-import { resolveProfileById } from '@/sync/domains/profiles/profileUtils';
-import { getProfileDisplayName } from '@/components/profiles/profileDisplay';
 import { DEFAULT_AGENT_ID, getAgentCore, resolveAgentIdFromFlavor } from '@/agents/catalog/catalog';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { SessionInfoAccountItem } from '@/components/sessions/actions/SessionHeaderAccountMenu';
@@ -458,9 +456,6 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
         subscribeToTranscript: false,
     });
     const sessionFoldersEnabled = useFeatureEnabled('sessions.folders');
-    const useProfiles = useSetting('useProfiles') === true;
-    const profilesSetting = useSetting('profiles');
-    const profiles = Array.isArray(profilesSetting) ? profilesSetting : [];
     const hideInactiveSessions = useSetting('hideInactiveSessions') === true;
     const { openMoveSheet } = useSessionListMoveSheet();
     const sharingSupported = useSessionSharingSupport();
@@ -595,17 +590,6 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
         providerSessionId: providerSessionIdForDebug,
     }), [providerDisplayName, providerSessionIdForDebug, session]);
     const providerSessionArtifactPath = sessionDebugInformation.providerSessionArtifactPath;
-
-    const profileLabel = React.useMemo(() => {
-        const profileId = session.metadata?.profileId;
-        if (profileId === null || profileId === '') return t('profiles.noProfile');
-        if (typeof profileId !== 'string') return t('status.unknown');
-        const resolved = resolveProfileById(profileId, profiles);
-        if (resolved) {
-            return getProfileDisplayName(resolved);
-        }
-        return t('status.unknown');
-    }, [profiles, session.metadata?.profileId]);
 
     const attachCommand = React.useMemo(() => {
         return getAttachCommandForSession({ sessionId: session.id, terminal: session.metadata?.terminal });
@@ -1192,14 +1176,6 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                                 icon={<Icon name="sparkle" size={29} color={theme.colors.accent.indigo} />}
                                 showChevron={false}
                             />
-                            {useProfiles && session.metadata?.profileId !== undefined && (
-                                <Item
-                                    title={t('sessionInfo.aiProfile')}
-                                    detail={profileLabel}
-                                    icon={<Icon name="user-circle" size={29} color={theme.colors.accent.indigo} />}
-                                    showChevron={false}
-                                />
-                            )}
                             {session.metadata.hostPid && (
                                 <Item
                                     title={t('sessionInfo.processId')}

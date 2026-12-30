@@ -88,16 +88,15 @@ describe('syncSettings without account encryption material', () => {
                 .map(([, init]) => JSON.parse(String(init?.body)).content.v);
         }
 
-        it('is not loaded, and gives no reason to write', async () => {
+        // The switch of the account's encryption writes the document from what the app holds, so the app keeps the value.
+        it('is kept unread, and gives no reason to write', async () => {
             expect(await sync({ useMachinePickerSearch: true, mcpServersSettingsV1 })).toEqual([]);
-            expect(storage.getState().settings).toMatchObject({ useMachinePickerSearch: true });
-            expect(storage.getState().settings).not.toHaveProperty('mcpServersSettingsV1');
+            expect(storage.getState().settings).toMatchObject({ useMachinePickerSearch: true, mcpServersSettingsV1 });
         });
 
         it('stays on the relay as it is when another setting is changed', async () => {
             expect(await sync({ useMachinePickerSearch: false, mcpServersSettingsV1 }, { useMachinePickerSearch: true }))
                 .toEqual([{ useMachinePickerSearch: true, mcpServersSettingsV1 }]);
-            expect(storage.getState().settings).not.toHaveProperty('mcpServersSettingsV1');
         });
 
         it('stays on the relay when settings that moved elsewhere are taken out', async () => {

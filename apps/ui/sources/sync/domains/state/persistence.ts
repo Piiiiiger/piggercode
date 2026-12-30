@@ -12,7 +12,6 @@ import {
 import type { ThemeProfilesLocalStateV1 } from '@/theme/profiles/themeProfileTypes';
 import { isModelMode, isPermissionMode, type PermissionMode, type ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { DEFAULT_AGENT_ID, isAgentId, type AgentId } from '@/agents/registry/registryCore';
-import { SecretStringSchema, type SecretString } from '../../encryption/secretSettings';
 import {
     resolveNewSessionCheckoutSelection,
     type NewSessionCheckoutCreationDraft,
@@ -24,6 +23,7 @@ import {
 import { ReviewCommentDraftSchema } from '@/sync/domains/input/reviewComments/reviewCommentMeta';
 import { SessionActionDraftSchema } from '@/sync/domains/sessionActions/sessionActionDraftMeta';
 import { PROVIDER_SETTINGS_SHAPE } from '@/agents/providers/registry/providerSettingArtifacts';
+import { RETIRED_LAUNCH_PROFILE_SETTING_SCHEMAS } from '@/sync/domains/settings/retiredLaunchProfileSettings';
 import {
     AcpConfigOptionOverridesV1Schema,
     BackendTargetRefSchema,
@@ -43,6 +43,7 @@ var persistedStorage: MMKV | null = null;
 const pendingSettingsSchemaByKey: Readonly<Record<string, z.ZodTypeAny>> = Object.freeze({
     ...ACCOUNT_SETTING_ARTIFACTS.shape,
     ...PROVIDER_SETTINGS_SHAPE,
+    ...RETIRED_LAUNCH_PROFILE_SETTING_SCHEMAS,
 });
 
 // Named for its first use (analytics); kept so every install keeps the id it already has.
@@ -168,18 +169,6 @@ export interface NewSessionDraft {
     selectedPath: string | null;
     entryIntent?: 'session' | 'automation' | null;
     checkoutCreationDraft?: NewSessionCheckoutCreationDraft | null;
-    selectedProfileId: string | null;
-    selectedSecretId: string | null;
-    /**
-     * Per-profile per-env-var secret selection (saved secret id or '' for "use machine env").
-     * Used by the New Session wizard to preserve overrides while switching profiles.
-     */
-    selectedSecretIdByProfileIdByEnvVarName?: Record<string, Record<string, string | null | undefined>> | null;
-    /**
-     * Per-profile per-env-var session-only secret values, encrypted-at-rest.
-     * (These are decrypted only when needed by the wizard.)
-     */
-    sessionOnlySecretValueEncByProfileIdByEnvVarName?: Record<string, Record<string, SecretString | null | undefined>> | null;
     agentType: NewSessionAgentType;
     backendTarget?: BackendTargetRefV1 | null;
     permissionMode?: PermissionMode;
@@ -200,55 +189,6 @@ export interface NewSessionDraft {
     targetServerId?: string | null;
     automationDraft?: NewSessionAutomationDraft | null;
     updatedAt: number;
-}
-
-type DraftNestedRecord<T> = Record<string, Record<string, T | null>>;
-
-/**
- * Parse a "record of records" draft field while salvaging valid entries.
- * We intentionally accept partial validity to avoid dropping all draft state
- * due to a single malformed nested entry.
- */
-function parseDraftNestedRecord<T>(
-    input: unknown,
-    parseValue: (value: unknown) => T | null | undefined
-): DraftNestedRecord<T> | null {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-    const out: DraftNestedRecord<T> = {};
-
-    for (const [rawProfileId, byEnv] of Object.entries(input as Record<string, unknown>)) {
-        const profileId = typeof rawProfileId === 'string' ? rawProfileId.trim() : '';
-        if (!profileId) continue;
-        if (!byEnv || typeof byEnv !== 'object' || Array.isArray(byEnv)) continue;
-
-        const inner: Record<string, T | null> = {};
-        for (const [rawEnvVarName, rawValue] of Object.entries(byEnv as Record<string, unknown>)) {
-            const envVarName = typeof rawEnvVarName === 'string' ? rawEnvVarName.trim().toUpperCase() : '';
-            if (!envVarName) continue;
-
-            const parsed = parseValue(rawValue);
-            if (parsed !== undefined) {
-                inner[envVarName] = parsed;
-            }
-        }
-
-        if (Object.keys(inner).length > 0) out[profileId] = inner;
-    }
-
-    return Object.keys(out).length > 0 ? out : null;
-}
-
-function parseDraftStringOrNull(value: unknown): string | null | undefined {
-    if (value === null) return null;
-    if (typeof value === 'string') return value;
-    return undefined;
-}
-
-function parseDraftSecretStringOrNull(value: unknown): SecretString | null | undefined {
-    if (value === null) return null;
-    const parsed = SecretStringSchema.safeParse(value);
-    if (parsed.success) return parsed.data;
-    return undefined;
 }
 
 type DraftJsonValue = null | boolean | number | string | DraftJsonValue[] | { [key: string]: DraftJsonValue };
@@ -720,16 +660,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
         const selectedPath = typeof parsed.selectedPath === 'string' ? parsed.selectedPath : null;
         const entryIntent = parseDraftEntryIntent((parsed as any).entryIntent);
         const checkoutSelection = resolveNewSessionCheckoutSelection(parsed);
-        const selectedProfileId = typeof parsed.selectedProfileId === 'string' ? parsed.selectedProfileId : null;
-        const selectedSecretId = typeof parsed.selectedSecretId === 'string' ? parsed.selectedSecretId : null;
-        const selectedSecretIdByProfileIdByEnvVarName = parseDraftNestedRecord(
-            parsed.selectedSecretIdByProfileIdByEnvVarName,
-            parseDraftStringOrNull,
-        );
-        const sessionOnlySecretValueEncByProfileIdByEnvVarName = parseDraftNestedRecord(
-            parsed.sessionOnlySecretValueEncByProfileIdByEnvVarName,
-            parseDraftSecretStringOrNull,
-        );
         const agentType: NewSessionAgentType = isAgentId(parsed.agentType) ? parsed.agentType : DEFAULT_AGENT_ID;
         const parsedBackendTarget = BackendTargetRefSchema.safeParse((parsed as any).backendTarget);
         const backendTarget = parsedBackendTarget.success ? parsedBackendTarget.data : undefined;
@@ -771,10 +701,6 @@ export function loadNewSessionDraft(scope?: ServerAccountScope | null): NewSessi
             ...(checkoutSelection.explicitMode !== null
                 ? { checkoutCreationDraft: checkoutSelection.checkoutCreationDraft }
                 : {}),
-            selectedProfileId,
-            selectedSecretId,
-            selectedSecretIdByProfileIdByEnvVarName,
-            sessionOnlySecretValueEncByProfileIdByEnvVarName,
             agentType,
             ...(backendTarget ? { backendTarget } : {}),
             permissionMode,

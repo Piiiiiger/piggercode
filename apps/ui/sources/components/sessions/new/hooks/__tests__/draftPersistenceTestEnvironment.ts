@@ -78,8 +78,6 @@ const persistedDraft = vi.hoisted(() => ({
     input: 'hello',
     selectedMachineId: 'machine-2',
     selectedPath: '/repo/custom',
-    selectedProfileId: null,
-    selectedSecretId: null,
     selectedWorkspaceId: 'ws_payments',
     selectedWorkspaceLocationId: 'loc_local',
     selectedWorkspaceCheckoutId: 'checkout_feature_auth',
@@ -317,9 +315,7 @@ export const settingsState = {
     ...settingsDefaults,
     recentMachinePaths: [] as Array<{ machineId: string; path: string }>,
     lastUsedAgent: 'codex',
-    lastUsedProfile: null as string | null,
     useEnhancedSessionWizard: false,
-    useProfiles: false,
     sessionDefaultPermissionModeByTargetKey: {},
     actionsSettingsV1: {},
     experiments: false,
@@ -329,11 +325,6 @@ export const settingsState = {
     sessionTmuxByMachineId: {},
     favoriteDirectories: [],
     favoriteMachines: [],
-    favoriteProfiles: [],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    profiles: [] as any[],
-    secrets: [],
-    secretBindingsByProfileId: {},
     serverSelectionGroups: [],
     serverSelectionActiveTargetKind: null,
     serverSelectionActiveTargetId: null,
@@ -634,31 +625,6 @@ vi.mock('@/sync/domains/permissions/permissionDefaults', () => ({
     resolveNewSessionDefaultPermissionMode: () => 'default',
 }));
 
-vi.mock('@/sync/domains/profiles/profileCompatibility', async (importOriginal) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const actual = await importOriginal<any>();
-    return {
-        ...actual,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        isProfileCompatibleWithBackendTarget: (profile: any, target: any) => {
-            const targetKey = `agent:${String(target?.agentId ?? '')}`;
-            const explicitCompatibility = profile?.compatibilityByTargetKey?.[targetKey];
-            if (typeof explicitCompatibility === 'boolean') {
-                return explicitCompatibility;
-            }
-            const legacyCompatibility = target?.kind === 'builtInAgent'
-                ? profile?.compatibility?.[String(target.agentId ?? '')]
-                : undefined;
-            if (typeof legacyCompatibility === 'boolean') {
-                return legacyCompatibility;
-            }
-            return profile?.isBuiltIn === true;
-        },
-        getProfileEnvironmentVariables: () => [],
-        isProfileCompatibleWithAgent: () => true,
-    };
-});
-
 vi.mock('@/sync/domains/permissions/permissionModeOptions', () => ({
     normalizePermissionModeForAgentType: (mode: string) => mode,
 }));
@@ -690,10 +656,6 @@ vi.mock('@/utils/sessions/recentPaths', () => ({
 
 vi.mock('@/hooks/auth/useCLIDetection', () => ({
     useCLIDetection: () => cliDetectionState.value,
-}));
-
-vi.mock('@/hooks/machine/useMachineEnvPresence', () => ({
-    useMachineEnvPresence: () => ({ isPreviewEnvSupported: true, isLoading: false, meta: {}, refresh: vi.fn() }),
 }));
 
 vi.mock('@/hooks/server/useMachineCapabilitiesCache', () => ({
@@ -730,26 +692,8 @@ vi.mock('@/components/sessions/new/hooks/useCreateNewSession', () => ({
 
 vi.mock('@/components/sessions/new/hooks/useNewSessionWizardProps', () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    useNewSessionWizardProps: (params: any) => ({
-        profiles: {
-            selectedProfileId: params.selectedProfileId,
-            getProfileSubtitleExtra: params.getProfileSubtitleExtra,
-            onPressDefaultEnvironment: params.onPressDefaultEnvironment,
-            onPressProfile: params.onPressProfile,
-            handleAddProfile: params.handleAddProfile,
-            openProfileEdit: params.openProfileEdit,
-            handleDuplicateProfile: params.handleDuplicateProfile,
-        },
-        // Mirrors the real hook: wizard-only sections exist only for the wizard variant.
-        wizardSections: params.enabled
-            ? {
-                layout: {},
-                agent: {},
-                machine: {},
-                footer: {},
-            }
-            : null,
-    }),
+    // Mirrors the real hook: the sections exist only for the wizard variant.
+    useNewSessionWizardProps: (params: any) => (params.enabled ? { layout: {}, agent: {}, machine: {}, footer: {} } : null),
 }));
 
 vi.mock('@/components/sessions/new/hooks/screenModel/useNewSessionPreflightModelsState', () => ({
@@ -807,15 +751,6 @@ vi.mock('@/utils/errors/daemonUnavailableAlert', () => ({
     tryShowDaemonUnavailableAlertForRpcError: (args: unknown) => tryShowDaemonUnavailableAlertForRpcErrorMock(args),
 }));
 
-vi.mock('@/components/sessions/new/hooks/useSecretRequirementFlow', () => ({
-    useSecretRequirementFlow: () => ({ openSecretRequirementModal: vi.fn() }),
-}));
-
-vi.mock('@/components/sessions/new/modules/profileHelpers', () => ({
-    useProfileMap: (profiles: Array<{ id: string }>) => new Map(profiles.map((profile) => [profile.id, profile])),
-    transformProfileToEnvironmentVars: () => [],
-}));
-
 vi.mock('@/components/sessions/new/hooks/newSessionModelModePolicy', async (importOriginal) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const actual = await importOriginal<any>();
@@ -832,22 +767,9 @@ vi.mock('@/sync/domains/settings/settings', async (importOriginal) => {
     };
 });
 
-vi.mock('@/sync/domains/profiles/profileUtils', () => ({
-    getBuiltInProfile: () => null,
-    DEFAULT_PROFILES: [],
-    isProfileEnabled: (profile: { id: string; defaultEnabled?: boolean }, profileEnabledById?: Record<string, boolean> | null) => {
-        const override = profileEnabledById?.[profile.id];
-        return typeof override === 'boolean' ? override : profile.defaultEnabled !== false;
-    },
-}));
-
 vi.mock('@/agents/runtime/cliWarnings', () => ({
     applyCliWarningDismissal: () => ({}),
     isCliWarningDismissed: () => false,
-}));
-
-vi.mock('@/utils/secrets/secretSatisfaction', () => ({
-    getSecretSatisfaction: () => ({ missingRequired: [], missingOptional: [] }),
 }));
 
 vi.mock('@/hooks/ui/useKeyboardHeight', () => ({
@@ -997,11 +919,8 @@ export async function resetDraftPersistenceState(): Promise<void> {
         refresh: vi.fn(),
     };
     settingsState.useEnhancedSessionWizard = false;
-    settingsState.useProfiles = false;
     (settingsState as any).rememberLastEngineSelectionsV1 = settingsDefaults.rememberLastEngineSelectionsV1;
     (settingsState as any).lastEngineSelectionsByScopeV1 = settingsDefaults.lastEngineSelectionsByScopeV1;
-    settingsState.lastUsedProfile = null;
-    settingsState.profiles = [];
     workspaceGraphState.workspacesByServerId = {
         'server-a': [
             {
@@ -1201,33 +1120,6 @@ export function makeTestWorkspace(overrides: Partial<TestWorkspace> & Pick<TestW
 }
 
 /**
- * Build a minimal test profile descriptor. Callers can override
- * `compatibility` per-agent or supply a `compatibilityByTargetKey`. Defaults
- * mark the profile as non-builtin with no env-var requirements.
- */
-export function makeTestProfile(overrides: {
-    id: string;
-    title: string;
-    isBuiltIn?: boolean;
-    compatibility?: Record<string, boolean>;
-    compatibilityByTargetKey?: Record<string, boolean>;
-    envVarRequirements?: ReadonlyArray<unknown>;
-}): {
-    id: string;
-    title: string;
-    isBuiltIn: boolean;
-    compatibility: Record<string, boolean>;
-    envVarRequirements: ReadonlyArray<unknown>;
-} {
-    return {
-        isBuiltIn: false,
-        compatibility: {},
-        envVarRequirements: [],
-        ...overrides,
-    };
-}
-
-/**
  * Build an automation-draft fixture with the canonical default schedule and
  * cron values; callers override only the fields they care about (e.g.
  * `enabled`, `name`, `description`, `timezone`). Returns the exact shape
@@ -1262,52 +1154,6 @@ export function makeTestAutomationDraft(overrides: Partial<{
     };
 }
 
-/**
- * Minimal builder for a primary `TestWorkspaceLocation` that points a
- * given `machineId` at a `path`. Defaults match the canonical
- * `loc_local`/`ws_payments` fixture.
- */
-export function makeTestWorkspaceLocation(
-    overrides: Partial<TestWorkspaceLocation> & Pick<TestWorkspaceLocation, 'id' | 'workspaceId' | 'machineId' | 'path'>,
-): TestWorkspaceLocation {
-    return {
-        detectedScm: {
-            provider: 'git',
-            rootPath: overrides.path,
-        },
-        capabilities: {
-            syncEligible: true,
-            scmDetected: true,
-            checkoutProviderKinds: ['git_worktree'],
-        },
-        ...overrides,
-    };
-}
-
-/**
- * Minimal builder for a primary `TestWorkspaceCheckout` (main worktree).
- */
-export function makeTestWorkspaceCheckout(
-    overrides: Partial<TestWorkspaceCheckout>
-        & Pick<TestWorkspaceCheckout, 'id' | 'workspaceId' | 'workspaceLocationId' | 'path' | 'displayName'>
-        & { branch?: string },
-): TestWorkspaceCheckout {
-    const branch = overrides.branch ?? 'main';
-    return {
-        kind: 'primary',
-        status: 'ready',
-        syncPolicy: 'inherit',
-        scm: {
-            git: {
-                branch,
-                isMainWorktree: true,
-                mainRepoPath: overrides.path,
-            },
-        },
-        ...overrides,
-    };
-}
-
 // Re-export hoisted state objects via a single trailing export block —
 // vitest forbids `export const x = vi.hoisted(...)` (the hoist would lift
 // the binding above its declaration), but re-exporting an already-hoisted
@@ -1318,7 +1164,6 @@ export {
     activeServerAccountScopeState,
     allMachinesState,
     cliDetectionState,
-    clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
     enabledFeaturesState,
     preflightModelsArgsRef,

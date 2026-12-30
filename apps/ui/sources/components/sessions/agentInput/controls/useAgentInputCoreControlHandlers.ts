@@ -10,7 +10,7 @@ import type { AgentInputContentPopoverConfig } from '../components/AgentInputCon
 import type { AgentInputSelectionOverlayId } from '../selection/agentInputSelectionOverlayTypes';
 
 function buildContentPopoverHandler(params: Readonly<{
-    overlayId: Extract<AgentInputSelectionOverlayId, 'machine' | 'path' | 'resume' | 'profile' | 'envVars'>;
+    overlayId: Extract<AgentInputSelectionOverlayId, 'machine' | 'path' | 'resume'>;
     popover?: AgentInputContentPopoverConfig;
     onLegacyClick?: () => void;
     toggleSelectionOverlay: (
@@ -42,10 +42,6 @@ export function useAgentInputCoreControlHandlers(params: Readonly<{
     onPermissionClick?: () => void;
     sessionModeChipInteraction?: ChipOptionInteraction<string> | null;
     onSessionModeChange?: (modeId: string) => void;
-    profilePopover?: AgentInputContentPopoverConfig;
-    onProfileClick?: () => void;
-    envVarsPopover?: AgentInputContentPopoverConfig;
-    onEnvVarsClick?: () => void;
     machinePopover?: AgentInputContentPopoverConfig;
     onMachineClick?: () => void;
     pathPopover?: AgentInputContentPopoverConfig;
@@ -64,8 +60,6 @@ export function useAgentInputCoreControlHandlers(params: Readonly<{
     resolvedAgentLabel: string;
     handlePermissionPress: () => void;
     handleModePress: () => void;
-    handleProfilePress: () => void;
-    handleEnvVarsPress: () => void;
     handleAgentPress: () => void;
     handleMachinePress?: () => void;
     handlePathPress?: () => void;
@@ -104,24 +98,6 @@ export function useAgentInputCoreControlHandlers(params: Readonly<{
             params.toggleSelectionOverlay('sessionMode', 'chip');
         }
     }, [params.onSessionModeChange, params.sessionModeChipInteraction, params.toggleSelectionOverlay]);
-
-    const handleProfilePress = React.useCallback(() => {
-        hapticsLight();
-        if (params.profilePopover) {
-            params.toggleSelectionOverlay('profile', 'chip');
-            return;
-        }
-        params.onProfileClick?.();
-    }, [params.onProfileClick, params.profilePopover, params.toggleSelectionOverlay]);
-
-    const handleEnvVarsPress = React.useCallback(() => {
-        hapticsLight();
-        if (params.envVarsPopover) {
-            params.toggleSelectionOverlay('envVars', 'chip');
-            return;
-        }
-        params.onEnvVarsClick?.();
-    }, [params.envVarsPopover, params.onEnvVarsClick, params.toggleSelectionOverlay]);
 
     const handleAgentPress = React.useCallback(() => {
         hapticsLight();
@@ -172,8 +148,6 @@ export function useAgentInputCoreControlHandlers(params: Readonly<{
         resolvedAgentLabel,
         handlePermissionPress,
         handleModePress,
-        handleProfilePress,
-        handleEnvVarsPress,
         handleAgentPress,
         handleMachinePress,
         handlePathPress,

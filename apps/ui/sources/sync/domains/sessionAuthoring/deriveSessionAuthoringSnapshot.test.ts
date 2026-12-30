@@ -46,7 +46,6 @@ describe('deriveSessionAuthoringSnapshot', () => {
             directory: '/tmp/project',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
             agentModeId: 'plan',

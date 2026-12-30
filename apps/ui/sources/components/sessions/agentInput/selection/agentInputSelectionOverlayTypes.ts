@@ -7,8 +7,6 @@ export type AgentInputSelectionOverlayId =
     | 'permission'
     | 'path'
     | 'resume'
-    | 'profile'
-    | 'envVars'
     | 'collapsedExtra';
 
 type AgentInputBaseSelectionOverlayState = Readonly<{

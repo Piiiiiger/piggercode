@@ -44,9 +44,6 @@ const noAccount: Parameters<typeof useNewSessionAgentPickerControls>[0]['resolve
 
 function buildAgentPickerHookParams(overrides: Partial<Parameters<typeof useNewSessionAgentPickerControls>[0]> = {}): Parameters<typeof useNewSessionAgentPickerControls>[0] {
     return {
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         resolvedBackendEntries: [
             {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -67,7 +64,6 @@ function buildAgentPickerHookParams(overrides: Partial<Parameters<typeof useNewS
                 iconAgentId: 'codex',
             } as any,
         ],
-        getCompatibleProfileBackendEntries: () => [],
         isBackendEntrySelectable: () => true,
         selectedBackendEntry: {
             target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -116,73 +112,6 @@ describe('useNewSessionAgentPickerControls', () => {
         expect(second.handleAgentClick).toBe(first.handleAgentClick);
 
         await hook.unmount();
-    });
-
-    it('keeps all backend options visible, suppresses redundant compatible subtitles, and disables entries that are incompatible with the selected profile', async () => {
-        const setBackendTarget = vi.fn();
-
-        const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: true,
-            selectedProfileId: 'profile-1',
-            profileMap: new Map([[
-                'profile-1',
-                { id: 'profile-1', name: 'Profile 1' } as any,
-            ]]),
-            resolvedBackendEntries: [
-                {
-                    target: { kind: 'builtInAgent', agentId: 'claude' },
-                    targetKey: 'agent:claude',
-                    title: 'Claude',
-                    subtitle: 'Claude',
-                } as any,
-                {
-                    target: { kind: 'builtInAgent', agentId: 'codex' },
-                    targetKey: 'agent:codex',
-                    title: 'Codex',
-                    subtitle: 'Codex',
-                } as any,
-            ],
-            getCompatibleProfileBackendEntries: () => ([
-                {
-                    target: { kind: 'builtInAgent', agentId: 'claude' },
-                    targetKey: 'agent:claude',
-                    title: 'Claude',
-                    subtitle: 'Claude',
-                } as any,
-            ]),
-            isBackendEntrySelectable: () => true,
-            selectedBackendEntry: {
-                target: { kind: 'builtInAgent', agentId: 'claude' },
-                targetKey: 'agent:claude',
-                title: 'Claude',
-                subtitle: 'Claude',
-            } as any,
-            selectedBackendTargetKey: 'agent:claude',
-            setBackendTarget,
-            modelMode: 'default',
-            setModelMode: vi.fn() as any,
-            acpSessionModeId: null,
-            setAcpSessionModeId: vi.fn() as any,
-            sessionConfigOptionOverrides: null,
-            setSessionConfigOptionOverrides: vi.fn() as any,
-            selectedMachineId: 'machine-1',
-            capabilityServerId: 'server-1',
-            selectedPath: '/repo',
-            settings: {} as any,
-            resolveAccountChoice: noAccount,
-        }));
-
-        expect(modalMockState.alert).not.toHaveBeenCalled();
-        expect(setBackendTarget).not.toHaveBeenCalled();
-        expect(hook.getCurrent().agentPickerOptions?.map((option) => ({
-            id: option.id,
-            disabled: option.disabled ?? false,
-            muted: (option as any).muted ?? false,
-            subtitle: option.subtitle ?? null,
-        }))).toEqual([
-            { id: 'agent:claude', disabled: false, muted: false, subtitle: null },
-            { id: 'agent:codex', disabled: true, muted: true, subtitle: 'newSession.aiBackendNotCompatibleWithSelectedProfile' },
-        ]);
     });
 
     it('orders favorite engines first and exposes row toggle actions without selecting the engine', async () => {
@@ -256,9 +185,6 @@ describe('useNewSessionAgentPickerControls', () => {
 
     it('adds a favorites rail option when favorite model selections exist', async () => {
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -279,7 +205,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     iconAgentId: 'codex',
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: () => true,
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -580,89 +505,10 @@ describe('useNewSessionAgentPickerControls', () => {
         expect(setFavoriteModelSelections).toHaveBeenCalledWith([favoriteGpt54]);
     });
 
-    it('does not expose favorite model selections for backends incompatible with the selected profile', async () => {
-        const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: true,
-            selectedProfileId: 'profile-1',
-            profileMap: new Map([[
-                'profile-1',
-                { id: 'profile-1', name: 'Profile 1' } as any,
-            ]]),
-            resolvedBackendEntries: [
-                {
-                    target: { kind: 'builtInAgent', agentId: 'claude' },
-                    targetKey: 'agent:claude',
-                    title: 'Claude',
-                    subtitle: null,
-                    providerAgentId: 'claude',
-                    builtInAgentId: 'claude',
-                    iconAgentId: 'claude',
-                } as any,
-                {
-                    target: { kind: 'builtInAgent', agentId: 'codex' },
-                    targetKey: 'agent:codex',
-                    title: 'Codex',
-                    subtitle: null,
-                    providerAgentId: 'codex',
-                    builtInAgentId: 'codex',
-                    iconAgentId: 'codex',
-                } as any,
-            ],
-            getCompatibleProfileBackendEntries: () => ([
-                {
-                    target: { kind: 'builtInAgent', agentId: 'claude' },
-                    targetKey: 'agent:claude',
-                    title: 'Claude',
-                    subtitle: null,
-                    providerAgentId: 'claude',
-                    builtInAgentId: 'claude',
-                    iconAgentId: 'claude',
-                } as any,
-            ]),
-            isBackendEntrySelectable: () => true,
-            selectedBackendEntry: {
-                target: { kind: 'builtInAgent', agentId: 'claude' },
-                targetKey: 'agent:claude',
-                title: 'Claude',
-                subtitle: null,
-            } as any,
-            selectedBackendTargetKey: 'agent:claude',
-            setBackendTarget: vi.fn(),
-            modelMode: 'default',
-            setModelMode: vi.fn() as any,
-            acpSessionModeId: null,
-            setAcpSessionModeId: vi.fn() as any,
-            sessionConfigOptionOverrides: null,
-            setSessionConfigOptionOverrides: vi.fn() as any,
-            selectedMachineId: 'machine-1',
-            capabilityServerId: 'server-1',
-            selectedPath: '/repo',
-            settings: {} as any,
-            resolveAccountChoice: noAccount,
-            favoriteModelSelections: [
-                {
-                    backendTargetKey: 'agent:codex',
-                    providerAgentId: 'codex',
-                    builtInAgentId: 'codex',
-                    modelId: 'gpt-5.4',
-                },
-            ],
-            setFavoriteModelSelections: vi.fn(),
-        }));
-
-        expect(hook.getCurrent().agentPickerOptions?.map((option) => option.id)).toEqual([
-            'agent:claude',
-            'agent:codex',
-        ]);
-    });
-
     it('keeps unavailable backends selectable (muted) and orders available entries first', async () => {
         const setBackendTarget = vi.fn();
 
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -677,7 +523,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     subtitle: null,
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: (entry: any) => entry.targetKey !== 'agent:codex',
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -722,9 +567,6 @@ describe('useNewSessionAgentPickerControls', () => {
         const refreshProbe = { phase: 'idle' as const, onRefresh: vi.fn() };
 
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -739,7 +581,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     subtitle: null,
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: () => true,
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -814,7 +655,6 @@ describe('useNewSessionAgentPickerControls', () => {
         settings: { connectedServicesProfileLabelByKey: {}, connectedServicesDefaultProfileByServiceId: {} },
         connectedServicesFeatureEnabled: true,
         accountGroupsFeatureEnabled: true,
-        profileChosen: false,
         resumesConversation: false,
     });
 
@@ -929,9 +769,6 @@ describe('useNewSessionAgentPickerControls', () => {
 
     it('marks engine rail selections as immediate updates that keep the popover open', async () => {
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -946,7 +783,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     subtitle: null,
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: () => true,
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -977,9 +813,6 @@ describe('useNewSessionAgentPickerControls', () => {
 
     it('does not expose an explicit apply action for detailed engine options', async () => {
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -994,7 +827,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     subtitle: null,
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: () => true,
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -1032,9 +864,6 @@ describe('useNewSessionAgentPickerControls', () => {
         const onRememberEngineSelection = vi.fn();
 
         const hook = await renderHook(() => useNewSessionAgentPickerControls({
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             resolvedBackendEntries: [
                 {
                     target: { kind: 'builtInAgent', agentId: 'claude' },
@@ -1049,7 +878,6 @@ describe('useNewSessionAgentPickerControls', () => {
                     subtitle: null,
                 } as any,
             ],
-            getCompatibleProfileBackendEntries: () => [],
             isBackendEntrySelectable: () => true,
             selectedBackendEntry: {
                 target: { kind: 'builtInAgent', agentId: 'claude' },

@@ -44,7 +44,6 @@ export function useNewSessionMachineRefreshState(params: Readonly<{
     sessions?: ReadonlyArray<Session | string> | null | undefined;
     favoriteMachines: ReadonlyArray<string>;
     useEnhancedSessionWizard: boolean;
-    refreshMachineEnvPresence: () => void;
 }>): Readonly<{
     refreshMachineData: () => void;
     recentMachines: ReadonlyArray<Machine>;
@@ -53,7 +52,6 @@ export function useNewSessionMachineRefreshState(params: Readonly<{
 }> {
     const refreshMachineData = React.useCallback(() => {
         fireAndForget(sync.refreshMachinesThrottled({ staleMs: 0, force: true }), { tag: 'NewSessionScreenModel.refreshMachinesThrottled.manual' });
-        params.refreshMachineEnvPresence();
 
         if (params.selectedMachineId) {
             const selectedMachine = params.machines.find((machine) => machine.id === params.selectedMachineId) ?? null;
@@ -64,7 +62,7 @@ export function useNewSessionMachineRefreshState(params: Readonly<{
                 request: { ...CAPABILITIES_REQUEST_NEW_SESSION, bypassCache: true },
             }), { tag: 'NewSessionScreenModel.prefetchMachineCapabilities' });
         }
-    }, [params.capabilityServerId, params.machines, params.refreshMachineEnvPresence, params.selectedMachineId]);
+    }, [params.capabilityServerId, params.machines, params.selectedMachineId]);
 
     const rawRecentMachines = React.useMemo(() => {
         if (params.machines.length === 0) return [];

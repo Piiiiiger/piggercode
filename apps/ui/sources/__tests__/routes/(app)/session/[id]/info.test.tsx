@@ -372,8 +372,6 @@ const cliVersionState = vi.hoisted(() => ({ supported: true }));
 vi.mock('@/utils/system/versionUtils', () => ({ isVersionSupported: () => cliVersionState.supported, MINIMUM_CLI_VERSION: '0.0.0' }));
 vi.mock('@/utils/sessions/terminalSessionDetails', () => ({ getAttachCommandForSession: () => null, getTmuxFallbackReason: () => null, getTmuxTargetForSession: () => null }));
 vi.mock('@/utils/errors/errors', () => ({ HappyError: class HappyError extends Error {} }));
-vi.mock('@/sync/domains/profiles/profileUtils', () => ({ resolveProfileById: () => null }));
-vi.mock('@/components/profiles/profileDisplay', () => ({ getProfileDisplayName: () => 'profile' }));
 vi.mock('@/components/ui/layout/layout', () => ({ layout: { screenPaddingHorizontal: 16 } }));
 
 const { storage } = await import('@/sync/domains/state/storageStore');
@@ -887,12 +885,12 @@ describe('/session/[id]/info', () => {
             directory: '/workspace/display',
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            selectedProfileId: 'profile-1',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',
             acpSessionModeId: 'plan',
         }));
+        expect(tempData).not.toHaveProperty('selectedProfileId');
     });
 
     it('seeds a new session with the machine-visible workspace root when the display root is sandbox-local', async () => {

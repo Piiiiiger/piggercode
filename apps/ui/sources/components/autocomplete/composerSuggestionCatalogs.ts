@@ -66,7 +66,7 @@ export type ComposerSuggestionCatalogs = Readonly<{
  * A mounted pre-session selection owns one successful native catalog snapshot, just as
  * session metadata retains the running composer's snapshot. Query changes share it;
  * changing the launch scope creates a new source. Failed discovery leaves the next
- * query free to retry. The lazy params keep unopened controls from decrypting secrets.
+ * query free to retry.
  */
 export type PreflightComposerSuggestionCatalogSource = (() => Promise<ComposerSuggestionCatalogs>) & Readonly<{
     /** Starts discovery while returning the current snapshot immediately. */
@@ -78,9 +78,7 @@ export type PreflightComposerSuggestionCatalogSource = (() => Promise<ComposerSu
 const EMPTY_PREFLIGHT_CATALOGS: ComposerSuggestionCatalogs = Object.freeze({});
 
 export function createPreflightComposerSuggestionCatalogSource(
-    params: Omit<MachineSessionCatalogProbeParams, 'capabilityParams'> & Readonly<{
-        capabilityParams: MachineSessionCatalogProbeParams['capabilityParams'] | (() => MachineSessionCatalogProbeParams['capabilityParams']);
-    }>,
+    params: MachineSessionCatalogProbeParams,
 ): PreflightComposerSuggestionCatalogSource {
     let snapshot: Promise<ComposerSuggestionCatalogs> | null = null;
     let current: ComposerSuggestionCatalogs | undefined;
@@ -88,10 +86,7 @@ export function createPreflightComposerSuggestionCatalogSource(
     const load = () => {
         if (!snapshot) {
             snapshot = Promise.resolve().then(async () => {
-                const catalogs = await probeMachineSessionCatalogs({
-                    ...params,
-                    capabilityParams: typeof params.capabilityParams === 'function' ? params.capabilityParams() : params.capabilityParams,
-                });
+                const catalogs = await probeMachineSessionCatalogs(params);
                 if (!catalogs) return {};
                 for (const [kind, catalog] of Object.entries(catalogs)) {
                     if (catalog.diagnostic) log.log(`[composer-suggestions] pre-session ${kind}: ${catalog.diagnostic}`);

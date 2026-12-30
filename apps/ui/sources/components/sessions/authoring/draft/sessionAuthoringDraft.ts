@@ -13,7 +13,7 @@ import type { AutomationTargetType } from '@/sync/domains/automations/automation
 
 type SessionAuthoringDraftBase = Readonly<Omit<
     SessionAuthoringValueV1,
-    'targetType' | 'checkoutCreationDraft' | 'backendTarget' | 'connectedServicesUpdatedAt' | 'windowsRemoteSessionLaunchMode' | 'windowsRemoteSessionConsole' | 'windowsTerminalWindowName' | 'codexBackendMode' | 'sessionConfigOptionOverrides' | 'automation'
+    'targetType' | 'checkoutCreationDraft' | 'backendTarget' | 'environmentVariables' | 'connectedServicesUpdatedAt' | 'windowsRemoteSessionLaunchMode' | 'windowsRemoteSessionConsole' | 'windowsTerminalWindowName' | 'codexBackendMode' | 'sessionConfigOptionOverrides' | 'automation'
 > & {
     targetType: AutomationTargetType;
     checkoutCreationDraft: SessionAuthoringCheckoutCreationDraftV1 | null;

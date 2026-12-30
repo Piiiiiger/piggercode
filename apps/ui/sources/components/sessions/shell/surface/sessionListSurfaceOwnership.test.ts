@@ -106,7 +106,6 @@ describe('sessionListSurfaceOwnership', () => {
         expect(resolveSidebarSessionListSurfaceInteractive('/')).toBe(true);
         expect(resolveSidebarSessionListSurfaceInteractive('/session/session-1')).toBe(true);
         expect(resolveSidebarSessionListSurfaceInteractive('/new')).toBe(false);
-        expect(resolveSidebarSessionListSurfaceInteractive('/new/pick/profile-edit')).toBe(false);
         expect(resolveSidebarSessionListSurfaceInteractive('/direct/browse')).toBe(false);
     });
 });

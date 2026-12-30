@@ -162,38 +162,6 @@ describe('useNewSessionPreflightModelsState', () => {
     });
   });
 
-  it('passes the selected profile to probeModels and re-probes when it changes', async () => {
-    const { useNewSessionPreflightModelsState } = await import('./useNewSessionPreflightModelsState');
-
-    machineCapabilitiesInvokeMock.mockClear();
-    resetDynamicModelProbeCacheForTests();
-
-    function Harness(props: { profileId: string }) {
-      useNewSessionPreflightModelsState({
-        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-        selectedMachineId: 'machine-1',
-        capabilityServerId: 'server-1',
-        cwd: '/repo',
-        profileId: props.profileId,
-      });
-      return null;
-    }
-
-    let root!: renderer.ReactTestRenderer;
-    root = (await renderScreen(React.createElement(Harness, { profileId: 'profile-a' }))).tree;
-    await act(async () => {
-      root.update(React.createElement(Harness, { profileId: 'profile-b' }));
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      root.unmount();
-    });
-
-    expect(machineCapabilitiesInvokeMock).toHaveBeenCalledTimes(2);
-    expect(machineCapabilitiesInvokeMock.mock.calls[0]?.[1]?.params).toEqual(expect.objectContaining({ profileId: 'profile-a' }));
-    expect(machineCapabilitiesInvokeMock.mock.calls[1]?.[1]?.params).toEqual(expect.objectContaining({ profileId: 'profile-b' }));
-  });
-
   it('uses a long enough timeout for slow ACP providers', async () => {
     const { useNewSessionPreflightModelsState } = await import('./useNewSessionPreflightModelsState');
 

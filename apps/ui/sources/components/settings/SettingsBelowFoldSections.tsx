@@ -23,7 +23,6 @@ type SettingsBelowFoldSectionsProps = Readonly<{
     sourceControlEnabled: boolean;
     stage: number;
     theme: SettingsBelowFoldSectionsTheme;
-    useProfiles: boolean | null | undefined;
 }>;
 
 export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSections({
@@ -36,7 +35,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
     sourceControlEnabled,
     stage,
     theme,
-    useProfiles,
 }: SettingsBelowFoldSectionsProps) {
     return (
         <>
@@ -45,7 +43,6 @@ export const SettingsBelowFoldSections = React.memo(function SettingsBelowFoldSe
                     connectedServicesEnabled={connectedServicesEnabled}
                     router={router}
                     theme={theme}
-                    useProfiles={useProfiles}
                 />
             ) : null}
             {stage >= 2 ? (
@@ -82,14 +79,12 @@ type SettingsAiAndAgentsSectionProps = Readonly<Pick<SettingsBelowFoldSectionsPr
     | 'connectedServicesEnabled'
     | 'router'
     | 'theme'
-    | 'useProfiles'
 >>;
 
 const SettingsAiAndAgentsSection = React.memo(function SettingsAiAndAgentsSection({
     connectedServicesEnabled,
     router,
     theme,
-    useProfiles,
 }: SettingsAiAndAgentsSectionProps) {
     return (
         <ItemGroup title={t('settings.aiAndAgents')}>
@@ -99,14 +94,6 @@ const SettingsAiAndAgentsSection = React.memo(function SettingsAiAndAgentsSectio
                 icon={<Icon name="sparkle" size={29} color={theme.colors.accent.orange} />}
                 onPress={() => router.push('/settings/providers')}
             />
-            {useProfiles && (
-                <Item
-                    title={t('settings.profiles')}
-                    subtitle={t('settings.profilesSubtitle')}
-                    icon={<Icon name="person" size={29} color={theme.colors.accent.purple} />}
-                    onPress={() => router.push('/settings/profiles')}
-                />
-            )}
             {connectedServicesEnabled ? (
                 <Item
                     title={t('settings.connectedServices')}

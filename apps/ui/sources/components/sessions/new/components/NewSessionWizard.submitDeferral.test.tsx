@@ -97,10 +97,6 @@ vi.mock('@/components/sessions/new/components/PathSelectionList', () => ({
     PathSelectionList: () => null,
 }));
 
-vi.mock('@/components/profiles/ProfilesList', () => ({
-    ProfilesList: () => null,
-}));
-
 vi.mock('@/components/sessions/attachments/AttachmentFilePicker', () => ({
     AttachmentFilePicker: () => null,
 }));
@@ -157,27 +153,6 @@ describe('NewSessionWizard submit deferral', () => {
                         newSessionSidePadding: 0,
                         newSessionBottomPadding: 0,
                     }}
-                    profiles={{
-                        useProfiles: false,
-                        profiles: [],
-                        favoriteProfileIds: [],
-                        setFavoriteProfileIds: () => {},
-                        selectedProfileId: null,
-                        onPressDefaultEnvironment: () => {},
-                        onPressProfile: () => {},
-                        selectedMachineId: 'machine-1',
-                        getProfileDisabled: () => false,
-                        getProfileSubtitleExtra: () => null,
-                        handleAddProfile: () => {},
-                        openProfileEdit: () => {},
-                        handleDuplicateProfile: () => {},
-                        handleDeleteProfile: () => {},
-                        openProfileEnvVarsPreview: () => {},
-                        openSecretRequirementModal: () => {},
-                        profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-                        getSecretOverrideReady: () => false,
-                        getSecretSatisfactionForProfile: () => ({ isSatisfied: true }),
-                    } as any}
                     agent={{
                         cliAvailability: { available: true },
                         enabledAgentIds: ['codex'],

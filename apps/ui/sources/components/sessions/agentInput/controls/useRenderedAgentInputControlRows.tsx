@@ -40,15 +40,6 @@ export function useRenderedAgentInputControlRows(params: Readonly<{
     sessionModeChipAnchorRef: React.RefObject<View | null>;
     sessionModeChipPresentation: SessionModeChipPresentation | null;
     onModePress: () => void;
-    hasProfile: boolean;
-    profileChipAnchorRef: React.RefObject<View | null>;
-    profileIcon: string;
-    profileLabel: string | null;
-    onProfilePress: () => void;
-    hasEnvVars: boolean;
-    envVarsChipAnchorRef: React.RefObject<View | null>;
-    envVarsCount?: number;
-    onEnvVarsPress: () => void;
     agentId: AgentId | null;
     hasAgentSelection: boolean;
     agentChipAnchorRef: React.RefObject<View | null>;
@@ -114,15 +105,6 @@ export function useRenderedAgentInputControlRows(params: Readonly<{
             sessionModeChipPresentation: params.sessionModeChipPresentation,
             sessionModeAccessibilityLabel: params.sessionModeChipPresentation?.label ?? params.sessionModeChipControl?.label ?? '',
             onModePress: params.onModePress,
-            hasProfile: params.hasProfile,
-            profileChipAnchorRef: params.profileChipAnchorRef,
-            profileIcon: params.profileIcon,
-            profileLabel: params.profileLabel,
-            onProfilePress: params.onProfilePress,
-            hasEnvVars: params.hasEnvVars,
-            envVarsChipAnchorRef: params.envVarsChipAnchorRef,
-            envVarsCount: params.envVarsCount,
-            onEnvVarsPress: params.onEnvVarsPress,
             agentId: params.agentId,
             hasAgentSelection: params.hasAgentSelection,
             agentChipAnchorRef: params.agentChipAnchorRef,
@@ -175,33 +157,24 @@ export function useRenderedAgentInputControlRows(params: Readonly<{
         params.chips,
         params.countTextStyle,
         params.currentPath,
-        params.envVarsChipAnchorRef,
-        params.envVarsCount,
         params.hasActionMenuPopoverSections,
         params.hasAgentSelection,
-        params.hasEnvVars,
-        params.hasProfile,
         params.machineChipAnchorRef,
         params.layout,
         params.machineName,
         params.pathChipAnchorRef,
         params.onActionMenuPress,
         params.onAgentPress,
-        params.onEnvVarsPress,
         params.onFileViewerPress,
         params.onMachinePress,
         params.onModePress,
         params.onPathPress,
         params.onPermissionPress,
-        params.onProfilePress,
         params.onResumePress,
         params.onToggleExtraChipCollapsedPopover,
         params.overlayAnchorRef,
         params.permissionChipAnchorRef,
         params.permissionChipLabel,
-        params.profileChipAnchorRef,
-        params.profileIcon,
-        params.profileLabel,
         params.resumeChipAnchorRef,
         params.resumeSessionId,
         params.sessionId,

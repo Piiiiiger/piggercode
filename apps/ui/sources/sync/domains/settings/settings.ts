@@ -1,6 +1,5 @@
 import * as accountSettingsParse from './parse/accountSettingsParse';
 import { isSettingsSyncDebugEnabled } from './debugSettings';
-import { pruneSecretBindings } from './secretBindings';
 import {
     PROVIDER_SETTINGS_DEFAULTS,
     PROVIDER_SETTINGS_SHAPE,
@@ -12,9 +11,6 @@ import {
     stripMigratedSessionOrganizationSettings,
 } from './parse/accountSettingsLegacyCleanup';
 import type { SessionFoldersV1 } from '@/sync/domains/session/folders';
-
-// NOTE: We intentionally do NOT support legacy provider config objects (e.g. `openaiConfig`).
-// Profiles must use `environmentVariables` + `envVarRequirements` only.
 
 //
 // Settings Schema
@@ -100,9 +96,7 @@ export function settingsParse(settings: unknown): Settings {
         schema: SettingsSchema,
         defaults: settingsDefaults as Record<string, unknown>,
         supportedSchemaVersion: SUPPORTED_SCHEMA_VERSION,
-        pruneResult: (nextSettings) => pruneSecretBindings(
-            stripMigratedSessionOrganizationSettings(nextSettings as Record<string, unknown>) as Settings,
-        ) as Record<string, unknown>,
+        pruneResult: stripMigratedSessionOrganizationSettings,
         debugEnabled: isSettingsSyncDebugEnabled(),
         isDev: typeof __DEV__ !== 'undefined' && __DEV__,
     }) as Settings;
@@ -130,5 +124,5 @@ export function applySettings(settings: Settings, delta: Partial<Settings>): Set
         }
     }
 
-    return pruneSecretBindings(cleanedResult as Settings);
+    return cleanedResult as Settings;
 }

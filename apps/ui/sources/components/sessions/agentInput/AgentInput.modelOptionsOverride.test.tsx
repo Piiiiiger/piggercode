@@ -17,7 +17,6 @@ let mockWindowWidth = 800;
 const supportsFreeformModelSelectionState = vi.hoisted(() => ({ value: false }));
 const storageSettings: Settings = {
     ...settingsDefaults,
-    profiles: [],
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'wrap',
     agentInputChipDensity: 'labels',
@@ -814,79 +813,6 @@ describe('AgentInput (modelOptionsOverride)', () => {
         expect(screen.findByTestId('selection-list:session-mode-root:option:review')).toBeTruthy();
         await screen.pressByTestIdAsync('selection-list:session-mode-root:option:build');
         expect(onAcpSessionModeChange).toHaveBeenCalledWith('build');
-    });
-
-    it('opens env chip popover content instead of invoking the legacy env click callback when custom content exists', async () => {
-        const onEnvVarsClick = vi.fn();
-
-        const screen = await renderScreen(React.createElement(AgentInput, {
-                    value: 'hello',
-                    placeholder: 'placeholder',
-                    onChangeText: () => {},
-                    onSend: () => {},
-                    autocompleteKinds: [],
-                    autocompleteSuggestions: async () => [],
-                    agentType: 'codex',
-                    permissionMode: 'default',
-                    onPermissionModeChange: () => {},
-                    modelMode: 'default',
-                    onModelModeChange: () => {},
-                    envVarsCount: 2,
-                    onEnvVarsClick,
-                    envVarsPopover: {
-                        renderContent: ({ requestClose }: { requestClose: () => void }) => React.createElement(
-                            'Pressable',
-                            { testID: 'env-vars-close-button', onPress: requestClose },
-                            null,
-                        ),
-                    },
-                } as any));
-        const envVarsChip = screen.findByTestId('agent-input-env-vars-chip');
-        expect(envVarsChip).toBeTruthy();
-
-        await screen.pressByTestIdAsync('agent-input-env-vars-chip');
-
-        expect(onEnvVarsClick).not.toHaveBeenCalled();
-        expect(screen.findByTestId('agent-input-content-popover')).toBeTruthy();
-        expect(screen.findByTestId('env-vars-close-button')).toBeTruthy();
-        await screen.pressByTestIdAsync('env-vars-close-button');
-        expect(screen.findByTestId('agent-input-content-popover')).toBeNull();
-    });
-
-    it('opens profile chip popover content instead of invoking the legacy profile click callback when custom content exists', async () => {
-        const onProfileClick = vi.fn();
-
-        const screen = await renderScreen(React.createElement(AgentInput, {
-                    value: 'hello',
-                    placeholder: 'placeholder',
-                    onChangeText: () => {},
-                    onSend: () => {},
-                    autocompleteKinds: [],
-                    autocompleteSuggestions: async () => [],
-                    agentType: 'codex',
-                    permissionMode: 'default',
-                    onPermissionModeChange: () => {},
-                    modelMode: 'default',
-                    onModelModeChange: () => {},
-                    onProfileClick,
-                    profilePopover: {
-                        renderContent: ({ requestClose }: { requestClose: () => void }) => React.createElement(
-                            'Pressable',
-                            { testID: 'profile-close-button', onPress: requestClose },
-                            null,
-                        ),
-                    },
-                } as any));
-        const profileChip = screen.findByTestId('agent-input-profile-chip');
-        expect(profileChip).toBeTruthy();
-
-        await screen.pressByTestIdAsync('agent-input-profile-chip');
-
-        expect(onProfileClick).not.toHaveBeenCalled();
-        expect(screen.findByTestId('agent-input-content-popover')).toBeTruthy();
-        expect(screen.findByTestId('profile-close-button')).toBeTruthy();
-        await screen.pressByTestIdAsync('profile-close-button');
-        expect(screen.findByTestId('agent-input-content-popover')).toBeNull();
     });
 
     it('opens the permission chip with the shared popover instead of invoking the legacy permission click callback', async () => {

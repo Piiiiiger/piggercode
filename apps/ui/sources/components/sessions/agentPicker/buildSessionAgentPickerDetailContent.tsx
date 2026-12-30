@@ -38,7 +38,6 @@ export function buildSessionAgentPickerDetailContent(params: Readonly<{
     selectedMachineId: string | null;
     capabilityServerId: string;
     cwd: string | null;
-    profileId?: string | null;
     connectedServices?: ConnectedServiceBindingsV1 | null;
     settings: Settings;
     refreshProbe?: OptionPickerProbeState | null;
@@ -68,7 +67,6 @@ export function buildSessionAgentPickerDetailContent(params: Readonly<{
             selectedMachineId={params.selectedMachineId}
             capabilityServerId={params.capabilityServerId}
             cwd={params.cwd}
-            profileId={params.profileId ?? null}
             capabilityProbeContext={capabilityProbeContext}
             connectedServices={params.connectedServices ?? null}
             refreshProbe={params.refreshProbe}

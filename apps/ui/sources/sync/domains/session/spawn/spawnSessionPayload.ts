@@ -21,18 +21,6 @@ export interface SpawnSessionOptions {
     directory: string;
     approvedNewDirectoryCreation?: boolean;
     backendTarget: BackendTargetRefV1;
-    // Session-scoped profile identity (non-secret). Empty string means "no profile".
-    profileId?: string;
-    // Environment variables from AI backend profile
-    // Accepts any environment variables - daemon will pass them to the agent process
-    // Common variables include:
-    // - ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL
-    // - OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL, OPENAI_API_TIMEOUT_MS
-    // - AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION, AZURE_OPENAI_DEPLOYMENT_NAME
-    // - TOGETHER_API_KEY, TOGETHER_MODEL
-    // - API_TIMEOUT_MS, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
-    // - Custom variables (DEEPSEEK_*, Z_AI_*, etc.)
-    environmentVariables?: Record<string, string>;
     resume?: string;
     spawnNonce?: string;
     /** Opaque UI-local identity for one explicit user launch attempt. */
@@ -85,8 +73,6 @@ export type SpawnHappySessionRpcParams = CodexBackendTransportFields & {
     directory: string
     approvedNewDirectoryCreation?: boolean
     backendTarget: BackendTargetRefV1
-    profileId?: string
-    environmentVariables?: Record<string, string>
     resume?: string
     spawnNonce?: string
     pendingFirstInput?: PendingFirstInputV1
@@ -121,8 +107,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         directory,
         approvedNewDirectoryCreation = false,
         backendTarget,
-        environmentVariables,
-        profileId,
         resume,
         spawnNonce,
         pendingFirstInput,
@@ -160,8 +144,6 @@ export function buildSpawnHappySessionRpcParams(options: SpawnSessionOptions): S
         directory,
         approvedNewDirectoryCreation,
         backendTarget,
-        profileId,
-        environmentVariables,
         resume,
         ...(typeof spawnNonce === 'string' && spawnNonce.trim().length > 0
             ? { spawnNonce }

@@ -3,11 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { Settings } from '@/sync/domains/settings/settings';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
-import {
-    buildBackendTargetKey,
-} from '@piggercode/protocol';
-import { AIBackendProfileSchema } from '@/sync/domains/profiles/profileCompatibility';
 import { renderScreen } from '@/dev/testkit';
 import { createTextModuleMock } from '@/dev/testkit/mocks/text';
 
@@ -57,7 +52,6 @@ async function setupUseCreateNewSessionHarness() {
         sessionId: string;
         targetServerId?: string | null;
         initialMessageText?: string | null;
-        profileId?: string | null;
     }) => {
         const targetServerId = typeof params.targetServerId === 'string' && params.targetServerId.trim().length > 0
             ? params.targetServerId
@@ -69,13 +63,7 @@ async function setupUseCreateNewSessionHarness() {
         await refreshSessionsSpy();
 
         if (typeof params.initialMessageText === 'string' && params.initialMessageText.trim().length > 0) {
-            await syncSendMessageSpy(
-                params.sessionId,
-                params.initialMessageText,
-                undefined,
-                undefined,
-                params.profileId ? { profileId: params.profileId } : undefined,
-            );
+            await syncSendMessageSpy(params.sessionId, params.initialMessageText);
         }
     });
     const materializeNewSessionCheckoutSpy = vi.fn(async () => ({
@@ -218,9 +206,6 @@ async function setupUseCreateNewSessionHarness() {
                     : null,
         })),
     }));
-    vi.doMock('@/sync/domains/profiles/profileUtils', () => ({
-        getBuiltInProfile: vi.fn(() => null),
-    }));
     vi.doMock('@/sync/domains/features/featureLocalPolicy', () => ({
         resolveLocalFeaturePolicyEnabled: vi.fn((featureId: string, settings: { featureToggles?: Record<string, boolean> }) => settings.featureToggles?.[featureId] === true),
     }));
@@ -298,13 +283,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -316,9 +294,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'codex',
                 permissionMode: 'acceptEdits' as unknown as PermissionMode,
@@ -326,11 +301,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore(''),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -357,13 +327,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -375,9 +338,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'claude' as any,
                 permissionMode: 'default' as PermissionMode,
@@ -385,11 +345,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore(''),
                 resumeSessionId: 'sess_old',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -424,13 +379,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -445,9 +393,6 @@ describe('useCreateNewSession permission seeding', () => {
                 },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'claude' as any,
                 permissionMode: 'default' as PermissionMode,
@@ -455,11 +400,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore('hello'),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -501,13 +441,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | ((options?: unknown) => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -519,9 +452,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'claude' as any,
                 permissionMode: 'default' as PermissionMode,
@@ -529,11 +459,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore('see @session:peer-abc123 $project-check'),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -582,13 +507,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -600,9 +518,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'codex',
                 permissionMode: 'acceptEdits' as unknown as PermissionMode,
@@ -617,11 +532,6 @@ describe('useCreateNewSession permission seeding', () => {
                         },
                     },
                 },
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -656,13 +566,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -674,9 +577,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'codex',
                 permissionMode: 'acceptEdits' as unknown as PermissionMode,
@@ -684,11 +584,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore(''),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-b',
                 allowedTargetServerIds: ['server-a', 'server-b'],
             });
@@ -715,13 +610,6 @@ describe('useCreateNewSession permission seeding', () => {
 
         let handleCreateSession: null | (() => Promise<void>) = null;
         const settings = { experiments: false } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -733,9 +621,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'codex',
                 permissionMode: 'acceptEdits' as unknown as PermissionMode,
@@ -743,11 +628,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore(''),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-c',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -767,195 +647,11 @@ describe('useCreateNewSession permission seeding', () => {
         expect(captured.value?.serverId).toBe('server-a');
     });
 
-    it('passes the selected profile id along with the first prompt of a new profiled session', async () => {
-        const {
-            useCreateNewSession,
-            syncSendMessageSpy,
-            machineSpawnNewSessionSpy,
-        } = await setupUseCreateNewSessionHarness();
-
-        machineSpawnNewSessionSpy.mockResolvedValueOnce({ type: 'success', sessionId: 'sess_new' });
-
-        let handleCreateSession: null | (() => Promise<void>) = null;
-        const routerReplace = vi.fn();
-        const settings = {
-            experiments: false,
-        } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
-
-        function Test() {
-            const hook = useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-                router: { push: vi.fn(), replace: routerReplace },
-                selectedMachineId: 'm1',
-                selectedPath: '/tmp',
-                selectedMachine: { metadata: {} },
-                setIsCreating: vi.fn(),
-                settings,
-                useProfiles: true,
-                selectedProfileId: 'profile-test',
-                profileMap: new Map([[
-                    'profile-test',
-                    AIBackendProfileSchema.parse({
-                        id: 'profile-test',
-                        name: 'Profile Test',
-                        description: undefined,
-                        environmentVariables: [],
-                        envVarRequirements: [],
-                        compatibility: {},
-                        defaultPermissionModeByAgent: {},
-                        defaultPermissionModeByTargetKey: {},
-                        defaultPersistenceModeByAgent: {},
-                        defaultPersistenceModeByTargetKey: {},
-                        compatibilityByTargetKey: {
-                            [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: true,
-                        },
-                        isBuiltIn: false,
-                        createdAt: Date.now(),
-                        updatedAt: Date.now(),
-                        version: '1.0.0',
-                    }),
-                ]]),
-                recentMachinePaths: [],
-                agentType: 'codex',
-                permissionMode: 'acceptEdits' as unknown as PermissionMode,
-                modelMode: 'default' as ModelMode,
-                promptStore: createNewSessionPromptStore('PROMPT'),
-                resumeSessionId: '',
-                agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                targetServerId: null,
-                allowedTargetServerIds: ['server-a'],
-            });
-
-            handleCreateSession = hook.handleCreateSession as () => Promise<void>;
-            return React.createElement('View');
-        }
-
-        await renderScreen(React.createElement(Test));
-
-        await act(async () => {
-            await handleCreateSession?.();
-        });
-
-        expect(machineSpawnNewSessionSpy).toHaveBeenCalledWith(expect.objectContaining({
-            pendingFirstInput: expect.objectContaining({
-                text: 'PROMPT',
-                meta: expect.objectContaining({ profileId: 'profile-test' }),
-            }),
-        }));
-        expect(syncSendMessageSpy).not.toHaveBeenCalled();
-    });
-
-    it('blocks creation when the selected profile is incompatible with the current backend target', async () => {
-        const {
-            useCreateNewSession,
-            modalAlertSpy,
-            machineSpawnNewSessionSpy,
-            syncSendMessageSpy,
-        } = await setupUseCreateNewSessionHarness();
-
-        let handleCreateSession: null | (() => Promise<void>) = null;
-        const settings = {
-            experiments: false,
-        } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
-
-        function Test() {
-            const hook = useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-                router: { push: vi.fn(), replace: vi.fn() },
-                selectedMachineId: 'm1',
-                selectedPath: '/tmp',
-                selectedMachine: { metadata: {} },
-                setIsCreating: vi.fn(),
-                settings,
-                useProfiles: true,
-                selectedProfileId: 'profile-test',
-                profileMap: new Map([[
-                    'profile-test',
-                    AIBackendProfileSchema.parse({
-                        id: 'profile-test',
-                        name: 'Profile Test',
-                        description: undefined,
-                        environmentVariables: [],
-                        envVarRequirements: [],
-                        compatibility: {},
-                        defaultPermissionModeByAgent: {},
-                        defaultPermissionModeByTargetKey: {},
-                        defaultPersistenceModeByAgent: {},
-                        defaultPersistenceModeByTargetKey: {},
-                        compatibilityByTargetKey: {
-                            [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: true,
-                            [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: false,
-                        },
-                        isBuiltIn: false,
-                        createdAt: Date.now(),
-                        updatedAt: Date.now(),
-                        version: '1.0.0',
-                    }),
-                ]]),
-                recentMachinePaths: [],
-                agentType: 'codex',
-                permissionMode: 'acceptEdits' as unknown as PermissionMode,
-                modelMode: 'default' as ModelMode,
-                promptStore: createNewSessionPromptStore('PROMPT'),
-                resumeSessionId: '',
-                agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
-                targetServerId: null,
-                allowedTargetServerIds: ['server-a'],
-            });
-
-            handleCreateSession = hook.handleCreateSession as () => Promise<void>;
-            return React.createElement('View');
-        }
-
-        await renderScreen(React.createElement(Test));
-
-        await act(async () => {
-            await handleCreateSession?.();
-        });
-
-        expect(modalAlertSpy).toHaveBeenCalledWith('common.error', 'newSession.aiBackendNotCompatibleWithSelectedProfile');
-        expect(machineSpawnNewSessionSpy).not.toHaveBeenCalled();
-        expect(syncSendMessageSpy).not.toHaveBeenCalled();
-    });
-
     function renderCreateSessionHook(
         harness: Awaited<ReturnType<typeof setupUseCreateNewSessionHarness>>,
         params: Readonly<{ agentType: 'claude' | 'codex'; machineMetadata: Record<string, unknown>; prompt: string }>,
     ) {
         const handle: { current: null | ((opts?: any) => Promise<void>) } = { current: null };
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
         function Test() {
             const hook = harness.useCreateNewSession({
                 draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
@@ -969,9 +665,6 @@ describe('useCreateNewSession permission seeding', () => {
                 },
                 setIsCreating: vi.fn(),
                 settings: { experiments: false } as unknown as Settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: params.agentType as any,
                 permissionMode: 'default' as PermissionMode,
@@ -979,11 +672,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore(params.prompt),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: 'server-a',
                 allowedTargetServerIds: ['server-a'],
             });
@@ -1036,13 +724,6 @@ describe('useCreateNewSession permission seeding', () => {
         const settings = {
             experiments: false,
         } as unknown as Settings;
-        const machineEnvPresence: UseMachineEnvPresenceResult = {
-            isPreviewEnvSupported: false,
-            isLoading: false,
-            meta: {},
-            refreshedAt: null,
-            refresh: () => {},
-        };
 
         function Test() {
             const hook = useCreateNewSession({
@@ -1054,9 +735,6 @@ describe('useCreateNewSession permission seeding', () => {
                 selectedMachine: { metadata: {} },
                 setIsCreating: vi.fn(),
                 settings,
-                useProfiles: false,
-                selectedProfileId: null,
-                profileMap: new Map(),
                 recentMachinePaths: [],
                 agentType: 'codex',
                 permissionMode: 'acceptEdits' as unknown as PermissionMode,
@@ -1064,11 +742,6 @@ describe('useCreateNewSession permission seeding', () => {
                 promptStore: createNewSessionPromptStore('PROMPT'),
                 resumeSessionId: '',
                 agentNewSessionOptions: null,
-                machineEnvPresence,
-                secrets: [],
-                secretBindingsByProfileId: {},
-                selectedSecretIdByProfileIdByEnvVarName: {},
-                sessionOnlySecretValueByProfileIdByEnvVarName: {},
                 targetServerId: null,
                 allowedTargetServerIds: ['server-a'],
             });

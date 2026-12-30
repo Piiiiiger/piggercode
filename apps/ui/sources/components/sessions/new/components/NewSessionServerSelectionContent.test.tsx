@@ -123,15 +123,6 @@ vi.mock('@/utils/system/fireAndForget', () => ({
     fireAndForget: (promise: Promise<unknown>) => promise,
 }));
 
-vi.mock('@/utils/navigation/safeRouterBack', () => ({
-    safeRouterBack: vi.fn(),
-}));
-
-vi.mock('@/components/sessions/new/navigation/setNewSessionPickerReturnParams', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/components/sessions/new/navigation/setNewSessionPickerReturnParams')>()),
-    setNewSessionPickerReturnParams: vi.fn(() => 'dispatch'),
-}));
-
 function flattenStyle(style: unknown): Record<string, unknown> {
     if (Array.isArray(style)) {
         return Object.assign({}, ...style.filter(Boolean));

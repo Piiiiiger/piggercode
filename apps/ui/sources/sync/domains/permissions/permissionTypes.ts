@@ -33,11 +33,6 @@ export function normalizePermissionModeForGroup(mode: PermissionMode, group: Per
         : 'default';
 }
 
-export function normalizeProfileDefaultPermissionMode(mode: PermissionMode | null | undefined): PermissionMode {
-    if (!mode) return 'default';
-    return mode;
-}
-
 // NOTE: Model IDs can be provider-defined (especially for ACP agents advertising models dynamically).
 // Keep the runtime representation flexible and validate known models separately where needed.
 export type ModelMode = string;

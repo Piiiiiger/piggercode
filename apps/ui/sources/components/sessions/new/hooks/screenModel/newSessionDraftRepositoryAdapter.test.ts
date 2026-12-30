@@ -63,7 +63,6 @@ describe('newSessionDraftRepositoryAdapter', () => {
             targetServerId: 'server-a',
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            selectedProfileId: 'profile-a',
             resumeSessionId: 'resume-a',
             permissionMode: 'acceptEdits',
             modelMode: 'gpt-5.4',
@@ -71,8 +70,9 @@ describe('newSessionDraftRepositoryAdapter', () => {
             acpSessionModeId: 'plan',
             updatedAt: 20,
         }));
-        // An older app stored a choice that has no effect on a terminal session.
+        // An older app stored choices that no longer have an effect.
         expect(draft).not.toHaveProperty('transcriptStorage');
+        expect(draft).not.toHaveProperty('selectedProfileId');
     });
 
     it('preserves an omitted permission mode so agent defaults can hydrate it', () => {
@@ -123,8 +123,6 @@ describe('newSessionDraftRepositoryAdapter', () => {
                 agentId: 'codex',
                 backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
                 transcriptStorage: 'persisted',
-                profileId: null,
-                environmentVariables: { SECRET: 'must-not-sync' },
                 resumeSessionId: null,
                 permissionMode: 'default',
                 permissionModeUpdatedAt: 123,

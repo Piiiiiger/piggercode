@@ -48,8 +48,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
     targetFolder?: NewSessionTargetFolderV1 | null;
     agentType: AgentId;
     backendTarget: BackendTargetRefV1 | null;
-    useProfiles: boolean;
-    selectedProfileId: string | null;
     resumeSessionId: string;
     permissionMode: PermissionMode;
     modelMode: ModelMode;
@@ -60,9 +58,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
     sessionConfigOptionOverrides: BuildResolvedInputs['sessionConfigOptionOverrides'];
     automationEditId: string | null;
     automationRequestedByRoute: boolean;
-    selectedSecretId: string | null;
-    selectedSecretIdByProfileIdByEnvVarName: BuildPersistedInputs['selectedSecretIdByProfileIdByEnvVarName'];
-    getSessionOnlySecretValueEncByProfileIdByEnvVarName: () => BuildPersistedInputs['sessionOnlySecretValueEncByProfileIdByEnvVarName'];
     agentNewSessionOptionStateByAgentId: Record<string, Record<string, unknown>>;
     draftScope: ServerAccountScope | null;
     draftId: string;
@@ -77,11 +72,9 @@ export function useNewSessionAuthoringState(params: Readonly<{
     persistDraftIfEnabled: (draft: PersistedDraft) => void;
     disableDraftPersistence: () => boolean;
     draftPersistenceEnabled: boolean;
-    draftPersistenceGenerationRef: React.MutableRefObject<number>;
 }> {
     const [draftPersistenceEnabled, setDraftPersistenceEnabled] = React.useState(true);
     const draftPersistenceEnabledRef = React.useRef(true);
-    const draftPersistenceGenerationRef = React.useRef(0);
 
     // The live composer text is read from its store at build time instead of being a render
     // dependency: typing must not rebuild the authoring draft, but every build (render-time
@@ -97,8 +90,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
         ...(shouldOmitLiveDisplayText ? {} : { displayText: sessionPrompt }),
         agentId: params.agentType,
         backendTarget: params.backendTarget,
-        profileId: params.useProfiles ? (params.selectedProfileId ?? null) : null,
-        environmentVariables: null,
         resumeSessionId: params.resumeSessionId,
         permissionMode: params.permissionMode,
         permissionModeUpdatedAt: null,
@@ -126,11 +117,9 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.resumeSessionId,
         params.selectedMachineId,
         params.selectedPath,
-        params.selectedProfileId,
         params.sessionConfigOptionOverrides,
         params.settings,
         promptStore,
-        params.useProfiles,
     ]);
 
     const authoringContext = React.useMemo(() => buildNewSessionAuthoringContext({
@@ -165,9 +154,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
             checkoutSelectionExplicit: params.checkoutSelectionExplicit,
             machineId: params.selectedMachineId,
             entryIntent: params.automationRequestedByRoute ? 'automation' : 'session',
-            selectedSecretId: params.selectedSecretId,
-            selectedSecretIdByProfileIdByEnvVarName: params.selectedSecretIdByProfileIdByEnvVarName,
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: params.getSessionOnlySecretValueEncByProfileIdByEnvVarName(),
             agentNewSessionOptionStateByAgentId: params.agentNewSessionOptionStateByAgentId,
             targetServerId: params.targetServerId,
             updatedAt: Date.now(),
@@ -182,11 +168,8 @@ export function useNewSessionAuthoringState(params: Readonly<{
         params.agentNewSessionOptionStateByAgentId,
         params.automationRequestedByRoute,
         params.checkoutSelectionExplicit,
-        params.getSessionOnlySecretValueEncByProfileIdByEnvVarName,
         params.launchUserAttemptId,
         params.selectedMachineId,
-        params.selectedSecretId,
-        params.selectedSecretIdByProfileIdByEnvVarName,
         params.targetServerId,
     ]);
 
@@ -240,7 +223,6 @@ export function useNewSessionAuthoringState(params: Readonly<{
     const disableDraftPersistence = React.useCallback(() => {
         if (!draftPersistenceEnabledRef.current) return false;
         draftPersistenceEnabledRef.current = false;
-        draftPersistenceGenerationRef.current += 1;
         setDraftPersistenceEnabled(false);
         return true;
     }, []);
@@ -255,6 +237,5 @@ export function useNewSessionAuthoringState(params: Readonly<{
         persistDraftIfEnabled,
         disableDraftPersistence,
         draftPersistenceEnabled,
-        draftPersistenceGenerationRef,
     };
 }

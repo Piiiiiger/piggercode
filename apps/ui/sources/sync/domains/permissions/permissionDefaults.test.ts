@@ -19,31 +19,9 @@ describe('resolveNewSessionDefaultPermissionMode', () => {
         });
     });
 
-    it('uses account defaults when no profile override is present', () => {
+    it('uses the account default of the agent', () => {
+        // "plan" is a session mode now; as a permission mode it counts as read-only.
         expect(resolveNewSessionDefaultPermissionMode({ agentType: 'claude', accountDefaults })).toBe('read-only');
         expect(resolveNewSessionDefaultPermissionMode({ agentType: 'codex', accountDefaults })).toBe('safe-yolo');
-    });
-
-    it('uses canonical target-keyed profile overrides when present', () => {
-        const profileDefaultsByTargetKey = {
-            [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: 'yolo' as PermissionMode,
-        };
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'codex', accountDefaults, profileDefaultsByTargetKey })).toBe('yolo');
-        // Other providers fall back to account defaults when no override exists.
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'claude', accountDefaults, profileDefaultsByTargetKey })).toBe('read-only');
-    });
-
-    it('falls back to legacy profile override mapping when provider-specific override is missing', () => {
-        const emptyAccountDefaults = readAccountPermissionDefaults({}, ['claude', 'codex']);
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'claude', accountDefaults: emptyAccountDefaults, legacyProfileDefaultPermissionMode: 'plan' })).toBe('read-only');
-        // Legacy "plan" is mapped to read-only.
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'codex', accountDefaults: emptyAccountDefaults, legacyProfileDefaultPermissionMode: 'plan' })).toBe('read-only');
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'codex', accountDefaults: emptyAccountDefaults, legacyProfileDefaultPermissionMode: 'bypassPermissions' })).toBe('yolo');
-    });
-
-    it('clamps unsupported profile override modes to safe defaults for the target provider', () => {
-        // Codex-like agents do not expose "plan" as a permission mode.
-        const emptyAccountDefaults = readAccountPermissionDefaults({}, ['codex']);
-        expect(resolveNewSessionDefaultPermissionMode({ agentType: 'codex', accountDefaults: emptyAccountDefaults, legacyProfileDefaultPermissionMode: 'plan' })).toBe('read-only');
     });
 });

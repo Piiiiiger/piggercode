@@ -101,8 +101,6 @@ describe('migrateLegacySessionDrafts', () => {
         }));
         expect(mocks.writeNew.mock.calls[0]?.[0].patch.authoring).not.toEqual(expect.objectContaining({
             sessionConfigOptionOverrides: expect.anything(),
-            selectedSecretId: expect.anything(),
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: expect.anything(),
         }));
         const newSessionSupplementWrite = mocks.writeSupplement.mock.calls
             .map(([params]) => params)
@@ -114,12 +112,12 @@ describe('migrateLegacySessionDrafts', () => {
                 launchUserAttemptId: 'attempt-a',
                 legacyNewSessionDraftV1: true,
                 newSessionLocalState: expect.objectContaining({
-                    selectedSecretId: 'secret-must-not-sync',
                     sessionConfigOptionOverrides: { apiKey: 'must-not-sync' },
-                    sessionOnlySecretValueEncByProfileIdByEnvVarName: { 'profile-a': { TOKEN: 'ciphertext' } },
                 }),
             }),
         }));
+        // A launch profile and its keys, chosen in an older app, go nowhere.
+        expect(JSON.stringify([mocks.writeNew.mock.calls, mocks.writeSupplement.mock.calls])).not.toMatch(/profile-a|secret-must-not-sync|ciphertext/);
         expect(state.sessionDrafts).toEqual({ 'session-a': 'legacy text' });
         expect(state.draftValues).toHaveProperty('session-a');
         expect(state.newDraft).not.toBeNull();
@@ -134,7 +132,7 @@ describe('migrateLegacySessionDrafts', () => {
             },
         };
         state.newDraft = {
-            input: 'new legacy text', selectedMachineId: null, selectedPath: null, selectedProfileId: null,
+            input: 'new legacy text', selectedMachineId: null, selectedPath: null,
             agentType: 'codex', permissionMode: 'default', modelMode: 'default', acpSessionModeId: null, updatedAt: 10,
         };
 

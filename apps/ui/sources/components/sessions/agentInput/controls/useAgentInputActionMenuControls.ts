@@ -19,10 +19,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     ) => void;
     resetSelectionOverlays: () => void;
     inputRef: React.RefObject<{ blur?: () => void } | null>;
-    profilePopover?: unknown;
-    onProfileClick?: () => void;
-    envVarsPopover?: unknown;
-    onEnvVarsClick?: () => void;
     machinePopover?: unknown;
     pathPopover?: unknown;
     resumePopover?: unknown;
@@ -32,9 +28,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     hasAnyActions: boolean;
     tint: string;
     agentId: AgentId | null;
-    profileLabel: string | null;
-    profileIcon: string;
-    envVarsCount?: number;
     engineLabel?: string | null;
     agentType?: AgentId;
     machineName?: string | null;
@@ -51,8 +44,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
     onPathClick?: () => void;
     onResumeClick?: () => void;
     onFileViewerPress?: () => void;
-    hasProfile: boolean;
-    hasEnvVars: boolean;
     hasAgent: boolean;
 }>): Readonly<{
     handleActionMenuPress: () => void;
@@ -77,22 +68,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
             return next;
         });
     }, [params.closeSelectionOverlay, params.setShowActionMenu]);
-
-    const handleActionMenuProfileClick = React.useCallback(() => {
-        if (params.profilePopover) {
-            params.openSelectionOverlay('profile', 'actionMenu');
-            return;
-        }
-        params.onProfileClick?.();
-    }, [params.onProfileClick, params.openSelectionOverlay, params.profilePopover]);
-
-    const handleActionMenuEnvVarsClick = React.useCallback(() => {
-        if (params.envVarsPopover) {
-            params.openSelectionOverlay('envVars', 'actionMenu');
-            return;
-        }
-        params.onEnvVarsClick?.();
-    }, [params.envVarsPopover, params.onEnvVarsClick, params.openSelectionOverlay]);
 
     const handleActionMenuMachineClick = React.useCallback(() => {
         if (params.machinePopover) {
@@ -149,9 +124,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
         hasAnyActions: params.hasAnyActions,
         tint: params.tint,
         agentId: params.agentId,
-        profileLabel: params.profileLabel,
-        profileIcon: params.profileIcon,
-        envVarsCount: params.envVarsCount,
         engineLabel: params.engineLabel,
         agentType: params.agentType,
         machineName: params.machineName,
@@ -163,8 +135,6 @@ export function useAgentInputActionMenuControls(params: Readonly<{
         blurInput: blurComposerInput,
         openCollapsedOptionsPopover: params.openCollapsedOptionsPopover,
         resetCorePopovers: params.resetSelectionOverlays,
-        onProfileClick: params.hasProfile ? handleActionMenuProfileClick : undefined,
-        onEnvVarsClick: params.hasEnvVars ? handleActionMenuEnvVarsClick : undefined,
         onAgentClick: params.hasAgent ? handleActionMenuAgentClick : undefined,
         sessionModeLabel: params.shouldExposeSessionModeAction ? (params.sessionModeLabel ?? null) : null,
         onSessionModeClick: params.shouldExposeSessionModeAction ? handleActionMenuSessionModeClick : undefined,

@@ -7,19 +7,12 @@ import { useUnistyles } from 'react-native-unistyles';
 import { t } from '@/text';
 import { useHeaderHeight } from '@/utils/platform/responsive';
 import { useChromeSafeAreaInsets } from '@/components/ui/layout/useChromeSafeAreaInsets';
-import { Modal } from '@/modal';
 import { sync } from '@/sync/sync';
 import { getTempData, type NewSessionData } from '@/utils/sessions/tempDataStore';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { type ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { normalizePermissionModeForAgentType } from '@/sync/domains/permissions/permissionModeOptions';
-import {
-    getProfileEnvironmentVariables,
-    isProfileCompatibleWithBackendTarget,
-    type AIBackendProfile,
-} from '@/sync/domains/profiles/profileCompatibility';
-import { getBuiltInProfile, DEFAULT_PROFILES, isProfileEnabled } from '@/sync/domains/profiles/profileUtils';
-import { getAgentCore, isAgentId, resolveAgentIdFromCliDetectKey, type AgentId } from '@/agents/catalog/catalog';
+import { getAgentCore, type AgentId } from '@/agents/catalog/catalog';
 import { useEnabledAgentIds } from '@/agents/hooks/useEnabledAgentIds';
 import { resolveBackendTargetFromRouteParams } from '@/agents/backendCatalog/backendTargetRouteParams';
 import {
@@ -27,14 +20,9 @@ import {
     resolveBuiltInAgentIdForBackendTarget,
 } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 
-import { consumeProfileIdParam } from '@/profileRouteParams';
-import { normalizeOptionalParam } from '@/profileRouteParams';
+import { normalizeOptionalParam } from '@/utils/navigation/normalizeOptionalParam';
 import { useFocusEffect } from '@react-navigation/native';
-import { useMachineEnvPresence } from '@/hooks/machine/useMachineEnvPresence';
-import {
-} from '@/agents/catalog/catalog';
 import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayoutWidth';
-import { buildProfileEnvironmentVariablesForSession, useProfileMap } from '@/components/sessions/new/modules/profileHelpers';
 import { newSessionScreenStyles } from '@/components/sessions/new/newSessionScreenStyles';
 import { coerceNewSessionModelMode, resolveModelModeForAccount } from '@/components/sessions/new/hooks/newSessionModelModePolicy';
 import { useCreateNewSession } from '@/components/sessions/new/hooks/useCreateNewSession';
@@ -42,13 +30,9 @@ import { toggleHomeAwareDirectoryFavorite } from '@/components/sessions/new/hook
 import { useNewSessionSimplePanelProps } from '@/components/sessions/new/hooks/useNewSessionSimplePanelProps';
 import { resolveNewSessionSendTarget } from '@/components/sessions/new/hooks/useNewSessionSend';
 import { useNewSessionWizardProps } from '@/components/sessions/new/hooks/useNewSessionWizardProps';
-import { buildNewSessionProfileSelectionPopover } from '@/components/sessions/new/components/buildNewSessionProfileSelectionPopover';
 import { useNewSessionAgentPickerControls } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentPickerControls';
 import { resolveNewSessionCapabilityServerId } from '@/components/sessions/new/modules/resolveNewSessionCapabilityServerId';
 import { resolveNewSessionCapabilityProbeContext } from '@/components/sessions/new/modules/newSessionCapabilityProbeContext';
-import {
-    resolveNextSelectableBackendEntryForNewSession,
-} from '@/components/sessions/new/modules/newSessionAgentSelection';
 import type { OptionPickerProbeState } from '@/components/sessions/pickers/OptionPickerOverlay';
 import { useFeatureEnabled } from '@/hooks/server/useFeatureEnabled';
 import { resolveNewSessionAccountChoice } from '@/components/sessions/new/modules/connectedServicesNewSessionBindings';
@@ -77,14 +61,13 @@ import {
     readNewSessionDraftFromSnapshot,
 } from '@/components/sessions/new/hooks/screenModel/newSessionDraftRepositoryAdapter';
 import { useNewSessionCheckoutSelectionState } from '@/components/sessions/new/hooks/screenModel/useNewSessionCheckoutSelectionState';
-import { useNewSessionProfileEditPersistence } from '@/components/sessions/new/hooks/screenModel/useNewSessionProfileEditPersistence';
+import { useNewSessionDraftPersistence } from '@/components/sessions/new/hooks/screenModel/useNewSessionDraftPersistence';
 import { buildNewSessionScreenVariantModel } from '@/components/sessions/new/hooks/screenModel/buildNewSessionScreenVariantModel';
 import { useNewSessionAgentInputPresentation } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentInputPresentation';
 import { useNewSessionAgentAuthoringOptionsState } from '@/components/sessions/new/hooks/screenModel/useNewSessionAgentAuthoringOptionsState';
 import { useNewSessionPermissionModeState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPermissionModeState';
 import { useNewSessionPromptState } from '@/components/sessions/new/hooks/screenModel/useNewSessionPromptState';
 import { DEFAULT_NEW_SESSION_AUTOMATION_DRAFT } from '@/sync/domains/automations/automationDraft';
-import { useNewSessionSecretSelectionState } from '@/components/sessions/new/hooks/screenModel/useNewSessionSecretSelectionState';
 import { useNewSessionHappyRouteFlag } from '@/components/sessions/new/hooks/screenModel/useNewSessionHappyRouteFlag';
 import type { NewSessionScreenModel } from '@/components/sessions/new/hooks/newSessionScreenModelTypes';
 import { NewSessionPathSelectionContent } from '@/components/sessions/new/components/NewSessionPathSelectionContent';
@@ -194,12 +177,8 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         worktree: worktreeParam,
         directory: directoryParam,
         path: pathParam,
-        profileId: profileIdParam,
         spawnServerId: spawnServerIdParam,
         resumeSessionId: resumeSessionIdParam,
-        secretId: secretIdParam,
-        secretSessionOnlyId,
-        secretRequirementResultId,
         agentType: agentTypeParam,
         backendTarget: backendTargetParam,
         backendTargetKey: backendTargetKeyParam,
@@ -216,12 +195,8 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         worktree?: string | string[];
         directory?: string | string[];
         path?: string | string[];
-        profileId?: string;
         spawnServerId?: string;
         resumeSessionId?: string;
-        secretId?: string;
-        secretSessionOnlyId?: string;
-        secretRequirementResultId?: string;
         agentType?: string;
         backendTarget?: string;
         backendTargetKey?: string;
@@ -251,15 +226,12 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
 
     // A/B Test Flag - determines which wizard UI to show
     // Control A (false): Simpler AgentInput-driven layout
-    // Variant B (true): Enhanced profile-first wizard with sections
+    // Variant B (true): Enhanced wizard with sections
     const useEnhancedSessionWizard = useSetting('useEnhancedSessionWizard');
 
     useNewSessionHappyRouteFlag(pathname);
 
     const sessionPromptInputMaxHeight = undefined;
-    const useProfiles = useSetting('useProfiles');
-    const [secrets, setSecrets] = useSettingMutable('secrets');
-    const [secretBindingsByProfileId, setSecretBindingsByProfileId] = useSettingMutable('secretBindingsByProfileId');
     const sessionDefaultPermissionModeByTargetKey = useSetting('sessionDefaultPermissionModeByTargetKey');
     const settings = useSettings() ?? settingsDefaults;
     const accountProfile = useAccountProfile();
@@ -344,11 +316,8 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const newSessionWizardSectionPresentation = useSetting('newSessionWizardSectionPresentationV1');
     const newSessionWizardColumnsEnabled = useSetting('newSessionWizardColumnsEnabled');
     const newSessionDefaultCheckoutMode = useSetting('newSessionDefaultCheckoutModeV1');
-    const [profiles, setProfiles] = useSettingMutable('profiles');
-    const lastUsedProfile = useSetting('lastUsedProfile');
     const [favoriteDirectories, setFavoriteDirectories] = useSettingMutable('favoriteDirectories');
     const [favoriteMachines, setFavoriteMachines] = useSettingMutable('favoriteMachines');
-    const [favoriteProfileIds, setFavoriteProfileIds] = useSettingMutable('favoriteProfiles');
     const [favoriteModelSelections, setFavoriteModelSelections] = useSettingMutable('favoriteModelSelectionsV1');
     const [favoriteBackendTargetKeys, setFavoriteBackendTargetKeys] = useSettingMutable('favoriteBackendTargetKeysV1');
     const [lastNewSessionAgentPickerView, setLastNewSessionAgentPickerView] = useSettingMutable('lastNewSessionAgentPickerViewV1');
@@ -434,79 +403,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
 
     // (prefetch effect moved below, after machines/recent/favorites are defined)
 
-    // Combined profiles (built-in + custom)
-    const allProfiles = React.useMemo(() => {
-        const builtInProfiles = DEFAULT_PROFILES.map(bp => getBuiltInProfile(bp.id)!);
-        return [...builtInProfiles, ...profiles];
-    }, [profiles]);
-
-    const profileMap = useProfileMap(allProfiles);
-    const selectableProfiles = React.useMemo(() => {
-        return allProfiles.filter((profile) => isProfileEnabled(profile, settings.profileEnabledById));
-    }, [allProfiles, settings.profileEnabledById]);
-    const selectableProfileMap = useProfileMap(selectableProfiles);
     const machines = useLaunchSelectionMachines();
     const sessionRecentPathEntries = useSessionRecentPathEntries();
-    const hasExplicitSeededProfileSelection = React.useMemo(() => {
-        if (!useProfiles) {
-            return false;
-        }
-        const tempProfileId = typeof hydratedTempAuthoringDraft?.profileId === 'string'
-            ? hydratedTempAuthoringDraft.profileId.trim()
-            : '';
-        if (tempProfileId.length > 0) {
-            return true;
-        }
-        const draftProfileId = hydratedPersistedAuthoringDraft?.profileId;
-        return Boolean(draftProfileId && selectableProfileMap.has(draftProfileId));
-    }, [hydratedPersistedAuthoringDraft?.profileId, hydratedTempAuthoringDraft?.profileId, selectableProfileMap, useProfiles]);
-    const initialImplicitProfileId = React.useMemo(() => {
-        if (!useProfiles) {
-            return null;
-        }
-        const tempProfileId = typeof hydratedTempAuthoringDraft?.profileId === 'string'
-            ? hydratedTempAuthoringDraft.profileId.trim()
-            : '';
-        if (tempProfileId.length > 0) {
-            return tempProfileId;
-        }
-        const draftProfileId = hydratedPersistedAuthoringDraft?.profileId;
-        if (draftProfileId && selectableProfileMap.has(draftProfileId)) {
-            return draftProfileId;
-        }
-        if (lastUsedProfile && selectableProfileMap.has(lastUsedProfile)) {
-            return lastUsedProfile;
-        }
-        return null;
-    }, [hydratedPersistedAuthoringDraft?.profileId, hydratedTempAuthoringDraft?.profileId, lastUsedProfile, selectableProfileMap, useProfiles]);
 
-    // Wizard state
-    const [selectedProfileId, setSelectedProfileId] = React.useState<string | null>(() => initialImplicitProfileId);
-    const hasUserTouchedProfileSelectionRef = React.useRef<boolean>(hasExplicitSeededProfileSelection);
-
-    React.useEffect(() => {
-        if (!useProfiles && selectedProfileId !== null) {
-            setSelectedProfileId(null);
-        }
-    }, [useProfiles, selectedProfileId]);
-
-    React.useEffect(() => {
-        if (!useProfiles) return;
-        if (!selectedProfileId) return;
-        const selected = profileMap.get(selectedProfileId) ?? getBuiltInProfile(selectedProfileId);
-        if (!selected) {
-            setSelectedProfileId(null);
-            return;
-        }
-        if (!isProfileEnabled(selected, settings.profileEnabledById)) {
-            setSelectedProfileId(null);
-            return;
-        }
-        if (resolvedBackendEntries.some((entry) => isProfileCompatibleWithBackendTarget(selected, entry.target))) {
-            return;
-        }
-        setSelectedProfileId(null);
-    }, [profileMap, resolvedBackendEntries, selectedProfileId, settings.profileEnabledById, useProfiles]);
     const effectiveMachineIdParam = React.useMemo(() => {
         const normalizedMachineIdParam = normalizeOptionalParam(machineIdParam);
         const raw = typeof normalizedMachineIdParam === 'string' ? normalizedMachineIdParam.trim() : '';
@@ -560,7 +459,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     const accountProfileConnectedServicesV2 = accountProfile?.connectedServicesV2 ?? NO_ACCOUNTS;
     // The list is the open relay's: about the accounts of another one it says nothing.
     const accountDataIsCurrent = useAccountDataIsCurrent() && draftScope?.serverId === targetServerId;
-    const profileChosen = useProfiles && selectedProfileId !== null;
     const resumesConversation = resumeSessionId.trim() !== '';
     const resolveAccountChoice = React.useCallback((agentId: AgentId, backendTargetKey: string) => resolveNewSessionAccountChoice({
         agentId,
@@ -571,7 +469,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         settings,
         connectedServicesFeatureEnabled,
         accountGroupsFeatureEnabled: connectedServicesAccountGroupsFeatureEnabled,
-        profileChosen,
         resumesConversation,
     }), [
         accountDataIsCurrent,
@@ -579,7 +476,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         agentNewSessionOptionStateByAgentId,
         connectedServicesAccountGroupsFeatureEnabled,
         connectedServicesFeatureEnabled,
-        profileChosen,
         resumesConversation,
         settings,
     ]);
@@ -749,8 +645,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         showResumePicker,
         isAgentSelectable,
         isBackendEntrySelectable,
-        getCompatibleProfileBackendEntries,
-        profileAvailabilityById,
         selectedMachineSpawnReadiness,
     } = useNewSessionAvailabilityState({
         selectedMachineId,
@@ -758,11 +652,9 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         capabilityServerId,
         settings,
         agentType,
-        resolvedBackendEntries,
         machines,
         dismissedCliWarnings: dismissedCLIWarnings,
         setDismissedCliWarnings: setDismissedCLIWarnings,
-        allProfiles,
     });
     const refreshCliAvailabilityRef = useLatestRef(cliAvailability.refresh);
     const refreshCliAvailability = React.useCallback(() => {
@@ -780,20 +672,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
             }
             : undefined
     ), [cliAvailabilityProbePhase, refreshCliAvailability, selectedMachineId]);
-    React.useEffect(() => {
-        if (!useProfiles) {
-            return;
-        }
-        if (hasUserTouchedProfileSelectionRef.current) {
-            return;
-        }
-
-        const nextProfileId = initialImplicitProfileId;
-        if (selectedProfileId === nextProfileId) {
-            return;
-        }
-        setSelectedProfileId(nextProfileId);
-    }, [initialImplicitProfileId, selectedProfileId, useProfiles]);
 
     const agentOptionState = agentNewSessionOptionStateByAgentId[selectedBackendTargetKey] ?? null;
 
@@ -838,7 +716,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         selectedMachineId,
         capabilityServerId,
         cwd: selectedPath,
-        profileId: useProfiles ? selectedProfileId : null,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
         connectedServices: accountChoice.bindings,
     });
@@ -851,24 +728,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
         connectedServices: accountChoice.bindings,
     });
-
-    const allProfilesRequirementNames = React.useMemo(() => {
-        const names = new Set<string>();
-        for (const p of allProfiles) {
-            for (const req of p.envVarRequirements ?? []) {
-                const name = typeof req?.name === 'string' ? req.name : '';
-                if (name) names.add(name);
-            }
-        }
-        return Array.from(names);
-    }, [allProfiles]);
-
-    const machineEnvPresence = useMachineEnvPresence(
-        selectedMachineId ?? null,
-        allProfilesRequirementNames,
-        { ttlMs: 5 * 60_000, serverId: capabilityServerId },
-    );
-    const refreshMachineEnvPresence = machineEnvPresence.refresh;
 
     //
     // Path selection
@@ -914,89 +773,23 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setResumeSessionId(resumeSessionIdParam);
     }, [resumeSessionIdParam]);
 
-    const selectedProfile = React.useMemo(() => {
-        if (!selectedProfileId) {
-            return null;
-        }
-        if (profileMap.has(selectedProfileId)) {
-            return profileMap.get(selectedProfileId)!;
-        }
-        return getBuiltInProfile(selectedProfileId);
-    }, [selectedProfileId, profileMap]);
-
-    const {
-        selectedSecretIdByProfileIdByEnvVarName,
-        sessionOnlySecretValueByProfileIdByEnvVarName,
-        getSessionOnlySecretValueEncByProfileIdByEnvVarName,
-        openSecretRequirementModal,
-        prepareSecretPromptForProfileSelection,
-        selectedSecretId,
-    } = useNewSessionSecretSelectionState({
-        draftId,
-        persistedDraft,
-        selectedProfileId,
-        selectedProfile,
-        secretBindingsByProfileId,
-        setSecretBindingsByProfileId,
-        secrets,
-        setSecrets,
-        selectedMachineId,
-        machineEnvPresence,
-        useProfiles,
-        setSelectedProfileId,
-        router,
-        navigation: navigation as any,
-        secretIdParam: typeof secretIdParam === 'string' ? secretIdParam : undefined,
-        secretSessionOnlyId: typeof secretSessionOnlyId === 'string' ? secretSessionOnlyId : undefined,
-        secretRequirementResultId: typeof secretRequirementResultId === 'string' ? secretRequirementResultId : undefined,
-    });
-
-    const catalogProfile = useProfiles ? selectedProfile : null;
-    const catalogProfileId = catalogProfile?.id ?? null;
-    const catalogSelectedSecrets = catalogProfileId ? selectedSecretIdByProfileIdByEnvVarName[catalogProfileId] ?? {} : {};
-    const catalogSessionOnlyValues = catalogProfileId ? sessionOnlySecretValueByProfileIdByEnvVarName[catalogProfileId] ?? {} : {};
-    const catalogDefaultSecrets = catalogProfileId ? secretBindingsByProfileId[catalogProfileId] ?? {} : {};
-    const catalogSecretIds = new Set([...Object.values(catalogSelectedSecrets), ...Object.values(catalogDefaultSecrets)]);
-    const catalogSecrets = secrets.filter((secret) => catalogSecretIds.has(secret.id));
-    const catalogMachineEnv = Object.fromEntries((catalogProfile?.envVarRequirements ?? []).map((requirement) => [
-        requirement.name, Boolean(machineEnvPresence.meta?.[requirement.name]?.isSet),
-    ]));
     const catalogScopeValue = {
         workspace: composerWorkspace, agentId: agentType, backendTarget,
         accountId: draftScope?.serverId === targetServerId ? draftScope.accountId : null,
-        profile: catalogProfile, profileId: catalogProfileId,
-        selectedSecretIds: catalogSelectedSecrets, sessionOnlyValues: catalogSessionOnlyValues,
-        defaultBindings: catalogDefaultSecrets, secrets: catalogSecrets, machineEnvReadyByName: catalogMachineEnv,
-        environmentVariables: catalogProfile ? getProfileEnvironmentVariables(catalogProfile) : undefined,
         probeContext: resolveNewSessionCapabilityProbeContext({ backendTarget, settings }),
         connectedServices: accountChoice.bindings,
     };
-    const catalogScope = useStableValueBySignature(catalogScopeValue, stableJsonStringify({
-        ...catalogScopeValue,
-        profile: catalogProfile ? { envVarRequirements: catalogProfile.envVarRequirements } : null,
-        secrets: catalogSecrets.map((secret) => ({ id: secret.id, encryptedValue: secret.encryptedValue })),
-    }));
+    const catalogScope = useStableValueBySignature(catalogScopeValue, stableJsonStringify(catalogScopeValue));
     const loadComposerCatalogs = React.useMemo(() => {
         const workspace = catalogScope.workspace;
         if (!workspace) return undefined;
         return createPreflightComposerSuggestionCatalogSource({
             machineId: workspace.machineId, serverId: workspace.serverId ?? targetServerId,
             accountId: catalogScope.accountId, agentId: catalogScope.agentId, backendTarget: catalogScope.backendTarget,
-            capabilityParams: () => {
-                const profileEnvironment = catalogScope.profile ? buildProfileEnvironmentVariablesForSession({
-                    profile: catalogScope.profile, secrets: catalogScope.secrets,
-                    defaultBindings: catalogScope.defaultBindings, selectedSecretIds: catalogScope.selectedSecretIds,
-                    sessionOnlyValues: catalogScope.sessionOnlyValues, machineEnvReadyByName: catalogScope.machineEnvReadyByName,
-                    decryptSecretValue: (value) => sync.decryptSecretValue(value),
-                }) : null;
-                if (profileEnvironment && !profileEnvironment.satisfaction.isSatisfied) throw new Error('Selected profile secrets are unresolved');
-                return {
-                    cwd: workspace.path, timeoutMs: NEW_SESSION_CAPABILITY_PROBE_TIMEOUT_MS,
-                    ...(catalogScope.profileId ? { profileId: catalogScope.profileId } : {}),
-                    ...catalogScope.probeContext?.capabilityParams,
-                    ...(catalogScope.connectedServices ? { connectedServices: catalogScope.connectedServices } : {}),
-                    environmentVariables: profileEnvironment?.environmentVariables ?? {},
-                };
+            capabilityParams: {
+                cwd: workspace.path, timeoutMs: NEW_SESSION_CAPABILITY_PROBE_TIMEOUT_MS,
+                ...catalogScope.probeContext?.capabilityParams,
+                ...(catalogScope.connectedServices ? { connectedServices: catalogScope.connectedServices } : {}),
             },
         });
     }, [catalogScope]);
@@ -1015,26 +808,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         }), [composerWorkspace, loadComposerCatalogs, preflightComposerCatalogs, targetServerId],
     );
 
-    // NOTE: we intentionally do NOT clear per-profile secret overrides when profile changes.
-    // Users may resolve secrets for multiple profiles and then switch between them before creating a session.
-
-    // On iOS, keep tap handlers extremely light so selection state can commit instantly.
-    // We defer any follow-up adjustments (agent/session-type/permission defaults) until after interactions.
-    const pendingProfileSelectionRef = React.useRef<{ profileId: string; prevProfileId: string | null } | null>(null);
-
-    const selectProfile = React.useCallback((profileId: string) => {
-        prepareSecretPromptForProfileSelection(selectedProfileId);
-        const prevSelectedProfileId = selectedProfileId;
-        hasUserTouchedProfileSelectionRef.current = true;
-        pendingProfileSelectionRef.current = { profileId, prevProfileId: prevSelectedProfileId };
-        setSelectedProfileId(profileId);
-    }, [prepareSecretPromptForProfileSelection, selectedProfileId]);
-
-    const onPressDefaultEnvironment = React.useCallback(() => {
-        hasUserTouchedProfileSelectionRef.current = true;
-        setSelectedProfileId(null);
-    }, []);
-
     const {
         permissionMode,
         hasUserSelectedPermissionModeRef,
@@ -1047,8 +820,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         backendTarget,
         hydratedTempAuthoringDraft,
         hydratedPersistedAuthoringDraft,
-        selectedProfileId,
-        profileMap,
         enabledAgentIds,
         sessionDefaultPermissionModeByTargetKey,
     });
@@ -1056,27 +827,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     // NOTE: Permission mode reset on agentType change is handled by the validation useEffect below (lines ~670-681)
     // which intelligently resets only when the current mode is invalid for the new agent type.
     // A duplicate unconditional reset here was removed to prevent race conditions.
-
-    const handleDeleteProfile = React.useCallback((profile: AIBackendProfile) => {
-        Modal.alert(
-            t('profiles.delete.title'),
-            t('profiles.delete.message', { name: profile.name }),
-            [
-                { text: t('profiles.delete.cancel'), style: 'cancel' },
-                {
-                    text: t('profiles.delete.confirm'),
-                    style: 'destructive',
-                    onPress: () => {
-                        const updatedProfiles = profiles.filter((p: AIBackendProfile) => p.id !== profile.id);
-                        setProfiles(updatedProfiles);
-                        if (selectedProfileId === profile.id) {
-                            setSelectedProfileId(null);
-                        }
-                    },
-                },
-            ],
-        );
-    }, [profiles, selectedProfileId, setProfiles]);
 
     const {
         refreshMachineData,
@@ -1091,7 +841,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         sessions: sessionRecentPathEntries,
         favoriteMachines,
         useEnhancedSessionWizard,
-        refreshMachineEnvPresence,
     });
 
     const selectedServerId = targetServerId;
@@ -1236,155 +985,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setSelectedPath,
     ]);
 
-    const resolvePreferredCompatibleProfileBackendEntry = React.useCallback((profile: AIBackendProfile) => {
-        const compatibleBackendEntries = getCompatibleProfileBackendEntries(profile);
-        const currentCompatible = compatibleBackendEntries.some((entry) => entry.targetKey === selectedBackendTargetKey);
-
-        if (compatibleBackendEntries.length === 0 || currentCompatible) {
-            return null;
-        }
-
-        return resolveNextSelectableBackendEntryForNewSession({
-            candidateBackendEntries: compatibleBackendEntries,
-            currentTargetKey: selectedBackendTargetKey,
-            detectionTimestamp: cliAvailability.timestamp,
-            availabilityById: cliAvailability.available,
-        });
-    }, [
-        cliAvailability.available,
-        cliAvailability.timestamp,
-        getCompatibleProfileBackendEntries,
-        selectedBackendTargetKey,
-    ]);
-
-    React.useEffect(() => {
-        if (!selectedProfileId) return;
-        const pending = pendingProfileSelectionRef.current;
-        if (!pending || pending.profileId !== selectedProfileId) return;
-        pendingProfileSelectionRef.current = null;
-
-        InteractionManager.runAfterInteractions(() => {
-            // Ensure nothing changed while we waited.
-            if (selectedProfileId !== pending.profileId) return;
-
-            const profile = profileMap.get(pending.profileId) || getBuiltInProfile(pending.profileId);
-            if (!profile) return;
-
-            const nextEntry = resolvePreferredCompatibleProfileBackendEntry(profile);
-            if (nextEntry) {
-                setBackendTarget(nextEntry.target);
-            }
-
-            if (!hasUserSelectedPermissionModeRef.current) {
-                applyPermissionMode(resolveDefaultPermissionMode(profile), 'auto');
-            }
-        });
-    }, [
-        agentType,
-        applyPermissionMode,
-        resolveDefaultPermissionMode,
-        cliAvailability.available,
-        cliAvailability.timestamp,
-        profileMap,
-        resolvePreferredCompatibleProfileBackendEntry,
-        selectedProfileId,
-        setBackendTarget,
-    ]);
-
-    // Keep ProfilesList props stable to avoid rerendering the whole list on
-    // unrelated state updates (iOS perf).
-    const profilesGroupTitles = React.useMemo(() => {
-        return {
-            favorites: t('profiles.groups.favorites'),
-            custom: t('profiles.groups.custom'),
-            builtIn: t('profiles.groups.builtIn'),
-        };
-    }, []);
-
-    const canSelectProfile = React.useCallback((profileId: string): boolean => {
-        const profile = profileMap.get(profileId) ?? getBuiltInProfile(profileId);
-        if (!profile) {
-            return false;
-        }
-        // Keep profiles selectable when they still have structural backend support,
-        // even if none of the compatible backends has been found on the machine.
-        return getCompatibleProfileBackendEntries(profile).length > 0;
-    }, [getCompatibleProfileBackendEntries, profileMap]);
-
-    const getProfileDisabled = React.useCallback((profile: { id: string }) => {
-        return !canSelectProfile(profile.id);
-    }, [canSelectProfile]);
-
-    const getProfileSubtitleExtra = React.useCallback((profile: { id: string }) => {
-        const availability = profileAvailabilityById.get(profile.id) ?? { available: true };
-        if (availability.available || !availability.reason) return null;
-        if (availability.reason.startsWith('requires-agent:')) {
-            const required = availability.reason.split(':')[1];
-            const agentLabel = isAgentId(required) ? t(getAgentCore(required).displayNameKey) : required;
-            return t('newSession.profileAvailability.requiresAgent', { agent: agentLabel });
-        }
-        if (availability.reason.startsWith('cli-not-detected:')) {
-            const cli = availability.reason.split(':')[1];
-            const agentFromCli = resolveAgentIdFromCliDetectKey(cli);
-            const cliLabel = agentFromCli ? t(getAgentCore(agentFromCli).displayNameKey) : cli;
-            return t('newSession.profileAvailability.cliNotDetected', { cli: cliLabel });
-        }
-        return availability.reason;
-    }, [profileAvailabilityById]);
-
-    const onPressProfile = React.useCallback((profile: { id: string }) => {
-        if (!canSelectProfile(profile.id)) return;
-        selectProfile(profile.id);
-    }, [canSelectProfile, selectProfile]);
-
-    // Handle profile route param from picker screens
-    React.useEffect(() => {
-        if (!useProfiles) {
-            return;
-        }
-
-        const { nextSelectedProfileId, shouldClearParam } = consumeProfileIdParam({
-            profileIdParam,
-            selectedProfileId,
-        });
-        const rejectedProfileIdParam = typeof nextSelectedProfileId === 'string' && !canSelectProfile(nextSelectedProfileId);
-
-        if (nextSelectedProfileId === null) {
-            if (selectedProfileId !== null) {
-                setSelectedProfileId(null);
-            }
-        } else if (typeof nextSelectedProfileId === 'string' && !rejectedProfileIdParam) {
-            selectProfile(nextSelectedProfileId);
-        }
-
-        if (shouldClearParam || rejectedProfileIdParam) {
-            if (setNavigationParams(navigation, { profileId: undefined })) {
-                return;
-            }
-            navigation.dispatch({
-                type: 'SET_PARAMS',
-                payload: { params: { profileId: undefined } },
-            } as never);
-        }
-    }, [canSelectProfile, navigation, profileIdParam, selectedProfileId, selectProfile, setSelectedProfileId, useProfiles]);
-
-    // Keep agentType compatible with the currently selected profile.
-    React.useEffect(() => {
-        if (!useProfiles || selectedProfileId === null) {
-            return;
-        }
-
-        const profile = profileMap.get(selectedProfileId) || getBuiltInProfile(selectedProfileId);
-        if (!profile) {
-            return;
-        }
-
-        const nextEntry = resolvePreferredCompatibleProfileBackendEntry(profile);
-        if (nextEntry) {
-            setBackendTarget(nextEntry.target);
-        }
-    }, [profileMap, resolvePreferredCompatibleProfileBackendEntry, selectedProfileId, setBackendTarget, useProfiles]);
-
     const prevAgentTypeRef = React.useRef(agentType);
 
     // When agent type changes, keep the "permission level" consistent by mapping modes across backends.
@@ -1398,8 +998,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         // Defaults should only apply in the new-session flow (not in existing sessions),
         // and only if the user hasn't explicitly chosen a mode on this screen.
         if (!hasUserSelectedPermissionModeRef.current) {
-            const profile = selectedProfileId ? (profileMap.get(selectedProfileId) || getBuiltInProfile(selectedProfileId)) : null;
-            applyPermissionMode(resolveDefaultPermissionMode(profile), 'auto');
+            applyPermissionMode(resolveDefaultPermissionMode(), 'auto');
             return;
         }
 
@@ -1409,9 +1008,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
     }, [
         agentType,
         applyPermissionMode,
-        profileMap,
         resolveDefaultPermissionMode,
-        selectedProfileId,
     ]);
 
     // Reset model mode when agent type changes to appropriate default
@@ -1468,11 +1065,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         handleAgentPickerSelect,
         handleAgentClick,
     } = useNewSessionAgentPickerControls({
-        useProfiles,
-        selectedProfileId,
-        profileMap,
         resolvedBackendEntries,
-        getCompatibleProfileBackendEntries,
         isBackendEntrySelectable,
         selectedBackendEntry,
         selectedBackendTargetKey,
@@ -1574,7 +1167,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         persistDraftIfEnabled,
         disableDraftPersistence,
         draftPersistenceEnabled,
-        draftPersistenceGenerationRef,
     } = useNewSessionAuthoringState({
         automationDraft,
         automationFeatureEnabled,
@@ -1588,8 +1180,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         targetFolder,
         agentType,
         backendTarget,
-        useProfiles,
-        selectedProfileId,
         resumeSessionId,
         permissionMode,
         modelMode,
@@ -1600,9 +1190,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         sessionConfigOptionOverrides,
         automationEditId: null,
         automationRequestedByRoute: false,
-        selectedSecretId,
-        selectedSecretIdByProfileIdByEnvVarName,
-        getSessionOnlySecretValueEncByProfileIdByEnvVarName: () => getSessionOnlySecretValueEncByProfileIdByEnvVarName() ?? {},
         agentNewSessionOptionStateByAgentId,
         draftScope,
         draftId,
@@ -1712,9 +1299,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         setIsCreating,
         checkoutCreationDraft,
         settings,
-        useProfiles,
-        selectedProfileId,
-        profileMap,
         recentMachinePaths,
         agentType,
         backendTarget,
@@ -1727,11 +1311,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         resumeSessionId,
         agentNewSessionOptions,
         authoringDraft: currentAuthoringDraft,
-        machineEnvPresence,
-        secrets,
-        secretBindingsByProfileId,
-        selectedSecretIdByProfileIdByEnvVarName,
-        sessionOnlySecretValueByProfileIdByEnvVarName,
         targetServerId,
         allowedTargetServerIds: allowedTargetServerIds.length > 0 ? allowedTargetServerIds : resolvedSettingsTarget.allowedServerIds,
         draftScope,
@@ -1776,19 +1355,11 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         targetServerName,
     });
 
-    const {
-        openProfileEdit,
-        handleAddProfile,
-        handleDuplicateProfile,
-    } = useNewSessionProfileEditPersistence({
-        router,
-        draftId,
-        selectedMachineId,
+    useNewSessionDraftPersistence({
         buildCurrentPersistedDraft,
         stageDraftIfEnabled,
         persistDraftIfEnabled,
         draftPersistenceEnabled,
-        draftPersistenceGenerationRef,
         draftText: draftTextSource,
         draftChangeKey: launchIntentSignature,
         savedDraft: scopedDraftSnapshot,
@@ -1808,10 +1379,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         onRefresh: acpConfigOptionsProbeState.onRefresh,
     }), [acpConfigOptionsProbeState.onRefresh, acpConfigOptionsProbeState.phase]);
 
-    const {
-        profiles: wizardProfilesProps,
-        wizardSections,
-    } = useNewSessionWizardProps({
+    const wizardSections = useNewSessionWizardProps({
         enabled: useEnhancedSessionWizard,
         theme,
         styles,
@@ -1824,29 +1392,7 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         sectionPresentation: newSessionWizardSectionPresentation,
         useColumnLayout: newSessionWizardColumnsEnabled === true,
 
-        useProfiles,
-        profiles,
-        favoriteProfileIds,
-        setFavoriteProfileIds,
-        selectedProfileId,
-        onPressDefaultEnvironment,
-        onPressProfile,
         selectedMachineId,
-        getProfileDisabled,
-        getProfileSubtitleExtra,
-        handleAddProfile,
-        openProfileEdit,
-        handleDuplicateProfile,
-        handleDeleteProfile,
-        openSecretRequirementModal,
-        profilesGroupTitles,
-
-        machineEnvPresence,
-        secrets,
-        secretBindingsByProfileId,
-        selectedSecretIdByProfileIdByEnvVarName,
-        sessionOnlySecretValueByProfileIdByEnvVarName,
-
         targetServerId,
 
         cliAvailability,
@@ -1872,7 +1418,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         modelMode,
         setModelMode: setRememberedModelMode,
         selectedIndicatorColor,
-        profileMap,
         permissionMode,
         handlePermissionModeChange,
 
@@ -1911,23 +1456,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         resumePersistedLaunchKey,
         getSendTarget: getNewSessionSendTarget,
     });
-
-    const { profilePopover } = React.useMemo(() => {
-        return buildNewSessionProfileSelectionPopover({
-            useProfiles,
-            profilesProps: wizardProfilesProps,
-            serverId: targetServerId,
-            machineName: selectedMachine?.metadata?.displayName || selectedMachine?.metadata?.host,
-            popoverBoundaryRef,
-        });
-    }, [
-        popoverBoundaryRef,
-        selectedMachine?.metadata?.displayName,
-        selectedMachine?.metadata?.host,
-        targetServerId,
-        useProfiles,
-        wizardProfilesProps,
-    ]);
 
     const simplePanelProps = useNewSessionSimplePanelProps({
         popoverBoundaryRef,
@@ -1975,9 +1503,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         showResumePicker,
         resumeSessionId,
         resumePopover,
-        useProfiles,
-        selectedProfileId,
-        profilePopover,
         agentInputExtraActionChips,
         resumePersistedLaunchKey,
         getSendTarget: getNewSessionSendTarget,
@@ -1990,7 +1515,6 @@ export function useNewSessionScreenModel(params?: Readonly<{ draftId?: string; o
         simplePanelProps,
         checkoutCreationDraft,
         setCheckoutCreationDraft,
-        wizardProfilesProps,
         wizardSections,
     });
 }

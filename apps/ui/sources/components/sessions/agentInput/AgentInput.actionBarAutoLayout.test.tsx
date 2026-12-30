@@ -44,7 +44,6 @@ vi.mock('@/components/ui/forms/MultiTextInput', () => ({
 
 let storageSettings: Settings = {
     ...settingsDefaults,
-    profiles: [],
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'auto',
     agentInputChipDensity: 'labels',

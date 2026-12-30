@@ -2,7 +2,6 @@ import type { View } from 'react-native';
 
 import type { AgentInputStatusBadge } from '@/components/sessions/agentInput/agentInputContracts';
 import type { NewSessionSimplePanelProps } from '@/components/sessions/new/components/NewSessionSimplePanel';
-import type { NewSessionWizardProfilesProps } from '@/components/sessions/new/components/NewSessionWizard';
 import type { NewSessionWizardSectionProps } from '@/components/sessions/new/hooks/useNewSessionWizardProps';
 import type { NewSessionCheckoutCreationDraft } from '@/sync/domains/state/newSessionCheckoutDraft';
 import type {
@@ -16,7 +15,6 @@ export function buildNewSessionScreenVariantModel(params: Readonly<{
     simplePanelProps: NewSessionSimplePanelProps;
     checkoutCreationDraft: NewSessionCheckoutCreationDraft | null;
     setCheckoutCreationDraft: React.Dispatch<React.SetStateAction<NewSessionCheckoutCreationDraft | null>>;
-    wizardProfilesProps: NewSessionWizardProfilesProps;
     /** Built only when the wizard variant is active; `null` for the simple panel. */
     wizardSections: NewSessionWizardSectionProps | null;
 }>): NewSessionScreenModel {
@@ -43,7 +41,6 @@ export function buildNewSessionScreenVariantModel(params: Readonly<{
             layout: params.wizardSections.layout,
             sectionPresentation: params.wizardSections.sectionPresentation,
             useColumnLayout: params.wizardSections.useColumnLayout,
-            profiles: params.wizardProfilesProps,
             agent: params.wizardSections.agent,
             machine: params.wizardSections.machine,
             footer: params.wizardSections.footer,

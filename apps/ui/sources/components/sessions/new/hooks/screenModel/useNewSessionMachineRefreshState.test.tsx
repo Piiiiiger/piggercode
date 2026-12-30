@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createMachineFixture, renderHook } from '@/dev/testkit';
 import type { Machine, Session } from '@/sync/domains/state/storageTypes';
@@ -70,7 +70,6 @@ describe('useNewSessionMachineRefreshState', () => {
             ],
             favoriteMachines: ['machine-1'],
             useEnhancedSessionWizard: false,
-            refreshMachineEnvPresence: vi.fn(),
             sessions: [],
         };
 
@@ -97,7 +96,6 @@ describe('useNewSessionMachineRefreshState', () => {
             recentMachinePaths: [],
             favoriteMachines: [],
             useEnhancedSessionWizard: false,
-            refreshMachineEnvPresence: vi.fn(),
             sessions: [
                 createSession({
                     id: 'session-1',
@@ -125,7 +123,6 @@ describe('useNewSessionMachineRefreshState', () => {
             ],
             favoriteMachines: [],
             useEnhancedSessionWizard: false,
-            refreshMachineEnvPresence: vi.fn(),
             sessions: [
                 createSession({
                     id: 'session-1',

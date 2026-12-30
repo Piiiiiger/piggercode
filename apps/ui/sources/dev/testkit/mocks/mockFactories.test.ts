@@ -639,7 +639,7 @@ describe('UI testkit mock factories', () => {
             sessionStopWithServerScope: vi.fn(async (_sessionId: string) => ({ success: true })),
         })(async () =>
             ({
-                machinePreviewEnv: vi.fn(async () => ({ supported: false })),
+                machineBash: vi.fn(async () => ({ success: false })),
                 sessionStopWithServerScope: vi.fn(async () => {
                     throw new Error('expected override');
                 }),
@@ -668,7 +668,7 @@ describe('UI testkit mock factories', () => {
 
         await syncOpsModule.sessionStopWithServerScope('session-1');
 
-        expect(syncOpsModule.machinePreviewEnv).toBeTypeOf('function');
+        expect(syncOpsModule.machineBash).toBeTypeOf('function');
         expect(vi.mocked(syncOpsModule.sessionStopWithServerScope)).toHaveBeenCalledWith('session-1');
         expect(resolveServerModule.resolveServerIdForSessionIdFromLocalCache('session-1')).toBe('server-cache');
         expect(resolveServerModule.resolveServerIdForSessionIdFromLocalState({}, 'session-1')).toBeNull();
@@ -789,13 +789,13 @@ describe('UI testkit mock factories', () => {
 
     it('creates a sync ops module mock by merging overrides onto the original module', async () => {
         const { createSyncOpsModuleMock } = await import('./syncOps');
-        const originalPreview = vi.fn(async () => ({ supported: false }));
+        const originalBash = vi.fn(async () => ({ success: false }));
         const overrideAbort = vi.fn(async (_sessionId: string) => ({ success: true }));
 
         const mock = await createSyncOpsModuleMock({
             importOriginal: async () =>
                 ({
-                    machinePreviewEnv: originalPreview,
+                    machineBash: originalBash,
                     sessionStopWithServerScope: vi.fn(async () => {
                         throw new Error('should use override');
                     }),
@@ -807,7 +807,7 @@ describe('UI testkit mock factories', () => {
 
         await mock.sessionStopWithServerScope('session-1');
 
-        expect(mock.machinePreviewEnv).toBe(originalPreview);
+        expect(mock.machineBash).toBe(originalBash);
         expect(overrideAbort).toHaveBeenCalledWith('session-1');
     });
 

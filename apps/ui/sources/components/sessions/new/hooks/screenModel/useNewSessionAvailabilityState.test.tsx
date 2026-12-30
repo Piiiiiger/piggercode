@@ -76,10 +76,8 @@ describe('useNewSessionAvailabilityState', () => {
 
         const { useNewSessionAvailabilityState } = await import('./useNewSessionAvailabilityState');
         const settings = {};
-        const resolvedBackendEntries: any[] = [];
         const machines: Machine[] = [];
         const setDismissedCliWarnings = vi.fn();
-        const allProfiles: any[] = [];
 
         const hook = await renderHook((props: { salt: number }) => useNewSessionAvailabilityState({
             selectedMachineId: null,
@@ -87,11 +85,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: settings as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries,
             machines,
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
-            allProfiles,
         }), { initialProps: { salt: 0 } });
         const firstIsAgentSelectable = hook.getCurrent().isAgentSelectable;
         const firstIsBackendEntrySelectable = hook.getCurrent().isBackendEntrySelectable;
@@ -116,26 +112,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [
-                {
-                    family: 'builtInAgent',
-                    builtInAgentId: 'claude',
-                    target: { kind: 'builtInAgent', agentId: 'claude' },
-                    targetKey: 'agent:claude',
-                    title: 'Claude',
-                } as any,
-                {
-                    family: 'builtInAgent',
-                    builtInAgentId: 'codex',
-                    target: { kind: 'builtInAgent', agentId: 'codex' },
-                    targetKey: 'agent:codex',
-                    title: 'Codex',
-                } as any,
-            ],
             machines: [],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }));
 
         expect(setBackendTarget).not.toHaveBeenCalled();
@@ -165,11 +144,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }));
 
         expect(useCLIDetectionMock).toHaveBeenCalledWith('machine-1', {
@@ -206,11 +183,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }), { initialProps: { refreshSalt: 0 } });
 
         expect(cliRefreshA).toHaveBeenCalledTimes(1);
@@ -254,11 +229,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [props.machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }), { initialProps: { machine: baseMachine } });
 
         expect(cliRefreshA).toHaveBeenCalledTimes(0);
@@ -301,11 +274,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }));
 
         expect(hook.getCurrent().selectedMachineSpawnReadiness).toEqual({
@@ -346,11 +317,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings: vi.fn(),
-            allProfiles: [],
         }));
 
         expect(hook.getCurrent().selectedMachineSpawnReadiness).toEqual({
@@ -385,11 +354,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
-            allProfiles: [],
         }));
 
         expect(hookA.getCurrent().isCliBannerDismissed('claude' as any)).toBe(false);
@@ -410,11 +377,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [machine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
-            allProfiles: [],
         }));
 
         expect(hookB.getCurrent().isCliBannerDismissed('claude' as any)).toBe(true);
@@ -446,11 +411,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [baseMachine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
-            allProfiles: [],
         }));
 
         await act(async () => {
@@ -468,11 +431,9 @@ describe('useNewSessionAvailabilityState', () => {
             capabilityServerId: 'server-1',
             settings: {} as any,
             agentType: 'claude' as any,
-            resolvedBackendEntries: [],
             machines: [otherMachine],
             dismissedCliWarnings: null,
             setDismissedCliWarnings,
-            allProfiles: [],
         }));
 
         expect(hookB.getCurrent().isCliBannerDismissed('claude' as any)).toBe(false);

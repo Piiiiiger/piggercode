@@ -17,8 +17,6 @@ describe('useAgentInputSelectionOverlayController', () => {
             hasMachinePopover: true,
             hasPathPopover: true,
             hasResumePopover: true,
-            hasProfilePopover: true,
-            hasEnvVarsPopover: true,
             hasAgentPickerOptions: true,
             extraActionChips: [],
         }));
@@ -41,21 +39,12 @@ describe('useAgentInputSelectionOverlayController', () => {
         expect(hook.getCurrent().activeSelectionOverlay).toBeNull();
 
         await act(async () => {
-            hook.getCurrent().openSelectionOverlay('profile', 'actionMenu');
+            hook.getCurrent().openSelectionOverlay('resume', 'actionMenu');
         });
 
         expect(hook.getCurrent().activeSelectionOverlay).toEqual({
-            id: 'profile',
+            id: 'resume',
             anchor: 'actionMenu',
-        });
-
-        await act(async () => {
-            hook.getCurrent().openSelectionOverlay('envVars', 'chip');
-        });
-
-        expect(hook.getCurrent().activeSelectionOverlay).toEqual({
-            id: 'envVars',
-            anchor: 'chip',
         });
 
         await act(async () => {
@@ -94,8 +83,6 @@ describe('useAgentInputSelectionOverlayController', () => {
             hasMachinePopover: true,
             hasPathPopover: true,
             hasResumePopover: true,
-            hasProfilePopover: true,
-            hasEnvVarsPopover: true,
             hasAgentPickerOptions: true,
             extraActionChips: [],
             retainKeyboardLift,
@@ -145,8 +132,6 @@ describe('useAgentInputSelectionOverlayController', () => {
                     hasMachinePopover: false,
                     hasPathPopover: false,
                     hasResumePopover: false,
-                    hasProfilePopover: true,
-                    hasEnvVarsPopover: true,
                     hasAgentPickerOptions: true,
                     extraActionChips: nextExtraActionChips,
                 }),
@@ -206,8 +191,6 @@ describe('useAgentInputSelectionOverlayController', () => {
                     hasMachinePopover: false,
                     hasPathPopover: false,
                     hasResumePopover: false,
-                    hasProfilePopover: true,
-                    hasEnvVarsPopover: true,
                     hasAgentPickerOptions: true,
                     extraActionChips: nextExtraActionChips,
                 }),
@@ -261,8 +244,6 @@ describe('useAgentInputSelectionOverlayController', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: true,
                 extraActionChips: [malformedPickerChip],
             }),
@@ -292,8 +273,6 @@ describe('useAgentInputSelectionOverlayController', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions,
                 extraActionChips: [],
             }),

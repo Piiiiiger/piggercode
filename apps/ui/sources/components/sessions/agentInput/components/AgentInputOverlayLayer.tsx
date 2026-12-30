@@ -216,12 +216,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
     machinePopover?: SharedContentPopoverLike;
     onMachinePopoverRequestClose: () => void;
 
-    showProfilePopover: boolean;
-    profilePopoverAnchor: AgentInputPopoverAnchor;
-    profileChipAnchorRef: React.RefObject<View | null>;
-    profilePopover?: SharedContentPopoverLike;
-    onProfilePopoverRequestClose: () => void;
-
     showPathPopover: boolean;
     pathPopoverAnchor: AgentInputPopoverAnchor;
     pathChipAnchorRef: React.RefObject<View | null>;
@@ -233,12 +227,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
     resumeChipAnchorRef: React.RefObject<View | null>;
     resumePopover?: SharedContentPopoverLike;
     onResumePopoverRequestClose: () => void;
-
-    showEnvVarsPopover: boolean;
-    envVarsPopoverAnchor: AgentInputPopoverAnchor;
-    envVarsChipAnchorRef: React.RefObject<View | null>;
-    envVarsPopover?: SharedContentPopoverLike;
-    onEnvVarsPopoverRequestClose: () => void;
 }>): React.ReactNode {
     const agentPickerOptions = useOpenStableAgentPickerOptions(
         props.agentPickerOptions,
@@ -314,17 +302,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
         });
     }
 
-    if (props.profilePopover) {
-        sharedContentPopovers.push({
-            key: 'profile',
-            open: props.showProfilePopover,
-            anchorRef: resolvePopoverAnchorRef(props.profilePopoverAnchor, props.profileChipAnchorRef, props.actionMenuAnchorRef),
-            content: props.profilePopover.renderContent,
-            onRequestClose: props.onProfilePopoverRequestClose,
-            ...resolveSharedContentPopoverOptions(props.profilePopover),
-        });
-    }
-
     if (props.pathPopover) {
         sharedContentPopovers.push({
             key: 'path',
@@ -344,17 +321,6 @@ export function AgentInputOverlayLayer(props: Readonly<{
             content: props.resumePopover.renderContent,
             onRequestClose: props.onResumePopoverRequestClose,
             ...resolveSharedContentPopoverOptions(props.resumePopover),
-        });
-    }
-
-    if (props.envVarsPopover) {
-        sharedContentPopovers.push({
-            key: 'envVars',
-            open: props.showEnvVarsPopover,
-            anchorRef: resolvePopoverAnchorRef(props.envVarsPopoverAnchor, props.envVarsChipAnchorRef, props.actionMenuAnchorRef),
-            content: props.envVarsPopover.renderContent,
-            onRequestClose: props.onEnvVarsPopoverRequestClose,
-            ...resolveSharedContentPopoverOptions(props.envVarsPopover),
         });
     }
 

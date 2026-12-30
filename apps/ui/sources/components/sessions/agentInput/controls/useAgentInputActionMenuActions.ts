@@ -12,9 +12,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
     hasAnyActions: boolean;
     tint: string;
     agentId: AgentId | null;
-    profileLabel: string | null;
-    profileIcon: string;
-    envVarsCount?: number;
     engineLabel?: string | null;
     agentType?: AgentId;
     machineName?: string | null;
@@ -26,8 +23,6 @@ export function useAgentInputActionMenuActions(params: Readonly<{
     blurInput: () => void;
     openCollapsedOptionsPopover: (chipKey: string | null) => void;
     resetCorePopovers: () => void;
-    onProfileClick?: () => void;
-    onEnvVarsClick?: () => void;
     onAgentClick?: () => void;
     sessionModeLabel?: string | null;
     onSessionModeClick?: () => void;
@@ -51,17 +46,12 @@ export function useAgentInputActionMenuActions(params: Readonly<{
             hasAnyActions: params.hasAnyActions,
             tint: params.tint,
             agentId: params.agentId,
-            profileLabel: params.profileLabel,
-            profileIcon: params.profileIcon,
-            envVarsCount: params.envVarsCount,
             engineLabel: params.engineLabel,
             agentType: params.agentType,
             machineName: params.machineName,
             currentPath: params.currentPath,
             resumeSessionId: params.resumeSessionId,
             sessionId: params.sessionId,
-            onProfileClick: params.onProfileClick,
-            onEnvVarsClick: params.onEnvVarsClick,
             onAgentClick: params.onAgentClick,
             sessionModeLabel: params.sessionModeLabel,
             onSessionModeClick: params.onSessionModeClick,
@@ -80,22 +70,17 @@ export function useAgentInputActionMenuActions(params: Readonly<{
         params.blurInput,
         params.currentPath,
         params.dismissActionMenu,
-        params.envVarsCount,
         params.engineLabel,
         params.extraActionChips,
         params.hasAnyActions,
         params.machineName,
         params.onAgentClick,
-        params.onEnvVarsClick,
         params.onFileViewerPress,
         params.onMachineClick,
         params.onPathClick,
-        params.onProfileClick,
         params.onResumeClick,
         params.onSessionModeClick,
         params.openCollapsedOptionsPopover,
-        params.profileIcon,
-        params.profileLabel,
         params.resetCorePopovers,
         params.resumeSessionId,
         params.sessionId,

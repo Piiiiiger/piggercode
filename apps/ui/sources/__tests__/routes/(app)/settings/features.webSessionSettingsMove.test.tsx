@@ -75,7 +75,6 @@ beforeEach(() => {
     shared.useSettingMutableMock.mockImplementation((key: string) => {
         if (key === 'experiments') return createNoopMutable(false);
         if (key === 'featureToggles') return createNoopMutable({});
-        if (key === 'useProfiles') return createNoopMutable(false);
         if (key === 'agentInputEnterToSend') return createNoopMutable(false);
         if (key === 'agentInputHistoryScope') return createNoopMutable('perSession');
         if (key === 'showEnvironmentBadge') return createNoopMutable(false);

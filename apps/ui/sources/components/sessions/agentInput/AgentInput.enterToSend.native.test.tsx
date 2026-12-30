@@ -97,7 +97,6 @@ installAgentInputCommonModuleMocks({
         const { createStorageModuleStub } = await import('@/dev/testkit/mocks/storage');
         return createStorageModuleStub({
             useSetting: (key: string) => {
-                if (key === 'profiles') return [];
                 if (key === 'agentInputEnterToSend') return settingState.webEnterToSend;
                 if (key === 'agentInputEnterToSendNative') return settingState.nativeEnterToSend;
                 if (key === 'agentInputActionBarLayout') return 'wrap';
@@ -105,7 +104,6 @@ installAgentInputCommonModuleMocks({
                 return null;
             },
             useSettings: () => ({
-                profiles: [],
                 agentInputEnterToSend: settingState.webEnterToSend,
                 agentInputEnterToSendNative: settingState.nativeEnterToSend,
                 agentInputActionBarLayout: 'wrap',

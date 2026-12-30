@@ -11,23 +11,6 @@ import { sortItemsByFavoriteTargetKey } from '@/sync/domains/sessionAuthoring/fa
 
 const AGENT_PICKER_ICON_SIZE = 12;
 
-/**
- * How one Agent row reads: an optional explanation plus whether it can be applied.
- *
- * `muted` de-emphasizes a row that stays inspectable; `disabled` additionally blocks
- * applying it. Callers own the policy, this owner only renders its consequence.
- */
-export type SessionAgentPickerOptionPresentation = Readonly<{
-    subtitle?: string;
-    /**
-     * Overrides the row's accessible name when its state is carried by a marker
-     * rather than by a second line of copy.
-     */
-    accessibilityLabel?: string;
-    disabled: boolean;
-    muted: boolean;
-}>;
-
 export type SessionAgentPickerOptionBehavior = Pick<
     AgentInputChipPickerOption,
     | 'closeOnSelectImmediate'
@@ -44,7 +27,6 @@ export type SessionAgentPickerOptionBehavior = Pick<
 
 export type SessionAgentPickerOptionContext = Readonly<{
     entry: ResolvedBackendCatalogEntry;
-    presentation: SessionAgentPickerOptionPresentation;
     favorite: boolean;
 }>;
 
@@ -53,7 +35,8 @@ type BuildSessionAgentPickerOptionsParams = Readonly<{
     favoriteBackendTargetKeys?: ReadonlyArray<string>;
     /** Rows that precede the Agent catalog, such as the favorite-models view. */
     leadingOptions?: ReadonlyArray<AgentInputChipPickerOption>;
-    resolvePresentation: (entry: ResolvedBackendCatalogEntry) => SessionAgentPickerOptionPresentation;
+    /** De-emphasizes a row that stays inspectable. */
+    isMuted: (entry: ResolvedBackendCatalogEntry) => boolean;
     resolveRailAction?: (context: SessionAgentPickerOptionContext) => AgentInputChipPickerOptionRailAction | undefined;
     resolveBehavior: (context: SessionAgentPickerOptionContext) => SessionAgentPickerOptionBehavior;
 }>;
@@ -74,8 +57,8 @@ export function resolveSessionAgentPickerOptionIcon(entry: ResolvedBackendCatalo
  *
  * This is the single option/detail composition behind every Agent picker surface:
  * New Session, the in-session composer picker, and fork/source-context authoring.
- * Favorites lead, then applicable rows, then de-emphasized rows, then blocked rows,
- * so the eye lands on what can actually be chosen before what cannot.
+ * Favorites lead, then applicable rows, then de-emphasized rows, so the eye lands on
+ * what can actually be chosen first.
  */
 export function buildSessionAgentPickerOptions(
     params: BuildSessionAgentPickerOptionsParams,
@@ -90,42 +73,27 @@ export function buildSessionAgentPickerOptions(
 
     const available: AgentInputChipPickerOption[] = [];
     const muted: AgentInputChipPickerOption[] = [];
-    const disabled: AgentInputChipPickerOption[] = [];
 
     for (const entry of sortedEntries) {
-        const presentation = params.resolvePresentation(entry);
         const context: SessionAgentPickerOptionContext = {
             entry,
-            presentation,
             favorite: favoriteBackendTargetKeySet.has(entry.targetKey),
         };
         const option: AgentInputChipPickerOption = {
             id: entry.targetKey,
             label: entry.title,
             icon: resolveSessionAgentPickerOptionIcon(entry),
-            subtitle: presentation.subtitle,
-            accessibilityLabel: presentation.accessibilityLabel,
-            disabled: presentation.disabled,
-            muted: presentation.muted,
+            muted: params.isMuted(entry),
             railAction: params.resolveRailAction?.(context),
             ...params.resolveBehavior(context),
         };
 
-        if (option.disabled) {
-            disabled.push(option);
-            continue;
-        }
-        if (option.muted) {
-            muted.push(option);
-            continue;
-        }
-        available.push(option);
+        (option.muted ? muted : available).push(option);
     }
 
     return [
         ...(params.leadingOptions ?? []),
         ...available,
         ...muted,
-        ...disabled,
     ];
 }

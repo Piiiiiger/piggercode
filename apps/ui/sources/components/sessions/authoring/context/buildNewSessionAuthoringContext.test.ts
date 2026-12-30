@@ -13,8 +13,6 @@ const BASE_DRAFT: SessionAuthoringDraft = {
     agentId: 'claude',
     backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
     transcriptStorage: 'direct',
-    profileId: null,
-    environmentVariables: null,
     resumeSessionId: null,
     permissionMode: 'acceptEdits',
     permissionModeUpdatedAt: null,
@@ -121,7 +119,7 @@ describe('buildNewSessionAuthoringContext', () => {
         expect(context.draft.automation).toBeNull();
     });
 
-    it('keeps live session submit available even when the selected provider/profile is inferred unavailable', () => {
+    it('keeps live session submit available even when the selected agent is inferred unavailable', () => {
         const context = buildNewSessionAuthoringContext({
             automationDraft: {
                 enabled: false,

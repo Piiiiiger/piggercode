@@ -13,15 +13,13 @@ import { ensureAgentInstallablesBackground } from '@/capabilities/ensureAgentIns
 import { CAPABILITIES_REQUEST_NEW_SESSION } from '@/capabilities/requests';
 import { useCLIDetection } from '@/hooks/auth/useCLIDetection';
 import { useDaemonScopedMachineCapabilitiesCache } from '@/hooks/server/useDaemonScopedMachineCapabilitiesCache';
-import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
-import { isProfileCompatibleWithBackendTarget } from '@/sync/domains/profiles/profileCompatibility';
 import {
     applyCliWarningDismissal,
     isCliWarningDismissed,
     type DismissedCliWarnings,
 } from '@/agents/runtime/cliWarnings';
 import { canAgentResume } from '@/agents/runtime/resumeCapabilities';
-import { isAgentSelectableForNewSession, resolveProfileAvailabilityForNewSession } from '@/components/sessions/new/modules/newSessionAgentSelection';
+import { isAgentSelectableForNewSession } from '@/components/sessions/new/modules/newSessionAgentSelection';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 import { runAfterInteractionsWithFallback } from '@/utils/timing/runAfterInteractionsWithFallback';
@@ -31,8 +29,6 @@ import type { Settings } from '@/sync/domains/settings/settings';
 import { resolveMachineSpawnReadiness } from '@/sync/domains/machines/identity/resolveMachineSpawnReadiness';
 
 import { useStableValueBySignature } from '@/hooks/ui/useStableValueBySignature';
-
-type ProfileAvailability = Readonly<{ available: boolean; reason?: string }>;
 
 const TEMPORARY_CLI_WARNING_GLOBAL_MACHINE_KEY = '__global__';
 const temporaryHiddenCliWarningKeysByMachineId: Record<string, Readonly<Record<string, boolean>>> = {};
@@ -54,11 +50,9 @@ export function useNewSessionAvailabilityState(params: Readonly<{
     capabilityServerId: string;
     settings: Settings;
     agentType: AgentId;
-    resolvedBackendEntries: readonly ResolvedBackendCatalogEntry[];
     machines: ReadonlyArray<Machine>;
     dismissedCliWarnings: DismissedCliWarnings | null | undefined;
     setDismissedCliWarnings: (next: DismissedCliWarnings) => void;
-    allProfiles: ReadonlyArray<AIBackendProfile>;
 }>) {
     const cliAvailability = useCLIDetection(params.selectedMachineId, {
         autoDetect: false,
@@ -251,26 +245,6 @@ export function useNewSessionAvailabilityState(params: Readonly<{
         );
     }, [params.dismissedCliWarnings, params.selectedMachineId, params.setDismissedCliWarnings]);
 
-    const getCompatibleProfileBackendEntries = React.useCallback((profile: AIBackendProfile) => {
-        return params.resolvedBackendEntries.filter((entry) => isProfileCompatibleWithBackendTarget(profile, entry.target));
-    }, [params.resolvedBackendEntries]);
-
-    const isProfileAvailable = React.useCallback((profile: AIBackendProfile): ProfileAvailability => {
-        return resolveProfileAvailabilityForNewSession({
-            candidateBackendEntries: getCompatibleProfileBackendEntries(profile),
-            detectionTimestamp: cliDetectionSelectionTimestamp,
-            availabilityById: stableCliAvailabilityAvailable,
-        });
-    }, [cliDetectionSelectionTimestamp, getCompatibleProfileBackendEntries, stableCliAvailabilityAvailable]);
-
-    const profileAvailabilityById = React.useMemo(() => {
-        const map = new Map<string, ProfileAvailability>();
-        for (const profile of params.allProfiles) {
-            map.set(profile.id, isProfileAvailable(profile));
-        }
-        return map;
-    }, [isProfileAvailable, params.allProfiles]);
-
     return {
         cliAvailability,
         selectedMachineCapabilitiesSnapshot,
@@ -280,7 +254,5 @@ export function useNewSessionAvailabilityState(params: Readonly<{
         isBackendEntrySelectable,
         isCliBannerDismissed,
         dismissCliBanner,
-        getCompatibleProfileBackendEntries,
-        profileAvailabilityById,
     };
 }

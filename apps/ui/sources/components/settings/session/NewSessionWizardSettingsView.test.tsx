@@ -58,7 +58,6 @@ describe('NewSessionWizardSettingsView', () => {
         const { NewSessionWizardSettingsView } = await import('./NewSessionWizardSettingsView');
         const screen = await renderSettingsView(React.createElement(NewSessionWizardSettingsView));
 
-        expect(screen.findRowByTitle('Select AI Profile')).toBeTruthy();
         expect(screen.findRowByTitle('Select AI Backend')).toBeTruthy();
         expect(screen.findRowByTitle('Select AI Model')).toBeTruthy();
         expect(screen.findRowByTitle('Select Machine')).toBeTruthy();
@@ -67,7 +66,6 @@ describe('NewSessionWizardSettingsView', () => {
         const rows = screen.findAllByType('Item' as any).filter((item) => typeof item.props.testID === 'string');
         expect(rows.map((row) => [row.props.testID, row.props.subtitle])).toEqual([
             ['settings-new-session-wizard-columns', 'Stack every wizard selector in one column.'],
-            ['settings-new-session-wizard-profiles', 'Auto'],
             ['settings-new-session-wizard-backends', 'Auto'],
             ['settings-new-session-wizard-models', 'Dropdown'],
             ['settings-new-session-wizard-machines', 'Auto'],

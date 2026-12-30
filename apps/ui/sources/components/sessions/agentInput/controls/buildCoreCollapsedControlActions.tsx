@@ -14,17 +14,12 @@ import { Icon, ICON_SIZE } from '@/components/ui/icons/Icon';
 export function buildCoreCollapsedControlActions(opts: Readonly<{
     tint: string;
     agentId: AgentId | null;
-    profileLabel: string | null;
-    profileIcon: string;
-    envVarsCount?: number;
     engineLabel?: string | null;
     agentType?: AgentId;
     machineName?: string | null;
     currentPath?: string | null;
     resumeSessionId?: string | null;
     sessionId?: string;
-    onProfileClick?: () => void;
-    onEnvVarsClick?: () => void;
     onAgentClick?: () => void;
     sessionModeLabel?: string | null;
     onSessionModeClick?: () => void;
@@ -36,35 +31,6 @@ export function buildCoreCollapsedControlActions(opts: Readonly<{
     blurInput: () => void;
 }>): Partial<Record<AgentInputControlId, ReadonlyArray<ActionListItem>>> {
     const controlActionsById: Partial<Record<AgentInputControlId, ReadonlyArray<ActionListItem>>> = {};
-
-    if (opts.onProfileClick) {
-        controlActionsById.profile = [{
-            id: 'profile',
-            label: opts.profileLabel ?? t('profiles.noProfile'),
-            icon: <Icon name={opts.profileIcon as any} size={16} color={opts.tint} />,
-            onPress: () => {
-                hapticsLight();
-                opts.dismiss();
-                opts.onProfileClick?.();
-            },
-        }];
-    }
-
-    if (opts.onEnvVarsClick) {
-        controlActionsById.env = [{
-            id: 'env-vars',
-            label:
-                opts.envVarsCount === undefined
-                    ? t('agentInput.envVars.title')
-                    : t('agentInput.envVars.titleWithCount', { count: opts.envVarsCount }),
-            icon: <Icon name="list" size={16} color={opts.tint} />,
-            onPress: () => {
-                hapticsLight();
-                opts.dismiss();
-                opts.onEnvVarsClick?.();
-            },
-        }];
-    }
 
     if (opts.agentType && opts.onAgentClick) {
         controlActionsById.engine = [{

@@ -43,8 +43,6 @@ import { DEFAULT_AGENT_ID, getAgentCore, type AgentId } from '@/agents/catalog/c
 import { resolveAgentIdFromSessionMetadata } from '@piggercode/agents';
 import { AgentIcon } from '@/agents/registry/AgentIcon';
 import { getAgentPickerIconScale } from '@/agents/registry/registryUi';
-import { resolveProfileById } from '@/sync/domains/profiles/profileUtils';
-import { getProfileDisplayName } from '@/components/profiles/profileDisplay';
 import { AgentInputScrollableChipRow } from './layout/AgentInputScrollableChipRow';
 import { PathAndResumeRow } from './layout/PathAndResumeRow';
 import {
@@ -313,12 +311,6 @@ interface AgentInputProps {
      * when maxPanelHeight is the authoritative all-platform composer budget.
      */
     panelMaxHeightMode?: AgentInputPanelMaxHeightMode;
-    profileId?: string | null;
-    onProfileClick?: () => void;
-    profilePopover?: AgentInputContentPopoverConfig;
-    envVarsCount?: number;
-    onEnvVarsClick?: () => void;
-    envVarsPopover?: AgentInputContentPopoverConfig;
     contentPaddingHorizontal?: number;
     panelStyle?: ViewStyle;
     maxWidthCap?: number | null;
@@ -791,34 +783,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         if (props.modelOptionsOverride) return props.modelOptionsOverride;
         return getModelOptionsForSession(agentId, props.metadata ?? null, { selectedModelId: props.modelMode });
     }, [agentId, props.metadata, props.modelMode, props.modelOptionsOverride]);
-
-    // Profile data
-    const profiles = useSetting('profiles');
-    const currentProfile = React.useMemo(() => {
-        if (props.profileId === undefined || props.profileId === null || props.profileId.trim() === '') {
-            return null;
-        }
-        return resolveProfileById(props.profileId, profiles);
-    }, [profiles, props.profileId]);
-
-        const profileLabel = React.useMemo(() => {
-            if (props.profileId === undefined) {
-                return null;
-            }
-            if (props.profileId === null || props.profileId.trim() === '') {
-                return t('profiles.noProfile');
-            }
-        if (currentProfile) {
-            return getProfileDisplayName(currentProfile);
-        }
-        const shortId = props.profileId.length > 8 ? `${props.profileId.slice(0, 8)}…` : props.profileId;
-        return t('profiles.unknownProfile', { id: shortId });
-        }, [props.profileId, currentProfile]);
-
-            const profileIcon = React.useMemo(() => {
-                // Always show a stable "profile" icon so the chip reads as Profile selection (not "current provider").
-                return 'user-circle';
-            }, []);
 
     const agentInputEnterToSend = useSetting('agentInputEnterToSend');
     const agentInputEnterToSendNative = useSetting('agentInputEnterToSendNative');
@@ -1724,8 +1688,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         sessionModeChipAnchorRef,
         pathChipAnchorRef,
         resumeChipAnchorRef,
-        profileChipAnchorRef,
-        envVarsChipAnchorRef,
     } = useAgentInputSelectionAnchors();
     const [showActionMenu, setShowActionMenu] = React.useState(false);
     const statusBadgeAnchorRef = React.useRef<any>(null);
@@ -1754,8 +1716,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         hasMachinePopover: Boolean(props.machinePopover),
         hasPathPopover: Boolean(props.pathPopover),
         hasResumePopover: Boolean(props.resumePopover),
-        hasProfilePopover: Boolean(props.profilePopover),
-        hasEnvVarsPopover: Boolean(props.envVarsPopover),
         hasAgentPickerOptions,
         retainKeyboardLift: composerKeyboardLayout?.retainKeyboardLift,
     });
@@ -1777,12 +1737,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         showResumePopover,
         resumePopoverAnchor,
         closeResumePopover,
-        showProfilePopover,
-        profilePopoverAnchor,
-        closeProfilePopover,
-        showEnvVarsPopover,
-        envVarsPopoverAnchor,
-        closeEnvVarsPopover,
         activeExtraCollapsedPopoverAnchor,
         closeActiveExtraCollapsedPopoverChip,
     } = buildAgentInputSelectionOverlayViewModel({
@@ -1807,15 +1761,11 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     }, [engineChipAgentId, effectivePermissionPolicy.effectiveMode]);
 
     const showPermissionChip = Boolean(props.onPermissionModeChange || props.onPermissionClick);
-    const hasProfile = Boolean(props.onProfileClick || props.profilePopover);
-    const hasEnvVars = Boolean(props.onEnvVarsClick || props.envVarsPopover);
     const {
         hasAgentSelection: hasAgent,
         resolvedAgentLabel,
         handlePermissionPress,
         handleModePress,
-        handleProfilePress,
-        handleEnvVarsPress,
         handleAgentPress,
         handleMachinePress,
         handlePathPress,
@@ -1829,10 +1779,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         onPermissionClick: props.onPermissionClick,
         sessionModeChipInteraction,
         onSessionModeChange: props.onAcpSessionModeChange,
-        profilePopover: props.profilePopover,
-        onProfileClick: props.onProfileClick,
-        envVarsPopover: props.envVarsPopover,
-        onEnvVarsClick: props.onEnvVarsClick,
         machinePopover: props.machinePopover,
         onMachineClick: props.onMachineClick,
         pathPopover: props.pathPopover,
@@ -1871,8 +1817,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
     const hasFiles = Boolean(props.sessionId && props.onFileViewerPress);
     const hasAnyActions = getHasAnyAgentInputActions({
         showPermissionChip,
-        hasProfile,
-        hasEnvVars,
         hasAgent,
         hasRecipient,
         hasDelivery,
@@ -1962,10 +1906,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         openSelectionOverlay,
         resetSelectionOverlays,
         inputRef,
-        profilePopover: props.profilePopover,
-        onProfileClick: props.onProfileClick,
-        envVarsPopover: props.envVarsPopover,
-        onEnvVarsClick: props.onEnvVarsClick,
         machinePopover: props.machinePopover,
         pathPopover: props.pathPopover,
         resumePopover: props.resumePopover,
@@ -1975,9 +1915,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         hasAnyActions,
         tint: theme.colors.composer.chipTint,
         agentId: engineChipMarkAgentId,
-        profileLabel,
-        profileIcon,
-        envVarsCount: props.envVarsCount,
         engineLabel: engineChipLabel,
         agentType: props.agentType,
         machineName: props.machineName,
@@ -2000,8 +1937,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         onPathClick: handlePathPress,
         onResumeClick: handleResumePress,
         onFileViewerPress: props.onFileViewerPress,
-        hasProfile,
-        hasEnvVars,
         hasAgent,
     });
     const {
@@ -2033,15 +1968,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
         sessionModeChipAnchorRef,
         sessionModeChipPresentation,
         onModePress: handleModePress,
-        hasProfile,
-        profileChipAnchorRef,
-        profileIcon,
-        profileLabel,
-        onProfilePress: handleProfilePress,
-        hasEnvVars,
-        envVarsChipAnchorRef,
-        envVarsCount: props.envVarsCount,
-        onEnvVarsPress: handleEnvVarsPress,
         agentId: engineChipMarkAgentId,
         hasAgentSelection: hasAgent,
         agentChipAnchorRef,
@@ -2465,11 +2391,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     machineChipAnchorRef={machineChipAnchorRef}
                     machinePopover={props.machinePopover}
                     onMachinePopoverRequestClose={closeMachinePopover}
-                    showProfilePopover={showProfilePopover}
-                    profilePopoverAnchor={profilePopoverAnchor}
-                    profileChipAnchorRef={profileChipAnchorRef}
-                    profilePopover={props.profilePopover}
-                    onProfilePopoverRequestClose={closeProfilePopover}
                     showPathPopover={showPathPopover}
                     pathPopoverAnchor={pathPopoverAnchor}
                     pathChipAnchorRef={pathChipAnchorRef}
@@ -2480,11 +2401,6 @@ export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, Agen
                     resumeChipAnchorRef={resumeChipAnchorRef}
                     resumePopover={props.resumePopover}
                     onResumePopoverRequestClose={closeResumePopover}
-                    showEnvVarsPopover={showEnvVarsPopover}
-                    envVarsPopoverAnchor={envVarsPopoverAnchor}
-                    envVarsChipAnchorRef={envVarsChipAnchorRef}
-                    envVarsPopover={props.envVarsPopover}
-                    onEnvVarsPopoverRequestClose={closeEnvVarsPopover}
                 />
                 {/* CommandMenu renders autocomplete suggestions with caret-anchor fallback. */}
                 <AgentInputCommandMenu

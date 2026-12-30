@@ -1,7 +1,7 @@
 import * as React from 'react';
 
 import { resolvePreferredMachineId } from '@/components/settings/pickers/resolvePreferredMachineId';
-import { normalizeOptionalParam } from '@/profileRouteParams';
+import { normalizeOptionalParam } from '@/utils/navigation/normalizeOptionalParam';
 import type { Machine, Session } from '@/sync/domains/state/storageTypes';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import { useStableRecentPathsResolver } from '@/utils/sessions/useStableRecentPathsForMachine';

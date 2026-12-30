@@ -337,7 +337,6 @@ describe('resolveNewSessionAccountChoice', () => {
         storedAdditional?: unknown;
         defaultProfiles?: Record<string, string>;
         current?: boolean;
-        profileChosen?: boolean;
         resumes?: boolean;
     }>) {
         const agentId = params.agentId ?? 'claude';
@@ -355,7 +354,6 @@ describe('resolveNewSessionAccountChoice', () => {
             },
             connectedServicesFeatureEnabled: true,
             accountGroupsFeatureEnabled: true,
-            profileChosen: params.profileChosen ?? false,
             resumesConversation: params.resumes ?? false,
         });
     }
@@ -425,11 +423,9 @@ describe('resolveNewSessionAccountChoice', () => {
             .toMatchObject({ assignment: null, automatic: true, account: { profileId: 'a' } });
     });
 
-    it('bills nobody by itself when it cannot be sure, or when the person set up something else', () => {
-        const keys = { accounts: [officialKeys('key')] };
-        for (const unsure of [{ current: false }, { profileChosen: true }]) {
-            expect(choose({ ...keys, ...unsure })).toEqual({ assignment: null, bindings: null, account: null, automatic: true });
-        }
+    it('bills nobody by itself when it cannot be sure', () => {
+        expect(choose({ accounts: [officialKeys('key')], current: false }))
+            .toEqual({ assignment: null, bindings: null, account: null, automatic: true });
         expect(choose({ accounts: [{ serviceId: 'anthropic', profiles: [{ profileId: 'key', status: 'needs_reauth', kind: 'token' }] }] }).account).toBeNull();
     });
 

@@ -3,7 +3,6 @@ import {
     isModelMode,
     isPermissionMode,
     normalizePermissionModeForGroup,
-    normalizeProfileDefaultPermissionMode,
 } from './permissionTypes';
 
 describe('normalizePermissionModeForGroup', () => {
@@ -42,14 +41,6 @@ describe('isPermissionMode', () => {
         expect(isPermissionMode('bogus')).toBe(false);
         expect(isPermissionMode(null)).toBe(false);
         expect(isPermissionMode(123)).toBe(false);
-    });
-});
-
-describe('normalizeProfileDefaultPermissionMode', () => {
-    it('preserves codex-like modes for profile defaultPermissionMode', () => {
-        expect(normalizeProfileDefaultPermissionMode('read-only')).toBe('read-only');
-        expect(normalizeProfileDefaultPermissionMode('safe-yolo')).toBe('safe-yolo');
-        expect(normalizeProfileDefaultPermissionMode('yolo')).toBe('yolo');
     });
 });
 

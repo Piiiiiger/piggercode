@@ -10,7 +10,7 @@ import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { ItemList } from '@/components/ui/lists/ItemList';
 import { useConnectTerminal } from '@/hooks/session/useConnectTerminal';
 import { useAuth } from '@/auth/context/AuthContext';
-import { useLocalSettingMutable, useSetting, useProfile } from '@/sync/domains/state/storage';
+import { useLocalSettingMutable, useProfile } from '@/sync/domains/state/storage';
 import { sync } from '@/sync/sync';
 import { Modal } from '@/modal';
 import { useMultiClick } from '@/hooks/ui/useMultiClick';
@@ -53,7 +53,6 @@ export const SettingsView = React.memo(function SettingsView() {
     const attachmentsUploadsEnabled = useFeatureEnabled('attachments.uploads');
     const petsCompanionEnabled = useFeatureEnabled('pets.companion');
     const petsSyncEnabled = useFeatureEnabled('pets.sync');
-    const useProfiles = useSetting('useProfiles');
     const profile = useProfile();
     const displayName = getDisplayName(profile);
     const avatarUrl = getAvatarUrl(profile);
@@ -146,14 +145,6 @@ export const SettingsView = React.memo(function SettingsView() {
                 icon={<Icon name="user-circle" size={29} color={theme.colors.accent.blue} />}
                 onPress={() => router.push('/settings/account')}
             />
-            {useProfiles && (
-                <Item
-                    title={t('settings.secrets')}
-                    subtitle={t('settings.secretsSubtitle')}
-                    icon={<Icon name="key" size={29} color={theme.colors.accent.purple} />}
-                    onPress={() => router.push('/settings/secrets')}
-                />
-            )}
             <Item
                 title={t('settings.machines')}
                 icon={<Icon name="desktop" size={29} color={theme.colors.accent.orange} />}
@@ -165,8 +156,6 @@ export const SettingsView = React.memo(function SettingsView() {
         router,
         theme.colors.accent.blue,
         theme.colors.accent.orange,
-        theme.colors.accent.purple,
-        useProfiles,
     ]);
 
     const generalSection = React.useMemo(() => (
@@ -347,7 +336,6 @@ export const SettingsView = React.memo(function SettingsView() {
                     sourceControlEnabled={sourceControlEnabled}
                     stage={belowFoldSettingsStage}
                     theme={theme}
-                    useProfiles={useProfiles}
                 />
             ) : null}
 

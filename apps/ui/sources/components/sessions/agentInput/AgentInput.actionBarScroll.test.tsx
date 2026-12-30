@@ -187,7 +187,6 @@ function mockSettings() {
     const { createPartialStorageModuleMock } = await import('@/dev/testkit/mocks/storage');
     return createPartialStorageModuleMock(importOriginal, {
     useSetting: (key: string) => {
-                if (key === 'profiles') return [];
                 if (key === 'agentInputEnterToSend') return true;
                 if (key === 'agentInputActionBarLayout') return 'scroll';
                 if (key === 'agentInputChipDensity') return 'labels';

@@ -10,7 +10,7 @@ describe('sessionSurfaceAnchorPathname', () => {
         expect(isOverlaySurfaceRoutePathname('/new')).toBe(true);
         expect(isOverlaySurfaceRoutePathname('/new/')).toBe(true);
         expect(isOverlaySurfaceRoutePathname('/new?machine=m1')).toBe(true);
-        expect(isOverlaySurfaceRoutePathname('/new/pick/profile-edit')).toBe(true);
+        expect(isOverlaySurfaceRoutePathname('/direct/browse/machine-1')).toBe(true);
         expect(isOverlaySurfaceRoutePathname('/direct/browse')).toBe(true);
 
         expect(isOverlaySurfaceRoutePathname('/')).toBe(false);
@@ -23,7 +23,7 @@ describe('sessionSurfaceAnchorPathname', () => {
     it('holds the last non-overlay route while an overlay is open and hands the route back on close', () => {
         expect(resolveSurfaceAnchorPathname('/session/session-1', null)).toBe('/session/session-1');
         expect(resolveSurfaceAnchorPathname('/new', '/session/session-1')).toBe('/session/session-1');
-        expect(resolveSurfaceAnchorPathname('/new/pick/profile-edit', '/session/session-1')).toBe('/session/session-1');
+        expect(resolveSurfaceAnchorPathname('/direct/browse', '/session/session-1')).toBe('/session/session-1');
         expect(resolveSurfaceAnchorPathname('/session/session-2', '/session/session-1')).toBe('/session/session-2');
     });
 

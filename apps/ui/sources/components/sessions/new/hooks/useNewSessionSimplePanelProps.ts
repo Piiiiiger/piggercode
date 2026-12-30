@@ -91,7 +91,6 @@ export function useNewSessionSimplePanelProps(
 ): NewSessionSimplePanelProps {
     const machinePopover = useStableContentPopoverConfig(params.machinePopover);
     const resumePopover = useStableContentPopoverConfig(params.resumePopover);
-    const profilePopover = useStableContentPopoverConfig(params.profilePopover);
     const pathPopover = useStableContentPopoverConfig(params.pathPopover);
 
     return React.useMemo(() => ({
@@ -142,9 +141,6 @@ export function useNewSessionSimplePanelProps(
         showResumePicker: params.showResumePicker,
         resumeSessionId: params.resumeSessionId,
         resumePopover,
-        useProfiles: params.useProfiles,
-        selectedProfileId: params.selectedProfileId,
-        profilePopover,
         pathPopover,
         resumePersistedLaunchKey: params.resumePersistedLaunchKey,
     }), [
@@ -182,14 +178,12 @@ export function useNewSessionSimplePanelProps(
         params.onAgentPickerSelect,
         params.permissionMode,
         params.popoverBoundaryRef,
-        profilePopover,
         pathPopover,
         resumePopover,
         params.resumeSessionId,
         params.safeAreaBottom,
         params.safeAreaTop,
         params.selectedPath,
-        params.selectedProfileId,
         params.promptStore,
         params.sessionPromptInputMaxHeight,
         params.setSessionConfigOptionOverride,
@@ -199,6 +193,5 @@ export function useNewSessionSimplePanelProps(
         params.showResumePicker,
         params.submitAccessibilityLabel,
         params.resumePersistedLaunchKey,
-        params.useProfiles,
     ]);
 }

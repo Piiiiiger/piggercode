@@ -6,16 +6,10 @@ import type { AgentId } from '@/agents/catalog/catalog';
 import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 import type { NewSessionSendTarget } from '@/components/sessions/new/hooks/useNewSessionSend';
 import type { ResolvedBackendCatalogEntry } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
-import { getRequiredSecretEnvVarNames } from '@/sync/domains/profiles/profileSecrets';
-import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
-import type { SavedSecret } from '@/sync/domains/settings/savedSecretTypes';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { CLIAvailability } from '@/hooks/auth/useCLIDetection';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { buildCliAvailabilityProbeState } from '@/components/sessions/new/modules/buildCliAvailabilityProbeState';
-import { getSecretSatisfaction } from '@/utils/secrets/secretSatisfaction';
-import type { SecretChoiceByProfileIdByEnvVarName } from '@/utils/secrets/secretRequirementApply';
 
 import type { AgentInputExtraActionChip } from '@/components/sessions/agentInput';
 import type {
@@ -28,7 +22,6 @@ import type {
     NewSessionWizardFooterProps,
     NewSessionWizardLayoutProps,
     NewSessionWizardMachineProps,
-    NewSessionWizardProfilesProps,
 } from '../components/NewSessionWizard';
 
 /** The wizard-only prop sections. Absent entirely when the simple panel is rendered. */
@@ -43,10 +36,8 @@ export type NewSessionWizardSectionProps = Readonly<{
 
 export function useNewSessionWizardProps(params: Readonly<{
     /**
-     * TOO MUCH: the enhanced wizard is off by default, yet this hook used to assemble every
-     * wizard section on every render of a screen that renders the simple panel and throws
-     * them away. Only the profiles section is shared with the simple variant, so the rest is
-     * built only when the wizard is the rendered variant.
+     * The enhanced wizard is off by default: its sections are built only when it is the
+     * rendered variant, not on every render of a screen that shows the simple panel.
      */
     enabled: boolean;
     // Layout
@@ -61,30 +52,7 @@ export function useNewSessionWizardProps(params: Readonly<{
     sectionPresentation?: Partial<Record<NewSessionWizardSelectionSectionId, NewSessionWizardSectionPresentation>>;
     useColumnLayout?: boolean;
 
-    // Profiles section
-    useProfiles: boolean;
-    profiles: AIBackendProfile[];
-    favoriteProfileIds: string[];
-    setFavoriteProfileIds: (ids: string[]) => void;
-    selectedProfileId: string | null;
-    onPressDefaultEnvironment: () => void;
-    onPressProfile: (profile: AIBackendProfile) => void;
     selectedMachineId: string | null;
-    getProfileDisabled: (profile: AIBackendProfile) => boolean;
-    getProfileSubtitleExtra: (profile: AIBackendProfile) => string | null;
-    handleAddProfile: () => void;
-    openProfileEdit: (params: { profileId: string }) => void;
-    handleDuplicateProfile: (profile: AIBackendProfile) => void;
-    handleDeleteProfile: (profile: AIBackendProfile) => void;
-    openSecretRequirementModal: (profile: AIBackendProfile, opts: { revertOnCancel: boolean }) => void;
-    profilesGroupTitles: { favorites: string; custom: string; builtIn: string };
-
-    // Secret satisfaction helpers
-    machineEnvPresence: UseMachineEnvPresenceResult;
-    secrets: SavedSecret[];
-    secretBindingsByProfileId: Record<string, Record<string, string>>;
-    selectedSecretIdByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
-    sessionOnlySecretValueByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
 
     // Agent section
     cliAvailability: CLIAvailability;
@@ -111,7 +79,6 @@ export function useNewSessionWizardProps(params: Readonly<{
     modelMode: ModelMode | undefined;
     setModelMode: (mode: ModelMode) => void;
     selectedIndicatorColor: string;
-    profileMap: Map<string, AIBackendProfile>;
     permissionMode: PermissionMode;
     handlePermissionModeChange: (mode: PermissionMode) => void;
 
@@ -152,10 +119,7 @@ export function useNewSessionWizardProps(params: Readonly<{
     agentInputExtraActionChips?: ReadonlyArray<AgentInputExtraActionChip>;
     resumePersistedLaunchKey?: string | null;
     getSendTarget?: () => NewSessionSendTarget;
-}>): Readonly<{
-    profiles: NewSessionWizardProfilesProps;
-    wizardSections: NewSessionWizardSectionProps | null;
-}> {
+}>): NewSessionWizardSectionProps | null {
     const enabled = params.enabled;
     const wizardLayoutProps = React.useMemo((): NewSessionWizardLayoutProps | null => {
         if (!enabled) return null;
@@ -179,98 +143,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.safeAreaBottom,
         params.theme,
         params.styles,
-    ]);
-
-    const getSecretSatisfactionForProfile = React.useCallback((profile: AIBackendProfile) => {
-        const selectedSecretIds = params.selectedSecretIdByProfileIdByEnvVarName[profile.id] ?? null;
-        const sessionOnlyValues = params.sessionOnlySecretValueByProfileIdByEnvVarName[profile.id] ?? null;
-        const machineEnvReadyByName = Object.fromEntries(
-            Object.entries(params.machineEnvPresence.meta ?? {}).map(([k, v]) => [k, Boolean(v?.isSet)]),
-        );
-        return getSecretSatisfaction({
-            profile,
-            secrets: params.secrets,
-            defaultBindings: params.secretBindingsByProfileId[profile.id] ?? null,
-            selectedSecretIds,
-            sessionOnlyValues,
-            machineEnvReadyByName,
-        });
-    }, [
-        params.machineEnvPresence.meta,
-        params.secrets,
-        params.secretBindingsByProfileId,
-        params.selectedSecretIdByProfileIdByEnvVarName,
-        params.sessionOnlySecretValueByProfileIdByEnvVarName,
-    ]);
-
-    const getSecretOverrideReady = React.useCallback((profile: AIBackendProfile): boolean => {
-        const satisfaction = getSecretSatisfactionForProfile(profile);
-        // Override should only represent non-machine satisfaction (defaults / saved / session-only).
-        if (!satisfaction.hasSecretRequirements) return false;
-        const required = satisfaction.items.filter((i) => i.required);
-        if (required.length === 0) return false;
-        if (!required.every((i) => i.isSatisfied)) return false;
-        return required.some((i) => i.satisfiedBy !== 'machineEnv');
-    }, [getSecretSatisfactionForProfile]);
-
-    const getSecretMachineEnvOverride = React.useCallback((profile: AIBackendProfile) => {
-        if (!params.selectedMachineId) return null;
-        if (!params.machineEnvPresence.isPreviewEnvSupported) return null;
-        const requiredNames = getRequiredSecretEnvVarNames(profile);
-        if (requiredNames.length === 0) return null;
-        return {
-            isReady: requiredNames.every((name) => Boolean(params.machineEnvPresence.meta[name]?.isSet)),
-            isLoading: params.machineEnvPresence.isLoading,
-        };
-    }, [
-        params.machineEnvPresence.isLoading,
-        params.machineEnvPresence.isPreviewEnvSupported,
-        params.machineEnvPresence.meta,
-        params.selectedMachineId,
-    ]);
-
-    const wizardProfilesProps = React.useMemo((): NewSessionWizardProfilesProps => {
-        return {
-            useProfiles: params.useProfiles,
-            profiles: params.profiles,
-            favoriteProfileIds: params.favoriteProfileIds,
-            setFavoriteProfileIds: params.setFavoriteProfileIds,
-            selectedProfileId: params.selectedProfileId,
-            onPressDefaultEnvironment: params.onPressDefaultEnvironment,
-            onPressProfile: params.onPressProfile,
-            selectedMachineId: params.selectedMachineId,
-            getProfileDisabled: params.getProfileDisabled,
-            getProfileSubtitleExtra: params.getProfileSubtitleExtra,
-            handleAddProfile: params.handleAddProfile,
-            openProfileEdit: params.openProfileEdit,
-            handleDuplicateProfile: params.handleDuplicateProfile,
-            handleDeleteProfile: params.handleDeleteProfile,
-            openSecretRequirementModal: params.openSecretRequirementModal,
-            profilesGroupTitles: params.profilesGroupTitles,
-            getSecretOverrideReady,
-            getSecretSatisfactionForProfile,
-            getSecretMachineEnvOverride,
-        };
-    }, [
-        params.favoriteProfileIds,
-        params.getProfileDisabled,
-        params.getProfileSubtitleExtra,
-        params.handleAddProfile,
-        params.handleDeleteProfile,
-        params.handleDuplicateProfile,
-        params.onPressDefaultEnvironment,
-        params.onPressProfile,
-        params.openProfileEdit,
-        params.openSecretRequirementModal,
-        params.profiles,
-        params.profilesGroupTitles,
-        params.selectedMachineId,
-        params.selectedProfileId,
-        params.setFavoriteProfileIds,
-        params.useProfiles,
-        getSecretOverrideReady,
-        getSecretSatisfactionForProfile,
-        getSecretMachineEnvOverride,
     ]);
 
     const wizardAgentProps = React.useMemo((): NewSessionWizardAgentProps | null => {
@@ -310,7 +182,6 @@ export function useNewSessionWizardProps(params: Readonly<{
             modelMode: params.modelMode,
             setModelMode: params.setModelMode,
             selectedIndicatorColor: params.selectedIndicatorColor,
-            profileMap: params.profileMap,
             permissionMode: params.permissionMode,
             handlePermissionModeChange: params.handlePermissionModeChange,
         };
@@ -334,7 +205,6 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.acpConfigOptionsProbe,
         params.acpConfigOptionOverrides,
         params.permissionMode,
-        params.profileMap,
         params.selectedIndicatorColor,
         params.onAgentPickerSelect,
         params.selectedBackendEntry,
@@ -433,7 +303,7 @@ export function useNewSessionWizardProps(params: Readonly<{
         params.setSessionPrompt,
     ]);
 
-    const wizardSections = React.useMemo((): NewSessionWizardSectionProps | null => {
+    return React.useMemo((): NewSessionWizardSectionProps | null => {
         if (!wizardLayoutProps || !wizardAgentProps || !wizardMachineProps || !wizardFooterProps) {
             return null;
         }
@@ -453,9 +323,4 @@ export function useNewSessionWizardProps(params: Readonly<{
         wizardLayoutProps,
         wizardMachineProps,
     ]);
-
-    return {
-        profiles: wizardProfilesProps,
-        wizardSections,
-    };
 }

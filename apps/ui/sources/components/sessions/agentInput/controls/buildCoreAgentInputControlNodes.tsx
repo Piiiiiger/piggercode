@@ -5,12 +5,10 @@ import type { AgentId } from '@/agents/catalog/catalog';
 import type { AgentInputControlId } from './agentInputControlTypes';
 import type { SessionModeChipPresentation } from './resolveSessionModeChipPresentation';
 import { createAgentSelectionActionChip } from '../definitions/createAgentSelectionActionChip';
-import { createEnvVarsActionChip } from '../definitions/createEnvVarsActionChip';
 import { createMachineActionChip } from '../definitions/createMachineActionChip';
 import { createActionMenuTriggerChip } from '../definitions/createActionMenuTriggerChip';
 import { createPathActionChip } from '../definitions/createPathActionChip';
 import { createPermissionActionChip } from '../definitions/createPermissionActionChip';
-import { createProfileActionChip } from '../definitions/createProfileActionChip';
 import { createResumeActionChip } from '../definitions/createResumeActionChip';
 import { createSessionModeActionChip } from '../definitions/createSessionModeActionChip';
 import { createSourceControlActionChip } from '../definitions/createSourceControlActionChip';
@@ -37,15 +35,6 @@ export function buildCoreAgentInputControlNodes(params: Readonly<{
     sessionModeChipPresentation: SessionModeChipPresentation | null | undefined;
     sessionModeAccessibilityLabel: string;
     onModePress: () => void;
-    hasProfile: boolean;
-    profileChipAnchorRef: React.RefObject<View | null>;
-    profileIcon: string;
-    profileLabel: string | null;
-    onProfilePress: () => void;
-    hasEnvVars: boolean;
-    envVarsChipAnchorRef: React.RefObject<View | null>;
-    envVarsCount?: number;
-    onEnvVarsPress: () => void;
     agentId: AgentId | null;
     hasAgentSelection: boolean;
     agentChipAnchorRef: React.RefObject<View | null>;
@@ -105,28 +94,6 @@ export function buildCoreAgentInputControlNodes(params: Readonly<{
         onPress: params.onModePress,
     }) : null;
 
-    const profileChip = params.hasProfile ? createProfileActionChip({
-        anchorRef: params.profileChipAnchorRef,
-        profileIcon: params.profileIcon,
-        profileLabel: params.profileLabel,
-        tint: params.tint,
-        showLabel: params.showChipLabels,
-        chipStyle: params.chipStyle,
-        textStyle: params.textStyle,
-        onPress: params.onProfilePress,
-    }) : null;
-
-    const envVarsChip = params.hasEnvVars ? createEnvVarsActionChip({
-        anchorRef: params.envVarsChipAnchorRef,
-        tint: params.tint,
-        showLabel: params.showChipLabels,
-        count: params.envVarsCount,
-        chipStyle: params.chipStyle,
-        textStyle: params.textStyle,
-        countTextStyle: params.countTextStyle,
-        onPress: params.onEnvVarsPress,
-    }) : null;
-
     const agentChip = params.hasAgentSelection ? createAgentSelectionActionChip({
         anchorRef: params.agentChipAnchorRef,
         agentId: params.agentId,
@@ -182,8 +149,6 @@ export function buildCoreAgentInputControlNodes(params: Readonly<{
         actionMenu: actionMenuChip ? [actionMenuChip] : [],
         engine: agentChip ? [agentChip] : [],
         mode: modeChip ? [modeChip] : [],
-        profile: profileChip ? [profileChip] : [],
-        env: envVarsChip ? [envVarsChip] : [],
         files: sourceControlChip ? [sourceControlChip] : [],
         ...params.extraControlNodesById,
         machine: machineChip ? [machineChip] : [],

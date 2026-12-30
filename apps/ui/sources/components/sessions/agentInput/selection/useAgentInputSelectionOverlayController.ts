@@ -34,8 +34,6 @@ function isSelectionOverlaySupported(
         hasMachinePopover: boolean;
         hasPathPopover: boolean;
         hasResumePopover: boolean;
-        hasProfilePopover: boolean;
-        hasEnvVarsPopover: boolean;
         hasAgentPickerOptions: boolean;
         extraActionChips?: ReadonlyArray<AgentInputExtraActionChip>;
     }>,
@@ -55,10 +53,6 @@ function isSelectionOverlaySupported(
             return params.hasPathPopover;
         case 'resume':
             return params.hasResumePopover;
-        case 'profile':
-            return params.hasProfilePopover;
-        case 'envVars':
-            return params.hasEnvVarsPopover;
         case 'collapsedExtra':
             return (params.extraActionChips ?? []).some((chip) => (
                 chip.key === overlay.chipKey
@@ -74,8 +68,6 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
     hasMachinePopover: boolean;
     hasPathPopover: boolean;
     hasResumePopover: boolean;
-    hasProfilePopover: boolean;
-    hasEnvVarsPopover: boolean;
     hasAgentPickerOptions: boolean;
     extraActionChips?: ReadonlyArray<AgentInputExtraActionChip>;
     retainKeyboardLift?: () => () => void;
@@ -133,8 +125,6 @@ export function useAgentInputSelectionOverlayController(params: Readonly<{
         params.hasAgentPickerOptions,
         params.hasPathPopover,
         params.hasResumePopover,
-        params.hasEnvVarsPopover,
-        params.hasProfilePopover,
         params.shouldRenderSessionModeChip,
     ]);
 

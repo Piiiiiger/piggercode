@@ -23,7 +23,6 @@ vi.mock('@/components/ui/layout/layout', () => ({
 
 const storageSettings: Settings = {
     ...settingsDefaults,
-    profiles: [],
     agentInputEnterToSend: true,
     agentInputActionBarLayout: 'collapsed',
     agentInputChipDensity: 'labels',

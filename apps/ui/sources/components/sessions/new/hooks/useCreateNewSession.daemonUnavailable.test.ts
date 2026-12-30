@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { act } from 'react-test-renderer';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import type { Settings } from '@/sync/domains/settings/settings';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { SPAWN_SESSION_ERROR_CODES, type SpawnSessionErrorDetail } from '@piggercode/protocol';
 import { flushHookEffects, renderHook } from '@/dev/testkit';
 import { createStorageModuleStub } from '@/dev/testkit/mocks/storage';
@@ -394,13 +393,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     const persistDraftForLaunch = vi.fn();
     const onLaunchUserAttemptIdChange = vi.fn();
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const hook = await renderHook(() =>
       useCreateNewSession({
         draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
@@ -411,9 +403,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: false, activeAt: Date.now() - 5 * 60_000, metadata: { host: 'devbox' } },
         setIsCreating,
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -421,11 +410,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(''),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         draftScope: { serverId: 'server-a', accountId: 'account-a' },
@@ -472,13 +456,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     const setIsCreating = vi.fn();
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(
       ({ selectedMachineId }: { selectedMachineId: string | null }) =>
@@ -493,9 +470,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
             : null,
           setIsCreating,
           settings,
-          useProfiles: false,
-          selectedProfileId: null,
-          profileMap: new Map(),
           recentMachinePaths: [],
           agentType: 'codex' as any,
           permissionMode: 'default' as PermissionMode,
@@ -503,11 +477,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           promptStore: createNewSessionPromptStore(''),
           resumeSessionId: '',
           agentNewSessionOptions: null,
-          machineEnvPresence,
-          secrets: [],
-          secretBindingsByProfileId: {},
-          selectedSecretIdByProfileIdByEnvVarName: {},
-          sessionOnlySecretValueByProfileIdByEnvVarName: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         }),
@@ -536,13 +505,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     const setIsCreating = vi.fn();
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(
       ({ selectedPath, triggerCreate }: { selectedPath: string; triggerCreate: boolean }) => {
@@ -555,9 +517,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating,
           settings,
-          useProfiles: false,
-          selectedProfileId: null,
-          profileMap: new Map(),
           recentMachinePaths: [],
           agentType: 'codex' as any,
           permissionMode: 'default' as PermissionMode,
@@ -565,11 +524,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           promptStore: createNewSessionPromptStore(''),
           resumeSessionId: '',
           agentNewSessionOptions: null,
-          machineEnvPresence,
-          secrets: [],
-          secretBindingsByProfileId: {},
-          selectedSecretIdByProfileIdByEnvVarName: {},
-          sessionOnlySecretValueByProfileIdByEnvVarName: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         });
@@ -605,13 +559,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     const requestedPathRef = { current: '/home/happier/projects/subdir' };
     const setIsCreating = vi.fn();
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(() =>
       useCreateNewSession({
@@ -624,9 +571,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating,
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -634,11 +578,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(''),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -663,13 +602,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     const setIsCreating = vi.fn();
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(() =>
       useCreateNewSession({
@@ -681,9 +613,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: false, activeAt: Date.now() - 5 * 60_000, metadata: { host: 'devbox' } },
         setIsCreating,
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -691,11 +620,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(''),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -733,13 +657,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(() =>
       useCreateNewSession({
@@ -751,9 +668,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -761,11 +675,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(''),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -802,13 +711,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -821,9 +723,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -831,11 +730,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore('First turn'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         launchUserAttemptId: 'persisted-attempt-a',
@@ -893,9 +787,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
       setIsCreating: vi.fn(),
       settings: { experiments: false } as unknown as Settings,
-      useProfiles: false,
-      selectedProfileId: null,
-      profileMap: new Map(),
       recentMachinePaths: [],
       agentType: 'codex' as any,
       permissionMode: 'default' as PermissionMode,
@@ -903,11 +794,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       promptStore: createNewSessionPromptStore('new intent B'),
       resumeSessionId: '',
       agentNewSessionOptions: null,
-      machineEnvPresence: { isPreviewEnvSupported: false, isLoading: false, meta: {}, refreshedAt: null, refresh: () => {} },
-      secrets: [],
-      secretBindingsByProfileId: {},
-      selectedSecretIdByProfileIdByEnvVarName: {},
-      sessionOnlySecretValueByProfileIdByEnvVarName: {},
       targetServerId: null,
       allowedTargetServerIds: undefined,
       disableDraftPersistence,
@@ -942,13 +828,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       errorMessage: 'Session startup timed out',
     });
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const hook = await renderHook(
       ({ launchIntentSignature }: { launchIntentSignature: string }) => useCreateNewSession({
         draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
@@ -958,9 +837,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm-mounted-prompt', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -968,11 +844,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore('Unchanged prompt'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
         launchUserAttemptId: 'persisted-attempt-a',
@@ -1018,13 +889,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -1037,9 +901,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -1047,11 +908,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore('First turn after ack'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1091,13 +947,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -1110,9 +959,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -1120,11 +966,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore('First turn after pending'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1174,13 +1015,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -1193,9 +1027,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -1203,11 +1034,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore('Retry same nonce'),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1279,13 +1105,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     });
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -1298,9 +1117,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -1308,11 +1124,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(`Retry after ${resolveStatus}`),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1365,13 +1176,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     let createPromise: Promise<void> | void | null = null;
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
 
     const hook = await renderHook(
       ({ triggerCreate }: { triggerCreate: boolean }) => {
@@ -1384,9 +1188,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating: vi.fn(),
           settings,
-          useProfiles: false,
-          selectedProfileId: null,
-          profileMap: new Map(),
           recentMachinePaths: [],
           agentType: 'codex' as any,
           permissionMode: 'default' as PermissionMode,
@@ -1394,11 +1195,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           promptStore: createNewSessionPromptStore(''),
           resumeSessionId: '',
           agentNewSessionOptions: null,
-          machineEnvPresence,
-          secrets: [],
-          secretBindingsByProfileId: {},
-          selectedSecretIdByProfileIdByEnvVarName: {},
-          sessionOnlySecretValueByProfileIdByEnvVarName: {},
           targetServerId: null,
           allowedTargetServerIds: undefined,
         });
@@ -1479,9 +1275,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
       setIsCreating: vi.fn(),
       settings: { experiments: false } as unknown as Settings,
-      useProfiles: false,
-      selectedProfileId: null,
-      profileMap: new Map(),
       recentMachinePaths: [],
       agentType: 'codex' as any,
       permissionMode: 'default' as PermissionMode,
@@ -1489,11 +1282,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       promptStore: createNewSessionPromptStore(''),
       resumeSessionId: '',
       agentNewSessionOptions: null,
-      machineEnvPresence: { isPreviewEnvSupported: false, isLoading: false, meta: {}, refreshedAt: null, refresh: () => {} },
-      secrets: [],
-      secretBindingsByProfileId: {},
-      selectedSecretIdByProfileIdByEnvVarName: {},
-      sessionOnlySecretValueByProfileIdByEnvVarName: {},
       targetServerId: 'server-a',
       draftScope: custody.scope,
     }));
@@ -1556,13 +1344,11 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
       router: { push: vi.fn(), replace: vi.fn() }, selectedMachineId: 'm1', selectedPath: '/tmp',
       selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
       setIsCreating: vi.fn(),
-      settings: { experiments: false } as unknown as Settings, useProfiles: false,
-      selectedProfileId: null, profileMap: new Map(), recentMachinePaths: [], agentType: 'codex' as any,
+      settings: { experiments: false } as unknown as Settings, 
+      recentMachinePaths: [], agentType: 'codex' as any,
       permissionMode: 'default' as PermissionMode, modelMode: 'default' as ModelMode,
       promptStore: createNewSessionPromptStore(''), resumeSessionId: '', agentNewSessionOptions: null,
-      machineEnvPresence: { isPreviewEnvSupported: false, isLoading: false, meta: {}, refreshedAt: null, refresh: () => {} },
-      secrets: [], secretBindingsByProfileId: {}, selectedSecretIdByProfileIdByEnvVarName: {},
-      sessionOnlySecretValueByProfileIdByEnvVarName: {}, targetServerId: 'server-a',
+      targetServerId: 'server-a',
       draftScope: custody.scope,
     }));
 
@@ -1586,13 +1372,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     }));
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
 
     const hook = await renderHook(() =>
@@ -1605,9 +1384,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
         setIsCreating: vi.fn(),
         settings,
-        useProfiles: false,
-        selectedProfileId: null,
-        profileMap: new Map(),
         recentMachinePaths: [],
         agentType: 'codex' as any,
         permissionMode: 'default' as PermissionMode,
@@ -1615,11 +1391,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
         promptStore: createNewSessionPromptStore(''),
         resumeSessionId: '',
         agentNewSessionOptions: null,
-        machineEnvPresence,
-        secrets: [],
-        secretBindingsByProfileId: {},
-        selectedSecretIdByProfileIdByEnvVarName: {},
-        sessionOnlySecretValueByProfileIdByEnvVarName: {},
         targetServerId: null,
         allowedTargetServerIds: undefined,
       }),
@@ -1661,13 +1432,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
     }));
 
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
     const router = { push: vi.fn(), replace: vi.fn() };
     const setIsCreating = vi.fn();
 
@@ -1682,9 +1446,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
           setIsCreating,
           settings,
-          useProfiles: false,
-          selectedProfileId: null,
-          profileMap: new Map(),
           recentMachinePaths: [],
           agentType: 'codex' as any,
           permissionMode: 'default' as PermissionMode,
@@ -1692,11 +1453,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
           promptStore: createNewSessionPromptStore(''),
           resumeSessionId: '',
           agentNewSessionOptions: null,
-          machineEnvPresence,
-          secrets: [],
-          secretBindingsByProfileId: {},
-          selectedSecretIdByProfileIdByEnvVarName: {},
-          sessionOnlySecretValueByProfileIdByEnvVarName: {},
           targetServerId,
           allowedTargetServerIds: ['server-a', 'server-b'],
         }),
@@ -1716,76 +1472,6 @@ describe('useCreateNewSession (daemon unavailable UX)', () => {
 
     expect(router.replace).not.toHaveBeenCalled();
     expect(setIsCreating).toHaveBeenLastCalledWith(false);
-
-    await hook.unmount();
-  });
-
-  it('treats profile-mode changes as launch scope changes', async () => {
-    const { useCreateNewSession, machineSpawnNewSessionSpy, storageState } = await setupHarness();
-
-    storageState.sessions['session-created'] = { id: 'session-created' };
-    // The spawn answers only when the test says so, which keeps the launch in flight.
-    let resolveSpawn: () => void = () => {
-      throw new Error('expected the spawn to be waiting');
-    };
-    machineSpawnNewSessionSpy.mockImplementation(() => new Promise((resolve) => {
-      resolveSpawn = () => resolve({ type: 'success' as const, sessionId: 'session-created' });
-    }));
-
-    const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-      isPreviewEnvSupported: false,
-      isLoading: false,
-      meta: {},
-      refreshedAt: null,
-      refresh: () => {},
-    };
-    const router = { push: vi.fn(), replace: vi.fn() };
-
-    const hook = await renderHook(
-      ({ useProfiles }: { useProfiles: boolean }) =>
-        useCreateNewSession({
-        draftId: '8e0a5dd1-b1df-43dd-b51e-b7787b30362e',
-        launchIntentSignature: 'test-launch-intent',
-          router,
-          selectedMachineId: 'm1',
-          selectedPath: '/tmp',
-          selectedMachine: { id: 'm1', active: true, activeAt: Date.now(), metadata: { host: 'devbox' } },
-          setIsCreating: vi.fn(),
-          settings,
-          useProfiles,
-          selectedProfileId: null,
-          profileMap: new Map(),
-          recentMachinePaths: [],
-          agentType: 'codex' as any,
-          permissionMode: 'default' as PermissionMode,
-          modelMode: 'default' as ModelMode,
-          promptStore: createNewSessionPromptStore(''),
-          resumeSessionId: '',
-          agentNewSessionOptions: null,
-          machineEnvPresence,
-          secrets: [],
-          secretBindingsByProfileId: {},
-          selectedSecretIdByProfileIdByEnvVarName: {},
-          sessionOnlySecretValueByProfileIdByEnvVarName: {},
-          targetServerId: null,
-          allowedTargetServerIds: undefined,
-        }),
-      { initialProps: { useProfiles: false } },
-    );
-
-    let createPromise: Promise<void> | void | null = null;
-    await act(async () => {
-      createPromise = hook.getCurrent().handleCreateSession({ initialMessage: 'skip' });
-      await flushHookEffects({ cycles: 1, turns: 1 });
-    });
-    await hook.rerender({ useProfiles: true });
-
-    resolveSpawn();
-    await createPromise;
-    await flushHookEffects({ runAllTimers: true });
-
-    expect(router.replace).not.toHaveBeenCalled();
 
     await hook.unmount();
   });

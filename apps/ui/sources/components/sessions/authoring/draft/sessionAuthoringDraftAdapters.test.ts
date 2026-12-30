@@ -25,8 +25,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             displayText: 'Run the nightly maintenance checklist',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: { FOO: 'bar' },
             resumeSessionId: 'resume-1',
             permissionMode: 'acceptEdits',
             permissionModeUpdatedAt: 123,
@@ -51,7 +49,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             targetType: 'new_session',
             directory: '/tmp/project',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
             permissionMode: 'acceptEdits',
             modelId: 'gpt-5',
             acpSessionModeId: 'plan',
@@ -79,8 +76,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             directory: '/tmp/project',
             approvedNewDirectoryCreation: true,
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: { FOO: 'bar' },
             resume: 'resume-1',
             permissionMode: 'acceptEdits',
             permissionModeUpdatedAt: 123,
@@ -105,7 +100,7 @@ describe('sessionAuthoringDraftAdapters', () => {
         expect(spawnOptions).not.toHaveProperty('workspaceCheckoutId');
     });
 
-    it('omits legacy spawn token passthrough from authoring draft spawn options', () => {
+    it('starts nothing with the token or the launch profile of an older app', () => {
         const spawnOptions = buildSpawnSessionOptionsFromAuthoringDraft({
             draft: {
                 targetType: 'new_session',
@@ -116,8 +111,7 @@ describe('sessionAuthoringDraftAdapters', () => {
                 agentId: 'claude',
                 backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
                 transcriptStorage: 'persisted',
-                profileId: '',
-                environmentVariables: null,
+                profileId: 'profile-1',
                 resumeSessionId: null,
                 permissionMode: null,
                 permissionModeUpdatedAt: null,
@@ -154,8 +148,6 @@ describe('sessionAuthoringDraftAdapters', () => {
                 agentId: 'codex',
                 backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
                 transcriptStorage: 'persisted',
-                profileId: null,
-                environmentVariables: null,
                 resumeSessionId: null,
                 permissionMode: 'acceptEdits',
                 permissionModeUpdatedAt: 123,
@@ -205,8 +197,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             prompt: 'Review the queued invoices',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: { OPENAI_API_KEY: 'secret' },
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -245,8 +235,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             prompt: 'Review the queued invoices',
             displayText: 'Review the queued invoices',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: { OPENAI_API_KEY: 'secret' },
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -300,9 +288,6 @@ describe('sessionAuthoringDraftAdapters', () => {
         const persistedDraft = buildPersistedNewSessionDraftFromAuthoringDraft({
             draft: liveDraft,
             machineId: null,
-            selectedSecretId: null,
-            selectedSecretIdByProfileIdByEnvVarName: null,
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: null,
             agentNewSessionOptionStateByAgentId: null,
             updatedAt: 123,
         });
@@ -321,9 +306,6 @@ describe('sessionAuthoringDraftAdapters', () => {
         const baseParams = {
             draft: liveDraft,
             machineId: null,
-            selectedSecretId: null,
-            selectedSecretIdByProfileIdByEnvVarName: null,
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: null,
             agentNewSessionOptionStateByAgentId: null,
             updatedAt: 123,
         };
@@ -347,8 +329,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             displayText: 'Review the queued invoices',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: null,
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -374,17 +354,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             draft,
             machineId: 'machine-1',
             targetServerId: 'server-b',
-            selectedSecretId: 'secret-1',
-            selectedSecretIdByProfileIdByEnvVarName: {
-                'profile-1': {
-                    OPENAI_API_KEY: 'secret-1',
-                },
-            },
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: {
-                'profile-1': {
-                    GITHUB_TOKEN: { _isSecretValue: true, value: 'enc::token' },
-                },
-            },
             agentNewSessionOptionStateByAgentId: {
                 codex: {
                     experimentalCodexAcp: true,
@@ -402,18 +371,6 @@ describe('sessionAuthoringDraftAdapters', () => {
                 kind: 'git_worktree',
                 displayName: 'feature/auth',
                 baseRef: 'main',
-            },
-            selectedProfileId: 'profile-1',
-            selectedSecretId: 'secret-1',
-            selectedSecretIdByProfileIdByEnvVarName: {
-                'profile-1': {
-                    OPENAI_API_KEY: 'secret-1',
-                },
-            },
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: {
-                'profile-1': {
-                    GITHUB_TOKEN: { _isSecretValue: true, value: 'enc::token' },
-                },
             },
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
@@ -452,8 +409,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             displayText: 'Review the queued invoices',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: null,
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -492,7 +447,6 @@ describe('sessionAuthoringDraftAdapters', () => {
         expect(buildNewSessionAuthoringDraftFromTempData(tempData)).toEqual(expect.objectContaining({
             directory: '/tmp/project',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             modelId: 'gpt-5',
@@ -530,8 +484,6 @@ describe('sessionAuthoringDraftAdapters', () => {
             displayText: 'Review the queued invoices',
             agentId: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
-            environmentVariables: null,
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             permissionModeUpdatedAt: 123,
@@ -563,9 +515,6 @@ describe('sessionAuthoringDraftAdapters', () => {
         const persistedDraft = buildPersistedNewSessionDraftFromAuthoringDraft({
             draft: sourceDraft,
             machineId: 'machine-1',
-            selectedSecretId: 'secret-1',
-            selectedSecretIdByProfileIdByEnvVarName: null,
-            sessionOnlySecretValueEncByProfileIdByEnvVarName: null,
             agentNewSessionOptionStateByAgentId: {
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: {
                     connectedServices: { v: 1, bindingsByServiceId: { github: { source: 'connected' } } },
@@ -577,7 +526,6 @@ describe('sessionAuthoringDraftAdapters', () => {
         expect(buildNewSessionAuthoringDraftFromPersistedDraft(persistedDraft)).toEqual(expect.objectContaining({
             directory: '/tmp/project',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            profileId: 'profile-1',
             resumeSessionId: 'resume-1',
             permissionMode: 'safe-yolo',
             modelId: 'gpt-5',

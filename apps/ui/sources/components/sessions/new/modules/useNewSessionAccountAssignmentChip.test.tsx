@@ -63,7 +63,6 @@ describe('useNewSessionAccountAssignmentChip', () => {
                 settings,
                 connectedServicesFeatureEnabled: true,
                 accountGroupsFeatureEnabled: true,
-                profileChosen: false,
                 resumesConversation: false,
             });
             return {

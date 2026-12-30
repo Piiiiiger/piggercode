@@ -64,7 +64,6 @@ installNewSessionComponentsCommonModuleMocks({
         const { createPartialStorageModuleMock } = await import('@/dev/testkit/mocks/storage');
         return createPartialStorageModuleMock(importOriginal, {
             useSettings: () => ({
-                profiles: [],
                 agentInputEnterToSend: true,
                 agentInputActionBarLayout: 'wrap',
                 agentInputChipDensity: 'labels',
@@ -170,8 +169,6 @@ function createFloatingPanelProps() {
         selectedPath: '/repo',
         showResumePicker: false,
         resumeSessionId: null,
-        useProfiles: false,
-        selectedProfileId: null,
     } as unknown as React.ComponentProps<typeof import('./NewSessionSimplePanel').NewSessionSimplePanel>;
 }
 
@@ -227,8 +224,6 @@ describe('NewSessionSimplePanel keyboard scaffold integration', () => {
                     selectedPath="/repo"
                     showResumePicker={false}
                     resumeSessionId={null}
-                    useProfiles={false}
-                    selectedProfileId={null}
                 />,
             );
 
@@ -467,8 +462,6 @@ describe('NewSessionSimplePanel keyboard scaffold integration', () => {
             selectedPath: '/repo',
             showResumePicker: false,
             resumeSessionId: null,
-            useProfiles: false,
-            selectedProfileId: null,
         } satisfies React.ComponentProps<typeof NewSessionSimplePanel>;
 
         try {

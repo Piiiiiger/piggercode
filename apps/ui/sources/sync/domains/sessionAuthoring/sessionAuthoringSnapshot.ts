@@ -8,7 +8,6 @@ export type SessionAuthoringSnapshot = Readonly<{
     directory: string;
     agentId: string | null;
     backendTarget: BackendTargetRefV1 | null;
-    profileId: SessionAuthoringValueV1['profileId'];
     permissionMode: SessionAuthoringValueV1['permissionMode'];
     permissionModeUpdatedAt: SessionAuthoringValueV1['permissionModeUpdatedAt'];
     agentModeId: string | null;

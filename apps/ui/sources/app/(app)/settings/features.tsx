@@ -34,7 +34,6 @@ export default React.memo(function FeaturesSettingsScreen() {
     const { theme } = useUnistyles();
     const [experiments, setExperiments] = useSettingMutable('experiments');
     const [featureToggles, setFeatureToggles] = useSettingMutable('featureToggles');
-    const [useProfiles, setUseProfiles] = useSettingMutable('useProfiles');
     const [commandPaletteEnabled, setCommandPaletteEnabled] = useSettingMutable('commandPaletteEnabled');
     const [embeddedTerminalDockLocation, setEmbeddedTerminalDockLocation] = useLocalSettingMutable('embeddedTerminalDockLocation');
     const [showEnvironmentBadge, setShowEnvironmentBadge] = useSettingMutable('showEnvironmentBadge');
@@ -276,15 +275,6 @@ export default React.memo(function FeaturesSettingsScreen() {
                     subtitle={t('settingsFeatures.machinePickerSearchSubtitle')}
                     icon={<Icon name="magnifying-glass" size={29} color={theme.colors.accent.blue} />}
                     rightElement={<Switch value={useMachinePickerSearch} onValueChange={setUseMachinePickerSearch} />}
-                    showChevron={false}
-                />
-                <Item
-                    title={t('settingsFeatures.profiles')}
-                    subtitle={useProfiles
-                        ? t('settingsFeatures.profilesEnabled')
-                        : t('settingsFeatures.profilesDisabled')}
-                    icon={<Icon name="person" size={29} color={theme.colors.accent.purple} />}
-                    rightElement={<Switch value={useProfiles} onValueChange={setUseProfiles} />}
                     showChevron={false}
                 />
             </ItemGroup>

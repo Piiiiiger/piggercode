@@ -904,7 +904,7 @@ describe('applySettingsLocalDelta server-selection local-only keys', () => {
         });
 
         expect(setPendingSettings).toHaveBeenCalledTimes(1);
-        const nextPending = setPendingSettings.mock.calls[0]?.[0] as Pick<Settings, 'secrets'>;
+        const nextPending = setPendingSettings.mock.calls[0]?.[0] as Readonly<{ secrets?: ReadonlyArray<{ encryptedValue: unknown }> }>;
         expect(nextPending.secrets?.[0]?.encryptedValue).toMatchObject({
             _isSecretValue: true,
             encryptedValue: expect.objectContaining({ t: 'enc-v1' }),

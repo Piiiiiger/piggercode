@@ -29,8 +29,6 @@ describe('useAgentInputCoreControlHandlers', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: false,
                 extraActionChips: [],
             });
@@ -71,8 +69,6 @@ describe('useAgentInputCoreControlHandlers', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: false,
                 extraActionChips: [],
             });
@@ -114,8 +110,6 @@ describe('useAgentInputCoreControlHandlers', () => {
                 hasMachinePopover: true,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: false,
                 extraActionChips: [],
             });
@@ -159,8 +153,6 @@ describe('useAgentInputCoreControlHandlers', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: true,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: false,
                 extraActionChips: [],
             });
@@ -204,8 +196,6 @@ describe('useAgentInputCoreControlHandlers', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: true,
-                hasEnvVarsPopover: true,
                 hasAgentPickerOptions: true,
                 extraActionChips: [],
             });

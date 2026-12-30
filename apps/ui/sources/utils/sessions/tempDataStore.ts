@@ -22,7 +22,6 @@ export interface NewSessionData {
     checkoutCreationDraft?: NewSessionCheckoutCreationDraft | null;
     agentType?: AgentId;
     backendTarget?: BackendTargetRefV1;
-    selectedProfileId?: string | null;
     permissionMode?: PermissionMode;
     modelMode?: ModelMode;
     acpSessionModeId?: string | null;

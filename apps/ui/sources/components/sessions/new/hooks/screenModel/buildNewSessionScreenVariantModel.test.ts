@@ -15,7 +15,6 @@ describe('buildNewSessionScreenVariantModel', () => {
             simplePanelProps: {},
             checkoutCreationDraft: null,
             setCheckoutCreationDraft: () => {},
-            wizardProfilesProps: {},
             wizardSections: {
                 layout: {},
                 sectionPresentation,

@@ -3372,7 +3372,6 @@ describe('SessionsList (native virtualization)', () => {
             directory: '/repo',
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            selectedProfileId: 'profile-1',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',

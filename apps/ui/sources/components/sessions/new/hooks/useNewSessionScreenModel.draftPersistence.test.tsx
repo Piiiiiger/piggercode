@@ -9,15 +9,11 @@ import {
     activeServerAccountScopeState,
     allMachinesState,
     cliDetectionState,
-    clearNewSessionDraftMock,
     computeNewSessionInputMaxHeightMock,
     preflightModelsProbeState,
     flushInteractionQueue,
     loadNewSessionDraftMock,
-    makeTestProfile,
     makeTestWorkspace,
-    makeTestWorkspaceCheckout,
-    makeTestWorkspaceLocation,
     modalShowMock,
     persistDraftNowRef,
     persistedDraft,
@@ -589,43 +585,6 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
         expect('sessionType' in (latestDraft as Record<string, unknown>)).toBe(false);
     });
 
-    it('persists the canonical authoring draft before opening profile edit', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-        persistedDraft.backendTarget = { kind: 'builtInAgent', agentId: 'claude' };
-
-        let model: any = null;
-        await renderNewSessionScreenModel((nextModel) => { model = nextModel; });
-
-        expect(model?.variant).toBe('wizard');
-        expect(typeof model?.wizardProps?.profiles?.openProfileEdit).toBe('function');
-
-        await act(async () => {
-            model?.wizardProps?.profiles?.openProfileEdit?.({});
-            await flushInteractionQueue();
-        });
-
-        expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({
-            pathname: '/new/pick/profile-edit',
-            params: expect.objectContaining({
-                machineId: 'machine-2',
-            }),
-        }));
-        expect(saveNewSessionDraftMock).toHaveBeenCalledWith(expect.objectContaining({
-            backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
-            selectedMachineId: 'machine-2',
-            selectedPath: '/repo/custom',
-        }));
-        const synchronizedWrite = saveNewSessionDraftMock.mock.calls
-            .map(([draft]) => draft)
-            .find((draft) => draft?.backendTarget?.agentId === 'claude');
-        expect(synchronizedWrite).toEqual(expect.not.objectContaining({
-            selectedWorkspaceId: expect.anything(),
-            selectedWorkspaceLocationId: expect.anything(),
-            selectedWorkspaceCheckoutId: expect.anything(),
-        }));
-    });
-
     it('keeps the current route stable and exposes a shared resume popover in the simple panel when resume is available', async () => {
         const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
 
@@ -669,169 +628,6 @@ describe('useNewSessionScreenModel (draft hydration — core)', () => {
         }));
         expect(modalShowMock).toHaveBeenCalledTimes(1);
         expect(routerPushMock).not.toHaveBeenCalled();
-    });
-
-    it('keeps the profile picker on the current route and exposes a shared profile popover in the simple panel', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = false;
-
-        const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
-
-        let model: any = null;
-        const Probe = () => { model = useNewSessionScreenModel(); return null; };
-
-        await renderScreen(React.createElement(Probe));
-
-        expect(typeof model?.simpleProps?.profilePopover?.renderContent).toBe('function');
-        expect(routerSetParamsMock).not.toHaveBeenCalled();
-        expect(routerPushMock).not.toHaveBeenCalled();
-    });
-
-    it('drops already-queued profile-edit draft persistence after draft persistence is disabled and cleared', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-
-        const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
-
-        let model: any = null;
-        const Probe = () => { model = useNewSessionScreenModel(); return null; };
-
-        await renderScreen(React.createElement(Probe));
-
-        await act(async () => {
-            model?.wizardProps?.profiles?.openProfileEdit?.({});
-            await flushHookEffects({ cycles: 1, turns: 1 });
-        });
-
-        expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({
-            pathname: '/new/pick/profile-edit',
-        }));
-        expect(saveNewSessionDraftMock).toHaveBeenCalledTimes(0);
-
-        await act(async () => {
-            (useCreateNewSessionArgsRef.current?.disableDraftPersistence as (() => void) | undefined)?.();
-            clearNewSessionDraftMock();
-            await flushHookEffects({ cycles: 1, turns: 1 });
-        });
-
-        await act(async () => {
-            await flushInteractionQueue();
-        });
-
-        expect(clearNewSessionDraftMock).toHaveBeenCalledTimes(1);
-        expect(saveNewSessionDraftMock).toHaveBeenCalledTimes(0);
-    });
-
-    it('keeps the default environment selected even when a workspace graph still carries a legacy default profile', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-        settingsState.profiles = [
-            makeTestProfile({ id: 'profile_workspace', title: 'Workspace profile', compatibility: { claude: true } }),
-        ];
-        const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
-
-        let model: any = null;
-        const Probe = () => { model = useNewSessionScreenModel(); return null; };
-
-        await renderScreen(React.createElement(Probe));
-
-        expect(model?.variant).toBe('wizard');
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-        expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_workspace' })).toBeNull();
-        expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_other' })).toBeNull();
-
-        await act(async () => {
-            model?.wizardProps?.profiles?.onPressDefaultEnvironment?.();
-            await flushHookEffects({ cycles: 1, turns: 2 });
-        });
-
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-    });
-
-    it('does not reseed profile selection from legacy workspace defaults after clearing back to the default environment', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-        settingsState.profiles = [
-            makeTestProfile({ id: 'profile_workspace', title: 'Workspace profile', compatibility: { claude: true } }),
-            makeTestProfile({ id: 'profile_docs', title: 'Docs profile', compatibility: { claude: true } }),
-        ];
-        workspaceGraphState.workspacesByServerId['server-a'] = [
-            makeTestWorkspace({
-                id: 'ws_payments',
-                displayName: 'Payments',
-                locationIds: ['loc_local'],
-                checkoutIds: ['checkout_feature_auth'],
-                defaultLocationId: 'loc_local',
-                defaultCheckoutId: 'checkout_feature_auth',
-            }),
-            makeTestWorkspace({
-                id: 'ws_docs',
-                displayName: 'Docs',
-                locationIds: ['loc_docs'],
-                checkoutIds: ['checkout_docs_main'],
-                defaultLocationId: 'loc_docs',
-                defaultCheckoutId: 'checkout_docs_main',
-            }),
-        ];
-        workspaceGraphState.workspaceLocations.loc_docs = makeTestWorkspaceLocation({
-            id: 'loc_docs',
-            workspaceId: 'ws_docs',
-            machineId: 'machine-2',
-            path: '/repo/docs',
-        });
-        workspaceGraphState.workspaceCheckouts.checkout_docs_main = makeTestWorkspaceCheckout({
-            id: 'checkout_docs_main',
-            workspaceId: 'ws_docs',
-            workspaceLocationId: 'loc_docs',
-            path: '/repo/docs',
-            displayName: 'docs-main',
-        });
-
-        let model: any = null;
-        const hook = await renderNewSessionScreenModel((nextModel) => {
-            model = nextModel;
-        });
-
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-
-        await act(async () => {
-            model?.wizardProps?.profiles?.onPressDefaultEnvironment?.();
-            await flushHookEffects({ cycles: 1, turns: 2 });
-        });
-
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-
-        searchParamsState.value = {
-            machineId: 'machine-2',
-            path: '/repo/docs',
-        };
-
-        await hook.rerender();
-
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-        expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_docs' })).toBeNull();
-        expect(model?.wizardProps?.profiles?.getProfileSubtitleExtra?.({ id: 'profile_workspace' })).toBeNull();
-    });
-
-    it('rejects a profile route param when the profile is not selectable in the current backend set', async () => {
-        settingsState.useProfiles = true;
-        settingsState.useEnhancedSessionWizard = true;
-        settingsState.profiles = [
-            makeTestProfile({ id: 'profile-1', title: 'Profile One', compatibility: { codex: false, claude: false } }),
-        ];
-        searchParamsState.value = {
-            profileId: 'profile-1',
-        };
-
-        const { useNewSessionScreenModel } = await useNewSessionScreenModelModulePromise;
-
-        let model: any = null;
-        const Probe = () => { model = useNewSessionScreenModel(); return null; };
-
-        await renderScreen(React.createElement(Probe));
-
-        expect(model?.wizardProps?.profiles?.selectedProfileId).toBeNull();
-        expect(routerSetParamsMock).toHaveBeenCalledWith({ profileId: undefined });
     });
 
 });

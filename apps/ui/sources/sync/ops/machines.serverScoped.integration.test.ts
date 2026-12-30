@@ -66,32 +66,6 @@ describe('machines ops server-scoped routing', () => {
         }));
     });
 
-    it('routes preview env through server-scoped rpc with the requested server id', async () => {
-        machineRpcWithServerScopeMock.mockResolvedValueOnce({
-            policy: 'none',
-            values: {},
-        });
-        const { machinePreviewEnv } = await import('./machines');
-
-        const result = await machinePreviewEnv(
-            'machine-2',
-            { keys: ['FOO'] },
-            { serverId: 'server-c' },
-        );
-
-        expect(result).toEqual({
-            supported: true,
-            response: {
-                policy: 'none',
-                values: {},
-            },
-        });
-        expect(machineRpcWithServerScopeMock).toHaveBeenCalledWith(expect.objectContaining({
-            machineId: 'machine-2',
-            serverId: 'server-c',
-        }));
-    });
-
     it('routes bash through server-scoped rpc with the requested server id', async () => {
         machineRpcWithServerScopeMock.mockResolvedValueOnce({
             success: true,

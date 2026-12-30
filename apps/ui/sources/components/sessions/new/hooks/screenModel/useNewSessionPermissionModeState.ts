@@ -1,8 +1,6 @@
 import * as React from 'react';
 
 import { type AgentId } from '@/agents/catalog/catalog';
-import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
-import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
 import {
     readAccountPermissionDefaults,
     resolveNewSessionDefaultPermissionMode,
@@ -25,8 +23,6 @@ export function useNewSessionPermissionModeState(params: Readonly<{
     backendTarget: BackendTargetRefV1;
     hydratedTempAuthoringDraft: TempAuthoringDraftLike;
     hydratedPersistedAuthoringDraft: PersistedAuthoringDraftLike;
-    selectedProfileId: string | null;
-    profileMap: ReadonlyMap<string, AIBackendProfile>;
     enabledAgentIds: ReadonlyArray<AgentId>;
     sessionDefaultPermissionModeByTargetKey: Settings['sessionDefaultPermissionModeByTargetKey'];
 }>): Readonly<{
@@ -35,7 +31,7 @@ export function useNewSessionPermissionModeState(params: Readonly<{
     permissionModeRef: React.MutableRefObject<PermissionMode>;
     applyPermissionMode: (mode: PermissionMode, source: 'user' | 'auto') => void;
     handlePermissionModeChange: (mode: PermissionMode) => void;
-    resolveDefaultPermissionMode: (profile: AIBackendProfile | null) => PermissionMode;
+    resolveDefaultPermissionMode: () => PermissionMode;
 }> {
     const accountDefaults = React.useMemo(() => {
         return readAccountPermissionDefaults(
@@ -44,13 +40,11 @@ export function useNewSessionPermissionModeState(params: Readonly<{
         );
     }, [params.enabledAgentIds, params.sessionDefaultPermissionModeByTargetKey]);
 
-    const resolveDefaultPermissionMode = React.useCallback((profile: AIBackendProfile | null) => {
+    const resolveDefaultPermissionMode = React.useCallback(() => {
         return resolveNewSessionDefaultPermissionMode({
             agentType: params.agentType,
             backendTarget: params.backendTarget,
             accountDefaults,
-            profileDefaultsByTargetKey: profile?.defaultPermissionModeByTargetKey ?? null,
-            legacyProfileDefaultPermissionMode: (profile?.defaultPermissionMode as PermissionMode | undefined) ?? undefined,
         });
     }, [accountDefaults, params.agentType, params.backendTarget]);
 
@@ -59,15 +53,12 @@ export function useNewSessionPermissionModeState(params: Readonly<{
             return normalizePermissionModeForAgentType(params.hydratedTempAuthoringDraft.permissionMode, params.agentType);
         }
 
-        const selectedProfile = params.selectedProfileId
-            ? (params.profileMap.get(params.selectedProfileId) || getBuiltInProfile(params.selectedProfileId))
-            : null;
         const draftPermissionMode = params.hydratedPersistedAuthoringDraft?.permissionMode;
         if (isPermissionMode(draftPermissionMode)) {
             return normalizePermissionModeForAgentType(draftPermissionMode, params.agentType);
         }
 
-        return resolveDefaultPermissionMode(selectedProfile);
+        return resolveDefaultPermissionMode();
     });
 
     const hasUserSelectedPermissionModeRef = React.useRef<boolean>((() => {

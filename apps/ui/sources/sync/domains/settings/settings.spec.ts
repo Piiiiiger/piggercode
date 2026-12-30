@@ -2,10 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { buildBackendTargetKey, DEFAULT_ACTIONS_SETTINGS_V1 } from '@piggercode/protocol';
 import { DEFAULT_AGENT_ID } from '@/agents/registry/registryCore';
 import { settingsParse, applySettings, settingsDefaults, type Settings } from './settings';
-import { AIBackendProfileSchema } from '../profiles/profileCompatibility';
-import type { AIBackendProfile } from '../profiles/profileCompatibility';
-import type { SavedSecret } from './savedSecretTypes';
-import { getBuiltInProfile } from '../profiles/profileUtils';
 
 describe('settings', () => {
     const makeSettings = (overrides: Partial<Settings> = {}): Settings => ({
@@ -18,27 +14,6 @@ describe('settings', () => {
     } as Settings & {
         backendCliSourcePreferenceByTargetKey: Record<string, never>;
     };
-    const makeProfile = (overrides: Partial<AIBackendProfile> = {}): AIBackendProfile => AIBackendProfileSchema.parse({
-        id: 'profile',
-        name: 'Profile',
-        environmentVariables: [],
-        defaultPermissionModeByAgent: {},
-        defaultPermissionModeByTargetKey: {},
-        defaultPersistenceModeByAgent: {},
-        defaultPersistenceModeByTargetKey: {},
-        compatibility: { claude: true, codex: true },
-        compatibilityByTargetKey: {
-            'agent:claude': true,
-            'agent:codex': true,
-        },
-        envVarRequirements: [],
-        isBuiltIn: false,
-        createdAt: 0,
-        updatedAt: 0,
-        version: '1.0.0',
-        ...overrides,
-    });
-
     describe('settingsParse', () => {
         it('should return defaults when given invalid input', () => {
             expect(settingsParse(null)).toEqual(settingsDefaults);
@@ -625,6 +600,20 @@ describe('settings', () => {
             expect(parsed).toMatchObject({ voice, commandPaletteEnabled: true, wrapLinesInDiffs: true });
         });
 
+        it('has no settings of the launch profiles and leaves alone what an older version stored', () => {
+            const stored = {
+                useProfiles: true,
+                profiles: [{ id: 'profile-1', name: 'Work', environmentVariables: [{ name: 'API_BASE', value: 'https://api.example.com' }] }],
+                lastUsedProfile: 'profile-1',
+                profileEnabledById: { anthropic: false },
+                favoriteProfiles: ['profile-1'],
+                secrets: [{ id: 'secret-1', name: 'Key', kind: 'apiKey', encryptedValue: { _isSecretValue: true, encryptedValue: { t: 'enc-v1', c: 'Zm9v' } }, createdAt: 1, updatedAt: 1 }],
+                secretBindingsByProfileId: { 'profile-1': { API_KEY: 'secret-1' } },
+            };
+            for (const key of Object.keys(stored)) expect(settingsParse({})).not.toHaveProperty(key);
+            expect(settingsParse({ ...stored, schemaVersion: 3 } as any)).toMatchObject(stored);
+        });
+
         it('defaults server-selection settings', () => {
             const parsed = settingsParse({} as any);
             expect((parsed as any).serverSelectionGroups).toEqual([]);
@@ -870,32 +859,6 @@ describe('settings', () => {
             expect((parsed as any).sessionDefaultPermissionModeByTargetKey?.[buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]).toBe('read-only');
         });
 
-        it('should keep valid secrets when one secret entry is invalid', () => {
-            const validSecret = {
-                id: 'secret-1',
-                name: 'My Secret',
-                kind: 'apiKey',
-                encryptedValue: { _isSecretValue: true, value: 'abc' },
-                createdAt: 1,
-                updatedAt: 1,
-            };
-            const invalidSecret = {
-                id: '',
-                name: '',
-                kind: 'apiKey',
-                encryptedValue: { _isSecretValue: true, value: 'def' },
-                createdAt: 2,
-                updatedAt: 2,
-            };
-            const parsed = settingsParse({
-                wrapLinesInDiffs: true,
-                secrets: [validSecret, invalidSecret],
-            } as any);
-
-            expect(parsed.wrapLinesInDiffs).toBe(true);
-            expect(parsed.secrets).toEqual([validSecret]);
-        });
-
     });
 
     describe('applySettings', () => {
@@ -984,7 +947,6 @@ describe('settings', () => {
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'claude' })]: true,
                 [buildBackendTargetKey({ kind: 'builtInAgent', agentId: 'codex' })]: true,
             });
-            expect((settingsDefaults as any).profileEnabledById).toEqual({});
             expect((settingsDefaults as any).backendCliSourcePreferenceById).toEqual({});
             expect(settingsDefaults.codexBackendMode).toBe('appServer');
             expect(settingsDefaults.sessionDefaultPermissionModeByTargetKey).toMatchObject({
@@ -1073,33 +1035,6 @@ describe('settings', () => {
             expect((parsed as any).toolViewDetailLevelDefaultActivityFeed).toBeUndefined();
             expect((parsed as any).toolViewExpandedDetailLevelDefaultActivityFeed).toBeUndefined();
             expect((parsed as any).toolViewCardDensity).toBeUndefined();
-        });
-    });
-
-    describe('profiles', () => {
-        it('accepts the built-in profiles schema', () => {
-            const profile = getBuiltInProfile('anthropic');
-            expect(profile).toBeTruthy();
-            const parsed = AIBackendProfileSchema.safeParse(profile);
-            expect(parsed.success).toBe(true);
-        });
-
-        it('accepts per-agent persistence mode defaults on profiles', () => {
-            const profile = {
-                id: 'profile-1',
-                name: 'Profile 1',
-                environmentVariables: [],
-                defaultPermissionModeByAgent: {},
-                defaultPersistenceModeByAgent: { codex: 'direct', claude: 'persisted' },
-                compatibility: { codex: true, claude: true },
-                envVarRequirements: [],
-                isBuiltIn: false,
-                createdAt: 1,
-                updatedAt: 1,
-                version: '1.0.0',
-            };
-
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
         });
     });
 
@@ -1202,152 +1137,6 @@ describe('settings', () => {
         });
     });
 
-    describe('AIBackendProfile validation', () => {
-        it('validates built-in Anthropic profile', () => {
-            const profile = getBuiltInProfile('anthropic');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('validates built-in Codex profile', () => {
-            const profile = getBuiltInProfile('codex');
-            expect(profile).not.toBeNull();
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('accepts all 7 permission modes', () => {
-            const modes = ['default', 'acceptEdits', 'bypassPermissions', 'plan', 'read-only', 'safe-yolo', 'yolo'];
-            modes.forEach(mode => {
-                const profile = {
-                    id: crypto.randomUUID(),
-                    name: 'Test Profile',
-                    defaultPermissionMode: mode,
-                    compatibility: { claude: true, codex: true },
-                };
-                expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-            });
-        });
-
-        it('rejects invalid permission mode', () => {
-            const profile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                defaultPermissionMode: 'invalid-mode',
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(profile)).toThrow();
-        });
-
-        it('validates environment variable names', () => {
-            const validProfile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                environmentVariables: [
-                    { name: 'VALID_VAR_123', value: 'test' },
-                    { name: 'API_KEY', value: '${SECRET}' },
-                ],
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(validProfile)).not.toThrow();
-        });
-
-        it('rejects invalid environment variable names', () => {
-            const invalidProfile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                environmentVariables: [
-                    { name: 'invalid-name', value: 'test' },
-                ],
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(invalidProfile)).toThrow();
-        });
-
-        it('accepts profiles with multiple required secret env vars', () => {
-            const profile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                envVarRequirements: [
-                    { name: 'OPENAI_API_KEY', kind: 'secret', required: true },
-                    { name: 'ANTHROPIC_AUTH_TOKEN', kind: 'secret', required: true },
-                ],
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('accepts machine-login profiles that also declare secret requirements', () => {
-            const profile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                authMode: 'machineLogin',
-                requiresMachineLogin: 'claude-code',
-                envVarRequirements: [{ name: 'OPENAI_API_KEY', kind: 'secret', required: true }],
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(profile)).not.toThrow();
-        });
-
-        it('rejects requiresMachineLogin when authMode is not machineLogin', () => {
-            const invalidProfile = {
-                id: crypto.randomUUID(),
-                name: 'Test Profile',
-                authMode: undefined,
-                requiresMachineLogin: 'claude-code',
-                envVarRequirements: [],
-                compatibility: { claude: true, codex: true },
-            };
-            expect(() => AIBackendProfileSchema.parse(invalidProfile)).toThrow();
-        });
-    });
-
-    describe('SavedSecret validation', () => {
-        it('accepts valid secrets entries in settingsParse', () => {
-            const now = Date.now();
-            const parsed = settingsParse({
-                secrets: [
-                    { id: 'k1', name: 'My Secret', kind: 'apiKey', encryptedValue: { _isSecretValue: true, value: 'sk-test' }, createdAt: now, updatedAt: now },
-                ],
-            });
-            const secrets = parsed.secrets as SavedSecret[];
-            expect(secrets.length).toBe(1);
-            expect(secrets[0]?.name).toBe('My Secret');
-            // settingsParse should tolerate plaintext values (legacy/input form),
-            // but the runtime should seal them before persisting.
-            expect(secrets[0]?.encryptedValue?.value).toBe('sk-test');
-        });
-
-        it('drops invalid secrets entries (missing value)', () => {
-            const parsed = settingsParse({
-                secrets: [
-                    { id: 'k1', name: 'Missing value', kind: 'apiKey', encryptedValue: { _isSecretValue: true } },
-                ],
-            } as any);
-            // settingsParse validates per-field, so invalid field should fall back to default.
-            expect(parsed.secrets).toEqual([]);
-        });
-
-        it('accepts encrypted-at-rest secrets entries (SecretString.encryptedValue)', () => {
-            const now = Date.now();
-            const parsed = settingsParse({
-                secrets: [
-                    { id: 'k1', name: 'My Secret', kind: 'apiKey', encryptedValue: { _isSecretValue: true, encryptedValue: { t: 'enc-v1', c: 'Zm9v' } }, createdAt: now, updatedAt: now },
-                ],
-            } as any);
-            const secrets = parsed.secrets as SavedSecret[];
-            expect(secrets.length).toBe(1);
-            expect(secrets[0]?.name).toBe('My Secret');
-            expect(secrets[0]?.encryptedValue?.encryptedValue?.t).toBe('enc-v1');
-        });
-    });
-
-    describe('secretBindingsByProfileId', () => {
-        it('defaults to an empty object', () => {
-            const parsed = settingsParse({});
-            expect(parsed.secretBindingsByProfileId).toEqual({});
-        });
-    });
-
     describe('version-mismatch scenario (bug fix)', () => {
         it('should preserve pending changes when merging server settings', () => {
             // Simulates the bug scenario:
@@ -1360,13 +1149,13 @@ describe('settings', () => {
                 // Server settings from another device (version 11)
                 // Missing useEnhancedSessionWizard because other device doesn't have it
                 wrapLinesInDiffs: true,
-                profiles: [makeProfile({ id: 'server-profile', name: 'Server Profile', createdAt: Date.now(), updatedAt: Date.now() })]
+                favoriteDirectories: ['/server']
             };
 
             const pendingChanges: Partial<Settings> = {
                 // User's local changes that haven't synced yet
                 useEnhancedSessionWizard: true,
-                profiles: [makeProfile({ id: 'local-profile', name: 'Local Profile', createdAt: Date.now(), updatedAt: Date.now() })]
+                favoriteDirectories: ['/local']
             };
 
             // Parse server settings (fills in defaults for missing fields)
@@ -1380,7 +1169,7 @@ describe('settings', () => {
 
             // CRITICAL: Pending changes should override defaults
             expect(mergedSettings.useEnhancedSessionWizard).toBe(true);
-            expect(mergedSettings.profiles).toEqual(pendingChanges.profiles);
+            expect(mergedSettings.favoriteDirectories).toEqual(['/local']);
             expect(mergedSettings.wrapLinesInDiffs).toBe(true); // Preserved from server
         });
 
@@ -1392,8 +1181,7 @@ describe('settings', () => {
 
             const pendingChanges: Partial<Settings> = {
                 useEnhancedSessionWizard: true,
-                experiments: true,
-                profiles: []
+                experiments: true
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
@@ -1457,38 +1245,29 @@ describe('settings', () => {
             // Accumulate second change (simulates line 298: this.pendingSettings = { ...this.pendingSettings, ...delta })
             const pending2: Partial<Settings> = {
                 ...pending1,
-                profiles: [makeProfile({ id: 'test-profile', name: 'Test', createdAt: Date.now(), updatedAt: Date.now() })]
+                favoriteDirectories: ['/repo']
             };
 
             // Merge with server settings
             const merged = applySettings(serverSettings, pending2);
-            const profiles = merged.profiles as AIBackendProfile[];
 
             // Both pending changes preserved
             expect(merged.useEnhancedSessionWizard).toBe(true);
-            expect(profiles).toHaveLength(1);
-            expect(profiles[0]?.id).toBe('test-profile');
+            expect(merged.favoriteDirectories).toEqual(['/repo']);
             // Server settings preserved
             expect(merged.wrapLinesInDiffs).toBe(false);
             expect(merged.experiments).toBe(false);
         });
 
-        it('should handle multi-device conflict: Device A flag + Device B profile', () => {
+        it('should handle multi-device conflict: Device A flag + Device B favorite folder', () => {
             // Device A and B both at version 10
-            // Device A enables flag, Device B adds profile
+            // Device A enables flag, Device B adds a favorite folder
             // Both POST to server simultaneously
             // One wins (becomes v11), other gets version-mismatch
 
             // Server accepted Device B's change first (v11)
             const serverSettingsV11 = settingsParse({
-                profiles: [makeProfile({
-                    id: 'device-b-profile',
-                    name: 'Device B Profile',
-                    compatibility: { claude: true, codex: true },
-                    compatibilityByTargetKey: { 'agent:claude': true, 'agent:codex': true },
-                    createdAt: Date.now(),
-                    updatedAt: Date.now(),
-                })]
+                favoriteDirectories: ['/device-b'],
             });
 
             // Device A's pending change
@@ -1498,13 +1277,11 @@ describe('settings', () => {
 
             // Device A merges and retries
             const merged = applySettings(serverSettingsV11, deviceAPending);
-            const profiles = merged.profiles as AIBackendProfile[];
 
             // Device A's flag preserved
             expect(merged.useEnhancedSessionWizard).toBe(true);
-            // Device B's profile preserved
-            expect(profiles).toHaveLength(1);
-            expect(profiles[0]?.id).toBe('device-b-profile');
+            // Device B's change preserved
+            expect(merged.favoriteDirectories).toEqual(['/device-b']);
         });
 
         it('should handle Device A and B both changing same field', () => {
@@ -1591,14 +1368,6 @@ describe('settings', () => {
 
         it('should preserve complex nested structures during merge', () => {
             const serverSettings = settingsParse({
-                profiles: [makeProfile({
-                    id: 'server-profile-1',
-                    name: 'Server Profile',
-                    compatibility: { claude: true, codex: true },
-                    compatibilityByTargetKey: { 'agent:claude': true, 'agent:codex': true },
-                    createdAt: 1000,
-                    updatedAt: 1000,
-                })],
                 dismissedCLIWarnings: {
                     perMachine: { 'machine-1': { claude: true } },
                     global: { codex: true }
@@ -1607,12 +1376,6 @@ describe('settings', () => {
 
             const pendingChanges: Partial<Settings> = {
                 useEnhancedSessionWizard: true,
-                profiles: [makeProfile({
-                    id: 'local-profile-1',
-                    name: 'Local Profile',
-                    createdAt: 2000,
-                    updatedAt: 2000,
-                })],
                 dismissedCLIWarnings: {
                     perMachine: { 'machine-2': { claude: true } },
                     global: {}
@@ -1623,7 +1386,6 @@ describe('settings', () => {
 
             // Pending changes completely override (not deep merge)
             expect(merged.useEnhancedSessionWizard).toBe(true);
-            expect(merged.profiles).toEqual(pendingChanges.profiles);
             expect(merged.dismissedCLIWarnings).toEqual(pendingChanges.dismissedCLIWarnings);
         });
     });

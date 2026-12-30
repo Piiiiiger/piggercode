@@ -16,17 +16,10 @@ import { resolveTerminalSpawnOptions } from '@/sync/domains/settings/terminalSet
 import { normalizeSessionAuthoringConnectedServices } from '@/sync/domains/sessionAuthoring/sessionAuthoringNormalization';
 import { getActiveServerSnapshot } from '@/sync/domains/server/serverRuntime';
 import { resolveNewSessionServerTarget } from '@/sync/domains/server/selection/serverSelectionResolver';
-import { getMissingRequiredConfigEnvVarNames } from '@/utils/profiles/profileConfigRequirements';
-import type { SecretChoiceByProfileIdByEnvVarName } from '@/utils/secrets/secretRequirementApply';
-import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
-import { isProfileCompatibleWithBackendTarget, type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { Settings } from '@/sync/domains/settings/settings';
-import type { SavedSecret } from '@/sync/domains/settings/savedSecretTypes';
 import type { ServerAccountScope } from '@/sync/domains/scope/serverAccountScope';
 import { buildSpawnSessionExtrasFromUiState, getAgentCore, type AgentId } from '@/agents/catalog/catalog';
-import { buildProfileEnvironmentVariablesForSession } from '@/components/sessions/new/modules/profileHelpers';
 import type { NewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { SPAWN_SESSION_ERROR_CODES, coerceAuditDiscussionSettingsV1, type ActionOperationSnapshotV1, type BackendTargetRefV1, type SessionAuditMode } from '@piggercode/protocol';
 import type { AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
@@ -125,15 +118,11 @@ function buildNewSessionLaunchScopeKey(params: Readonly<{
     machineId: string | null;
     serverId: string | null;
     selectedPath: string;
-    useProfiles: boolean;
-    selectedProfileId: string | null;
 }>): string {
     return [
         `machine:${normalizeLaunchScopePart(params.machineId)}`,
         `server:${normalizeLaunchScopePart(params.serverId)}`,
         `path:${normalizeLaunchScopePart(params.selectedPath)}`,
-        `profiles:${params.useProfiles ? 'on' : 'off'}`,
-        `profile:${normalizeLaunchScopePart(params.selectedProfileId)}`,
     ].join('|');
 }
 
@@ -194,9 +183,6 @@ export function useCreateNewSession(params: Readonly<{
      */
     checkoutCreationDraft?: NewSessionCheckoutCreationDraft | null;
     settings: Settings;
-    useProfiles: boolean;
-    selectedProfileId: string | null;
-    profileMap: Map<string, AIBackendProfile>;
 
     recentMachinePaths: Array<{ machineId: string; path: string }>;
 
@@ -220,13 +206,6 @@ export function useCreateNewSession(params: Readonly<{
     agentNewSessionOptions?: Record<string, unknown> | null;
     authoringDraft?: SessionAuthoringDraft | null;
     automationEditId?: string | null;
-
-    machineEnvPresence: UseMachineEnvPresenceResult;
-    secrets: SavedSecret[];
-    secretBindingsByProfileId: Record<string, Record<string, string>>;
-    selectedSecretIdByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
-    sessionOnlySecretValueByProfileIdByEnvVarName: SecretChoiceByProfileIdByEnvVarName;
-
     targetServerId?: string | null;
     allowedTargetServerIds?: ReadonlyArray<string>;
     draftScope?: ServerAccountScope | null;
@@ -346,8 +325,6 @@ export function useCreateNewSession(params: Readonly<{
                 machineId: current.selectedMachineId,
                 serverId: resolvedTargetServerId,
                 selectedPath: trimmedEffectiveSelectedPath,
-                useProfiles: current.useProfiles,
-                selectedProfileId: current.useProfiles ? current.selectedProfileId : null,
             });
             const resolveCurrentLaunchScopeKey = (): string => {
                 const latest = latestParamsRef.current;
@@ -375,8 +352,6 @@ export function useCreateNewSession(params: Readonly<{
                     machineId: latest.selectedMachineId,
                     serverId: latestResolvedTargetServerId,
                     selectedPath: latestEffectiveSelectedPath,
-                    useProfiles: latest.useProfiles,
-                    selectedProfileId: latest.useProfiles ? latest.selectedProfileId : null,
                 });
             };
             const isLaunchScopeStillActive = (): boolean => resolveCurrentLaunchScopeKey() === launchScopeKey;
@@ -391,65 +366,14 @@ export function useCreateNewSession(params: Readonly<{
                     rp.machineId !== current.selectedMachineId || rp.path !== effectiveSelectedPath
                 )),
             ].slice(0, 10);
-            const profilesActive = current.useProfiles;
-
             const settingsUpdate: MutableSettingsDelta = {
                 recentMachinePaths: updatedPaths,
                 lastUsedAgent: current.agentType,
                 lastUsedBackendTarget: current.backendTarget,
             };
-            if (profilesActive) {
-                settingsUpdate.lastUsedProfile = current.selectedProfileId;
-            }
             applySettings(settingsUpdate);
 
             const backendTarget: BackendTargetRefV1 = current.backendTarget ?? { kind: 'builtInAgent', agentId: current.agentType };
-            let environmentVariables = undefined;
-            if (profilesActive && current.selectedProfileId) {
-                const selectedProfile = current.profileMap.get(current.selectedProfileId) || getBuiltInProfile(current.selectedProfileId);
-                if (selectedProfile) {
-                    if (!isProfileCompatibleWithBackendTarget(selectedProfile, backendTarget)) {
-                        Modal.alert(t('common.error'), t('newSession.aiBackendNotCompatibleWithSelectedProfile'));
-                        current.setIsCreating(false);
-                        return;
-                    }
-
-                    const selectedSecretIdByEnvVarName = current.selectedSecretIdByProfileIdByEnvVarName[current.selectedProfileId] ?? {};
-                    const sessionOnlySecretValueByEnvVarName = current.sessionOnlySecretValueByProfileIdByEnvVarName[current.selectedProfileId] ?? {};
-                    const machineEnvReadyByName = Object.fromEntries(
-                        Object.entries(current.machineEnvPresence.meta ?? {}).map(([k, v]) => [k, Boolean(v?.isSet)]),
-                    );
-
-                    if (current.machineEnvPresence.isPreviewEnvSupported && !current.machineEnvPresence.isLoading) {
-                        const missingConfig = getMissingRequiredConfigEnvVarNames(selectedProfile, machineEnvReadyByName);
-                        if (missingConfig.length > 0) {
-                            Modal.alert(
-                                t('common.error'),
-                                t('profiles.requirements.missingConfigForProfile', { env: missingConfig.join(', ') })
-                            );
-                            current.setIsCreating(false);
-                            return;
-                        }
-                    }
-
-                    const profileEnvironment = buildProfileEnvironmentVariablesForSession({
-                        profile: selectedProfile,
-                        secrets: current.secrets,
-                        defaultBindings: current.secretBindingsByProfileId[current.selectedProfileId] ?? null,
-                        selectedSecretIds: selectedSecretIdByEnvVarName,
-                        sessionOnlyValues: sessionOnlySecretValueByEnvVarName,
-                        machineEnvReadyByName,
-                        decryptSecretValue: (value) => sync.decryptSecretValue(value),
-                    });
-                    if (!profileEnvironment.satisfaction.isSatisfied) {
-                        Modal.alert(t('common.error'), t('profiles.requirements.modalBody'));
-                        current.setIsCreating(false);
-                        return;
-                    }
-
-                    environmentVariables = profileEnvironment.environmentVariables;
-                }
-            }
 
             const connectedServices = readNewSessionConnectedServicesOption(current.agentNewSessionOptions);
             const agyAccountAssignmentRaw = current.agentNewSessionOptions?.agyAccountAssignmentV1;
@@ -485,8 +409,6 @@ export function useCreateNewSession(params: Readonly<{
                 displayText: normalizedSessionPrompt,
                 agentId: current.agentType,
                 backendTarget,
-                profileId: profilesActive ? (current.selectedProfileId ?? '') : null,
-                environmentVariables: environmentVariables ?? null,
                 resumeSessionId: resumeId ?? null,
                 permissionMode: spawnPermissionMode,
                 permissionModeUpdatedAt: spawnPermissionModeUpdatedAt,
@@ -605,12 +527,7 @@ export function useCreateNewSession(params: Readonly<{
 
                 return null;
             })(), opts?.structuredInputMetaOverrides) ?? null;
-            const pendingFirstInputMeta = {
-                ...(firstTurnMetaOverrides ?? {}),
-                ...(profilesActive && current.selectedProfileId
-                    ? { profileId: current.selectedProfileId }
-                    : {}),
-            };
+            const pendingFirstInputMeta = firstTurnMetaOverrides ?? {};
             // Every session starts as the CLI's own terminal, which gets the text exactly as typed
             // (its own slash commands included) as its first prompt.
             const daemonFirstTurnText = shouldSendInitialMessage ? sessionPromptText.trim() : '';

@@ -134,8 +134,6 @@ type NewSessionAccountChoiceParams = Readonly<{
   };
   connectedServicesFeatureEnabled: boolean;
   accountGroupsFeatureEnabled: boolean;
-  /** The person chose a set of environment variables (`profileId`), which may bring its own key. */
-  profileChosen: boolean;
   resumesConversation: boolean;
 }>;
 
@@ -148,7 +146,7 @@ function findKeyAccountForMissingSubscription(
   options: Readonly<{ serviceIds: ReadonlyArray<ConnectedServiceId>; profileOptionsByServiceId: ConnectedServicesProfileOptionsByServiceId }>,
 ): Readonly<{ serviceId: ConnectedServiceId; profileId: string }> | null {
   const subscriptionServiceId = params.agentCore.connectedServices?.subscriptionServiceId;
-  if (!subscriptionServiceId || !params.accountDataIsCurrent || params.profileChosen) return null;
+  if (!subscriptionServiceId || !params.accountDataIsCurrent) return null;
   if ((options.profileOptionsByServiceId[subscriptionServiceId] ?? []).length > 0) return null;
 
   for (const serviceId of options.serviceIds) {

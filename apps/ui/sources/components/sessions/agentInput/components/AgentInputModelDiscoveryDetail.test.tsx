@@ -12,7 +12,7 @@ vi.mock('@/sync/ops/capabilities', (importOriginal) => installCapabilitiesOpsMod
 
 const discovery = {
     backendTarget: { kind: 'builtInAgent' as const, agentId: 'codex' as const },
-    selectedMachineId: 'machine-session', capabilityServerId: 'server-session', cwd: '/session', profileId: 'profile-session',
+    selectedMachineId: 'machine-session', capabilityServerId: 'server-session', cwd: '/session',
     probeContext: { cacheKeySuffixParts: ['acp'], capabilityParams: { runtimeKindOverride: 'acp' } },
     connectedServices: { v: 1 as const, bindingsByServiceId: {
         'openai-codex': { source: 'connected' as const, selection: 'profile' as const, profileId: 'account-session' },
@@ -43,7 +43,7 @@ describe('AgentInputModelDiscoveryDetail', () => {
         expect(state?.modelOptions.some((option) => option.value === 'fresh-2')).toBe(true);
         expect(invoke.mock.calls[0]?.[0]).toBe('machine-session');
         expect(invoke.mock.calls[0]?.[1].params).toMatchObject({
-            backendTarget: discovery.backendTarget, cwd: '/session', profileId: 'profile-session',
+            backendTarget: discovery.backendTarget, cwd: '/session',
             connectedServices: discovery.connectedServices, runtimeKindOverride: 'acp',
         });
         expect(invoke.mock.calls[0]?.[2]).toEqual({ serverId: 'server-session' });

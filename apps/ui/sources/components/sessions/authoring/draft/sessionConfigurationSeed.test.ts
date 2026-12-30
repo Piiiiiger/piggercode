@@ -49,7 +49,6 @@ describe('sessionConfigurationSeed', () => {
             directory: '/workspace/target',
             agentType: 'codex',
             backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
-            selectedProfileId: 'profile-1',
             permissionMode: 'safe-yolo',
             modelMode: 'gpt-5',
             codexBackendMode: 'appServer',
@@ -73,6 +72,8 @@ describe('sessionConfigurationSeed', () => {
             },
             replacePersistedDraftSelections: true,
         }));
+        // An older app recorded a launch profile with the session.
+        expect(tempData).not.toHaveProperty('selectedProfileId');
         expect(tempData.resumeSessionId).toBeUndefined();
         expect(tempData.checkoutCreationDraft).toBeNull();
     });

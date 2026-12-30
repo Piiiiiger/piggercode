@@ -12,7 +12,6 @@ import { ACCOUNT_LEGACY_SETTING_DEFINITIONS } from './accountLegacySettingDefini
 import { ACCOUNT_KEYBOARD_SHORTCUT_SETTING_DEFINITIONS } from './accountKeyboardShortcutSettingDefinitions';
 import { ACCOUNT_PET_SETTING_DEFINITIONS } from './accountPetSettingDefinitions';
 import { ACCOUNT_PERMISSION_SETTING_DEFINITIONS } from './accountPermissionSettingDefinitions';
-import { ACCOUNT_PROFILES_SETTING_DEFINITIONS } from './accountProfilesSettingDefinitions';
 import { ACCOUNT_PROMPT_LIBRARY_SETTING_DEFINITIONS } from './accountPromptLibrarySettingDefinitions';
 import { ACCOUNT_RUNTIME_SETTING_DEFINITIONS } from './accountRuntimeSettingDefinitions';
 import { ACCOUNT_SCM_FILES_SETTING_DEFINITIONS } from './accountScmFilesSettingDefinitions';
@@ -35,7 +34,6 @@ export const ACCOUNT_SETTING_DEFINITIONS = defineSettingDefinitions({
     ...ACCOUNT_LEGACY_SETTING_DEFINITIONS,
     ...ACCOUNT_PET_SETTING_DEFINITIONS,
     ...ACCOUNT_PERMISSION_SETTING_DEFINITIONS,
-    ...ACCOUNT_PROFILES_SETTING_DEFINITIONS,
     ...ACCOUNT_PROMPT_LIBRARY_SETTING_DEFINITIONS,
     ...ACCOUNT_RUNTIME_SETTING_DEFINITIONS,
     ...ACCOUNT_SCM_FILES_SETTING_DEFINITIONS,

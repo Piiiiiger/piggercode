@@ -318,37 +318,37 @@ describe('sessionDraftRepository', () => {
             randomUUID: () => uuid(nextId++),
             now: () => 10,
         });
-        // The New Session autosave stages each launch-intent change (machine, profile, agent
+        // The New Session autosave stages each launch-intent change (machine, model, agent
         // resolving after mount) as a user edit, then flushes. Nothing here was authored.
         const stageResolvedConfiguration = async (authoring: NonNullable<Parameters<typeof repository.writeNewSessionDraft>[0]['patch']['authoring']>, text = '') => {
             repository.writeNewSessionDraft({ scope, draftId: address.draftId, patch: { text, authoring }, materializationIntent: 'userEdit' });
-            repository.writeSessionDraftLocalSupplement({ scope, address, patch: { newSessionLocalState: { entryIntent: 'session', selectedSecretId: null, selectedSecretIdByProfileIdByEnvVarName: null, sessionOnlySecretValueEncByProfileIdByEnvVarName: null, sessionConfigOptionOverrides: null, agentNewSessionOptionStateByAgentId: null } } });
+            repository.writeSessionDraftLocalSupplement({ scope, address, patch: { newSessionLocalState: { entryIntent: 'session', sessionConfigOptionOverrides: null, agentNewSessionOptionStateByAgentId: null } } });
             await repository.flushSessionDraft({ scope, address });
         };
 
         await stageResolvedConfiguration({ machineId: 'machine-a', serverId: 'server-a', agentId: 'claude' });
-        await stageResolvedConfiguration({ machineId: 'machine-a', serverId: 'server-a', agentId: 'claude', profileId: 'profile-a' });
+        await stageResolvedConfiguration({ machineId: 'machine-a', serverId: 'server-a', agentId: 'claude', modelId: 'model-a' });
 
         expect(remote.transport.mutate).not.toHaveBeenCalled();
         expect(repository.getSessionDraftSnapshot(scope, address)).toBeNull();
         expect(repository.listNewSessionDraftProjections(scope)).toEqual([]);
 
-        await stageResolvedConfiguration({ machineId: 'machine-a', serverId: 'server-a', agentId: 'claude', profileId: 'profile-a' }, 'hello');
+        await stageResolvedConfiguration({ machineId: 'machine-a', serverId: 'server-a', agentId: 'claude', modelId: 'model-a' }, 'hello');
 
         expect(remote.transport.mutate).toHaveBeenCalledTimes(1);
         expect(repository.listNewSessionDraftProjections(scope).map((draft) => draft.draftId)).toEqual([address.draftId]);
         expect(repository.getSessionDraftSnapshot(scope, address)).toMatchObject({
-            document: { target: { authoring: { profileId: { value: 'profile-a' } } } },
+            document: { target: { authoring: { modelId: { value: 'model-a' } } } },
             localSupplement: { newSessionLocalState: { entryIntent: 'session' } },
         });
 
         // Once kept, clearing the prompt must not discard the person's launch selections.
-        await stageResolvedConfiguration({ machineId: 'machine-a', profileId: 'profile-b' });
+        await stageResolvedConfiguration({ machineId: 'machine-a', modelId: 'model-b' });
         expect(repository.getSessionDraftSnapshot(scope, address)).toMatchObject({
             materialized: true,
             document: {
                 composer: { text: { value: '' } },
-                target: { authoring: { profileId: { value: 'profile-b' } } },
+                target: { authoring: { modelId: { value: 'model-b' } } },
             },
         });
     });

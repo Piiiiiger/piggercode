@@ -78,14 +78,13 @@ function NewSessionScreenInner(props: Readonly<{
         );
     }
 
-    const { layout, sectionPresentation, profiles, agent, machine, footer } = model.wizardProps;
+    const { layout, sectionPresentation, agent, machine, footer } = model.wizardProps;
 
     return (
         <NewSessionWizard
             popoverBoundaryRef={model.popoverBoundaryRef}
             layout={layout}
             sectionPresentation={sectionPresentation}
-            profiles={profiles}
             agent={agent}
             machine={machine}
             footer={footer}

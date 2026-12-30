@@ -18,7 +18,6 @@ import { Icon, type IconName } from '@/components/ui/icons/Icon';
 type WizardPresentationSectionDefinition = Readonly<{
     id: NewSessionWizardSelectionSectionId;
     titleKey:
-        | 'newSession.selectAiProfileTitle'
         | 'newSession.selectAiBackendTitle'
         | 'newSession.selectModelTitle'
         | 'newSession.selectMachineTitle'
@@ -27,7 +26,6 @@ type WizardPresentationSectionDefinition = Readonly<{
 }>;
 
 const SECTION_DEFINITIONS: readonly WizardPresentationSectionDefinition[] = [
-    { id: 'profiles', titleKey: 'newSession.selectAiProfileTitle', iconName: 'person' },
     { id: 'backends', titleKey: 'newSession.selectAiBackendTitle', iconName: 'cpu' },
     { id: 'models', titleKey: 'newSession.selectModelTitle', iconName: 'sparkle' },
     { id: 'machines', titleKey: 'newSession.selectMachineTitle', iconName: 'desktop' },

@@ -2,7 +2,6 @@ import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { settingsDefaults, type Settings } from '@/sync/domains/settings/settings';
-import type { UseMachineEnvPresenceResult } from '@/hooks/machine/useMachineEnvPresence';
 import { createSessionFixture, renderScreen } from '@/dev/testkit';
 import { createTextModuleMock } from '@/dev/testkit/mocks/text';
 
@@ -123,9 +122,6 @@ async function setupUseCreateNewSessionHarness(params: Readonly<{
             rejectedRequestedServerId: null,
         })),
     }));
-    vi.doMock('@/sync/domains/profiles/profileUtils', () => ({
-        getBuiltInProfile: vi.fn(() => null),
-    }));
     vi.doMock('@/sync/domains/features/featureLocalPolicy', () => ({
         resolveLocalFeaturePolicyEnabled: vi.fn((_featureId: string, settings: { featureToggles?: Record<string, boolean> }) => settings.featureToggles?.[_featureId] === true),
     }));
@@ -189,13 +185,6 @@ async function runCreateSession(
     const router = { push: vi.fn(), replace: vi.fn() };
     let handleCreateSession: null | (() => Promise<void>) = null;
     const settings = { experiments: false } as unknown as Settings;
-    const machineEnvPresence: UseMachineEnvPresenceResult = {
-        isPreviewEnvSupported: false,
-        isLoading: false,
-        meta: {},
-        refreshedAt: null,
-        refresh: () => {},
-    };
 
     function Test() {
         const hook = harness.useCreateNewSession({
@@ -207,9 +196,6 @@ async function runCreateSession(
             selectedMachine: { metadata: {} },
             setIsCreating: vi.fn(),
             settings,
-            useProfiles: false,
-            selectedProfileId: null,
-            profileMap: new Map(),
             recentMachinePaths: [],
             agentType: params.agentType,
             backendTarget: params.backendTarget,
@@ -218,11 +204,6 @@ async function runCreateSession(
             promptStore: createNewSessionPromptStore(''),
             resumeSessionId: '',
             agentNewSessionOptions: null,
-            machineEnvPresence,
-            secrets: [],
-            secretBindingsByProfileId: {},
-            selectedSecretIdByProfileIdByEnvVarName: {},
-            sessionOnlySecretValueByProfileIdByEnvVarName: {},
             targetServerId: params.targetServerId ?? TARGET_SERVER_ID,
             allowedTargetServerIds: [params.targetServerId ?? TARGET_SERVER_ID],
             targetFolder: params.targetFolder ?? null,

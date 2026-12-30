@@ -36,12 +36,8 @@ function safeKeys(obj: unknown): string[] {
 
 type SettingsLike = Readonly<{
     schemaVersion?: number;
-    secrets?: unknown;
-    secretBindingsByProfileId?: unknown;
-    profiles?: unknown;
     favoriteDirectories?: unknown;
     favoriteMachines?: unknown;
-    favoriteProfiles?: unknown;
     promptStacksV1?: unknown;
     promptFoldersV1?: unknown;
     promptInvocationsV1?: unknown;
@@ -60,53 +56,15 @@ function safeObjectKeyCount(value: unknown): number | null {
 }
 
 export function summarizeSettingsDelta(delta: Partial<SettingsLike>): Record<string, unknown> {
-    const keys = safeKeys(delta).sort();
-    const out: Record<string, unknown> = { keys };
-
-    if ('secrets' in delta) {
-        const arr = (delta as any).secrets;
-        if (Array.isArray(arr)) {
-            out.secrets = {
-                count: arr.length,
-                entries: arr.slice(0, 20).map((k: any) => ({
-                    id: typeof k?.id === 'string' ? k.id : null,
-                    name: typeof k?.name === 'string' ? k.name : null,
-                    hasValue: typeof k?.encryptedValue?.value === 'string' && k.encryptedValue.value.length > 0,
-                    hasEncryptedValue: Boolean(k?.encryptedValue?._isSecretValue === true && k?.encryptedValue?.encryptedValue && typeof k.encryptedValue.encryptedValue.c === 'string' && k.encryptedValue.encryptedValue.c.length > 0),
-                })),
-            };
-        } else {
-            out.secrets = { type: typeof arr };
-        }
-    }
-
-    if ('secretBindingsByProfileId' in delta) {
-        const m = (delta as any).secretBindingsByProfileId;
-        out.secretBindingsByProfileId = {
-            keys: safeKeys(m).slice(0, 50).sort(),
-        };
-    }
-
-    return out;
+    return { keys: safeKeys(delta).sort() };
 }
 
 export function summarizeSettings(settings: Partial<SettingsLike>, extra?: { version?: number | null }): Record<string, unknown> {
     return {
         ...(extra ? extra : {}),
         schemaVersion: (settings as any)?.schemaVersion ?? null,
-        secrets: {
-            count: Array.isArray((settings as any)?.secrets) ? (settings as any).secrets.length : null,
-            anyMissingValue: Array.isArray((settings as any)?.secrets)
-                ? (settings as any).secrets.some((k: any) => !(
-                    (typeof k?.encryptedValue?.value === 'string' && k.encryptedValue.value.length > 0) ||
-                    (k?.encryptedValue?._isSecretValue === true && k?.encryptedValue?.encryptedValue && typeof k.encryptedValue.encryptedValue.c === 'string' && k.encryptedValue.encryptedValue.c.length > 0)
-                ))
-                : null,
-        },
-        profilesCount: Array.isArray((settings as any)?.profiles) ? (settings as any).profiles.length : null,
         favoriteDirectoriesCount: safeArrayCount((settings as any)?.favoriteDirectories),
         favoriteMachinesCount: safeArrayCount((settings as any)?.favoriteMachines),
-        favoriteProfilesCount: safeArrayCount((settings as any)?.favoriteProfiles),
         promptStacksCodingCount: safeArrayCount((settings as any)?.promptStacksV1?.surfaces?.coding),
         promptFoldersCount: safeArrayCount((settings as any)?.promptFoldersV1?.folders),
         promptInvocationsCount: safeArrayCount((settings as any)?.promptInvocationsV1?.entries),

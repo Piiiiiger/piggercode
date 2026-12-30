@@ -92,11 +92,6 @@ function buildDefaultOverlayLayerFixture(): AgentInputOverlayLayerProps {
         machineChipAnchorRef: sharedRef,
         onMachinePopoverRequestClose: () => {},
 
-        showProfilePopover: false,
-        profilePopoverAnchor: 'chip',
-        profileChipAnchorRef: sharedRef,
-        onProfilePopoverRequestClose: () => {},
-
         showPathPopover: false,
         pathPopoverAnchor: 'chip',
         pathChipAnchorRef: sharedRef,
@@ -106,11 +101,6 @@ function buildDefaultOverlayLayerFixture(): AgentInputOverlayLayerProps {
         resumePopoverAnchor: 'chip',
         resumeChipAnchorRef: sharedRef,
         onResumePopoverRequestClose: () => {},
-
-        showEnvVarsPopover: false,
-        envVarsPopoverAnchor: 'chip',
-        envVarsChipAnchorRef: sharedRef,
-        onEnvVarsPopoverRequestClose: () => {},
     };
 }
 

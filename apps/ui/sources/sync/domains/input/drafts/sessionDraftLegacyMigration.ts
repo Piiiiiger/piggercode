@@ -88,7 +88,6 @@ function buildNewPatch(draft: NewSessionDraft): Readonly<{
             ...(draft.checkoutCreationDraft ? { checkoutCreationDraft: draft.checkoutCreationDraft } : {}),
             agentId: draft.agentType,
             ...(draft.backendTarget !== undefined ? { backendTarget: draft.backendTarget } : {}),
-            profileId: draft.selectedProfileId,
             ...(draft.resumeSessionId ? { resumeSessionId: draft.resumeSessionId } : {}),
             permissionMode: draft.permissionMode,
             modelId: draft.modelMode === 'default' ? null : draft.modelMode,

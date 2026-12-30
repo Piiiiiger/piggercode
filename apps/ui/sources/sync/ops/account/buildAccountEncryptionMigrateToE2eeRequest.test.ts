@@ -15,6 +15,7 @@ import {
 
 import { resolveAccountScopedCryptoMaterialFromCredentials } from '@/sync/domains/connectedServices/resolveAccountScopedCryptoMaterialFromCredentials';
 import { encodeAutomationTemplateForTransport } from '@/sync/domains/automations/automationTemplateTransport';
+import { settingsParse } from '@/sync/domains/settings/settings';
 
 import { buildAccountEncryptionMigrateToE2eeRequest } from './buildAccountEncryptionMigrateToE2eeRequest';
 
@@ -63,6 +64,36 @@ describe('buildAccountEncryptionMigrateToE2eeRequest', () => {
     const codec = new MachineEncryption('m1', await encryption.openEncryption(key), new EncryptionCache());
     expect(await codec.decryptRaw(next.metadata)).toEqual(metadata);
     expect(await codec.decryptRaw(next.daemonState!)).toEqual(daemonState);
+  });
+
+  it('keeps the settings of pages that are gone', async () => {
+    const credentials = createLegacyCredentials();
+    const gone = {
+      mcpServersSettingsV1: { v: 1, strictMode: false, servers: [{ id: 'server-a', name: 'a' }], bindings: [] },
+      useProfiles: true,
+      profiles: [{ id: 'profile-1', name: 'Work' }],
+      lastUsedProfile: 'profile-1',
+      profileEnabledById: { anthropic: false },
+      favoriteProfiles: ['profile-1'],
+      secrets: [{ id: 'key-1', name: 'Key', kind: 'apiKey', createdAt: 1, updatedAt: 1, encryptedValue: { _isSecretValue: true, value: 'sk-first' } }],
+      secretBindingsByProfileId: { 'profile-1': { API_KEY: 'key-1' } },
+    };
+
+    const request = await buildAccountEncryptionMigrateToE2eeRequest({
+      credentials,
+      expectedSettingsVersion: 7,
+      settings: settingsParse(gone),
+      connectedServiceProfiles: [],
+      automations: [],
+      fetchConnectedServiceCredentialPlain: async () => { throw new Error('unexpected credential read'); },
+    });
+
+    if (request.settingsContent?.t !== 'encrypted') throw new Error('Expected encrypted settings');
+    expect(openAccountScopedBlobCiphertext({
+      kind: 'account_settings',
+      material: resolveAccountScopedCryptoMaterialFromCredentials(credentials),
+      ciphertext: request.settingsContent.c,
+    })?.value).toMatchObject(gone);
   });
 
   it('reseals exact server-backed new-session drafts with the target Account material', async () => {

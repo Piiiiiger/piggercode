@@ -1,16 +1,12 @@
 import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import renderer, { act } from 'react-test-renderer';
 import { renderScreen } from '@/dev/testkit';
 import { installNewSessionComponentsCommonModuleMocks } from './newSessionComponentsTestHelpers';
 import { createNewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 
-
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const AgentInputMock = vi.fn((_props: any) => null);
-const ProfilesListMock = vi.fn((_props: any) => null);
-const EnvironmentVariablesPreviewPanelMock = vi.fn((_props: any) => null);
 
 installNewSessionComponentsCommonModuleMocks({
     reactNative: async () => {
@@ -117,14 +113,6 @@ vi.mock('@/sync/sync', () => ({
     sync: { },
 }));
 
-vi.mock('@/components/profiles/ProfilesList', () => ({
-    ProfilesList: ProfilesListMock,
-}));
-
-vi.mock('@/components/sessions/new/components/EnvironmentVariablesPreviewPanel', () => ({
-    EnvironmentVariablesPreviewPanel: EnvironmentVariablesPreviewPanelMock,
-}));
-
 vi.mock('@/components/sessions/new/components/MachineSelector', () => ({
     MachineSelector: () => null,
 }));
@@ -134,7 +122,6 @@ vi.mock('@/components/sessions/new/components/PathSelectionList', () => ({
 }));
 
 function buildProps() {
-    const openProfileEnvVarsPreview = vi.fn();
     return {
         layout: {
             theme: {
@@ -164,32 +151,6 @@ function buildProps() {
             newSessionSidePadding: 0,
             newSessionBottomPadding: 0,
         },
-        profiles: {
-            useProfiles: true,
-            profiles: [{ id: 'profile-1', name: 'Work', compatibility: {}, compatibilityByTargetKey: {}, environmentVariables: [], isBuiltIn: false }],
-            favoriteProfileIds: [],
-            setFavoriteProfileIds: () => {},
-            selectedProfileId: 'profile-1',
-            onPressDefaultEnvironment: () => {},
-            onPressProfile: () => {},
-            selectedMachineId: 'machine-1',
-            getProfileDisabled: () => false,
-            getProfileSubtitleExtra: () => null,
-            handleAddProfile: () => {},
-            openProfileEdit: () => {},
-            handleDuplicateProfile: () => {},
-            handleDeleteProfile: () => {},
-            openProfileEnvVarsPreview,
-            openSecretRequirementModal: () => {},
-            profilesGroupTitles: { favorites: '', custom: '', builtIn: '' },
-            getSecretOverrideReady: () => false,
-            getSecretSatisfactionForProfile: () => ({ isSatisfied: true, hasSecretRequirements: false, items: [] }),
-            getSecretMachineEnvOverride: () => null,
-            secretBindingsByProfileId: {},
-            selectedSecretIdByProfileIdByEnvVarName: {},
-            setSecretBindingChoice: () => {},
-            setSessionOnlySecretValueEnc: () => {},
-        } as any,
         agent: {
             cliAvailability: { available: true },
             enabledAgentIds: ['codex'],
@@ -199,7 +160,6 @@ function buildProps() {
             agentType: 'codex',
             setAgentType: () => {},
             selectedIndicatorColor: '#000',
-            profileMap: new Map([['profile-1', { id: 'profile-1', name: 'Work', compatibility: {}, compatibilityByTargetKey: {}, environmentVariables: [], isBuiltIn: false }]]),
             permissionMode: 'default',
             handlePermissionModeChange: () => {},
             modelOptions: [{ value: 'default', label: 'Default', description: '' }],
@@ -298,37 +258,6 @@ describe('NewSessionWizard agent input chips', () => {
         expect(props.onAgentClick).toBeUndefined();
     });
 
-    it('passes the profile popover to AgentInput and omits the redundant env chip props', async () => {
-        const { NewSessionWizard } = await import('./NewSessionWizard');
-        const popoverBoundaryRef = { current: null } as any;
-
-        AgentInputMock.mockClear();
-        ProfilesListMock.mockClear();
-        EnvironmentVariablesPreviewPanelMock.mockClear();
-
-        await renderScreen(React.createElement(NewSessionWizard, {
-            ...buildProps(),
-            popoverBoundaryRef,
-        } as any));
-
-        expect(AgentInputMock).toHaveBeenCalled();
-        const props = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as any;
-
-        expect(props.profilePopover).toBeTruthy();
-        expect(typeof props.profilePopover?.renderContent).toBe('function');
-        expect(props.onProfileClick).toBeUndefined();
-        expect(props.envVarsCount).toBeUndefined();
-        expect(props.envVarsPopover).toBeUndefined();
-        expect(props.onEnvVarsClick).toBeUndefined();
-
-        const profilePopover = props.profilePopover as any;
-        const rendered = profilePopover.renderContent({ maxHeight: 420, requestClose: vi.fn() });
-        await renderScreen(rendered);
-        expect(ProfilesListMock).toHaveBeenCalled();
-        const profileListProps = ProfilesListMock.mock.calls[0]?.[0] as any;
-        expect(profileListProps.popoverBoundaryRef).toBe(popoverBoundaryRef);
-    });
-
     it('passes machine, path, and resume popover props to AgentInput and drops the legacy chip handlers when provided', async () => {
         const { NewSessionWizard } = await import('./NewSessionWizard');
         const props = buildProps();
@@ -391,67 +320,6 @@ describe('NewSessionWizard agent input chips', () => {
         expect(agentInputProps.acpConfigOptionsOverrideProbe).toEqual({
             phase: 'idle',
             onRefresh: expect.any(Function),
-        });
-    });
-
-    it('uses the shared environment preview panel for wizard profile actions instead of the legacy callback', async () => {
-        const { NewSessionWizard } = await import('./NewSessionWizard');
-        const props = buildProps();
-
-        ProfilesListMock.mockClear();
-        EnvironmentVariablesPreviewPanelMock.mockClear();
-
-        await renderScreen(React.createElement(NewSessionWizard, props as any));
-
-        const profilesListProps = ProfilesListMock.mock.calls[0]?.[0] as
-            | React.ComponentProps<typeof import('@/components/profiles/ProfilesList').ProfilesList>
-            | undefined;
-
-        expect(profilesListProps?.onViewEnvironmentVariables).toBeTypeOf('function');
-
-        await act(async () => {
-            profilesListProps?.onViewEnvironmentVariables?.(props.profiles.profiles[0]);
-        });
-
-        expect(props.profiles.openProfileEnvVarsPreview).not.toHaveBeenCalled();
-        expect(EnvironmentVariablesPreviewPanelMock).toHaveBeenCalled();
-    });
-
-    it('uses the shared environment preview panel inside profile popover content instead of the legacy callback', async () => {
-        const { NewSessionWizard } = await import('./NewSessionWizard');
-        const props = buildProps();
-
-        AgentInputMock.mockClear();
-        ProfilesListMock.mockClear();
-        EnvironmentVariablesPreviewPanelMock.mockClear();
-
-        await renderScreen(React.createElement(NewSessionWizard, props as any));
-
-        const agentInputProps = (AgentInputMock.mock.calls[0]?.[0] ?? {}) as {
-            profilePopover?: { renderContent?: (args: { maxHeight: number; requestClose: () => void }) => React.ReactNode };
-        };
-        let popoverTree: renderer.ReactTestRenderer | null = null;
-
-        popoverTree = (await renderScreen(agentInputProps.profilePopover?.renderContent?.({
-                    maxHeight: 420,
-                    requestClose: () => {},
-                }) as React.ReactElement)).tree;
-
-        const popoverProfilesListProps = ProfilesListMock.mock.calls.at(-1)?.[0] as
-            | React.ComponentProps<typeof import('@/components/profiles/ProfilesList').ProfilesList>
-            | undefined;
-
-        expect(popoverProfilesListProps?.onViewEnvironmentVariables).toBeTypeOf('function');
-
-        await act(async () => {
-            popoverProfilesListProps?.onViewEnvironmentVariables?.(props.profiles.profiles[0]);
-        });
-
-        expect(props.profiles.openProfileEnvVarsPreview).not.toHaveBeenCalled();
-        expect(EnvironmentVariablesPreviewPanelMock).toHaveBeenCalled();
-
-        await act(async () => {
-            popoverTree?.unmount();
         });
     });
 });

@@ -31,8 +31,6 @@ describe('useAgentInputActionMenuControls', () => {
                 hasMachinePopover: false,
                 hasPathPopover: false,
                 hasResumePopover: false,
-                hasProfilePopover: false,
-                hasEnvVarsPopover: false,
                 hasAgentPickerOptions: true,
                 extraActionChips: [],
             });
@@ -51,14 +49,10 @@ describe('useAgentInputActionMenuControls', () => {
                     tint: '#fff',
                     agentId: 'codex' as never,
                     agentType: 'codex' as never,
-                    profileLabel: null,
-                    profileIcon: 'person-outline',
                     openCollapsedOptionsPopover: () => {},
                     sessionModeLabel: null,
                     sessionModeChipInteraction: null,
                     shouldExposeSessionModeAction: false,
-                    hasProfile: false,
-                    hasEnvVars: false,
                     hasAgent: true,
                 }),
             };
@@ -82,8 +76,6 @@ describe('useAgentInputActionMenuControls', () => {
                 hasMachinePopover: false,
                 hasPathPopover: true,
                 hasResumePopover: false,
-                hasProfilePopover: false,
-                hasEnvVarsPopover: false,
                 hasAgentPickerOptions: false,
                 extraActionChips: [],
             });
@@ -102,8 +94,6 @@ describe('useAgentInputActionMenuControls', () => {
                 hasAnyActions: true,
                 tint: '#fff',
                 agentId: 'codex' as never,
-                profileLabel: null,
-                profileIcon: 'person-outline',
                 currentPath: '/repo/current',
                 openCollapsedOptionsPopover: () => {},
                 sessionModeLabel: null,
@@ -112,8 +102,6 @@ describe('useAgentInputActionMenuControls', () => {
                 onMachineClick: undefined,
                 onResumeClick: undefined,
                 onFileViewerPress: undefined,
-                hasProfile: false,
-                hasEnvVars: false,
                 hasAgent: false,
             });
 

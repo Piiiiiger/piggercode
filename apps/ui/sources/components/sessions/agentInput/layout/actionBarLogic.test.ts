@@ -38,8 +38,6 @@ describe('agentInput/actionBarLogic', () => {
     it('treats resume as an action (prevents collapsed menu from being empty)', () => {
         expect(getHasAnyAgentInputActions({
             showPermissionChip: false,
-            hasProfile: false,
-            hasEnvVars: false,
             hasAgent: false,
             hasRecipient: false,
             hasDelivery: false,
@@ -54,8 +52,6 @@ describe('agentInput/actionBarLogic', () => {
     it('returns false when there are no actions', () => {
         expect(getHasAnyAgentInputActions({
             showPermissionChip: false,
-            hasProfile: false,
-            hasEnvVars: false,
             hasAgent: false,
             hasRecipient: false,
             hasDelivery: false,
@@ -70,8 +66,6 @@ describe('agentInput/actionBarLogic', () => {
     it('treats delivery as an action so collapsed controls stay reachable', () => {
         expect(getHasAnyAgentInputActions({
             showPermissionChip: false,
-            hasProfile: false,
-            hasEnvVars: false,
             hasAgent: false,
             hasRecipient: false,
             hasDelivery: true,
@@ -86,8 +80,6 @@ describe('agentInput/actionBarLogic', () => {
     it('treats canonical extra action chips as actions so collapsed controls stay reachable', () => {
         expect(getHasAnyAgentInputActions({
             showPermissionChip: false,
-            hasProfile: false,
-            hasEnvVars: false,
             hasAgent: false,
             hasRecipient: false,
             hasDelivery: false,

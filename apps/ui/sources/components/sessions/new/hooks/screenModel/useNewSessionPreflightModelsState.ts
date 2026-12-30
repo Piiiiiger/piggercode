@@ -31,7 +31,6 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
     selectedMachineId: string | null;
     capabilityServerId: string;
     cwd?: string | null;
-    profileId?: string | null;
     probeContext?: NewSessionCapabilityProbeContext | null;
     connectedServices?: ConnectedServiceBindingsV1 | null;
 }>): Readonly<{
@@ -91,16 +90,6 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
     );
     const connectedServicesKey = stableJsonStringify(params.connectedServices ?? null);
     const connectedServices = React.useMemo(() => params.connectedServices, [connectedServicesKey]);
-    const profileId = typeof params.profileId === 'string' && params.profileId.trim().length > 0
-        ? params.profileId.trim()
-        : null;
-    const probeCacheKeySuffixParts = React.useMemo(
-        () => [
-            ...(probeContextCacheKeySuffixParts ?? []),
-            ...(profileId ? [`profile:${profileId}`] : []),
-        ],
-        [probeContextCacheKeySuffixParts, profileId],
-    );
 
     const preflightModelsKey = React.useMemo(() => {
         return buildDynamicModelProbeCacheKey({
@@ -108,10 +97,10 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
             targetKey: backendTargetKey,
             serverId: params.capabilityServerId,
             cwd: params.cwd ?? null,
-            extraKeySuffixParts: probeCacheKeySuffixParts,
+            extraKeySuffixParts: probeContextCacheKeySuffixParts,
             connectedServices: params.connectedServices ?? null,
         });
-    }, [backendTargetKey, params.capabilityServerId, params.cwd, params.selectedMachineId, probeCacheKeySuffixParts, connectedServicesKey]);
+    }, [backendTargetKey, params.capabilityServerId, params.cwd, params.selectedMachineId, probeContextCacheKeySuffixParts, connectedServicesKey]);
 
     React.useEffect(() => {
         const core = getAgentCore(agentType);
@@ -193,7 +182,6 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
                 bypassCache: force,
                 capabilityParams: {
                     timeoutMs: NEW_SESSION_CAPABILITY_PROBE_TIMEOUT_MS,
-                    ...(profileId ? { profileId } : {}),
                     ...probeContextCapabilityParams,
                     ...(connectedServices ? { connectedServices } : {}),
                     ...(cwd ? { cwd } : {}),
@@ -211,7 +199,7 @@ export function useNewSessionPreflightModelsState(params: Readonly<{
             unsubscribe();
             if (retryTimeout) clearTimeout(retryTimeout);
         };
-    }, [agentType, backendTarget, backendTargetKey, preflightModelsKey, params.enabled, params.capabilityServerId, params.cwd, params.selectedMachineId, profileId, refreshNonce, retryNonce, probeContextCapabilityParams, connectedServices]);
+    }, [agentType, backendTarget, backendTargetKey, preflightModelsKey, params.enabled, params.capabilityServerId, params.cwd, params.selectedMachineId, refreshNonce, retryNonce, probeContextCapabilityParams, connectedServices]);
 
     const hasCurrentIdentity = lastCacheKeyRef.current === preflightModelsKey;
     const currentModels = hasCurrentIdentity ? preflightModels : null;

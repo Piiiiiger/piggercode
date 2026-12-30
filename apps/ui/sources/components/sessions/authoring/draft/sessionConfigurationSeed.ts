@@ -30,8 +30,6 @@ export function buildNewSessionTempDataFromSessionConfiguration(params: Readonly
         displayText: '',
         agentId: snapshot.agentId,
         backendTarget: snapshot.backendTarget,
-        profileId: snapshot.profileId,
-        environmentVariables: null,
         resumeSessionId: null,
         permissionMode: snapshot.permissionMode,
         permissionModeUpdatedAt: snapshot.permissionModeUpdatedAt,

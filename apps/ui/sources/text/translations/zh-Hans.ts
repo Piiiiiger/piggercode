@@ -1069,8 +1069,6 @@ export const zhHans: TranslationStructure = {
       no: "否",
     discard: "放弃",
     discardChanges: "放弃更改",
-    unsavedChangesWarning: "你有未保存的更改。",
-    keepEditing: "继续编辑",
     version: "版本",
     details: "详情",
     copied: "已复制",
@@ -1092,7 +1090,6 @@ export const zhHans: TranslationStructure = {
     delete: "删除",
     noMatches: "无匹配结果",
     all: "全部",
-    machine: "机器",
     clearSearch: "清除搜索",
     refresh: "刷新",
     default: "默认",
@@ -1412,10 +1409,6 @@ export const zhHans: TranslationStructure = {
     developerTools: "开发者工具",
     about: "关于",
     exchangingTokens: "正在登录…",
-    profiles: "配置文件",
-    profilesSubtitle: "环境变量配置",
-    secrets: "密钥",
-    secretsSubtitle: "管理已保存的密钥（保存后不再显示）",
     terminal: "终端",
     sessionSubtitle: "新会话、会话列表、输入、额度与终端",
     actionsSubtitle: "选择每个操作在应用和集成中的显示位置。",
@@ -3039,7 +3032,7 @@ export const zhHans: TranslationStructure = {
     notAllowed: "不允许",
     notAvailable: "不可用",
     enabledTitle: "启用",
-    enabledSubtitle: "在新建会话和配置文件中使用此代理",
+    enabledSubtitle: "在新建会话中使用此代理",
     modelSelectionTitle: "模型选择",
     freeformModelIdsTitle: "自定义模型 ID",
     defaultModelTitle: "默认模型",
@@ -3480,9 +3473,6 @@ export const zhHans: TranslationStructure = {
     environmentBadge: "环境徽标",
     environmentBadgeSubtitle:
       "在标题旁显示当前环境",
-    profiles: "AI 配置文件",
-    profilesEnabled: "新建会话时可选择配置文件",
-    profilesDisabled: "已停用配置文件选择",
     machinePickerSearch: "机器搜索",
     machinePickerSearchSubtitle: "在机器选择器中显示搜索框",
   },
@@ -3575,15 +3565,8 @@ export const zhHans: TranslationStructure = {
     imagesOnly: "仅支持图片，已忽略其他文件。",
     // Used by new-session screen and launch flows
     title: "新建会话",
-    selectAiProfileTitle: "选择 AI 配置文件",
-    selectAiProfileDescription:
-      "选择 AI 配置文件，将其环境变量和默认值应用到会话。",
-    changeProfile: "更改配置文件",
     selectAiBackendTitle: "选择代理",
-    aiBackendLimitedByProfileAndMachineClis:
-      "受所选配置文件和此机器上可用的 CLI 限制。",
     aiBackendSelectWhichAiRuns: "选择运行会话的 AI。",
-    aiBackendNotCompatibleWithSelectedProfile: "与所选配置文件不兼容。",
     aiBackendCliNotDetectedOnMachine: ({ cli }: { cli: string }) =>
       `此机器未检测到 ${cli} CLI。`,
     selectMachineTitle: "选择机器",
@@ -3657,10 +3640,6 @@ export const zhHans: TranslationStructure = {
         autocomplete: "自动补全",
         walkUp: "上一级",
       },
-    },
-    profileAvailability: {
-      requiresAgent: ({ agent }: { agent: string }) => `需要 ${agent}`,
-      cliNotDetected: ({ cli }: { cli: string }) => `未检测到 ${cli} CLI`,
     },
     worktree: {
       createTitle: "从分支新建工作树",
@@ -4295,7 +4274,6 @@ futureTimeRequired: '请选择未来的时间。',
     accountSwitchFailed: "切换账号失败，请重试。",
     claudeCodeSessionId: "Claude Code 会话 ID",
     claudeCodeSessionIdCopied: "Claude Code 会话 ID 已复制到剪贴板",
-    aiProfile: "AI 配置文件",
     aiProvider: "AI 提供商",
     codexSessionId: "Codex 会话 ID",
     codexSessionIdCopied: "Codex 会话 ID 已复制到剪贴板",
@@ -4402,10 +4380,6 @@ futureTimeRequired: '请选择未来的时间。',
       commands: '命令',
     },
     dropToAttach: "拖放以附加文件",
-    envVars: {
-      title: "环境变量",
-      titleWithCount: ({ count }: { count: number }) => `环境变量 (${count})`,
-    },
     resumeChip: {
       withId: ({ title, id }: { title: string; id: string }) =>
         `${title}: ${id}`,
@@ -5180,7 +5154,6 @@ futureTimeRequired: '请选择未来的时间。',
                 allowPermissionModeOverride: { title: "权限模式", subtitle: "允许使用相同或更低的权限，不允许提升权限。" },
                 allowAgentModeOverride: { title: "代理模式", subtitle: "允许选择代理或会话模式。" },
                 allowConfigOptionOverrides: { title: "配置选项", subtitle: "允许设置思考强度、工作流等提供商选项。" },
-                allowProfileOverride: { title: "配置文件", subtitle: "允许选择配置文件，不显示其中的密钥。" },
                 allowEnvironmentVariables: { title: "环境变量", subtitle: "允许为新会话设置环境变量。" },
                 allowConnectedServicesOverride: { title: "账号", subtitle: "允许选择账号。" },
                 allowTranscriptStorageOverride: { title: "对话记录存储", subtitle: "允许选择对话记录的存储方式。" },
@@ -5303,10 +5276,6 @@ futureTimeRequired: '请选择未来的时间。',
             agents_config_options_list: {
                 title: "列出代理选项",
                 description: "列出代理的会话选项，不显示密钥。",
-            },
-            sessions_spawn_profiles_list: {
-                title: "列出配置文件",
-                description: "列出新建会话可用的配置文件，不显示密钥。",
             },
             sessions_spawn_connected_services_list: {
                 title: "列出账号",
@@ -5758,8 +5727,7 @@ settingsSession: {
     },
     defaultPermissions: {
       title: "默认权限",
-      footer:
-        "用于新建会话。配置文件可单独设置。",
+      footer: "用于新建会话。",
     },
     terminalConnect: {
       title: "终端连接",
@@ -6889,99 +6857,17 @@ ${items}
   },
 
   profiles: {
-    subtitle: "管理配置文件",
-    noProfile: "默认环境",
-    unknownProfile: ({ id }: { id: string }) => `未知（${id}）`,
-    noProfileDescription: "使用此机器的环境，不添加配置文件变量",
-    addProfile: "添加配置文件",
-    editProfile: "编辑配置文件",
-    profileName: "配置文件名称",
-    enterName: "输入配置文件名称",
     tmuxSession: "tmux 会话（可选）",
     tmuxTempDir: "tmux 临时目录（可选）",
-    nameRequired: "配置文件名称为必填项",
-    builtIn: "内置",
     custom: "自定义",
-    builtInSaveAsHint: "保存内置配置文件会创建一个新的自定义配置文件。",
-    builtInNames: {
-      anthropic: "Anthropic（默认）",
-      codex: "Codex（默认）",
-    },
     groups: {
       favorites: "收藏",
-      custom: "你的配置文件",
-      builtIn: "内置配置文件",
     },
     actions: {
-      viewEnvironmentVariables: "环境变量",
       addToFavorites: "添加到收藏",
       removeFromFavorites: "从收藏中移除",
-      editProfile: "编辑配置文件",
-      duplicateProfile: "复制配置文件",
-      deleteProfile: "删除配置文件",
-    },
-    copySuffix: "(副本)",
-    duplicateName: "已存在同名配置文件",
-    setupInstructions: {
-      title: "设置说明",
-      viewCloudGuide: "查看官方设置指南",
-    },
-    requirements: {
-      secretRequired: "密钥",
-      missingConfigForProfile: ({ env }: { env: string }) =>
-        `此配置文件要求在本机配置 ${env}。`,
-      modalTitle: "需要密钥",
-      modalBody:
-        "此配置文件需要密钥。\n\n支持的选项：\n• 使用机器环境（推荐）\n• 使用应用设置中保存的密钥\n• 仅为本次会话输入密钥",
-      modalHelpWithEnv: ({ env }: { env: string }) =>
-        `此配置文件需要 ${env}。请选择下面的一个选项。`,
-      modalHelpGeneric: "此配置文件需要密钥，请选择一种方式。",
-      chooseOptionTitle: "选择方式",
-      machineEnvStatus: {
-        theMachine: "机器",
-        checkFor: ({ env }: { env: string }) => `检查 ${env}`,
-        checking: ({ env }: { env: string }) => `正在检查 ${env}…`,
-        found: ({ env, machine }: { env: string; machine: string }) =>
-          `在${machine}上找到 ${env}`,
-        notFound: ({ env, machine }: { env: string; machine: string }) =>
-          `在${machine}上未找到 ${env}`,
-      },
-      machineEnvSubtitle: {
-        checking: "正在检查守护进程环境…",
-        found: "已在机器的守护进程环境中找到。",
-        notFound: "请在机器的守护进程环境中设置，然后重启守护进程。",
-      },
-      options: {
-        useSavedSecret: {
-          title: "使用已保存的密钥",
-          subtitle: "选择或添加已保存的密钥。",
-        },
-        enterOnce: {
-          title: "输入密钥",
-          subtitle: "仅用于本次会话，不会保存。",
-        },
-      },
-      sections: {
-        useOnceTitle: "仅使用一次",
-        useOnceLabel: "输入密钥",
-        useOnceFooter: "仅用于本次会话，不会保存。",
-      },
-      actions: {
-        useOnceButton: "仅本次使用",
-      },
-    },
-    defaultPermissions: {
-      title: "默认权限",
-      footer:
-        "使用此配置文件新建会话时，替代账号的默认权限。",
-      accountDefaultSubtitle: ({ label }: { label: string }) =>
-        `账号默认：${label}`,
-      useAccountDefault: "使用账号默认",
-      currently: ({ label }: { label: string }) => `当前：${label}`,
     },
     aiBackend: {
-      title: "代理",
-      selectAtLeastOneError: "请至少选择一个代理。",
       claudeSubtitle: "Claude CLI",
       codexSubtitle: "Codex CLI",
       agySubtitle: "Antigravity CLI",
@@ -6992,139 +6878,6 @@ ${items}
       isolatedServerDisabledSubtitle: "在默认的 tmux 服务器中启动会话。",
       sessionNamePlaceholder: "留空 = 当前/最近会话",
       tempDirPlaceholder: "留空以自动生成",
-    },
-    previewMachine: {
-      title: "预览机器",
-      itemTitle: "预览所用的机器",
-      resolveSubtitle: "仅用于预览，不影响已保存的内容。",
-      selectSubtitle: "选择机器后可预览以下变量的值。",
-    },
-    environmentVariables: {
-      title: "环境变量",
-      addVariable: "添加变量",
-      namePlaceholder: "变量名（例如 MY_CUSTOM_VAR）",
-      valuePlaceholder: "值（例如 my-value 或 ${MY_VAR}）",
-      validation: {
-        nameRequired: "请输入变量名。",
-        invalidNameFormat:
-          "变量名必须由大写字母、数字和下划线组成，且不能以数字开头。",
-        duplicateName: "该变量已存在。",
-      },
-      card: {
-        valueLabel: "值：",
-        fallbackValueLabel: "备用值：",
-        valueInputPlaceholder: "值",
-        defaultValueInputPlaceholder: "默认值",
-        secretNotRetrieved: "密钥（为了安全不读取）",
-        secretToggleLabel: "隐藏值",
-        secretToggleSubtitle: "在界面中隐藏该值，预览时不从机器读取。",
-        secretToggleEnforcedByDaemon: "守护进程要求隐藏",
-        secretToggleEnforcedByVault: "使用已保存的密钥时必须隐藏",
-        secretToggleResetToAuto: "重置为自动",
-        requirementRequiredLabel: "必需",
-        requirementRequiredSubtitle: "缺少此变量时，无法新建会话。",
-        requirementUseVaultLabel: "使用已保存的密钥",
-        requirementUseVaultSubtitle: "不允许使用备用值。",
-        defaultSecretLabel: "默认密钥",
-        useMachineEnvToggle: "使用机器环境中的值",
-        resolvedOnSessionStart: "会话启动时从所选机器读取。",
-        sourceVariableLabel: "来源变量",
-        sourceVariablePlaceholder: "来源变量名（例如 Z_AI_MODEL）",
-        checkingMachine: ({ machine }: { machine: string }) =>
-          `正在检查 ${machine}…`,
-        emptyOnMachine: ({ machine }: { machine: string }) =>
-          `${machine} 上为空`,
-        emptyOnMachineUsingFallback: ({ machine }: { machine: string }) =>
-          `${machine} 上为空（使用备用值）`,
-        notFoundOnMachine: ({ machine }: { machine: string }) =>
-          `在 ${machine} 上未找到`,
-        notFoundOnMachineUsingFallback: ({ machine }: { machine: string }) =>
-          `在 ${machine} 上未找到（使用备用值）`,
-        valueFoundOnMachine: ({ machine }: { machine: string }) =>
-          `在 ${machine} 上找到值`,
-      },
-      preview: {
-        secretValueHidden: ({ value }: { value: string }) =>
-          `${value}（已隐藏）`,
-        hiddenValue: "（已隐藏）",
-        emptyValue: "（空）",
-        sessionWillReceive: ({
-          name,
-          value,
-        }: {
-          name: string;
-          value: string;
-        }) => `会话将收到：${name} = ${value}`,
-      },
-      previewModal: {
-        titleWithProfile: ({ profileName }: { profileName: string }) =>
-          `环境变量 · ${profileName}`,
-        descriptionPrefix:
-          "启动会话时会传入以下环境变量，取值来自",
-        descriptionFallbackMachine: "所选机器",
-        descriptionSuffix: "。",
-        emptyMessage: "该配置文件未设置环境变量。",
-        checkingSuffix: "（检查中…）",
-        detail: {
-          fixed: "固定",
-          machine: "机器",
-          checking: "检查中",
-          fallback: "备用",
-          missing: "缺失",
-        },
-      },
-    },
-    delete: {
-      title: "删除配置",
-      message: ({ name }: { name: string }) =>
-        `删除“${name}”？此操作无法撤销。`,
-      confirm: "删除",
-      cancel: "取消",
-    },
-    documentation: {
-        codex: "Codex CLI，使用机器上的登录（推荐），无需设置 API 密钥。",
-    },
-  },
-
-  secrets: {
-    savedTitle: "已保存的密钥",
-    badgeReady: "密钥",
-    badgeRequired: "需要密钥",
-    defineDefaultForProfileTitle: "为此配置文件设置默认密钥",
-    addSubtitle: "保存一个新的密钥",
-    noneTitle: "无",
-    noneSubtitle: "使用机器环境，或为本次会话输入密钥",
-    emptyTitle: "没有已保存的密钥",
-    emptySubtitle:
-      "添加后，无需在机器上设置环境变量即可使用需要密钥的配置文件。",
-    savedHiddenSubtitle: "已保存（不显示）",
-    defaultLabel: "默认",
-    fields: {
-      name: "名称",
-      value: "值",
-    },
-    placeholders: {
-      nameExample: "例如：Work OpenAI",
-      valueExample: "sk-...",
-    },
-    validation: {
-      nameRequired: "请输入名称。",
-      valueRequired: "请输入密钥。",
-    },
-    actions: {
-      replace: "替换",
-      replaceValue: "替换值",
-      setDefault: "设为默认",
-      unsetDefault: "取消默认",
-    },
-    prompts: {
-      renameTitle: "重命名密钥",
-      renameDescription: "输入新的名称。",
-      replaceValueTitle: "替换密钥",
-      replaceValueDescription: "粘贴新的密钥。保存后不再显示。",
-      deleteTitle: "删除密钥",
-      deleteConfirm: ({ name }: { name: string }) =>
-        `删除“${name}”？此操作无法撤销。`,
     },
   },
 

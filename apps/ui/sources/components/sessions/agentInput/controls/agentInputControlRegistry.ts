@@ -6,8 +6,6 @@ export const AGENT_INPUT_CONTROL_REGISTRY = [
     { id: 'goal', line: 'primary' },
     { id: 'permission', line: 'primary' },
     { id: 'actionMenu', line: 'primary' },
-    { id: 'profile', line: 'primary' },
-    { id: 'env', line: 'primary' },
     { id: 'server', line: 'primary' },
     { id: 'connectedServices', line: 'primary' },
     { id: 'mcp', line: 'primary' },

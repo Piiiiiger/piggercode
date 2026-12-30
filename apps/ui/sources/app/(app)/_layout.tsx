@@ -405,22 +405,6 @@ const RootLayoutShell = React.memo(function RootLayoutShell(): React.ReactElemen
                 }}
             />
             <Stack.Screen
-                name="new/pick/profile-edit"
-                options={{
-                    headerTitle: '',
-                    headerBackTitle: t('common.back'),
-                }}
-            />
-            <Stack.Screen
-                name="new/pick/secret-requirement"
-                options={{
-                    headerShown: false,
-                    // /new is presented modally on iOS. Ensure this overlay screen is too,
-                    // otherwise it can end up pushed "behind" the modal (invisible but on the back stack).
-                    presentation: Platform.OS === 'ios' ? 'containedModal' : 'modal',
-                }}
-            />
-            <Stack.Screen
                 name="new/index"
                 options={({ navigation }) => {
                     const canDismissWithGesture = canDismissNewSessionWithGesture(navigation);

@@ -21,14 +21,11 @@ import {
 import { machineMetadataPlatformToTarget } from '@/utils/path/machinePlatform';
 import { WizardSectionHeaderRow } from '@/components/sessions/new/components/WizardSectionHeaderRow';
 import { NewSessionModelSelectionContent } from '@/components/sessions/new/components/NewSessionModelSelectionContent';
-import { ProfilesList } from '@/components/profiles/ProfilesList';
 import { AdaptiveSelectionSection } from '@/components/ui/selection/AdaptiveSelectionSection';
 import { layout } from '@/components/ui/layout/layout';
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { describeOptionPickerProbeFailure } from '@/components/sessions/pickers/mergeOptionPickerProbes';
-import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
-import { isProfileCompatibleWithAgent, type AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
 import type { Machine } from '@/sync/domains/state/storageTypes';
 import type { PermissionMode, ModelMode } from '@/sync/domains/permissions/permissionTypes';
 import { getPermissionModeOptionsForAgentType } from '@/sync/domains/permissions/permissionModeOptions';
@@ -40,8 +37,6 @@ import { Text } from '@/components/ui/text/Text';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
 import { isMachineOnline } from '@/utils/sessions/machineUtils';
 import type { HandleCreateSessionOptions } from '../hooks/useCreateNewSession';
-import { buildNewSessionProfileSelectionPopover } from '@/components/sessions/new/components/buildNewSessionProfileSelectionPopover';
-import { NewSessionProfilesBrowserContent } from '@/components/sessions/new/components/NewSessionProfilesBrowserContent';
 import { resolveRequestedSessionModeId, type AcpConfigOptionOverridesV1 } from '@piggercode/protocol';
 import { useNewSessionSend, type NewSessionSendTarget } from '@/components/sessions/new/hooks/useNewSessionSend';
 import { isMobileLayoutWidth } from '@/components/sessions/layout/isMobileLayoutWidth';
@@ -53,7 +48,6 @@ import {
 import { computeNewSessionComposerPanelMaxHeight } from '@/components/sessions/agentInput/inputMaxHeight';
 import {
     NewSessionWizardDropdownSelectionItem,
-    NewSessionWizardPopoverItem,
     resolveWizardAdaptivePresentation,
 } from './NewSessionWizardAdaptiveSelection';
 import type {
@@ -74,30 +68,6 @@ export interface NewSessionWizardLayoutProps {
     newSessionSidePadding: number;
     newSessionBottomPadding: number;
     shouldBottomAnchor?: boolean;
-}
-
-export interface NewSessionWizardProfilesProps {
-    useProfiles: boolean;
-    profiles: AIBackendProfile[];
-    favoriteProfileIds: string[];
-    setFavoriteProfileIds: (ids: string[]) => void;
-    selectedProfileId: string | null;
-    onPressDefaultEnvironment: () => void;
-    onPressProfile: (profile: AIBackendProfile) => void;
-    selectedMachineId: string | null;
-    getProfileDisabled: (profile: AIBackendProfile) => boolean;
-    getProfileSubtitleExtra: (profile: AIBackendProfile) => string | null;
-    handleAddProfile: () => void;
-    openProfileEdit: (params: { profileId: string }) => void;
-    handleDuplicateProfile: (profile: AIBackendProfile) => void;
-    handleDeleteProfile: (profile: AIBackendProfile) => void;
-    openSecretRequirementModal: (profile: AIBackendProfile, opts: { revertOnCancel: boolean }) => void;
-    profilesGroupTitles: { favorites: string; custom: string; builtIn: string };
-    getSecretOverrideReady: (profile: AIBackendProfile) => boolean;
-    // NOTE: Multi-secret satisfaction result shape is evolving; wizard only needs `isSatisfied`.
-    // Keep this permissive to avoid cross-file type coupling.
-    getSecretSatisfactionForProfile: (profile: AIBackendProfile) => { isSatisfied: boolean };
-    getSecretMachineEnvOverride?: (profile: AIBackendProfile) => { isReady: boolean; isLoading: boolean } | null;
 }
 
 export interface NewSessionWizardAgentProps {
@@ -126,7 +96,6 @@ export interface NewSessionWizardAgentProps {
     modelMode: ModelMode | undefined;
     setModelMode: (mode: ModelMode) => void;
     selectedIndicatorColor: string;
-    profileMap: Map<string, AIBackendProfile>;
     permissionMode: PermissionMode;
     handlePermissionModeChange: (mode: PermissionMode) => void;
 }
@@ -180,7 +149,6 @@ export interface NewSessionWizardProps {
     layout: NewSessionWizardLayoutProps;
     sectionPresentation?: Partial<Record<NewSessionWizardSelectionSectionId, NewSessionWizardSectionPresentation>>;
     useColumnLayout?: boolean;
-    profiles: NewSessionWizardProfilesProps;
     agent: NewSessionWizardAgentProps;
     machine: NewSessionWizardMachineProps;
     footer: NewSessionWizardFooterProps;
@@ -229,7 +197,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
     // Wizard-only scroll bookkeeping (keep it out of NewSessionScreen)
     const scrollViewRef = React.useRef<ScrollView>(null);
     const wizardSectionOffsets = React.useRef<{
-        profile?: number;
         agent?: number;
         model?: number;
         machine?: number;
@@ -246,10 +213,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         if (typeof y !== 'number' || !scrollViewRef.current) return;
         scrollViewRef.current.scrollTo({ y: Math.max(0, y - 20), animated: true });
     }, []);
-
-    const handleAgentInputProfileClick = React.useCallback(() => {
-        scrollToWizardSection('profile');
-    }, [scrollToWizardSection]);
 
     const handleAgentInputMachineClick = React.useCallback(() => {
         scrollToWizardSection('machine');
@@ -295,12 +258,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
     const onRefreshMachines = props.machine.onRefreshMachines;
 
     const {
-        useProfiles,
-        profiles,
-        selectedProfileId,
-        selectedMachineId,
-    } = props.profiles;
-    const {
         cliAvailability,
         enabledAgentIds,
         isAgentSelectable,
@@ -317,13 +274,9 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
         modelMode,
         setModelMode,
         selectedIndicatorColor,
-        profileMap,
         permissionMode,
         handlePermissionModeChange,
     } = props.agent;
-    const resolvedProfileMap = React.useMemo(() => {
-        return profileMap ?? new Map(profiles.map((profile) => [profile.id, profile]));
-    }, [profileMap, profiles]);
 
     const {
         machines,
@@ -363,22 +316,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
     // inside this component). The screen model above it no longer does.
     const sessionPrompt = useNewSessionPromptValue(promptStore);
 
-    const machineDisplayName = selectedMachine?.metadata?.displayName || selectedMachine?.metadata?.host;
-    const { sharedProfilesListProps, profilePopover } = React.useMemo(() => {
-        return buildNewSessionProfileSelectionPopover({
-            useProfiles,
-            profilesProps: props.profiles,
-            serverId,
-            machineName: machineDisplayName,
-            popoverBoundaryRef: props.popoverBoundaryRef,
-        });
-    }, [machineDisplayName, props.popoverBoundaryRef, props.profiles, serverId]);
-
     const sectionPresentation = props.sectionPresentation ?? {};
-    const profilePresentation = resolveWizardAdaptivePresentation(
-        sectionPresentation.profiles,
-        profiles.length > 8 ? 'compact' : 'expanded',
-    );
     const backendOptions = React.useMemo(() => getAgentPickerOptions(enabledAgentIds), [enabledAgentIds]);
     const backendPresentation = resolveWizardAdaptivePresentation(
         sectionPresentation.backends,
@@ -560,13 +498,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         onResumeClick={undefined}
                                         resumePopover={props.footer.resumePopover}
                                         contentPaddingHorizontal={0}
-                                        {...(useProfiles ? {
-                                            profileId: selectedProfileId,
-                                            profilePopover,
-                                            envVarsCount: undefined,
-                                            envVarsPopover: undefined,
-                                            onEnvVarsClick: undefined,
-                                        } : {})}
                                     />
                                 </View>
                             </View>
@@ -589,53 +520,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                             paddingTop: safeAreaTop,
                                         }
                                     ]}>
-                                        <View onLayout={registerWizardSectionOffset('profile')} style={styles.wizardContainer}>
-                                {useProfiles && (
-                                    <>
-                                        <View style={styles.wizardSectionHeaderRow}>
-                                            {renderNormalizedIconNode('person', 18, theme.colors.text.primary)}
-                                            <Text style={[styles.sectionHeader, { marginBottom: 0, marginTop: 0 }]}>
-                                                {t('newSession.selectAiProfileTitle')}
-                                            </Text>
-                                        </View>
-                                        <Text style={styles.sectionDescription}>
-                                            {t('newSession.selectAiProfileDescription')}
-                                        </Text>
-                                        <AdaptiveSelectionSection
-                                            presentation={profilePresentation}
-                                            expandedContent={(
-                                                <NewSessionProfilesBrowserContent
-                                                    profilesListProps={sharedProfilesListProps}
-                                                    machineId={selectedMachineId}
-                                                    serverId={serverId}
-                                                    machineName={machineDisplayName}
-                                                    previewDisplay="below-list"
-                                                    inlinePreviewSpacingTop={16}
-                                                    renderListContent={(profilesListProps) => (
-                                                        <ProfilesList {...profilesListProps} />
-                                                    )}
-                                                />
-                                            )}
-                                            compactContent={(
-                                                <NewSessionWizardPopoverItem
-                                                    testID="new-session-profile-dropdown-trigger"
-                                                    title={t('newSession.selectAiProfileTitle')}
-                                                    subtitle={
-                                                        selectedProfileId
-                                                            ? (resolvedProfileMap.get(selectedProfileId)?.name ?? getBuiltInProfile(selectedProfileId)?.name ?? selectedProfileId)
-                                                            : t('profiles.noProfile')
-                                                    }
-                                                    icon={renderNormalizedIconNode('person', 24, theme.colors.text.secondary)}
-                                                    popover={profilePopover}
-                                                    boundaryRef={props.popoverBoundaryRef}
-                                                />
-                                            )}
-                                        />
-
-                                        <View style={{ height: 24 }} />
-                                    </>
-                                )}
-
+                                        <View style={styles.wizardContainer}>
                                 <View style={pairAgentAndModelSections ? styles.wizardSelectionPair : undefined}>
                                     <View style={pairAgentAndModelSections ? styles.wizardSelectionPairColumn : undefined}>
                                         {/* Section: AI Backend */}
@@ -648,13 +533,11 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                             </View>
                                         </View>
                                         <Text style={styles.sectionDescription}>
-                                            {useProfiles && selectedProfileId
-                                                ? t('newSession.aiBackendLimitedByProfileAndMachineClis')
-                                                : t('newSession.aiBackendSelectWhichAiRuns')}
+                                            {t('newSession.aiBackendSelectWhichAiRuns')}
                                         </Text>
 
                                         {/* Missing CLI Installation Banners */}
-                                        {selectedMachineId && cliAvailability.tmux === false && (
+                                        {selectedMachine && cliAvailability.tmux === false && (
                                             <View style={{
                                                 backgroundColor: warningBackgroundColor,
                                                 borderRadius: 10,
@@ -676,20 +559,12 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         )}
 
                                         {(() => {
-                                    const selectedProfile = useProfiles && selectedProfileId
-                                        ? (resolvedProfileMap.get(selectedProfileId) || getBuiltInProfile(selectedProfileId))
-                                        : null;
                                     const backendRows = backendOptions.map((option) => {
-                                        const compatible = !selectedProfile || isProfileCompatibleWithAgent(selectedProfile, option.agentId);
-                                        const selectable = isAgentSelectable(option.agentId);
-                                        const disabledReason = !compatible
-                                            ? t('newSession.aiBackendNotCompatibleWithSelectedProfile')
-                                            : !selectable
-                                                ? t('newSession.aiBackendCliNotDetectedOnMachine', { cli: t(option.titleKey) })
-                                                : null;
+                                        const disabledReason = isAgentSelectable(option.agentId)
+                                            ? null
+                                            : t('newSession.aiBackendCliNotDetectedOnMachine', { cli: t(option.titleKey) });
                                         return {
                                             option,
-                                            compatible,
                                             disabledReason,
                                             isSelected: agentType === option.agentId,
                                         };
@@ -706,7 +581,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                             presentation={backendPresentation}
                                             expandedContent={(
                                                 <ItemGroup title={<View />} headerStyle={{ paddingTop: 0, paddingBottom: 0 }}>
-                                                    {backendRows.map(({ option, compatible, disabledReason, isSelected }, index) => (
+                                                    {backendRows.map(({ option, disabledReason, isSelected }, index) => (
                                                         <Item
                                                             key={option.agentId}
                                                             testID={`new-session-agent:${option.agentId}`}
@@ -718,14 +593,9 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                             onPress={() => {
                                                                 if (disabledReason) {
                                                                     Modal.alert(
-                                                                        t('profiles.aiBackend.title'),
+                                                                        t('newSession.selectAiBackendTitle'),
                                                                         disabledReason,
-                                                                        compatible
-                                                                            ? [{ text: t('common.ok'), style: 'cancel' }]
-                                                                            : [
-                                                                                { text: t('common.ok'), style: 'cancel' },
-                                                                                ...(useProfiles && selectedProfileId ? [{ text: t('newSession.changeProfile'), onPress: handleAgentInputProfileClick }] : []),
-                                                                            ],
+                                                                        [{ text: t('common.ok'), style: 'cancel' }],
                                                                     );
                                                                     return;
                                                                 }
@@ -878,7 +748,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                         searchPlacement="all"
                                                         favoriteGroupPlacement="beforeRecent"
                                                         dropdownTitle={t('newSession.selectMachineTitle')}
-                                                        dropdownSubtitle={machineDisplayName ?? t('newSession.selectMachineDescription')}
+                                                        dropdownSubtitle={(selectedMachine?.metadata?.displayName || selectedMachine?.metadata?.host) ?? t('newSession.selectMachineDescription')}
                                                         dropdownTestID="new-session-machine-dropdown-trigger"
                                                         popoverBoundaryRef={props.popoverBoundaryRef}
                                                         onSelect={handleSelectMachine}
@@ -916,7 +786,6 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                     </View>
 
                                     <View style={useSelectionColumns ? styles.wizardSelectionPairColumn : undefined}>
-                                        {/* API key selection is now handled inline from the profile list (via the requirements badge). */}
 
                                         {/* Section 3: Working Directory */}
                                         <View onLayout={registerWizardSectionOffset('path')}>

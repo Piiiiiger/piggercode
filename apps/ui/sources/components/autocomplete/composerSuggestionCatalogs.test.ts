@@ -20,8 +20,7 @@ const scope = {
     machineId: 'machine-a', serverId: 'server-a', agentId: 'codex',
     backendTarget: { kind: 'builtInAgent', agentId: 'codex' },
     capabilityParams: {
-        cwd: '/project', profileId: 'profile-a', runtimeKindOverride: 'appServer',
-        environmentVariables: { CODEX_HOME: '/custom-codex' },
+        cwd: '/project', runtimeKindOverride: 'appServer',
         connectedServices: { v: 1, bindingsByServiceId: {} },
     },
 } as const;

@@ -138,9 +138,6 @@ export type NewSessionSimplePanelProps = Readonly<{
     showResumePicker: boolean;
     resumeSessionId: string | null;
     resumePopover?: React.ComponentProps<typeof AgentInput>['resumePopover'];
-    useProfiles: boolean;
-    selectedProfileId: string | null;
-    profilePopover?: React.ComponentProps<typeof AgentInput>['profilePopover'];
     resumePersistedLaunchKey?: string | null;
 }>;
 
@@ -553,16 +550,6 @@ function NewSessionSimplePanelComposer({
                         resumePopover={props.showResumePicker ? props.resumePopover : undefined}
                         contentPaddingHorizontal={0}
                         maxWidthCap={null}
-                        {...(props.useProfiles
-                            ? {
-                                profileId: props.selectedProfileId,
-                                profilePopover: props.profilePopover,
-                                onProfileClick: undefined,
-                                envVarsCount: undefined,
-                                envVarsPopover: undefined,
-                                onEnvVarsClick: undefined,
-                            }
-                            : {})}
                     />
                 </View>
             </View>

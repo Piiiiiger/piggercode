@@ -28,17 +28,7 @@ export function parseAccountSettings<TSettings extends Record<string, unknown>>(
     for (const key of Object.keys(params.schema.shape)) {
         if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
 
-        if (applyAccountSettingsPerEntryParsing({
-            key,
-            value: input[key],
-            result,
-            context: {
-                debug: params.debugEnabled,
-                isDev: params.isDev,
-            },
-        })) {
-            continue;
-        }
+        if (applyAccountSettingsPerEntryParsing({ key, value: input[key], result })) continue;
 
         const schema = params.schema.shape[key] as z.ZodTypeAny;
         const parsedField = schema.safeParse(input[key]);

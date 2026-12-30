@@ -10,8 +10,6 @@ export function useAgentInputSelectionAnchors(): Readonly<{
     sessionModeChipAnchorRef: React.RefObject<View | null>;
     pathChipAnchorRef: React.RefObject<View | null>;
     resumeChipAnchorRef: React.RefObject<View | null>;
-    profileChipAnchorRef: React.RefObject<View | null>;
-    envVarsChipAnchorRef: React.RefObject<View | null>;
 }> {
     const overlayAnchorRef = React.useRef<View>(null);
     const actionMenuAnchorRef = React.useRef<View>(null);
@@ -21,8 +19,6 @@ export function useAgentInputSelectionAnchors(): Readonly<{
     const sessionModeChipAnchorRef = React.useRef<View>(null);
     const pathChipAnchorRef = React.useRef<View>(null);
     const resumeChipAnchorRef = React.useRef<View>(null);
-    const profileChipAnchorRef = React.useRef<View>(null);
-    const envVarsChipAnchorRef = React.useRef<View>(null);
 
     return {
         overlayAnchorRef,
@@ -33,7 +29,5 @@ export function useAgentInputSelectionAnchors(): Readonly<{
         sessionModeChipAnchorRef,
         pathChipAnchorRef,
         resumeChipAnchorRef,
-        profileChipAnchorRef,
-        envVarsChipAnchorRef,
     };
 }

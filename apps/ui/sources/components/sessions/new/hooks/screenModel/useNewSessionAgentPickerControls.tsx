@@ -7,8 +7,6 @@ import { buildSessionAgentPickerOptions } from '@/components/sessions/agentPicke
 import { buildSessionAgentPickerDetailContent } from '@/components/sessions/agentPicker/buildSessionAgentPickerDetailContent';
 import { useSessionAgentPickerControls } from '@/components/sessions/agentPicker/useSessionAgentPickerControls';
 import { getAgentCore, isAgentId, type AgentId } from '@/agents/catalog/catalog';
-import type { AIBackendProfile } from '@/sync/domains/profiles/profileCompatibility';
-import { getBuiltInProfile } from '@/sync/domains/profiles/profileUtils';
 import {
     buildAcpConfigOptionOverridesV1,
     type BackendTargetRefV1,
@@ -239,11 +237,7 @@ function resolveProviderAgentIdForPickerEntry(entry: ResolvedBackendCatalogEntry
 }
 
 export function useNewSessionAgentPickerControls(rawParams: Readonly<{
-    useProfiles: boolean;
-    selectedProfileId: string | null;
-    profileMap: ReadonlyMap<string, AIBackendProfile>;
     resolvedBackendEntries: readonly ResolvedBackendCatalogEntry[];
-    getCompatibleProfileBackendEntries: (profile: AIBackendProfile) => readonly ResolvedBackendCatalogEntry[];
     isBackendEntrySelectable: (entry: ResolvedBackendCatalogEntry) => boolean;
     selectedBackendEntry: ResolvedBackendCatalogEntry | null;
     selectedBackendTargetKey: string;
@@ -299,35 +293,10 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         (entry: ResolvedBackendCatalogEntry) => resolveAccountChoiceForEntry(entry)?.bindings ?? null,
         [resolveAccountChoiceForEntry],
     );
-    const profileForAgentSelection = React.useMemo(() => {
-        if (!params.useProfiles || params.selectedProfileId === null) return null;
-        return params.profileMap.get(params.selectedProfileId) || getBuiltInProfile(params.selectedProfileId);
-    }, [params.profileMap, params.selectedProfileId, params.useProfiles]);
-
-    const compatibleBackendEntries = React.useMemo(() => {
-        return profileForAgentSelection
-            ? params.getCompatibleProfileBackendEntries(profileForAgentSelection)
-            : params.resolvedBackendEntries;
-    }, [params.getCompatibleProfileBackendEntries, profileForAgentSelection, params.resolvedBackendEntries]);
-
-    const compatibleBackendTargetKeys = React.useMemo(() => {
-        return new Set(compatibleBackendEntries.map((entry) => entry.targetKey));
-    }, [compatibleBackendEntries]);
-
-    const selectableBackendEntries = React.useMemo(() => {
-        return params.resolvedBackendEntries.filter((entry) => (
-            params.isBackendEntrySelectable(entry)
-            && (
-                !profileForAgentSelection
-                || compatibleBackendTargetKeys.has(entry.targetKey)
-            )
-        ));
-    }, [
-        compatibleBackendTargetKeys,
-        params.isBackendEntrySelectable,
-        params.resolvedBackendEntries,
-        profileForAgentSelection,
-    ]);
+    const selectableBackendEntries = React.useMemo(
+        () => params.resolvedBackendEntries.filter(params.isBackendEntrySelectable),
+        [params.isBackendEntrySelectable, params.resolvedBackendEntries],
+    );
 
     const engineSelectionByTargetKeyRef = React.useRef(new Map<string, EngineSelection>());
     const pendingAppliedSelectionRef = React.useRef<Readonly<{
@@ -527,16 +496,13 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         selectedBackendTargetKey: params.selectedBackendEntry?.targetKey ?? params.selectedBackendTargetKey,
         selectedModelId: String(params.modelMode),
     });
-    const effectiveProfileId = params.useProfiles ? params.selectedProfileId : null;
 
     const agentPickerOptions = React.useMemo<ReadonlyArray<AgentInputChipPickerOption> | undefined>(() => {
         if (params.resolvedBackendEntries.length <= 1) {
             return undefined;
         }
         const favoriteModelSelections = params.favoriteModelSelections ?? [];
-        const favoriteBackendEntries = params.resolvedBackendEntries.filter((entry) => (
-            !profileForAgentSelection || compatibleBackendTargetKeys.has(entry.targetKey)
-        ));
+        const favoriteBackendEntries = params.resolvedBackendEntries;
         const favoriteModelSelectionsForVisibleBackends = favoriteModelSelections.filter((favorite) => (
             favoriteBackendEntries.some((entry) => (
                 favoriteModelSelectionMatchesBackend(favorite, buildFavoriteBackendIdentity(entry))
@@ -561,7 +527,6 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
                     params.capabilityServerId,
                     params.selectedMachineId ?? '',
                     params.selectedPath ?? '',
-                    effectiveProfileId ?? '',
                     favoriteConnectedServicesCacheKeyPart,
                 ].join(':'),
                 preserveFocusOnExternalSelectionChange: true,
@@ -580,7 +545,6 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
                             selectedMachineId={params.selectedMachineId}
                             capabilityServerId={params.capabilityServerId}
                             cwd={params.selectedPath}
-                            profileId={effectiveProfileId}
                             settings={params.settings}
                             connectedServicesByTargetKey={favoriteConnectedServicesByTargetKey}
                             refreshProbe={params.refreshProbe ?? null}
@@ -597,18 +561,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
             entries: params.resolvedBackendEntries,
             favoriteBackendTargetKeys: params.favoriteBackendTargetKeys ?? [],
             leadingOptions: favoriteModelsOption,
-            resolvePresentation: (entry) => {
-                const isCompatibleWithSelectedProfile = !profileForAgentSelection || compatibleBackendTargetKeys.has(entry.targetKey);
-                const disabled = !isCompatibleWithSelectedProfile;
-                const selectable = params.isBackendEntrySelectable(entry);
-                return {
-                    subtitle: isCompatibleWithSelectedProfile
-                        ? undefined
-                        : t('newSession.aiBackendNotCompatibleWithSelectedProfile'),
-                    disabled,
-                    muted: disabled || !selectable,
-                };
-            },
+            isMuted: (entry) => !params.isBackendEntrySelectable(entry),
             resolveRailAction: ({ entry, favorite }) => (params.setFavoriteBackendTargetKeys ? {
                 testID: `new-session-engine-favorite-rail:${entry.targetKey}`,
                 accessibilityLabel: favorite ? t('profiles.actions.removeFromFavorites') : t('profiles.actions.addToFavorites'),
@@ -618,7 +571,7 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
                     handleToggleFavoriteBackendTarget(entry.targetKey);
                 },
             } : undefined),
-            resolveBehavior: ({ entry, presentation, favorite }) => ({
+            resolveBehavior: ({ entry, favorite }) => ({
                 closeOnSelectImmediate: false,
                 deferRenderDetailContent: true,
                 deferredDetailContentCacheKey: [
@@ -627,11 +580,9 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
                     params.selectedMachineId ?? '',
                     entry.targetKey,
                     params.selectedPath ?? '',
-                    effectiveProfileId ?? '',
                     buildConnectedServicesPayloadCacheKeyPart(resolveConnectedServicesForEntry(entry)),
                 ].join(':'),
                 onSelectImmediate: () => {
-                    if (presentation.disabled) return;
                     params.onRememberAgentPickerView?.({
                         kind: 'backend',
                         backendTargetKey: entry.targetKey,
@@ -650,7 +601,6 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
                         selectedMachineId: params.selectedMachineId,
                         capabilityServerId: params.capabilityServerId,
                         cwd: params.selectedPath,
-                        profileId: effectiveProfileId,
                         connectedServices: resolveConnectedServicesForEntry(entry),
                         settings: params.settings,
                         refreshProbe: params.refreshProbe,
@@ -675,8 +625,6 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         });
     }, [
         applyEngineSelection,
-        compatibleBackendTargetKeys,
-        effectiveProfileId,
         handleSelectFavoriteModel,
         handleSelectFavoriteModelOptionValue,
         handleToggleFavoriteBackendTarget,
@@ -699,7 +647,6 @@ export function useNewSessionAgentPickerControls(rawParams: Readonly<{
         params.setFavoriteModelSelections,
         params.settings,
         params.onRememberAgentPickerView,
-        profileForAgentSelection,
         resolveConnectedServicesForEntry,
     ]);
     const favoriteModelSelectionsSignature = React.useMemo(
