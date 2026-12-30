@@ -265,14 +265,14 @@ export default function UserProfileScreen() {
                 <ItemGroup>
                     {userProfile.badges.map((badge) => {
                         const provider = getAuthProvider(badge.id);
-                        const iconName = provider?.badgeIconName ?? 'link-outline';
+                        const iconName = provider?.badgeIconName ?? 'link';
                         const title = provider?.displayName ?? badge.id;
                         return (
                             <Item
                                 key={`${badge.id}:${badge.url}`}
                                 title={title}
                                 detail={badge.label}
-                                icon={<Icon name={iconName as any} size={29} color={theme.colors.text.primary} />}
+                                icon={<Icon name={iconName} size={29} color={theme.colors.text.primary} />}
                                 onPress={async () => {
                                     try {
                                         if (!isSafeBadgeUrl(badge.url)) {

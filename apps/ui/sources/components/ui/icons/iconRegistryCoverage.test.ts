@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const SOURCES_DIR = join(__dirname, '..', '..', '..');
 const REGISTRY_FILE = join(__dirname, 'iconRegistry.generated.ts');
@@ -19,6 +19,13 @@ const NAME_PATTERNS = [
     /\bicon="([a-z][a-z0-9-]{2,})"/g,
     /\b(?:iconName|menuIcon|icon)\s*:\s*'([a-z][a-z0-9-]{2,})'/g,
 ];
+
+/**
+ * A name that is not spelled out right at the icon is checked by nobody but the compiler, and a cast switches that off.
+ * The features page and the list of a machine's CLIs lost all their icons that way when the icon set changed: their
+ * data still said `sparkles-outline`, and `Icon` only leaves an empty place for a name it does not know.
+ */
+const UNCHECKED_NAME = /\bas (?:unknown as )?IconName\b|[iI]con(?:Name)?\)? as (?:any|never|unknown)\b/;
 
 function walk(dir: string, out: string[] = []): string[] {
     for (const entry of readdirSync(dir)) {
@@ -52,5 +59,13 @@ describe('icon registry coverage', () => {
         }
 
         expect([...unregistered].sort()).toEqual([]);
+    });
+
+    it('lets the compiler check every icon name that comes from data', () => {
+        const casts = walk(SOURCES_DIR).flatMap((file) => readFileSync(file, 'utf8').split('\n').flatMap(
+            (line, index) => UNCHECKED_NAME.test(line) ? [`${relative(SOURCES_DIR, file)}:${index + 1}`] : [],
+        ));
+
+        expect(casts).toEqual([]);
     });
 });

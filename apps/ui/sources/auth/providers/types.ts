@@ -1,4 +1,5 @@
 import type { AuthCredentials } from '@/auth/storage/tokenStorage';
+import type { IconName } from '@/components/ui/icons/Icon';
 import type { AuthProviderId } from '@piggercode/protocol';
 
 export type RestoreRedirectReason = 'provider_already_linked';
@@ -11,7 +12,7 @@ export type RestoreRedirectNotice = Readonly<{
 export type AuthProvider = Readonly<{
     id: AuthProviderId;
     displayName?: string;
-    badgeIconName?: string;
+    badgeIconName?: IconName;
     supportsProfileBadge?: boolean;
     connectButtonColor?: string;
     getRestoreRedirectNotice?: (params: { reason: RestoreRedirectReason }) => RestoreRedirectNotice | null;

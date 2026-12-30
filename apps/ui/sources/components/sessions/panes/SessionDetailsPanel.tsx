@@ -439,7 +439,7 @@ export const SessionDetailsPanel = React.memo((props: SessionDetailsPanelProps) 
                                         />
                                     ) : (
                                         <Icon
-                                            name={iconName as any}
+                                            name={iconName}
                                             size={14}
                                             color={isActive ? theme.colors.text.secondary : theme.colors.text.secondary}
                                         />

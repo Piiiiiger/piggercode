@@ -63,7 +63,6 @@ export const CLAUDE_CORE: AgentCoreConfig = {
     tools: buildAgentToolsUiConfig({ agentId: 'claude' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'claude' }),
     ui: {
-        agentPickerIconName: 'sparkles-outline',
-        profileCompatibilityGlyphScale: 1.14,
+        agentPickerIconName: 'sparkle',
     },
 };

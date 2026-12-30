@@ -1,8 +1,10 @@
+import type { IconName } from '@/components/ui/icons/Icon';
+
 export interface Command {
     id: string;
     title: string;
     subtitle?: string;
-    icon?: string;
+    icon?: IconName;
     shortcut?: string;
     category?: string;
     action: () => void | Promise<void>;

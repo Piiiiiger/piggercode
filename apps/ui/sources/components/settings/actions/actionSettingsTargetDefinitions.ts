@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/ui/icons/Icon';
 import {
     getActionSpec,
     type ActionId,
@@ -19,7 +20,7 @@ export type ActionSettingsTargetDefinition = Readonly<{
     surface: keyof ActionSurfaces;
     titleKey: Extract<TranslationKey, `settingsActions.targets.${string}.title`>;
     subtitleKey: Extract<TranslationKey, `settingsActions.targets.${string}.subtitle`>;
-    icon: string;
+    icon: IconName;
     category: ActionSettingsTargetCategory;
     /** For which of the actions with this surface something reads the setting; without it, for all of them. */
     isObeyedFor?: (actionId: ActionId) => boolean;

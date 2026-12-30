@@ -6,7 +6,7 @@ import { SvgXml } from 'react-native-svg';
 import { useUnistyles } from 'react-native-unistyles';
 
 import type { AgentId } from './registryCore';
-import { Icon, type IconName } from '@/components/ui/icons/Icon';
+import { Icon } from '@/components/ui/icons/Icon';
 import type { ViewStyle } from 'react-native';
 
 import {
@@ -88,11 +88,9 @@ export const AgentIcon = React.memo(function AgentIcon(props: AgentIconProps) {
 
     const source = getAgentIconSource(agentId);
     if (!source) {
-        // Core stores this as a Node-safe string; this UI boundary owns the Ionicons contract.
-        const fallbackIconName = getAgentCore(agentId).ui.agentPickerIconName as IconName;
         return (
             <Icon
-                name={fallbackIconName}
+                name={getAgentCore(agentId).ui.agentPickerIconName}
                 size={size}
                 color={color ?? getAgentIconTintColor(agentId, theme) ?? theme.colors.text.secondary}
                 style={style as StyleProp<ViewStyle>}

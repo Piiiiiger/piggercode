@@ -80,8 +80,15 @@ describe('auth providers registry (fallback)', () => {
         expect(okta?.id).toBe('okta');
         expect(okta?.displayName).toBe('Acme Okta');
         expect(okta?.connectButtonColor).toBe('#000000');
-        expect(okta?.badgeIconName).toBe('okta-badge');
         expect(okta?.supportsProfileBadge).toBe(true);
+    });
+
+    it('leaves the icon to the page: a relay does not know which ones the app has', async () => {
+        cachedFeatures = buildCachedFeatures('okta', { displayName: 'Acme Okta', badgeIconName: 'okta-badge' });
+
+        const { getAuthProvider } = await import('./registry');
+
+        expect(getAuthProvider('okta')?.badgeIconName).toBeUndefined();
     });
 
     it('normalizes provider id lookups and reuses cached fallback instances', async () => {

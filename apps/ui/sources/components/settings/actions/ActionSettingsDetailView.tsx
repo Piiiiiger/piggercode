@@ -37,7 +37,7 @@ import {
 } from './buildActionSettingsEntries';
 import { normalizeActionsSettings } from './normalizeActionsSettings';
 import { useActionSettingsNarrowLayout } from './useActionSettingsNarrowLayout';
-import { Icon, type IconName } from '@/components/ui/icons/Icon';
+import { Icon } from '@/components/ui/icons/Icon';
 
 const categoryOrder: readonly ActionSettingsTargetCategory[] = ['app', 'integrations'];
 
@@ -301,7 +301,7 @@ export const ActionSettingsDetailContent = React.memo(function ActionSettingsDet
                                     testID={targetTestIDPrefix}
                                     title={t(target.titleKey)}
                                     subtitle={getTargetSubtitle(target)}
-                                    icon={<Icon name={target.icon as IconName} size={29} color={theme.colors.text.secondary} />}
+                                    icon={<Icon name={target.icon} size={29} color={theme.colors.text.secondary} />}
                                     mode={available ? 'interactive' : 'info'}
                                     disabled={!entry.enabled || !available}
                                     showChevron={false}

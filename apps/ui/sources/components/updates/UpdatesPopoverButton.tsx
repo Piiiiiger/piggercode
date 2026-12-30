@@ -125,7 +125,7 @@ export const UpdatesPopoverButton = React.memo(function UpdatesPopoverButton(pro
 
     const mark = (size: number, color: string) => copy?.icon === 'spinner'
         ? <ActivitySpinner size={iconMatchedSpinnerSize(size)} color={color} />
-        : <Icon name={(copy?.icon ?? 'hard-drive-download') as IconName} size={size} color={color} />;
+        : <Icon name={copy?.icon ?? 'hard-drive-download'} size={size} color={color} />;
 
     const trigger = props.variant === 'icon' ? (
         <IconAction

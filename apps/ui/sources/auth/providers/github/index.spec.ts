@@ -55,7 +55,7 @@ describe('githubAuthProvider', () => {
     it('exposes expected static provider metadata', () => {
         expect(githubAuthProvider.id).toBe('github');
         expect(githubAuthProvider.displayName).toBe('GitHub');
-        expect(githubAuthProvider.badgeIconName).toBe('logo-github');
+        expect(githubAuthProvider.badgeIconName).toBe('github-logo');
         expect(githubAuthProvider.supportsProfileBadge).toBe(true);
         expect(githubAuthProvider.connectButtonColor).toBe('#24292e');
     });

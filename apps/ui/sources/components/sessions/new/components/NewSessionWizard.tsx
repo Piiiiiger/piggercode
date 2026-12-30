@@ -32,6 +32,7 @@ import { getPermissionModeOptionsForAgentType } from '@/sync/domains/permissions
 import type { CLIAvailability } from '@/hooks/auth/useCLIDetection';
 import type { AgentId } from '@/agents/catalog/catalog';
 import { getAgentPickerOptions } from '@/agents/catalog/agentPickerOptions';
+import { AgentIcon } from '@/agents/registry/AgentIcon';
 import type { ResolvedBackendCatalogEntry } from '@/agents/backendCatalog/getResolvedBackendCatalogEntries';
 import { Text } from '@/components/ui/text/Text';
 import { normalizeNodeForView } from '@/components/ui/rendering/normalizeNodeForView';
@@ -574,7 +575,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                         title: t(option.titleKey),
                                         subtitle: disabledReason ?? t(option.subtitleKey),
                                         disabled: Boolean(disabledReason),
-                                        icon: renderNormalizedIconNode(option.iconName as any, 20, theme.colors.text.secondary),
+                                        icon: <AgentIcon agentId={option.agentId} size={20} color={theme.colors.text.secondary} />,
                                     }));
                                     return (
                                         <AdaptiveSelectionSection
@@ -587,7 +588,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                             testID={`new-session-agent:${option.agentId}`}
                                                             title={t(option.titleKey)}
                                                             subtitle={disabledReason ?? t(option.subtitleKey)}
-                                                            leftElement={renderIconNode(option.iconName as any, 24, theme.colors.text.secondary)}
+                                                            leftElement={<AgentIcon agentId={option.agentId} size={24} color={theme.colors.text.secondary} />}
                                                             selected={isSelected}
                                                             disabled={!!disabledReason}
                                                             onPress={() => {
@@ -854,7 +855,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                     key={option.value}
                                                     title={option.label}
                                                     subtitle={option.description}
-                                                    leftElement={renderIconNode(option.icon as any, 24, theme.colors.text.secondary)}
+                                                    leftElement={renderIconNode(option.icon, 24, theme.colors.text.secondary)}
                                                     rightElement={permissionMode === option.value
                                                         ? renderIconNode('check-circle', 24, selectedIndicatorColor)
                                                         : null}
@@ -876,7 +877,7 @@ export const NewSessionWizard = React.memo(function NewSessionWizard(props: NewS
                                                 id: option.value,
                                                 title: option.label,
                                                 subtitle: option.description,
-                                                icon: renderNormalizedIconNode(option.icon as any, 20, theme.colors.text.secondary),
+                                                icon: renderNormalizedIconNode(option.icon, 20, theme.colors.text.secondary),
                                             }))}
                                             selectedId={permissionMode}
                                             boundaryRef={props.popoverBoundaryRef}

@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/ui/icons/Icon';
 import { t } from '@/text';
 import type { TranslationKey } from '@/text';
 import type { AgentType } from '../models/modelOptions';
@@ -11,7 +12,7 @@ export type PermissionModeOption = Readonly<{
     value: PermissionMode;
     label: string;
     description: string;
-    icon: string;
+    icon: IconName;
 }>;
 
 const PERMISSION_MODE_KEY_SEGMENT: Record<PermissionMode, string> = {

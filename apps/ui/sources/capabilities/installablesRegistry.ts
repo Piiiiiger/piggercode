@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/ui/icons/Icon';
 import type { CapabilitiesDetectRequest, CapabilityDetectResult, CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
 import type { KnownSettings } from '@/sync/domains/settings/settings';
 import type { TranslationKey } from '@/text';
@@ -36,7 +37,7 @@ export type InstallableRegistryEntry = Readonly<{
     enabledWhen: (settings: KnownSettings) => boolean;
     capabilityId: Extract<CapabilityId, `dep.${string}`>;
     title: string;
-    iconName: string;
+    iconName: IconName;
     groupTitleKey: TranslationKey;
     supportsManagedOverrideInstall: boolean;
     defaultPolicy: InstallableDefaultPolicy;

@@ -75,7 +75,7 @@ export const ScmCommitSelectionToggleButton = React.memo((props: ScmCommitSelect
             {busy ? (
                 <ActivitySpinner size={iconMatchedSpinnerSize(COMMIT_TOGGLE_ICON_SIZE_PX)} color={theme.colors.text.secondary} />
             ) : (
-                <Icon name={iconName as any} size={COMMIT_TOGGLE_ICON_SIZE_PX} color={iconColor} />
+                <Icon name={iconName} size={COMMIT_TOGGLE_ICON_SIZE_PX} color={iconColor} />
             )}
         </IconAction>
     );

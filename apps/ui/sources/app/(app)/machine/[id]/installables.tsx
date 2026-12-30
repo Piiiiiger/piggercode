@@ -131,7 +131,7 @@ export default function MachineInstallablesScreen() {
                             groupTitle={entry.experimental ? t('machine.installables.experimentalGroupTitle', { title: entry.title }) : entry.title}
                             depId={entry.capabilityId}
                             depTitle={entry.title}
-                            depIconName={entry.iconName as any}
+                            depIconName={entry.iconName}
                             depStatus={status}
                             detectResult={detectResult}
                             capabilitiesStatus={detectedCapabilities.status}

@@ -3,6 +3,7 @@ import renderer from 'react-test-renderer';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { collectUnexpectedRawTextNodes, renderScreen } from '@/dev/testkit';
+import { installAgentAssetLoader } from '@/dev/testkit/mocks/agentAssets';
 import { installNewSessionComponentsCommonModuleMocks, resetNewSessionComponentsCommonModuleMocks } from './newSessionComponentsTestHelpers';
 import { createNewSessionPromptStore } from '@/components/sessions/new/hooks/screenModel/newSessionPromptStore';
 
@@ -106,7 +107,7 @@ vi.mock('@/sync/sync', () => ({
 }));
 
 describe('NewSessionWizard', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         vi.useRealTimers();
         vi.resetModules();
         CliNotDetectedBannerMock.mockClear();
@@ -128,6 +129,7 @@ describe('NewSessionWizard', () => {
                 });
             },
         });
+        await installAgentAssetLoader();
         mockEnv.windowWidth = 800;
         platformOs = 'web';
         useKeyboardHandlerMock.mockReset();

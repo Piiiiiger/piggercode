@@ -6,7 +6,7 @@ import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
 import type { ScmStatusFiles } from '@/scm/scmStatusFiles';
 import type { ScmWorkingSnapshot } from '@/sync/domains/state/storageTypes';
-import { Icon } from '@/components/ui/icons/Icon';
+import { Icon, type IconName } from '@/components/ui/icons/Icon';
 
 const SourceControlBranchMenuLazy = React.lazy(async () => {
     const mod = await import('@/components/sessions/sourceControl/branches/SourceControlBranchMenu');
@@ -79,7 +79,7 @@ function areSourceControlBranchSummaryPropsEqual(
 function StatPill(props: Readonly<{
     label: string;
     value: number;
-    iconName: string;
+    iconName: IconName;
     theme: SourceControlBranchSummaryProps['theme'];
 }>) {
     const { theme } = props;
@@ -97,7 +97,7 @@ function StatPill(props: Readonly<{
                 backgroundColor: theme.colors.surface.inset ?? theme.colors.input.background,
             }}
         >
-            <Icon name={props.iconName as any} size={14} color={theme.colors.text.secondary} />
+            <Icon name={props.iconName} size={14} color={theme.colors.text.secondary} />
             <Text style={{ fontSize: 12, color: theme.colors.text.secondary, ...Typography.default('semiBold') }}>
                 {props.label}
             </Text>
@@ -111,7 +111,7 @@ function StatPill(props: Readonly<{
 function InlineStat(props: Readonly<{
     label: string;
     value: number;
-    iconName: string;
+    iconName: IconName;
     theme: SourceControlBranchSummaryProps['theme'];
 }>) {
     const { theme } = props;
@@ -123,7 +123,7 @@ function InlineStat(props: Readonly<{
             {...(Platform.OS === 'web' ? { title: description } : {})}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
         >
-            <Icon name={props.iconName as any} size={14} color={theme.colors.text.secondary} />
+            <Icon name={props.iconName} size={14} color={theme.colors.text.secondary} />
             <Text style={{ fontSize: 11, color: theme.colors.text.primary, ...Typography.mono('semiBold') }}>
                 {String(props.value)}
             </Text>

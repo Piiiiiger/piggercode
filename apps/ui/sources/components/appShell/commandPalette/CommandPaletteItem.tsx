@@ -25,7 +25,7 @@ export function CommandPaletteItem({ command, isSelected, onPress, onHover }: Co
             left={command.icon ? (
                 <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: theme.colors.surface.pressedOverlay, alignItems: 'center', justifyContent: 'center' }}>
                     <Icon
-                        name={command.icon as any}
+                        name={command.icon}
                         size={20}
                         color={isSelected ? theme.colors.accent.blue : theme.colors.text.secondary}
                     />

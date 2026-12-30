@@ -33,7 +33,6 @@ export const CODEX_CORE: AgentCoreConfig = {
     tools: buildAgentToolsUiConfig({ agentId: 'codex' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'codex' }),
     ui: {
-        agentPickerIconName: 'terminal-outline',
-        profileCompatibilityGlyphScale: 0.82,
+        agentPickerIconName: 'terminal',
     },
 };

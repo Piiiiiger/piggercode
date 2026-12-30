@@ -107,7 +107,7 @@ export const SessionComposerSettingsView = React.memo(function SessionComposerSe
                             subtitle: opt.subtitle,
                             icon: (
                                 <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                    <Icon name={opt.iconName as any} size={20} color={theme.colors.text.secondary} />
+                                    <Icon name={opt.iconName} size={20} color={theme.colors.text.secondary} />
                                 </View>
                             ),
                         }))}

@@ -1,4 +1,5 @@
 import type { FeatureId } from '@piggercode/protocol';
+import type { IconName } from '@/components/ui/icons/Icon';
 import type { TranslationKey } from '@/text';
 
 export type UiFeatureDefinition = Readonly<{
@@ -9,7 +10,7 @@ export type UiFeatureDefinition = Readonly<{
         titleKey: TranslationKey;
         subtitleKey: TranslationKey;
         icon: Readonly<{
-            ioniconName: string;
+            iconName: IconName;
             color: string;
         }>;
     }>;
@@ -29,7 +30,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expPetsCompanion',
             subtitleKey: 'settingsFeatures.expPetsCompanionSubtitle',
-            icon: { ioniconName: 'paw-outline', color: '#34C759' },
+            icon: { iconName: 'paw-print', color: '#34C759' },
         },
     },
     'pets.sync': {
@@ -51,7 +52,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expConnectedServices',
             subtitleKey: 'settingsFeatures.expConnectedServicesSubtitle',
-            icon: { ioniconName: 'link-outline', color: '#007AFF' },
+            icon: { iconName: 'link', color: '#007AFF' },
         },
     },
     'connectedServices.quotas': {
@@ -61,7 +62,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expConnectedServicesQuotas',
             subtitleKey: 'settingsFeatures.expConnectedServicesQuotasSubtitle',
-            icon: { ioniconName: 'analytics-outline', color: '#34C759' },
+            icon: { iconName: 'chart-line', color: '#34C759' },
         },
     },
     'connectedServices.accountGroups': {
@@ -118,7 +119,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expSessionsFolders',
             subtitleKey: 'settingsFeatures.expSessionsFoldersSubtitle',
-            icon: { ioniconName: 'folder-outline', color: '#5856D6' },
+            icon: { iconName: 'folder', color: '#5856D6' },
         },
     },
     'sessions.handoff': {
@@ -147,7 +148,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: false,
             titleKey: 'settingsFeatures.expFriends',
             subtitleKey: 'settingsFeatures.expFriendsSubtitle',
-            icon: { ioniconName: 'people-outline', color: '#007AFF' },
+            icon: { iconName: 'users', color: '#007AFF' },
         },
     },
     'inbox.global': {
@@ -172,7 +173,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expSessionsDirect',
             subtitleKey: 'settingsFeatures.expSessionsDirectSubtitle',
-            icon: { ioniconName: 'albums-outline', color: '#34C759' },
+            icon: { iconName: 'stack', color: '#34C759' },
         },
     },
     'agent.goals': {
@@ -230,7 +231,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: false,
             titleKey: 'settingsFeatures.expScmOperations',
             subtitleKey: 'settingsFeatures.expScmOperationsSubtitle',
-            icon: { ioniconName: 'git-branch-outline', color: '#FF9500' },
+            icon: { iconName: 'git-branch', color: '#FF9500' },
         },
     },
     'files.reviewComments': {
@@ -240,7 +241,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expFilesReviewComments',
             subtitleKey: 'settingsFeatures.expFilesReviewCommentsSubtitle',
-            icon: { ioniconName: 'chatbox-ellipses-outline', color: '#34C759' },
+            icon: { iconName: 'chat-dots', color: '#34C759' },
         },
     },
     'files.diffSyntaxHighlighting': {
@@ -250,7 +251,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expFilesDiffSyntaxHighlighting',
             subtitleKey: 'settingsFeatures.expFilesDiffSyntaxHighlightingSubtitle',
-            icon: { ioniconName: 'color-palette-outline', color: '#007AFF' },
+            icon: { iconName: 'palette', color: '#007AFF' },
         },
     },
     'files.syntaxHighlighting.advanced': {
@@ -260,7 +261,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expFilesAdvancedSyntaxHighlighting',
             subtitleKey: 'settingsFeatures.expFilesAdvancedSyntaxHighlightingSubtitle',
-            icon: { ioniconName: 'sparkles-outline', color: '#AF52DE' },
+            icon: { iconName: 'sparkle', color: '#AF52DE' },
         },
     },
     'terminal.embeddedPty': {
@@ -270,7 +271,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expEmbeddedTerminal',
             subtitleKey: 'settingsFeatures.expEmbeddedTerminalSubtitle',
-            icon: { ioniconName: 'terminal-outline', color: '#AF52DE' },
+            icon: { iconName: 'terminal', color: '#AF52DE' },
         },
     },
     'files.editor': {
@@ -280,7 +281,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: true,
             titleKey: 'settingsFeatures.expFilesEditor',
             subtitleKey: 'settingsFeatures.expFilesEditorSubtitle',
-            icon: { ioniconName: 'create-outline', color: '#FF9500' },
+            icon: { iconName: 'pencil-simple', color: '#FF9500' },
         },
     },
     'files.markdownRichEditor': {
@@ -290,7 +291,7 @@ export const UI_FEATURE_REGISTRY = {
             defaultEnabled: false,
             titleKey: 'settingsFeatures.expMarkdownRichEditor',
             subtitleKey: 'settingsFeatures.expMarkdownRichEditorSubtitle',
-            icon: { ioniconName: 'document-text-outline', color: '#AF52DE' },
+            icon: { iconName: 'file-text', color: '#AF52DE' },
         },
     },
     'zen.navigation': {

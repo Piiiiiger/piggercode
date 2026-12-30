@@ -33,7 +33,6 @@ export const AGY_CORE: AgentCoreConfig = {
     tools: buildAgentToolsUiConfig({ agentId: 'agy' }),
     sessionStorage: buildAgentSessionStorageUiConfig({ agentId: 'agy' }),
     ui: {
-        agentPickerIconName: 'rocket-outline',
-        profileCompatibilityGlyphScale: 0.92,
+        agentPickerIconName: 'rocket',
     },
 };

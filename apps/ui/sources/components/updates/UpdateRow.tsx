@@ -33,7 +33,7 @@ function resolveIconName(item: UpdateItem): IconName {
     if (item.subject.kind === 'installable') {
         const key = item.subject.key;
         const entry = getInstallablesRegistryEntries().find((candidate) => candidate.key === key);
-        return (entry?.iconName ?? 'cube') as IconName;
+        return entry?.iconName ?? 'cube';
     }
     if (isTauriDesktop()) return 'desktop';
     return Platform.OS === 'web' ? 'globe' : 'device-mobile';

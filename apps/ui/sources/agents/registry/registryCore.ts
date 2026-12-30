@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/ui/icons/Icon';
 import type { TranslationKey, TranslationKeyNoParams } from '@/text';
 import type { Href } from 'expo-router';
 import type { ConnectedServiceId } from '@piggercode/protocol';
@@ -140,15 +141,8 @@ export type AgentCoreConfig = Readonly<{
     }>;
     sessionStorage: AgentSessionStorage;
     ui: Readonly<{
-        /**
-         * Icon used in agent picker UIs (Ionicons name).
-         * Kept here as a string so it remains Node-safe (tests can import it).
-         */
-        agentPickerIconName: string;
-        /**
-         * Optional font size scale used for profile compatibility glyph renderers.
-         */
-        profileCompatibilityGlyphScale: number;
+        /** Drawn by `AgentIcon` for an agent without a mark of its own. */
+        agentPickerIconName: IconName;
     }>;
 }>;
 

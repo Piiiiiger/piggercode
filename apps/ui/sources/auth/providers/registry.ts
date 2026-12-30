@@ -41,7 +41,6 @@ export function getAuthProvider(id: string): AuthProvider | null {
     const fallback = createExternalOAuthProvider({
         id: normalized as AuthProviderId,
         displayName,
-        badgeIconName: ui?.badgeIconName ? String(ui.badgeIconName) : undefined,
         supportsProfileBadge: ui?.supportsProfileBadge === true,
         connectButtonColor: ui?.connectButtonColor ? String(ui.connectButtonColor) : undefined,
     });

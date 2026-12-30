@@ -16,8 +16,6 @@ describe('agents/agentPickerOptions', () => {
             expect(option.agentId).toBeTypeOf('string');
             expect(option.titleKey).toMatch(/^agentInput\./);
             expect(typeof option.subtitleKey).toBe('string');
-            expect(typeof option.iconName).toBe('string');
-            expect(option.iconName.length).toBeGreaterThan(0);
         }
     });
 

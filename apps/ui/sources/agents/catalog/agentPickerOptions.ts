@@ -6,7 +6,6 @@ export type AgentPickerOption = Readonly<{
     agentId: AgentId;
     titleKey: TranslationKey;
     subtitleKey: TranslationKey;
-    iconName: string;
 }>;
 
 export function getAgentPickerOptions(agentIds: readonly AgentId[]): readonly AgentPickerOption[] {
@@ -16,7 +15,6 @@ export function getAgentPickerOptions(agentIds: readonly AgentId[]): readonly Ag
             agentId,
             titleKey: core.displayNameKey,
             subtitleKey: core.subtitleKey,
-            iconName: core.ui.agentPickerIconName,
         };
     });
 }

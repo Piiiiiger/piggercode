@@ -271,12 +271,12 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
             : installInfo;
 
     const statusIconName = providerCliAvailable === true
-        ? 'checkmark-circle'
+        ? 'check-circle'
         : providerCliAvailable === false
-            ? 'close-circle'
+            ? 'x-circle'
             : cliAvailability.isDetecting
-                ? 'time-outline'
-                : 'alert-circle';
+                ? 'clock'
+                : 'warning-circle';
     const statusIconColor = providerCliAvailable === true
         ? theme.colors.state.success.foreground
         : providerCliAvailable === false
@@ -310,7 +310,7 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                     <Item
                         title={primaryMachineLabel ? `${primaryMachineLabel} · ${detectedCliStatus}` : detectedCliStatus}
                         subtitle={core.availability.experimental ? t('settingsProviders.channelExperimental') : t('settingsProviders.channelStable')}
-                        icon={<Icon name={statusIconName as any} size={29} color={statusIconColor} />}
+                        icon={<Icon name={statusIconName} size={29} color={statusIconColor} />}
                         mode="info"
                     />
                     <Item
@@ -349,7 +349,7 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                             subtitle: opt.description,
                             icon: (
                                 <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                    <Icon name={opt.icon as any} size={20} color={theme.colors.text.secondary} />
+                                    <Icon name={opt.icon} size={20} color={theme.colors.text.secondary} />
                                 </View>
                             ),
                         }))}

@@ -69,7 +69,7 @@ export const PermissionsSettingsView = React.memo(function PermissionsSettingsVi
                                 subtitle: opt.description,
                                 icon: (
                                     <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                                        <Icon name={opt.icon as any} size={20} color={theme.colors.text.secondary} />
+                                        <Icon name={opt.icon} size={20} color={theme.colors.text.secondary} />
                                     </View>
                                 ),
                             }))}

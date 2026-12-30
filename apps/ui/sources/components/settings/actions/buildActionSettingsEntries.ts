@@ -24,7 +24,7 @@ export type ActionSettingsTargetEntry = Readonly<{
     id: ActionSettingsTargetId;
     titleKey: ActionSettingsTargetDefinition['titleKey'];
     subtitleKey: ActionSettingsTargetDefinition['subtitleKey'];
-    icon: string;
+    icon: ActionSettingsTargetDefinition['icon'];
     category: ActionSettingsTargetCategory;
     state: ActionSettingsTargetState;
     selected: boolean;

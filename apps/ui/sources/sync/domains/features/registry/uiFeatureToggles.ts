@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/ui/icons/Icon';
 import type { FeatureId } from '@piggercode/protocol';
 import type { TranslationKey } from '@/text';
 
@@ -19,7 +20,7 @@ export type UiFeatureToggleDefinition = Readonly<{
     titleKey: TranslationKey;
     subtitleKey: TranslationKey;
     icon: Readonly<{
-        ioniconName: string;
+        iconName: IconName;
         color: string;
     }>;
 }>;

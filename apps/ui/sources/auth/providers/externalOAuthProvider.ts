@@ -12,7 +12,7 @@ const OAUTH_NOT_CONFIGURED_ERROR = 'oauth_not_configured';
 export function createExternalOAuthProvider(params: {
     id: AuthProviderId;
     displayName: string;
-    badgeIconName?: string;
+    badgeIconName?: AuthProvider['badgeIconName'];
     supportsProfileBadge?: boolean;
     connectButtonColor?: string;
     getRestoreRedirectNotice?: AuthProvider['getRestoreRedirectNotice'];
