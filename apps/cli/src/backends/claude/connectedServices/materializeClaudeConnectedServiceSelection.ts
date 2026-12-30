@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { providerCliOverrideEnvKey } from '@piggercode/cli-common/providers';
 import type { AccountSettings, ConnectedServiceCredentialRecordV1 } from '@piggercode/protocol';
 
 import { isConnectedServiceAccountHome } from '@/daemon/connectedServices/homes/isConnectedServiceAccountHome';
@@ -17,6 +18,7 @@ import {
   type ClaudeSubscriptionNativeAuthIdentityDiagnostic,
   type ClaudeSubscriptionNativeAuthSelectionDescriptor,
 } from './nativeAuth/materializeClaudeCodeNativeAuth';
+import { requireClaudeForThirdPartyAccount } from './requireClaudeForThirdPartyAccount';
 import { resolveClaudeConnectedServiceStableConfigDir } from './resolveClaudeConnectedServiceStableAuthDir';
 import { syncClaudeConnectedServiceHome } from './syncClaudeConnectedServiceHome';
 
@@ -193,7 +195,14 @@ export async function materializeClaudeConnectedServiceSelection(params: Readonl
     };
   }
 
-  const env = materializeClaudeKeyAuth({ record: params.record });
+  // Before anything holds the key.
+  const program = params.record.kind === 'token' && params.record.token.endpoint
+    ? await requireClaudeForThirdPartyAccount(params.processEnv)
+    : null;
+  const env = {
+    ...materializeClaudeKeyAuth({ record: params.record }),
+    ...(program ? { [providerCliOverrideEnvKey('claude')]: program } : {}),
+  };
   const { diagnostics } = await withConnectedServiceStateSharingDestinationLock(claudeConfigDir, async () => {
     const synced = await syncClaudeConnectedServiceHome({
       sourceEnv: configurationSourceEnv,

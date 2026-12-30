@@ -422,20 +422,25 @@ describe('claudeNativeTerminal', () => {
     expect(fetchAnthropicModelsMock).not.toHaveBeenCalled();
   });
 
-  it('moves from a third-party service to a Claude account without the model that was chosen there', async () => {
-    const { directory, configDir, planLaunch } = await installClaude();
-    const accountEnv = (serviceId: string, own: Record<string, string>) => ({
+  /** What a start or a switch hands over with an account; the program it was checked with is not of the account. */
+  function accountEnv(serviceId: string, own: Record<string, string>, program?: string): Record<string, string> {
+    return {
       ...own,
+      ...(program ? { PIGGERCODE_CLAUDE_PATH: program } : {}),
       [PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY]: JSON.stringify([{ kind: 'profile', serviceId, profileId: 'work', credentialRevision: null }]),
       [PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY]: JSON.stringify(Object.keys(own)),
-    });
-    for (const [name, value] of Object.entries(accountEnv('anthropic-compatible', {
-      ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
-      ANTHROPIC_MODEL: 'big-model', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'small-model',
-    }))) vi.stubEnv(name, value);
+    };
+  }
+
+  /** A session on `model` that starts on one account and is then switched to the other: both starts of Claude Code. */
+  async function moveAccount(
+    { directory, configDir, planLaunch }: Awaited<ReturnType<typeof installClaude>>,
+    accounts: Readonly<{ from: Record<string, string>; to: Record<string, string>; toServiceId: 'claude-subscription' | 'anthropic-compatible'; model: string }>,
+  ) {
+    for (const [name, value] of Object.entries(accounts.from)) vi.stubEnv(name, value);
     await mkdir(getProjectPath(directory, configDir), { recursive: true });
     await writeFile(join(getProjectPath(directory, configDir), `${FIRST}.jsonl`), `${JSON.stringify({
-      type: 'assistant', requestedModel: 'small-model', message: { role: 'assistant', model: 'small-model' },
+      type: 'assistant', requestedModel: accounts.model, message: { role: 'assistant', model: accounts.model },
     })}\n`);
     const statusPath = claudeSessionStatusPath(configDir, 4242);
     await mkdir(join(configDir, 'sessions'), { recursive: true });
@@ -444,15 +449,13 @@ describe('claudeNativeTerminal', () => {
     outside.screen = [line, '❯ ', line].join('\n');
     outside.daemonReply = (request) => {
       if (request.kind === 'signals') {
-        const toSelection = { kind: 'profile', serviceId: 'claude-subscription', profileId: 'work' } as const;
+        const toSelection = { kind: 'profile', serviceId: accounts.toServiceId, profileId: 'work' } as const;
         return { ok: true, decision: { action: 'switch', request: { requestId: 'move', toSelection, reason: 'manual' } } };
       }
-      return { ok: true, preparedEnv: accountEnv('claude-subscription', { CLAUDE_CONFIG_DIR: configDir }) };
+      return { ok: true, preparedEnv: accounts.to };
     };
-    const modelOf = ({ cli }: Pick<NativeTerminalCliSpec, 'cli'>) => cli.args[cli.args.indexOf('--model') + 1];
 
-    const launch = await planLaunch({ resumeId: FIRST, controls: { ...NO_CONTROLS, modelId: 'small-model' } });
-    expect(modelOf(launch)).toBe('small-model');
+    const launch = await planLaunch({ resumeId: FIRST, controls: { ...NO_CONTROLS, modelId: accounts.model } });
     const { session } = fakeServerSession();
     const moved: NativeTerminalCliSpec[] = [];
     const stopSwitcher = launch.switcher!.start({
@@ -468,11 +471,50 @@ describe('claudeNativeTerminal', () => {
     const stop = launch.follow({ session, childPid: 4242, reportActivity: () => undefined, reportStarted: () => undefined });
     try {
       await vi.waitFor(() => expect(moved).not.toEqual([]), { timeout: 10_000 });
-      expect(modelOf(moved[0]!)).toBe('default');
     } finally {
       await stop();
       await stopSwitcher();
     }
+    return { first: launch, next: moved[0]! };
+  }
+
+  const THIRD_PARTY = {
+    ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
+    ANTHROPIC_MODEL: 'big-model', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'small-model', CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
+  };
+  const modelOf = ({ cli }: Pick<NativeTerminalCliSpec, 'cli'>) => cli.args[cli.args.indexOf('--model') + 1];
+
+  it('moves from a third-party service to a Claude account with nothing of it but the program, not even the model chosen there', async () => {
+    const claude = await installClaude();
+    const checked = join(claude.root, 'checked');
+    await writeFile(checked, '#!/bin/sh\n', { mode: 0o755 });
+
+    const { first, next } = await moveAccount(claude, {
+      from: accountEnv('anthropic-compatible', THIRD_PARTY, checked),
+      to: accountEnv('claude-subscription', { CLAUDE_CONFIG_DIR: claude.configDir }), toServiceId: 'claude-subscription',
+      model: 'small-model',
+    });
+
+    expect([first.cli.command, modelOf(first)]).toEqual([checked, 'small-model']);
+    expect(first.env).toMatchObject(THIRD_PARTY);
+    expect([next.cli.command, modelOf(next)]).toEqual([checked, 'default']);
+    for (const name of Object.keys(THIRD_PARTY)) expect(next.env).not.toHaveProperty(name);
+  });
+
+  it('starts the program a third-party account was checked with when a session moves to it, not the one it began with', async () => {
+    const claude = await installClaude();
+    const checked = join(claude.root, 'checked');
+    await writeFile(checked, '#!/bin/sh\n', { mode: 0o755 });
+
+    const { first, next } = await moveAccount(claude, {
+      from: accountEnv('claude-subscription', { CLAUDE_CONFIG_DIR: claude.configDir }),
+      to: accountEnv('anthropic-compatible', { ...THIRD_PARTY, CLAUDE_CONFIG_DIR: claude.configDir }, checked), toServiceId: 'anthropic-compatible',
+      model: 'claude-opus-5-5',
+    });
+
+    expect(first.cli.command).toBe(join(claude.root, 'claude'));
+    expect(next.cli.command).toBe(checked);
+    expect(next.env).toMatchObject(THIRD_PARTY);
   });
 
   it('starts claude with the subagent limit the account has', async () => {

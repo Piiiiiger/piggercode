@@ -730,6 +730,26 @@ describe('/session/[id]/info', () => {
         expect(screen.findByTestId('sessionInfo.copyResumeCommand')).toBeTruthy();
     });
 
+    it('calls no account automatic that is billed by use: automatic assignment never picks one', async () => {
+        mockSession = {
+            id: 'shared-to-look-at',
+            active: false,
+            accessLevel: 'view',
+            createdAt: 1,
+            updatedAt: 1,
+            seq: 1,
+            metadata: {
+                flavor: 'claude',
+                nativeTerminal: true,
+                agentRuntimeDescriptorV1: { v: 1, providerId: 'claude', provider: {} },
+                connectedServices: { v: 1, bindingsByServiceId: { anthropic: { source: 'connected', selection: 'profile', profileId: 'key' } } },
+            },
+        };
+
+        const screen = await renderInfoScreen();
+        expect(screen.findAll((node) => node.props?.title === 'sessionInfo.sessionAccount').at(-1)?.props.detail).toBe('key');
+    });
+
     it('infers the provider from agentRuntimeDescriptorV1 when flavor is missing', async () => {
         mockAgentCore = {
             resume: {

@@ -228,6 +228,7 @@ import { createSpawnConcurrencyGate } from './spawn/createSpawnConcurrencyGate';
 import { computeDaemonSpawnRequestKey, createSpawnRequestCoalescer } from './spawn/spawnRequestCoalescer';
 import { createDaemonSpawnAttemptRegistry } from './spawn/daemonSpawnAttemptRegistry';
 import { failureReasonDetail, spawnValidationRefusal } from './spawn/spawnValidationRefusal';
+import { FailureReasonError } from '@/utils/errors/failureReasonError';
 import { normalizeSpawnSessionDirectory } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { startAutomationWorker, type AutomationWorkerHandle } from './automation/automationWorker';
 import { createDaemonConnectivityCoordinator } from './connection/createDaemonConnectivityCoordinator';
@@ -3912,6 +3913,13 @@ export async function startDaemon(options: Readonly<{ takeover?: boolean }> = {}
                         serviceId: error.serviceId,
                         reason: error.reason,
                         managingMachineId: error.managingMachineId,
+                      });
+                      return spawnValidationRefusal(error.message, error.failureReason);
+                    }
+                    if (error instanceof FailureReasonError) {
+                      logger.warn('[DAEMON RUN] The account of a launch cannot be used on this machine; failing closed before spawn', {
+                        agentId: catalogAgentId,
+                        error: error.message,
                       });
                       return spawnValidationRefusal(error.message, error.failureReason);
                     }

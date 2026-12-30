@@ -1677,6 +1677,7 @@ export const en = {
             contextHint: 'In tokens, for example 1000000. 1000000 is assumed when empty.',
             contextInvalid: 'Enter a positive whole number.',
             unreadable: 'This account can’t be read. Remove it and add it again.',
+            changedElsewhere: 'This account was changed on another device. Check the values and save again.',
             footer: 'The provider charges for usage. Requests go directly from the machine the agent runs on to this address.',
             editFooter: 'Sessions that are already running use the new settings once you reopen them.',
         },
@@ -1848,6 +1849,8 @@ export const en = {
             searchClear: 'Clear search',
             idleHint: 'Tap to load usage',
             noUsage: 'No usage data',
+            billedByUse: 'Billed by usage',
+            billedByThirdParty: 'Billed by a third party',
             reauthHint: 'Sign-in expired. Sign in again.',
             unreachableHint: 'Machine unreachable. Usage is unavailable.',
             emptyTitle: 'No accounts',
@@ -5473,18 +5476,6 @@ export const en = {
                 title: 'Choose pet',
                 description: 'Open pet settings.',
             },
-            memory_search: {
-                title: 'Search memory',
-                description: 'Search past conversations on a machine.',
-            },
-            memory_get_window: {
-                title: 'Get memory context',
-                description: 'Read the conversation around a search result.',
-            },
-            memory_ensure_up_to_date: {
-                title: 'Update memory',
-                description: 'Update the search index of one or all active sessions.',
-            },
             prompt_doc_update: {
                 title: 'Edit prompt',
                 description: 'Change a prompt in the prompt library.',
@@ -7445,6 +7436,9 @@ When you are done, update ${file}. Read it again first, then change only the lin
         tmux_window_failed: ({ detail }: { detail: string }) => `Couldn’t open a tmux window: ${detail}`,
         tmux_window_unconfirmed: 'tmux didn’t confirm whether the session’s window opened. Check tmux on this machine before you try again.',
         subscription_account_unavailable: 'No subscription account is available. Add one or sign in again in “Accounts & usage”, or make an API key account the default for this agent (billed by use).',
+        third_party_claude_outdated: ({ version }: { version: string }) =>
+            `Third-party accounts need Claude Code ${version} or later. Install or update it on the session’s machine.`,
+        third_party_claude_path_invalid: 'With a third-party account, PIGGERCODE_CLAUDE_PATH must be the absolute path of Claude Code. Check it on the session’s machine.',
         third_party_account_unavailable: 'The third-party account of this session isn’t available. Check it in “Accounts & usage”, or choose another account for the session.',
     },
 };

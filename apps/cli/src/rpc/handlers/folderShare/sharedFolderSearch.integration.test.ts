@@ -161,7 +161,7 @@ describe.skipIf(process.platform === 'win32')('a search the server asks for in a
       expect(await search({ in: 'gone' })).toEqual({ success: false, error: 'There is no such file or folder in the project.' });
       expect(await ask({
         folder: 'private', path: '.', search: { kind: 'files', in: '.', globs: [], leaveOut: [] },
-      })).toMatchObject({ success: false, error: 'This computer does not share that folder.' });
+      })).toMatchObject({ success: false, error: 'The computer does not share that folder with this server any more.' });
     });
     await onComputer(files, async ({ search }) => {
       expect(await search({})).toMatchObject({ success: false, error: expect.stringContaining('Remote commands are turned off') });

@@ -97,14 +97,13 @@ export function buildConnectedAccountEntries(params: Readonly<{
                 serviceId: service.serviceId,
                 profileId: profile.profileId,
             });
-            const accountIdentity = readConnectedAccountIdentity(service.serviceId, profile);
             const identity = resolveConnectedServiceProfileIdentityDisplay({
                 profileId: profile.profileId,
                 label: customLabel,
-                providerEmail: accountIdentity,
+                ...readConnectedAccountIdentity(service.serviceId, profile),
             });
-            const identityLabel = customLabel && accountIdentity && accountIdentity !== customLabel
-                ? accountIdentity
+            const identityLabel = customLabel && identity.providerEmail && identity.providerEmail !== customLabel
+                ? identity.providerEmail
                 : null;
             return {
                 kind: 'connected',

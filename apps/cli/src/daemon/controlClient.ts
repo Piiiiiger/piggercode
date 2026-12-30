@@ -444,12 +444,11 @@ async function daemonPost(path: string, body?: any, options: DaemonPostOptions =
       const remoteErrorCode =
         responseObject && typeof responseObject.errorCode === 'string' ? responseObject.errorCode : undefined;
 
-      const remoteErrorMessage =
-        responseObject && typeof responseObject.error === 'string'
-          ? responseObject.error
-          : responseObject && typeof responseObject.message === 'string'
-            ? responseObject.message
-            : undefined;
+      // What the server itself answers for a failed request has its words in `message`; `error` is the name of the status.
+      const remoteErrorMessage = (typeof responseObject?.statusCode === 'number'
+        ? [responseObject.message, responseObject.error]
+        : [responseObject?.error, responseObject?.message]
+      ).find((text): text is string => typeof text === 'string');
 
       const detailSuffix = [remoteErrorCode, remoteErrorMessage].filter(Boolean).join(': ');
       const errorMessage = `Request failed: ${path}, HTTP ${response.status}${detailSuffix ? ` (${detailSuffix})` : ''}`;

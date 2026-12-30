@@ -31,6 +31,7 @@ vi.mock('axios', () => ({
 vi.mock('@/persistence', () => ({
     readAccountChangesCursor,
     writeAccountChangesCursor,
+    readCredentials: vi.fn(async () => null),
 }));
 
 vi.mock('@/ui/logger', () => ({
@@ -97,6 +98,7 @@ describe('ApiMachineClient /v2/changes reconnect', () => {
         expect(typeof url).toBe('string');
         expect(String(url).startsWith('http')).toBe(true);
         expect(socket.connect).toHaveBeenCalled();
+        await client.shutdown();
     });
 
     it('connect does not crash if the socket lacks connect() and uses open() as a fallback', async () => {
@@ -121,6 +123,7 @@ describe('ApiMachineClient /v2/changes reconnect', () => {
         client.connect();
 
         expect(socketNoConnect.open).toHaveBeenCalled();
+        await client.shutdown();
     });
 
     it('refreshes machine snapshot when /v2/changes includes a machine change', async () => {
@@ -198,6 +201,7 @@ describe('ApiMachineClient /v2/changes reconnect', () => {
             }),
         );
         expect(writeAccountChangesCursor).toHaveBeenCalledWith('acc-1', 1);
+        await client.shutdown();
     });
 
     it('reports account settings version hints from /v2/changes to the refresh callback', async () => {
@@ -886,6 +890,7 @@ describe('ApiMachineClient /v2/changes reconnect', () => {
 
             expect(unhandledRejections).toEqual([]);
             expect(writeAccountChangesCursor).toHaveBeenCalledWith('acc-1', 1);
+            await client.shutdown();
         } finally {
             process.off('unhandledRejection', onUnhandledRejection);
         }

@@ -457,6 +457,15 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
       return { kind: 'prepare_failed', errorCode: prepared.errorCode };
     }
 
+    const abort = async (): Promise<void> => {
+      await params.sendToDaemon({
+        kind: 'abort_switch',
+        sessionId: input.sessionId,
+        runnerPid,
+        requestId: input.requestId,
+      }).catch(() => undefined);
+    };
+
     // The next CLI takes settings of the account along (the subagent limit): a change that is still being fetched goes with it.
     await input.cli.session.whenAccountSettingsSynced?.();
     if (!input.isRollback) {
@@ -466,12 +475,7 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
         ? { ok: false, waitingFor: 'conversation' }
         : safe;
       if (!recheck.ok) {
-        await params.sendToDaemon({
-          kind: 'abort_switch',
-          sessionId: input.sessionId,
-          runnerPid,
-          requestId: input.requestId,
-        }).catch(() => undefined);
+        await abort();
         return { kind: 'not_safe', verdict: recheck };
       }
     }
@@ -481,38 +485,40 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
     child = state;
     let committed = false;
 
-    const spec = await params.buildChild({
-      selection: input.target,
-      preparedEnv: prepared.preparedEnv ?? {},
-      conversationId: input.conversationId,
-      firstPrompt: input.firstPrompt,
-      childEpoch: input.epoch,
-      hooks: hooksFor(state),
-      isSwitchInProgress: () => switching,
-      commitBeforeSpawn: async () => {
-        const commitReply = await params.sendToDaemon({
-          kind: 'commit_switch',
-          sessionId: input.sessionId,
-          runnerPid,
-          requestId: input.requestId,
-        });
-        if ('error' in commitReply || !commitReply.ok) {
-          throw new Error(`commit_switch_failed:${'error' in commitReply ? commitReply.error : commitReply.errorCode}`);
-        }
-        committed = true;
-      },
-    });
+    let spec: NativeTerminalCliSpec;
+    try {
+      spec = await params.buildChild({
+        selection: input.target,
+        preparedEnv: prepared.preparedEnv ?? {},
+        conversationId: input.conversationId,
+        firstPrompt: input.firstPrompt,
+        childEpoch: input.epoch,
+        hooks: hooksFor(state),
+        isSwitchInProgress: () => switching,
+        commitBeforeSpawn: async () => {
+          const commitReply = await params.sendToDaemon({
+            kind: 'commit_switch',
+            sessionId: input.sessionId,
+            runnerPid,
+            requestId: input.requestId,
+          });
+          if ('error' in commitReply || !commitReply.ok) {
+            throw new Error(`commit_switch_failed:${'error' in commitReply ? commitReply.error : commitReply.errorCode}`);
+          }
+          committed = true;
+        },
+      });
+    } catch (error) {
+      // The program can be gone for a moment, as during an update. Nothing was stopped: the CLI that runs goes on.
+      logger.infoFile(`[${params.agentId}-terminal] Could not plan the start of the next CLI`, error instanceof Error ? error.message : String(error));
+      child = previous;
+      await abort();
+      return { kind: 'replace_failed' };
+    }
 
     const result = await input.cli.replace(spec);
     if (result.kind !== 'running') {
-      if (!committed) {
-        await params.sendToDaemon({
-          kind: 'abort_switch',
-          sessionId: input.sessionId,
-          runnerPid,
-          requestId: input.requestId,
-        }).catch(() => undefined);
-      }
+      if (!committed) await abort();
       if (result.kind === 'failed') {
         child = previous;
         return { kind: 'replace_failed' };
@@ -568,10 +574,23 @@ export function createTerminalConnectedAccountSwitcher(params: Readonly<{
         publishWaiting(pending, first.verdict);
         return;
       }
-      if (first.kind === 'prepare_failed') {
+      if (first.kind === 'prepare_failed' || first.kind === 'replace_failed') {
         request = null;
-        publishCurrent();
-        return;
+        // The CLI that runs goes on. What the user chose is seen to with that; what the daemon chose is tried again.
+        if (first.kind === 'replace_failed') handledAssignedAtMs = Math.max(handledAssignedAtMs, executingAssignedAtMs);
+        if (executingAssignedAtMs > 0 && handledAssignedAtMs >= executingAssignedAtMs) {
+          // The user's choice does not come again by itself.
+          publish({
+            state: 'failed',
+            fromAccountId: formatAccountId(sourceSelection),
+            toAccountId: formatAccountId(targetSelection),
+            reason,
+            failure: 'target_start_failed',
+          });
+        } else {
+          publishCurrent();
+        }
+        if (first.kind === 'prepare_failed') return;
       }
       if (first.kind === 'ended' || first.kind === 'replace_failed') {
         request = null;

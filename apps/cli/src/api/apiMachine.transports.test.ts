@@ -82,7 +82,11 @@ vi.mock('./rpc/RpcHandlerManager', () => ({
   },
 }));
 vi.mock('./changes', () => ({ fetchChanges: vi.fn() }));
-vi.mock('@/persistence', () => ({ readAccountChangesCursor: vi.fn(), writeAccountChangesCursor: vi.fn() }));
+vi.mock('@/persistence', () => ({
+  readAccountChangesCursor: vi.fn(),
+  writeAccountChangesCursor: vi.fn(),
+  readCredentials: vi.fn(async () => null),
+}));
 vi.mock('./client/loopbackUrl', () => ({ resolveLoopbackHttpUrl: (value: string) => value }));
 vi.mock('@/utils/proxy/socketIoProxy', () => ({ getSocketIoProxyOptions: () => ({}) }));
 vi.mock('@/utils/time', () => ({ backoff: async <T>(fn: () => Promise<T>) => await fn() }));

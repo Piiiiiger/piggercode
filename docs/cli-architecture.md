@@ -1489,7 +1489,9 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   prepared, also for a session that finds its conversation there already and for a folder with private settings. An
   Anthropic API key may go to another address, but only to one its start names (a profile or `--env`): an account that
   holds the key of a relay needs `ANTHROPIC_BASE_URL` there. Network proxies stay. Not covered: a role of the user's
-  own (`~/.codex/agents/*.toml`) that names another provider.
+  own (`~/.codex/agents/*.toml`) that names another provider; and, for an account of Anthropic, an address in the
+  settings of a folder the user has trusted, which Claude Code uses there as it does without PiggerCode. A
+  [third-party account](claude-feature-matrix.md#third-party-accounts) goes nowhere else in such a folder either.
 - **What an account's folder keeps.** Its settings come from the user's own folder at every start, so what is changed in
   Claude's settings inside a session is gone at the next one; a folder PiggerCode manages is never the source. An API-key
   account of either agent has a folder like a subscription: Codex finds the key in its `auth.json`; Claude's `.claude.json`
@@ -2667,8 +2669,10 @@ Protocol: `packages/protocol/src/folderShare.ts`.
   and what to look for: a pattern, or the names of files, in one place of the project. It carries no program options.
   `serveSharedFolderSearch.ts` runs the ripgrep that PiggerCode brings along and no other, without its settings files,
   without following links, never in `.git`. ripgrep starts at the real path of that place, which must lie in the project
-  itself, so a link leads neither out of it nor past what the agent may not read. An answer ends after 40,000 bytes with
-  a note that there is more. The search ends when the caller stops waiting. It runs nothing of the repository.
+  itself, so a link leads neither out of it nor past what the agent may not read. What it found is then compared once more
+  with what the agent may not read, file by file (`pathPatterns.ts`): ripgrep compares bytes, so by itself it would show a
+  forbidden file whose name is written with other capitals or accents than the rule. An answer ends after 40,000 bytes
+  with a note that there is more. The search ends when the caller stops waiting. It runs nothing of the repository.
 - **No synchronous filesystem call on a user path in the daemon.** A path a request names may lie in a
   mount that hangs, and `realpathSync`, `statSync` or `existsSync` on it would stop the whole event loop
   (every terminal stream, the connection to the relay) until the mount's connection ends. The request
@@ -2902,7 +2906,8 @@ exists for this run alone, on 127.0.0.1 under a secret path, and ends with it. T
   program and pinned by tests): `permissions.deny` in Claude Code's settings, asked of the running program at each search
   (`claudeReadingLimits.ts`), Codex's profile (`forbiddenByCodexProfile.ts`), agy's rules (`forbiddenByAgyRules.ts`).
   Where Claude Code may read nothing outside its working directories (`blockReadsOutsideWorkingDirectories`), the search
-  stays in the run's folder. When nobody can tell what is forbidden, nothing is searched.
+  stays in the run's folder. When nobody can tell what is forbidden, nothing is searched. Only such rules count: a hook of
+  the user's that stops `Read` is a program, and the search does not ask it.
 - The three agents get the server their own way: Claude Code through a file only the user can read (`--mcp-config`, with
   `--strict-mcp-config`), and its rules then ask PiggerCode about every tool of an MCP server instead of having none;
   Codex in the settings of the thread; agy over ACP, with two rules that allow the tools. PiggerCode approves these two

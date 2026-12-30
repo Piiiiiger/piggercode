@@ -72,8 +72,11 @@ export function resolveProviderCliManagedCommandRelativePath(agentId: AgentId): 
   return join('bin', resolveManagedCommandBasename(managedInstall));
 }
 
+/** The variable that names the program of an agent, before anything is looked for. */
+export const providerCliOverrideEnvKey = (agentId: AgentId): string => `PIGGERCODE_${agentId.toUpperCase()}_PATH`;
+
 export function readProviderCliOverride(agentId: AgentId, processEnv: NodeJS.ProcessEnv = process.env): string | null {
-  const envKey = `PIGGERCODE_${agentId.toUpperCase()}_PATH`;
+  const envKey = providerCliOverrideEnvKey(agentId);
   const override = expandHomeDirPath(
     typeof processEnv[envKey] === 'string' ? String(processEnv[envKey]).trim() : '',
     processEnv,

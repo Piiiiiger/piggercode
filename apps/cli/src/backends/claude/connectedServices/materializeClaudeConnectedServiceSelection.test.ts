@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
 
+import { writeExecutableShim } from '@/testkit/fs/executableShim';
+
 import { CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE } from './nativeAuth/claudeCodeCredentialScopes';
 import { materializeClaudeConnectedServiceSelection } from './materializeClaudeConnectedServiceSelection';
 
@@ -33,6 +35,8 @@ describe('Claude selection configuration sharing', () => {
     await writeFile(join(source, 'settings.json'), '{"theme":"dark"}');
     await writeFile(join(source, 'CLAUDE.md'), 'native user instructions');
     await writeFile(join(source, '.credentials.json'), '{"ambientSecret":"must-not-import"}');
+    // An account of a third-party service asks for its version.
+    await writeExecutableShim({ dir: root, fileName: 'claude', contents: "#!/bin/sh\necho '2.1.358 (Claude Code)'\n" });
     const makeRecord = (accessToken = 'synthetic-access') => serviceId !== 'claude-subscription' ? buildConnectedServiceCredentialRecord({
       now: Date.now(), serviceId, profileId: 'work', kind: 'token',
       token: {
@@ -66,7 +70,7 @@ describe('Claude selection configuration sharing', () => {
           kind, serviceId: 'claude-subscription', groupId: 'pool', activeProfileId: 'work',
           fallbackProfileId: 'work', generation: 1, policy: {}, record: incomingRecord,
         } : { kind, serviceId, profileId: 'work', record: incomingRecord },
-        processEnv: { HOME: root, CLAUDE_CONFIG_DIR: start.configDir ?? source },
+        processEnv: { HOME: root, PATH: root, CLAUDE_CONFIG_DIR: start.configDir ?? source },
         sessionStateMode: start.sessionStateMode,
         ...(configMode ? { accountSettings: {
           connectedServicesProviderStateSharingSettingsV1: {

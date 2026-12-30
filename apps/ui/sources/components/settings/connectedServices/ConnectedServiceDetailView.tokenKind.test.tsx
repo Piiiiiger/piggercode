@@ -196,7 +196,7 @@ describe('ConnectedServiceDetailView token kind copy', () => {
 
     const { tree } = await renderScreen(<ConnectedServiceDetailView />);
     const [block] = tree.root.findAll((node) => node.props?.profileId === 'a' && Array.isArray(node.props.actions));
-    expect(block?.props.title).toBe('api.example.com');
+    expect([block?.props.title, block?.props.identityLabel]).toEqual(['api.example.com', undefined]);
     expect(block?.props.onToggleDefault).toBeUndefined();
     const actionIds = block?.props.actions.map((action: { id: string }) => action.id);
     expect(actionIds).toEqual(['open', 'label', 'disconnect']);

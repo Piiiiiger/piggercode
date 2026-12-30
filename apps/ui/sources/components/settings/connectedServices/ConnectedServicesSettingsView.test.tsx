@@ -281,13 +281,31 @@ describe('ConnectedServicesSettingsView', () => {
         });
     });
 
-    it('opens an account\'s service page from its card', async () => {
+    it('says on its card who bills an account that is no subscription', async () => {
         useFeatureEnabledSpy.mockReturnValue(true);
+        relay.features = createCurrentRelayFeaturesResponse();
         useProfileSpy.mockReturnValue({
-            connectedServicesV2: [{
-                serviceId: 'openai',
+            connectedServicesV2: ['openai', 'anthropic', 'anthropic-compatible', 'github'].map((serviceId) => ({
+                serviceId,
                 profiles: [{ profileId: 'key', status: 'connected', kind: 'token' }],
-            }],
+            })),
+        });
+
+        const { ConnectedServicesSettingsView } = await import('./ConnectedServicesSettingsView');
+        const { getTextContent } = await renderScreen(React.createElement(ConnectedServicesSettingsView));
+
+        expect(getTextContent().match(/(?<=overview\.)(?:billedByUse|billedByThirdParty|noUsage)/gu)?.sort())
+            .toEqual(['billedByThirdParty', 'billedByUse', 'billedByUse', 'noUsage']);
+    });
+
+    it('opens an account\'s service page from its card, and the own page of a third-party account', async () => {
+        useFeatureEnabledSpy.mockReturnValue(true);
+        relay.features = createCurrentRelayFeaturesResponse();
+        useProfileSpy.mockReturnValue({
+            connectedServicesV2: ['openai', 'anthropic-compatible'].map((serviceId) => ({
+                serviceId,
+                profiles: [{ profileId: 'key', status: 'connected', kind: 'token' }],
+            })),
         });
 
         const { ConnectedServicesSettingsView } = await import('./ConnectedServicesSettingsView');
@@ -299,6 +317,14 @@ describe('ConnectedServicesSettingsView', () => {
         expect(connectedServicesModuleState.routerPushSpy).toHaveBeenCalledWith({
             pathname: '/settings/connected-services/[serviceId]',
             params: { serviceId: 'openai' },
+        });
+
+        await act(async () => {
+            pressable(tree, 'connected-services-index:usage:anthropic-compatible:key:manage')!.props.onPress();
+        });
+        expect(connectedServicesModuleState.routerPushSpy).toHaveBeenLastCalledWith({
+            pathname: '/settings/connected-services/profile',
+            params: { serviceId: 'anthropic-compatible', profileId: 'key' },
         });
     });
 

@@ -26,7 +26,11 @@ import {
   type ConnectedServicesSessionAgentCore,
 } from '@piggercode/agents';
 
-import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServices/connectedServiceRegistry';
+import {
+  getConnectedServiceRegistryEntry,
+  readConnectedServiceBilling,
+  type ConnectedServiceBilling,
+} from '@/sync/domains/connectedServices/connectedServiceRegistry';
 
 export {
   buildConnectedServiceAccountGroupOptionsByServiceId,
@@ -108,8 +112,7 @@ export type NewSessionAccountChoice = Readonly<{
     option: ConnectedServicesProfileOption | null;
     /** The relay just said that this account is gone or needs signing in again. */
     unavailable: boolean;
-    /** Who sends a bill for what the session uses. Null for a subscription. */
-    billing: 'byUse' | 'thirdParty' | null;
+    billing: ConnectedServiceBilling;
   }> | null;
   /** Nobody named an account: the page chose it, or the machine will. */
   automatic: boolean;
@@ -188,9 +191,7 @@ export function resolveNewSessionAccountChoice(params: NewSessionAccountChoicePa
       profileId,
       option,
       unavailable: params.accountDataIsCurrent && !(option && isConnectedServiceProfileOptionSelectable(option)),
-      billing: serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? 'thirdParty'
-        : serviceId === params.agentCore.connectedServices?.subscriptionServiceId ? null
-          : 'byUse',
+      billing: readConnectedServiceBilling(serviceId),
     };
   };
   const buildBindings = (connectedServicesBindingsByServiceId: ConnectedServiceBindingsV1['bindingsByServiceId']) =>

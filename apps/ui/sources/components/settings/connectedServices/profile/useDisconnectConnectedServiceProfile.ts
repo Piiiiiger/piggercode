@@ -60,7 +60,7 @@ export function useDisconnectConnectedServiceProfile(): (target: DisconnectConne
         serviceId,
         profileId,
       }),
-      providerEmail: readConnectedAccountIdentity(serviceId, record),
+      ...readConnectedAccountIdentity(serviceId, record),
     }).diagnosticLabel;
     const groupReferenceLabels = target.groupReferenceLabels ?? (accountGroupsEnabled
       ? resolveConnectedServiceProfileGroupReferenceLabels({ profileId, projectedGroups: service?.groups })

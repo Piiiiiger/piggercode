@@ -27,4 +27,19 @@ describe('resolveConnectedServiceProfileIdentityDisplay', () => {
         expect(display.secondaryLabel).toContain('stable-profile-1');
         expect(display.warning).toBe('label_masks_stable_identity');
     });
+
+    it('leaves out the id of a third-party account: the app made it, so it says nothing to a person', () => {
+        const account = { profileId: 'mk3v9x2a', address: 'https://api.example.com/anthropic' };
+
+        expect(resolveConnectedServiceProfileIdentityDisplay(account)).toMatchObject({
+            primaryLabel: 'api.example.com',
+            diagnosticLabel: 'api.example.com',
+        });
+        expect(resolveConnectedServiceProfileIdentityDisplay(account).secondaryLabel).toBeUndefined();
+        expect(resolveConnectedServiceProfileIdentityDisplay({ ...account, label: 'Work' })).toMatchObject({
+            primaryLabel: 'Work',
+            secondaryLabel: 'api.example.com',
+            diagnosticLabel: 'Work · api.example.com',
+        });
+    });
 });

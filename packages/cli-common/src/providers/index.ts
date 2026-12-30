@@ -24,6 +24,7 @@ export {
   isProviderCliPathRunnable,
   providerCliPathRequiresJavaScriptRuntime,
   readBackendCliSourcePreference,
+  providerCliOverrideEnvKey,
   readProviderCliOverride,
   resolveHomeDirFromEnvironment,
   resolveProviderCliCommand,

@@ -12,6 +12,7 @@ export function forbiddenByAgyRules(rules: readonly string[], home: string): For
     if (path === undefined) return [];
     if (path === '*') return [{ base: '/', pattern: '' }];
     if (path === '~' || path.startsWith('~/')) return [{ base: home, pattern: path.slice(1) }];
+    if (path.startsWith('*')) return [{ base: '/', pattern: `**/${path}` }];
     // A relative one also stands there written out for the project.
     if (!path.startsWith('/')) return [];
     return [{ base: '/', pattern: path.split('/').map(escapeForGlob).join('/') }, { base: '/', pattern: path }];

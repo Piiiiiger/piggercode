@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { t } from '@/text';
+
 import { readActiveTerminalConnectedSelection, resolveTerminalConnectedProfileLabel } from './terminalAccountSwitch';
 
 const connected = (profileId: string) => ({ source: 'connected', selection: 'profile', profileId });
@@ -43,5 +45,13 @@ describe('resolveTerminalConnectedProfileLabel', () => {
             }],
         })).toBe('My provider');
         expect(resolveTerminalConnectedProfileLabel(account)).toBe('other');
+    });
+
+    it('names an account that is gone by what is left of it, and never shows an id the app made', () => {
+        const gone = { connectedServicesV2: [], labelsByKey: { 'anthropic/work': 'My key' } };
+        expect(resolveTerminalConnectedProfileLabel({ ...gone, serviceId: 'anthropic', profileId: 'work' })).toBe('My key');
+        expect(resolveTerminalConnectedProfileLabel({ ...gone, serviceId: 'anthropic', profileId: 'other' })).toBe('other');
+        expect(resolveTerminalConnectedProfileLabel({ ...gone, serviceId: 'anthropic-compatible', profileId: 'mk3v9x2a' }))
+            .toBe(t('connectedServices.serviceNames.thirdParty'));
     });
 });

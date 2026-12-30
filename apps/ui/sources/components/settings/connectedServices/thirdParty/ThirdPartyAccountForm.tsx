@@ -11,6 +11,7 @@ import {
 } from '@piggercode/protocol';
 
 import { useAuth } from '@/auth/context/AuthContext';
+import type { AuthCredentials } from '@/auth/storage/tokenStorage';
 import { RoundButton } from '@/components/ui/buttons/RoundButton';
 import { ActivitySpinner } from '@/components/ui/feedback/ActivitySpinner';
 import { DropdownMenu } from '@/components/ui/forms/dropdown/DropdownMenu';
@@ -28,18 +29,20 @@ import {
 } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import { readConnectedServiceCredentialForAccount } from '@/sync/domains/connectedServices/readConnectedServiceCredentialForAccount';
 import { storeConnectedServiceCredentialForAccount } from '@/sync/domains/connectedServices/storeConnectedServiceCredentialForAccount';
+import { resolveTerminalConnectedProfileLabel } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { THIRD_PARTY_ACCOUNT_PRESETS } from '@/sync/domains/connectedServices/thirdPartyAccountPresets';
 import { useProfile, useSettings } from '@/sync/store/hooks';
 import { useApplySettings } from '@/sync/store/settingsWriters';
 import { sync } from '@/sync/sync';
 import { t } from '@/text';
+import { safeRouterBack } from '@/utils/navigation/safeRouterBack';
 import { fireAndForget } from '@/utils/system/fireAndForget';
 
 import {
-    refreshConnectedServiceProfileAfterSupersededMutation,
+    isConnectedServiceCredentialMutationSupersededError,
+    isConnectedServiceCredentialNotFoundError,
     resolveConnectedServiceSettingsErrorMessage,
 } from '../errors/connectedServiceSettingsErrors';
-import { resolveNextConnectedServiceProfileId } from '../model/resolveNextConnectedServiceProfileId';
 import { useDisconnectConnectedServiceProfile } from '../profile/useDisconnectConnectedServiceProfile';
 import { runConnectedServiceCredentialStoredEffects } from '../runConnectedServiceCredentialStoredEffects';
 
@@ -51,7 +54,7 @@ type Fields = Readonly<typeof EMPTY_FIELDS>;
 type FieldName = keyof Fields;
 type Problems = Readonly<Partial<Record<FieldName, string>>>;
 
-/** The account as it stood when the form was opened. */
+/** The account as the relay holds it, as far as this form has seen. */
 type StoredAccount = Readonly<{
     token: string;
     endpoint: ConnectedServiceEndpointV1;
@@ -66,6 +69,22 @@ function fieldsOfEndpoint(endpoint: ConnectedServiceEndpointV1): Omit<Fields, 'n
         contextWindowTokens: endpoint.contextWindowTokens?.toString() ?? '',
     };
 }
+
+/** Null when this device cannot open the account. */
+async function readStoredAccount(credentials: AuthCredentials, profileId: string): Promise<StoredAccount | null> {
+    const { mode } = await fetchAccountEncryptionMode(credentials);
+    const read = await readConnectedServiceCredentialForAccount(credentials, { serviceId: SERVICE_ID, profileId }, mode);
+    const token = read?.record.token;
+    return token?.endpoint
+        ? { token: token.token, endpoint: token.endpoint, credentialRevision: read?.credentialRevision ?? null }
+        : null;
+}
+
+/**
+ * The name of an account that is added: one that no account before it had, removed ones included. What still names such
+ * an account (a session, an automation, a default) must find nothing, not another provider.
+ */
+const createProfileId = (): string => Date.now().toString(36);
 
 function readFields(fields: Fields, stored: StoredAccount | null):
     | Readonly<{ ok: true; token: string; endpoint: ConnectedServiceEndpointV1 }>
@@ -127,7 +146,9 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
         serviceId: SERVICE_ID,
         profileId,
     })) || '';
-    const [fields, setFields] = React.useState<Fields>({ ...EMPTY_FIELDS, name: savedName });
+    const [newProfileId, setNewProfileId] = React.useState(createProfileId);
+    /** Only what the person changed: the rest follows the account, also when another device changes it meanwhile. */
+    const [typed, setTyped] = React.useState<Partial<Fields>>({});
     const [problems, setProblems] = React.useState<Problems>({});
     const [stored, setStored] = React.useState<StoredAccount | null>(null);
     const [failure, setFailure] = React.useState<string | null>(null);
@@ -135,26 +156,35 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
     const [providerId, setProviderId] = React.useState<string>(OTHER_PROVIDER);
     const [providersOpen, setProvidersOpen] = React.useState(false);
 
+    const preset = THIRD_PARTY_ACCOUNT_PRESETS.find((candidate) => candidate.id === providerId);
+    const given: Fields = {
+        ...EMPTY_FIELDS,
+        name: savedName || (preset ? t(`connectedServices.thirdParty.providers.${preset.id}`) : ''),
+        ...(stored ? fieldsOfEndpoint(stored.endpoint) : preset ? fieldsOfEndpoint(preset) : {}),
+    };
+    const fields: Fields = { ...given, ...typed };
+
+    const title = profileId
+        ? resolveTerminalConnectedProfileLabel({
+            connectedServicesV2: profile.connectedServicesV2,
+            labelsByKey: settings.connectedServicesProfileLabelByKey,
+            serviceId: SERVICE_ID,
+            profileId,
+        })
+        : t('connectedServices.thirdParty.addTitle');
     React.useLayoutEffect(() => {
-        navigation?.setOptions({ headerTitle: profileId ? savedName || profileId : t('connectedServices.thirdParty.addTitle') });
-    }, [navigation, profileId, savedName]);
+        navigation?.setOptions({ headerTitle: title });
+    }, [navigation, title]);
 
     React.useEffect(() => {
         if (!profileId || !credentials) return undefined;
         let active = true;
         fireAndForget((async () => {
             try {
-                const { mode } = await fetchAccountEncryptionMode(credentials);
-                const read = await readConnectedServiceCredentialForAccount(credentials, { serviceId: SERVICE_ID, profileId }, mode);
+                const account = await readStoredAccount(credentials, profileId);
                 if (!active) return;
-                const token = read?.record.token;
-                if (!token?.endpoint) {
-                    setFailure(t('connectedServices.thirdParty.unreadable'));
-                    return;
-                }
-                const { endpoint } = token;
-                setStored({ token: token.token, endpoint, credentialRevision: read?.credentialRevision ?? null });
-                setFields((current) => ({ ...current, ...fieldsOfEndpoint(endpoint) }));
+                setStored(account);
+                if (!account) setFailure(t('connectedServices.thirdParty.unreadable'));
             } catch (error) {
                 if (active) setFailure(resolveConnectedServiceSettingsErrorMessage(error));
             }
@@ -174,15 +204,12 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
     ], []);
 
     const chooseProvider = React.useCallback((id: string) => {
-        const preset = THIRD_PARTY_ACCOUNT_PRESETS.find((candidate) => candidate.id === id);
         setProviderId(id);
         setProblems({});
-        setFields((current) => ({
-            ...EMPTY_FIELDS,
-            key: current.key,
-            ...(preset ? { ...fieldsOfEndpoint(preset), name: t(`connectedServices.thirdParty.providers.${preset.id}`) } : {}),
-        }));
+        setTyped(({ key }) => (key === undefined ? {} : { key }));
     }, []);
+
+    const leave = () => safeRouterBack({ router, navigation, fallbackHref: '/settings/connected-services' });
 
     const save = async () => {
         if (!credentials || saving) return;
@@ -194,20 +221,40 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
         setSaving(true);
         setFailure(null);
         try {
-            const taken = profile.connectedServicesV2.find((service) => service.serviceId === SERVICE_ID)?.profiles ?? [];
-            const id = profileId ?? resolveNextConnectedServiceProfileId(taken.map((entry) => entry.profileId));
-            const binding = { serviceId: SERVICE_ID, profileId: id } as const;
+            const binding = { serviceId: SERVICE_ID, profileId: profileId ?? newProfileId } as const;
             // A new name alone is no change to the account: sessions running on it need not take it up again.
             if (!stored || !isSameAccount(stored, read.token, read.endpoint)) {
-                await storeConnectedServiceCredentialForAccount(credentials, {
-                    ...binding,
-                    record: buildConnectedServiceCredentialRecord({
-                        now: Date.now(),
+                try {
+                    await storeConnectedServiceCredentialForAccount(credentials, {
                         ...binding,
-                        kind: 'token',
-                        token: { token: read.token, providerAccountId: null, providerEmail: null, endpoint: read.endpoint },
-                    }),
-                }, { expectedCredentialRevision: stored?.credentialRevision ?? null });
+                        record: buildConnectedServiceCredentialRecord({
+                            now: Date.now(),
+                            ...binding,
+                            kind: 'token',
+                            token: { token: read.token, providerAccountId: null, providerEmail: null, endpoint: read.endpoint },
+                        }),
+                    }, { expectedCredentialRevision: stored?.credentialRevision ?? null });
+                } catch (error) {
+                    if (!isConnectedServiceCredentialMutationSupersededError(error)) throw error;
+                    fireAndForget(sync.refreshProfile(), { tag: 'ThirdPartyAccountForm.superseded' });
+                    const current = await readStoredAccount(credentials, binding.profileId);
+                    // As wanted already: an earlier attempt arrived, and only its answer did not.
+                    if (!current || !isSameAccount(current, read.token, read.endpoint)) {
+                        if (!profileId) {
+                            // What an earlier attempt put there may have been changed since, on any device: this is another one.
+                            setNewProfileId(createProfileId());
+                            setFailure(t('connectedServices.detail.errors.credentialRequestFailed'));
+                            return;
+                        }
+                        // Another address is another account.
+                        const sameAddress = current?.endpoint.baseUrl === read.endpoint.baseUrl;
+                        setStored(sameAddress ? current : null);
+                        setFailure(t(sameAddress ? 'connectedServices.thirdParty.changedElsewhere'
+                            : current ? 'connectedServices.detail.errors.credentialNotFound'
+                                : 'connectedServices.thirdParty.unreadable'));
+                        return;
+                    }
+                }
                 fireAndForget(runConnectedServiceCredentialStoredEffects(binding), { tag: 'ThirdPartyAccountForm.stored' });
             }
             const name = fields.name.trim();
@@ -220,19 +267,17 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
                     }),
                 });
             }
-            router.back();
+            leave();
         } catch (error) {
+            if (isConnectedServiceCredentialNotFoundError(error)) setStored(null);
             setFailure(resolveConnectedServiceSettingsErrorMessage(error));
-            fireAndForget(refreshConnectedServiceProfileAfterSupersededMutation(error, () => sync.refreshProfile()), {
-                tag: 'ThirdPartyAccountForm.superseded',
-            });
         } finally {
             setSaving(false);
         }
     };
 
     const remove = async () => {
-        if (profileId && await disconnectProfile({ serviceId: SERVICE_ID, profileId })) router.back();
+        if (profileId && await disconnectProfile({ serviceId: SERVICE_ID, profileId })) leave();
     };
 
     const field = (name: FieldName, label: string, hint: string | null, input: React.ComponentProps<typeof TextInput> = {}) => {
@@ -249,7 +294,7 @@ export const ThirdPartyAccountForm = React.memo(function ThirdPartyAccountForm(p
                     style={[stylesheet.input, input.editable === false && stylesheet.inputFixed]}
                     value={fields[name]}
                     onChangeText={(text) => {
-                        setFields((current) => ({ ...current, [name]: text }));
+                        setTyped(({ [name]: _before, ...others }) => (text === given[name] ? others : { ...others, [name]: text }));
                         setProblems((current) => ({ ...current, [name]: undefined }));
                     }}
                     accessibilityLabel={label}

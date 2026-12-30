@@ -150,7 +150,6 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
   logPrefix: '[claude-terminal]',
   planLaunch: async ({ directory, resumeId, firstPrompt, controls, terminalAccountAssignment, audit, rotateAuditWiring, getAccountSettings }) => {
     const { ambientBaseEnv, initialPreparedEnv, initialSelection } = captureInitialConnectedEnv(process.env);
-    const claude = requireProviderCliLaunchSpec('claude', { processEnv: ambientBaseEnv });
     const statusLineCommand = await resolveCliStatuslineShellCommand('claude');
     const sharedFoldersPrompt = await resolveTerminalSharedFoldersPrompt();
     const pane = createOwnTerminalPane();
@@ -161,6 +160,8 @@ export const claudeNativeTerminal: NativeTerminalProvider = {
     const buildChild = async (plan: TerminalChildPlan): Promise<NativeTerminalCliSpec> => {
       const childAudit = plan.childEpoch > 1 && rotateAuditWiring ? await rotateAuditWiring() : audit;
       const composedInputEnv: NodeJS.ProcessEnv = { ...ambientBaseEnv, ...plan.preparedEnv };
+      // An account can name the program it was checked with.
+      const claude = requireProviderCliLaunchSpec('claude', { processEnv: composedInputEnv });
       const env = claudeNativeTerminalEnv({ baseEnv: composedInputEnv, directory });
       if (childAudit) {
         env.PIGGERCODE_AUDIT_PROMPT_FILE = childAudit.promptFilePath;

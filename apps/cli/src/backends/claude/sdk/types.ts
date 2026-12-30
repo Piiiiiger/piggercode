@@ -63,6 +63,8 @@ export interface SDKResultMessage extends SDKMessage {
     duration_api_ms: number
     is_error: boolean
     session_id: string
+    /** What began the turn, in newer versions: `task-notification` for one that Claude Code began by itself. */
+    origin?: { kind: string }
 }
 
 export interface SDKControlResponse extends SDKMessage {

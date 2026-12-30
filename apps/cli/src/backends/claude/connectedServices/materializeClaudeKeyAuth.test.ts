@@ -51,6 +51,7 @@ describe('materializeClaudeKeyAuth', () => {
         CLAUDE_CODE_MAX_CONTEXT_TOKENS: '262144',
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: '262144',
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
       });
     });
 

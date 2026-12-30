@@ -55,6 +55,9 @@ function harness(options: Readonly<{
   startsOk?: readonly boolean[];
   /** What each replacement agy does, in order: starts, never starts, or shows its sign-in screen. */
   outcomes?: ReadonlyArray<'ok' | 'fail' | 'auth' | 'wedged' | 'prep'>;
+  /** Whether there is an agy to start at all, for the how-manieth start; `daemonAsks` is what the daemon asks for until told that it is done. */
+  canPlan?: (nth: number) => boolean;
+  daemonAsks?: (request: AgyAccountSessionRequestV1) => AgyAccountSessionResponseV1;
   /** The login the daemon picks when asked again. */
   next?: Readonly<{ accountId: string; homeDir: string | null }> | null;
   /** What the session falls back to; null once the real home joined the logins. */
@@ -129,7 +132,7 @@ function harness(options: Readonly<{
     fallbackAccount: options.fallback === undefined ? { accountId: 'default', homeDir: null } : options.fallback,
     sendToDaemon: async (request) => {
       requests.push(request);
-      if (request.kind === 'signals') return daemon.signals;
+      if (request.kind === 'signals') return options.daemonAsks?.(request) ?? daemon.signals;
       if (request.kind === 'confirm') return { ok: true, valid: daemon.confirmValid };
       // Once told how it went, the daemon has nothing more to ask.
       if (request.kind === 'result') {
@@ -143,6 +146,7 @@ function harness(options: Readonly<{
     pane,
     buildChild: (plan) => {
       plans.push(plan);
+      if (options.canPlan?.(plans.length) === false) throw new Error('agy is gone.');
       return { cli: { command: 'agy', args: [] }, env: {}, follow: () => async () => undefined };
     },
     now: () => clock.now,
@@ -950,6 +954,35 @@ describe('safety of the switch (review round 1)', () => {
     expect(h.plans).toHaveLength(1);
     // The session still counts as running on its own login.
     expect(h.signals().every((request) => request.kind === 'signals' && request.accountId === 'default')).toBe(true);
+  });
+
+  it('goes on with the agy that runs when there is none to start for a moment, and tries again', async () => {
+    const h = harness({
+      canPlan: (nth) => nth > 1,
+      daemonAsks: () => (h.banner()?.state === 'switched' ? { ok: true, decision: { action: 'none' } } : SWITCH_TO_B),
+    });
+    h.started();
+    h.state(IDLE);
+    await vi.waitFor(() => expect(h.banner()).toMatchObject({ state: 'switched', toAccountId: 'b' }));
+    expect(h.plans.map((plan) => plan.accountId)).toEqual(['b', 'b']);
+  });
+
+  it.each([
+    ['there is no agy to start', { canPlan: () => false }],
+    ['its login cannot be prepared', { outcomes: ['prep', 'prep'] as const }],
+  ])('says that it could not switch to the login the user chose when %s, and does not try again', async (_why, broken) => {
+    const h = harness({
+      ...broken,
+      daemonAsks: (request) => (request.kind === 'signals' && request.assignment && (request.handledAssignedAtMs ?? 0) < request.assignment.assignedAtMs
+        ? { ok: true, decision: { action: 'switch', request: { requestId: 'r1', toAccountId: 'b', toAccountHomeDir: '/logins/b', reason: 'manual' } } }
+        : { ok: true, decision: { action: 'none' } }),
+    });
+    h.started();
+    h.state(IDLE);
+    await h.server.handlers.get(AGY_ACCOUNT_ASSIGN_RPC_METHOD)!({ assignment: { v: 1, mode: 'account', accountId: 'b', assignedAtMs: 500 } });
+    await vi.waitFor(() => expect(h.signals().at(-1)).toMatchObject({ handledAssignedAtMs: 500 }));
+    expect(h.banner()).toMatchObject({ state: 'failed', failure: 'target_start_failed', reason: 'manual', toAccountId: 'b' });
+    expect(h.plans).toHaveLength(1);
   });
 
   it('starts the default login when the pick after a sign-in screen fails for another reason', async () => {

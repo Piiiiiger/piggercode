@@ -31,6 +31,7 @@ import {
 } from '@/sync/domains/connectedServices/agyAccountSwitch';
 import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
 import {
+    isTerminalAccountChosen,
     readActiveTerminalConnectedSelection,
     readTerminalAccountAssignment,
     resolveTerminalConnectedProfileLabel,
@@ -425,11 +426,9 @@ export function useSessionAccountMenuModel(params: Readonly<{
             });
         } else {
             const agent = resolvedAgentId as 'codex' | 'claude';
-            const runsOnBilledAccount = activeTerminalSelection?.kind === 'profile'
-                && activeTerminalSelection.serviceId !== AGENTS_CORE[agent].connectedServices.subscriptionServiceId;
-            // Automatic assignment only ever picks a subscription: another account was somebody's choice, here or in the settings.
+            const isChosen = isTerminalAccountChosen(agent, terminalAssignment, activeTerminalSelection);
             const chosenAccount = terminalAssignment?.mode === 'profile' ? terminalAssignment
-                : !terminalAssignment && runsOnBilledAccount ? activeTerminalSelection
+                : !terminalAssignment && isChosen && activeTerminalSelection?.kind === 'profile' ? activeTerminalSelection
                     : null;
             const hasAccounts = sessionAccounts.length > 0;
             // Sessions no longer run on the server's own CLI login: with no account chosen, the next start uses
@@ -443,7 +442,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 pillLabel = t('sessionInfo.accountNative');
             } else if (liveSession.active && activeTerminalSelection?.kind === 'profile') {
                 const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                pillLabel = (terminalAssignment?.mode === 'profile' || runsOnBilledAccount)
+                pillLabel = isChosen
                     ? profileLabel
                     : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
             } else if (terminalAssignment?.mode === 'profile') {
@@ -452,7 +451,7 @@ export function useSessionAccountMenuModel(params: Readonly<{
                 pillLabel = automaticLabel;
             } else if (activeTerminalSelection?.kind === 'profile') {
                 const profileLabel = labelForTerminalProfile(activeTerminalSelection.serviceId, activeTerminalSelection.profileId);
-                pillLabel = runsOnBilledAccount
+                pillLabel = isChosen
                     ? profileLabel
                     : t('sessionInfo.sessionAccountAutoPrefix', { account: profileLabel });
             } else {

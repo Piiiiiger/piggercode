@@ -24,6 +24,8 @@ function endpointEnv(endpoint: ConnectedServiceEndpointV1): Record<string, strin
     }),
     // Reports and checks of Claude Code's own go to Anthropic, which this account has nothing to do with.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // Without it, what the settings of a project name for the address, the login and the models counts before all this.
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
   };
 }
 

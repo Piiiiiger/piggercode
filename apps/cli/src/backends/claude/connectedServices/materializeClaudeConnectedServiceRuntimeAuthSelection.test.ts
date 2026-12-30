@@ -16,6 +16,7 @@ import { PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY } from '@
 import { verifyResumeReachableClaude } from '@/backends/claude/connectedServices/verifyResumeReachableClaude';
 import type { TrackedSession } from '@/daemon/types';
 import type { Credentials } from '@/persistence';
+import { writeExecutableShim } from '@/testkit/fs/executableShim';
 
 import { CLAUDE_CODE_RECOMMENDED_OAUTH_SCOPE } from './nativeAuth/claudeCodeCredentialScopes';
 import { materializeClaudeConnectedServiceRuntimeAuthSelection } from './materializeClaudeConnectedServiceRuntimeAuthSelection';
@@ -879,6 +880,7 @@ describe('materializeClaudeConnectedServiceRuntimeAuthSelection', () => {
   it('takes a session over to an account of a third-party service', async () => {
     const activeServerDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-server-'));
     const homeDir = await mkdtemp(join(tmpdir(), 'happier-claude-runtime-selection-home-'));
+    const program = await writeExecutableShim({ dir: homeDir, fileName: 'claude', contents: "#!/bin/sh\necho '2.1.358 (Claude Code)'\n" });
     const serviceId = 'anthropic-compatible' as const;
     const record = buildConnectedServiceCredentialRecord({
       now: 1_000, serviceId, profileId: 'other', kind: 'token',
@@ -906,11 +908,12 @@ describe('materializeClaudeConnectedServiceRuntimeAuthSelection', () => {
         normalizedBindings,
       },
       baseSelection: { serviceId, binding, profileId: 'other', credentialRevision: CURRENT_CREDENTIAL_REVISION, record },
-      processEnv: { HOME: homeDir },
+      processEnv: { HOME: homeDir, PATH: homeDir },
     });
 
     expect(result).toMatchObject({
       targetMaterializedEnv: {
+        PIGGERCODE_CLAUDE_PATH: program,
         ANTHROPIC_AUTH_TOKEN: 'other-key',
         ANTHROPIC_BASE_URL: 'https://api.example.test/anthropic',
         CLAUDE_CONFIG_DIR: expect.stringContaining(join(serviceId, 'other')),

@@ -145,8 +145,9 @@ export function readAddressHost(address: string): string {
 export function readConnectedAccountIdentity(
   serviceId: string,
   account: Readonly<{ providerEmail?: unknown; providerAccountId?: unknown }> | null | undefined,
-): string {
-  const identity = serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? account?.providerAccountId : account?.providerEmail;
-  if (typeof identity !== 'string') return '';
-  return serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? readAddressHost(identity) : identity.trim();
+): Readonly<{ providerEmail?: string; address?: string }> {
+  if (serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID) {
+    return typeof account?.providerAccountId === 'string' ? { address: account.providerAccountId } : {};
+  }
+  return typeof account?.providerEmail === 'string' ? { providerEmail: account.providerEmail } : {};
 }

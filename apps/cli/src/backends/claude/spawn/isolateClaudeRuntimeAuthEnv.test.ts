@@ -81,6 +81,7 @@ describe('isolateClaudeRuntimeAuthEnv', () => {
     ANTHROPIC_CUSTOM_MODEL_OPTION: 'glm-4.7-air',
     CLAUDE_CODE_SUBAGENT_MODEL: 'glm-4.7-air',
     ANTHROPIC_CUSTOM_HEADERS: 'x-tenant: 1',
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
   };
 
   it('sends an account\'s login to its own provider, whatever address the computer is set to', () => {

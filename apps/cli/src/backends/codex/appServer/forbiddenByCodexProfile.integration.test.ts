@@ -75,6 +75,18 @@ describe('what a Codex permission profile keeps out of a search', () => {
     }
   });
 
+  it('is handed on as Codex takes it back, which tells a setting that is not made as null', () => {
+    const asTold = (filesystem: Readonly<Record<string, unknown>>) => ({
+      default_permissions: 'mine',
+      permissions: { mine: { description: null, extends: ':read-only', workspace_roots: null, filesystem, network: null } },
+    });
+
+    expect(readForbiddenFiles(asTold({ glob_scan_max_depth: null, ':workspace_roots': { private: 'deny' } })))
+      .toEqual({ ':workspace_roots': { private: 'deny' } });
+    expect(readForbiddenFiles(asTold({ glob_scan_max_depth: 2, '/private': 'deny' })))
+      .toEqual({ glob_scan_max_depth: 2, '/private': 'deny' });
+  });
+
   it('is nothing under one of Codex’s own profiles, and not known for a place this version has no word for', () => {
     const at = { cwd: '/p', home: '/h' };
 

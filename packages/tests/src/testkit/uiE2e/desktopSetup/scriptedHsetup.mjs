@@ -53,6 +53,8 @@ function statusFacts(kind) {
 }
 
 const lines = createInterface({ input: process.stdin });
+// Whoever started this holds its input open: without them nothing is left to hold on for.
+lines.on('close', () => process.exit(0));
 lines.once('line', (line) => {
     const spec = JSON.parse(line);
     if (spec.kind === 'daemon.service.status.v1') {

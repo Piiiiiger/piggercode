@@ -15,6 +15,9 @@ type InstallConnectedServicesCommonModuleMocksOptions = Readonly<{
 const connectedServicesModuleState = vi.hoisted(() => ({
     routerBackSpy: vi.fn(),
     routerPushSpy: vi.fn(),
+    routerReplaceSpy: vi.fn(),
+    /** False: the page was opened by its address. */
+    canGoBack: true,
     setOptionsSpy: vi.fn(),
     searchParams: {} as ExpoRouterParams,
     options: {
@@ -28,6 +31,8 @@ const connectedServicesModuleState = vi.hoisted(() => ({
 export function resetConnectedServicesCommonModuleMockState() {
     connectedServicesModuleState.routerBackSpy.mockClear();
     connectedServicesModuleState.routerPushSpy.mockClear();
+    connectedServicesModuleState.routerReplaceSpy.mockClear();
+    connectedServicesModuleState.canGoBack = true;
     connectedServicesModuleState.setOptionsSpy.mockClear();
     connectedServicesModuleState.searchParams = {};
     connectedServicesModuleState.options = {
@@ -157,12 +162,15 @@ export function installConnectedServicesCommonModuleMocks(
             router: {
                 back: connectedServicesModuleState.routerBackSpy,
                 push: connectedServicesModuleState.routerPushSpy,
-                replace: vi.fn(),
+                replace: connectedServicesModuleState.routerReplaceSpy,
                 setParams: vi.fn(),
             },
             // The redesigned controller registers a header-right "+" via
             // `useNavigation().setOptions` in a layout effect.
-            navigation: { setOptions: connectedServicesModuleState.setOptionsSpy },
+            navigation: {
+                setOptions: connectedServicesModuleState.setOptionsSpy,
+                canGoBack: () => connectedServicesModuleState.canGoBack,
+            },
         });
 
         return {

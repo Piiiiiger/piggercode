@@ -38,11 +38,8 @@ import {
     agyAccountLabel,
     resolveAgyAccountRemark,
 } from '@/sync/domains/connectedServices/agyAccountLabel';
-import {
-    connectedServiceProfileKey,
-    resolveConnectedServiceProfileLabel,
-} from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
-import { formatConnectedProfileOptionLabel } from '@/sync/domains/connectedServices/terminalAccountSwitch';
+import { connectedServiceProfileKey } from '@/sync/domains/connectedServices/connectedServiceProfilePreferences';
+import { resolveTerminalConnectedProfileLabel } from '@/sync/domains/connectedServices/terminalAccountSwitch';
 import { t } from '@/text';
 
 export const NEW_SESSION_AGY_ASSIGNMENT_OPTION_KEY = 'agyAccountAssignmentV1' as const;
@@ -111,13 +108,12 @@ export function useNewSessionAccountAssignmentChip(params: Readonly<{
     const quotaBadgesByKey = useConnectedServiceQuotaBadges(quotaRequestProfiles);
 
     const chosenAccount = accountChoice.account;
-    const chosenAccountName = React.useMemo(() => {
-        if (!chosenAccount) return null;
-        return chosenAccount.option
-            ? formatConnectedProfileOptionLabel(chosenAccount.option)
-            : resolveConnectedServiceProfileLabel({ labelsByKey, serviceId: chosenAccount.serviceId, profileId: chosenAccount.profileId })
-                ?? chosenAccount.profileId;
-    }, [chosenAccount, labelsByKey]);
+    const chosenAccountName = React.useMemo(() => chosenAccount && resolveTerminalConnectedProfileLabel({
+        connectedServicesV2: accountProfileConnectedServicesV2,
+        labelsByKey,
+        serviceId: chosenAccount.serviceId,
+        profileId: chosenAccount.profileId,
+    }), [accountProfileConnectedServicesV2, chosenAccount, labelsByKey]);
 
     const agyAssignment = React.useMemo<AgyAccountAssignmentV1 | null>(() => {
         if (!isAgy) return null;

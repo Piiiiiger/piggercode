@@ -7,6 +7,7 @@ import {
     ConnectedServiceBindingsV1Schema,
     TERMINAL_ACCOUNT_ASSIGN_RPC_METHOD,
     TERMINAL_ACCOUNT_SWITCH_CONFIRM_RPC_METHOD,
+    THIRD_PARTY_CONNECTED_SERVICE_ID,
     TerminalAccountAssignmentV1Schema,
     TerminalAccountSwitchStateV1Schema,
     type AccountProfile,
@@ -16,7 +17,9 @@ import {
     type TerminalRuntimeAccountSelectionV1,
 } from '@piggercode/protocol';
 
-import { readAddressHost } from './connectedServiceProfilePreferences';
+import { t } from '@/text';
+
+import { readAddressHost, resolveConnectedServiceProfileLabel } from './connectedServiceProfilePreferences';
 
 export type { TerminalAccountAssignmentV1, TerminalAccountSwitchStateV1, TerminalRuntimeAccountSelectionV1 };
 
@@ -62,6 +65,16 @@ export function readActiveTerminalConnectedSelection(
         : null;
 }
 
+/** Automatic assignment only ever picks a subscription: another account was somebody's choice, here or in the settings. */
+export function isTerminalAccountChosen(
+    agentId: 'codex' | 'claude',
+    assignment: TerminalAccountAssignmentV1 | null,
+    active: TerminalRuntimeAccountSelectionV1 | null,
+): boolean {
+    return assignment?.mode === 'profile'
+        || (active?.kind === 'profile' && active.serviceId !== AGENTS_CORE[agentId].connectedServices.subscriptionServiceId);
+}
+
 export function formatConnectedProfileOptionLabel(
     option: Pick<ConnectedServicesProfileOption, 'profileId' | 'label' | 'providerEmail' | 'address'>,
 ): string {
@@ -90,5 +103,8 @@ export function resolveTerminalConnectedProfileLabel(params: Readonly<{
         const match = (byService[serviceId] ?? []).find((option) => option.profileId === params.profileId);
         if (match) return formatConnectedProfileOptionLabel(match);
     }
-    return params.profileId;
+    const { serviceId, profileId } = params;
+    const name = serviceId && resolveConnectedServiceProfileLabel({ labelsByKey: params.labelsByKey ?? {}, serviceId, profileId });
+    // The app makes the id of a third-party account: it says nothing to a person.
+    return name || (serviceId === THIRD_PARTY_CONNECTED_SERVICE_ID ? t('connectedServices.serviceNames.thirdParty') : profileId);
 }

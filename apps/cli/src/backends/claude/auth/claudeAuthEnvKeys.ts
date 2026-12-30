@@ -37,6 +37,8 @@ export const CLAUDE_ROUTING_ENV_KEYS = [
   'CLAUDE_CODE_USE_MANTLE',
   'CLAUDE_CODE_USE_GATEWAY',
   'CLAUDE_CODE_USE_GATEWAY_AUTH',
+  // Changes no address, but whoever sets it names address and login, and Claude Code takes no login of its folder then.
+  'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST',
 ] as const;
 
 /** What only that other provider understands: its model names and headers. They go with its address. */

@@ -68,7 +68,9 @@ export function runLimitedCommand(input: Readonly<{
             windowsHide: true,
         });
 
-        const written = { stdout: '', stderr: '' };
+        const written: Record<'stdout' | 'stderr', Buffer[]> = { stdout: [], stderr: [] };
+        // Read only once it is all there: a chunk can end within a character.
+        const read = (channel: 'stdout' | 'stderr') => Buffer.concat(written[channel]).toString();
         let outputBytes = 0;
         let resolved = false;
 
@@ -77,7 +79,7 @@ export function runLimitedCommand(input: Readonly<{
             resolved = true;
             clearTimeout(timer);
             signal?.removeEventListener('abort', cancel);
-            resolvePromise({ end, ...written, exitCode: -1, ...result });
+            resolvePromise({ end, stdout: read('stdout'), stderr: read('stderr'), exitCode: -1, ...result });
         };
         const endEarly = (end: LimitedCommandResult['end']) => {
             if (resolved) return;
@@ -88,7 +90,7 @@ export function runLimitedCommand(input: Readonly<{
             if (resolved) return;
             const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data);
             const kept = chunk.subarray(0, maxOutputBytes - outputBytes);
-            written[channel] += kept.toString();
+            written[channel].push(kept);
             outputBytes += kept.length;
             if (kept.length < chunk.length) endEarly('outputLimit');
         };

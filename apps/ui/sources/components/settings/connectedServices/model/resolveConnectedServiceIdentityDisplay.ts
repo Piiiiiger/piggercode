@@ -54,10 +54,11 @@ function joinSecondaryIdentityParts(values: ReadonlyArray<string>): string {
 export function resolveConnectedServiceProfileIdentityDisplay(
     profile: ConnectedServiceIdentityProfileLike,
 ): ConnectedServiceIdentityDisplay {
-    const profileId = readIdentityString(profile.profileId);
+    const host = profile.address ? readAddressHost(profile.address) : '';
+    // The app makes the id of a third-party account: it says nothing to a person.
+    const profileId = host ? '' : readIdentityString(profile.profileId);
     const label = readIdentityString(profile.label);
-    const providerEmail = readIdentityString(profile.providerEmail)
-        || (profile.address ? readAddressHost(profile.address) : '');
+    const providerEmail = readIdentityString(profile.providerEmail) || host;
     const primaryLabel = label || providerEmail || profileId;
     const secondaryLabel = label
         ? joinSecondaryIdentityParts([providerEmail, profileId !== label ? profileId : ''])

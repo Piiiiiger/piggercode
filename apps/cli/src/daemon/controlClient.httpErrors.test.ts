@@ -10,6 +10,9 @@ import {
   resolveDaemonSpawnSessionByNonce,
   spawnDaemonSession,
 } from '@/daemon/controlClient';
+import { prepareExecutionRunConnectedServices } from '@/agent/executionRuns/runtime/prepareExecutionRunConnectedServices';
+import { createExecutionRunConnectedServicesBridge } from '@/daemon/connectedServices/runsBridge/materializeConnectedServicesForRun';
+import { createDaemonControlApp } from '@/daemon/controlServer';
 import type { SpawnDaemonSessionRequest } from '@/rpc/handlers/spawnSessionOptionsContract';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
 import { createTempDir, removeTempDir } from '@/testkit/fs/tempDir';
@@ -498,6 +501,51 @@ describe('daemon control client (HTTP error responses)', () => {
       });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('tells a background run why its account could not be prepared', async () => {
+    const unused = async () => { throw new Error('unused'); };
+    const bridge = createExecutionRunConnectedServicesBridge({
+      resolveAuthForSpawn: async () => { throw new Error('Claude Code is too old for this account.'); },
+      runtimeRegistry: null,
+    });
+    const app = createDaemonControlApp({
+      getChildren: () => [],
+      machineId: 'machine',
+      stopSession: unused,
+      spawnSession: unused,
+      requestShutdown: () => undefined,
+      onHappySessionWebhook: () => undefined,
+      controlToken: 'test-token',
+      handleExecutionRunConnectedServiceMaterialize: (input) => bridge.materialize({ ...input, agentId: 'claude' }),
+      handleExecutionRunConnectedServiceRelease: bridge.release,
+    });
+    try {
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      tmpHomeDir = await createTempDir('happier-daemon-client-test-');
+      envScope.patch({ PIGGERCODE_HOME_DIR: tmpHomeDir });
+      reloadConfiguration();
+      writeDaemonState({
+        pid: process.pid,
+        httpPort: app.addresses()[0]!.port,
+        startedAt: Date.now(),
+        startedWithCliVersion: 'test',
+        controlToken: 'test-token',
+      });
+
+      await expect(prepareExecutionRunConnectedServices({
+        backendTarget: { kind: 'builtInAgent', agentId: 'claude' },
+        connectedServices: { v: 1, bindingsByServiceId: { 'anthropic-compatible': { source: 'connected', selection: 'profile', profileId: 'work' } } },
+        credentials: { token: 'unused', encryption: { type: 'legacy', secret: new Uint8Array(32) } },
+        cwd: tmpHomeDir,
+        sessionId: 'session-1',
+      })).rejects.toMatchObject({
+        code: 'execution_run_connected_services_unavailable',
+        message: expect.stringContaining('Claude Code is too old for this account.'),
+      });
+    } finally {
+      await app.close();
     }
   });
 

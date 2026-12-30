@@ -28,6 +28,10 @@ export function isConnectedServiceCredentialMutationSupersededError(error: unkno
   return isConnectedServiceApiErrorCode(error, 'connect_credential_mutation_superseded');
 }
 
+export function isConnectedServiceCredentialNotFoundError(error: unknown): boolean {
+  return isConnectedServiceApiErrorCode(error, 'connect_credential_not_found');
+}
+
 export async function refreshConnectedServiceProfileAfterSupersededMutation(
   error: unknown,
   refreshProfile: () => Promise<unknown>,

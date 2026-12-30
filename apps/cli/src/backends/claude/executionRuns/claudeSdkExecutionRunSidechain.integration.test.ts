@@ -10,43 +10,47 @@ import { ExecutionRunManager } from '@/agent/executionRuns/runtime/ExecutionRunM
 import { ClaudeSdkAgentBackend } from '@/backends/claude/sdkAgentBackend/ClaudeSdkAgentBackend';
 import { createExecutionRunPermissionHandler } from '@/agent/executionRuns/policy/executionRunPermissionDecision';
 
-function createFakeClaudeReviewEntrypointSource(): string {
-  // Mimics `claude --output-format stream-json --input-format stream-json`.
-  // Emits a tool flow + then returns strict JSON review output.
+const REVIEW = JSON.stringify({
+  summary: 'Summary from fake Claude.',
+  findings: [
+    { id: 'f1', title: 'Example', severity: 'low', category: 'style', summary: 'One paragraph.' },
+  ],
+});
+
+function createFakeClaudeReviewEntrypointSource(answers: readonly string[]): string {
+  // Mimics `claude --output-format stream-json --input-format stream-json --replay-user-messages`.
+  // Emits a tool flow + then returns the first answer. Every later prompt gets the next one.
   return `
 const readline = require('node:readline');
 
 process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'fake-session-1' }) + '\\n');
 
 const rl = readline.createInterface({ input: process.stdin });
-let didRespond = false;
+const answers = ${JSON.stringify(answers)};
+let steps = 2;
 
 rl.on('line', (line) => {
-  if (didRespond) return;
   const trimmed = String(line || '').trim();
   if (!trimmed) return;
   let msg;
   try { msg = JSON.parse(trimmed); } catch { return; }
   if (!msg || msg.type !== 'user') return;
-  didRespond = true;
+  process.stdout.write(JSON.stringify({ ...msg, isReplay: true, session_id: 'fake-session-1' }) + '\\n');
 
-  const toolUseId = 'toolu_1';
-  process.stdout.write(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: 'Read', input: { file_path: 'README.md' } }] } }) + '\\n');
-  process.stdout.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'OK' }] } }) + '\\n');
+  if (steps === 2) {
+    const toolUseId = 'toolu_1';
+    process.stdout.write(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: 'Read', input: { file_path: 'README.md' } }] } }) + '\\n');
+    process.stdout.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'OK' }] } }) + '\\n');
+  }
 
-  const out = JSON.stringify({
-    summary: 'Summary from fake Claude.',
-    findings: [
-      { id: 'f1', title: 'Example', severity: 'low', category: 'style', summary: 'One paragraph.' },
-    ],
-  });
+  const out = answers.shift();
   process.stdout.write(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: out }] } }) + '\\n');
 
   process.stdout.write(JSON.stringify({
     type: 'result',
     subtype: 'success',
-    result: 'DONE_1',
-    num_turns: 1,
+    result: out,
+    num_turns: steps,
     total_cost_usd: 0.123,
     usage: { input_tokens: 11, output_tokens: 22, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 },
     duration_ms: 1,
@@ -54,6 +58,7 @@ rl.on('line', (line) => {
     is_error: false,
     session_id: 'fake-session-1',
   }) + '\\n');
+  steps = 1;
 });
 rl.on('close', () => process.exit(0));
 `;
@@ -76,9 +81,10 @@ rl.on('line', (line) => {
   let msg;
   try { msg = JSON.parse(trimmed); } catch { return; }
   if (!msg || msg.type !== 'user') return;
+  process.stdout.write(JSON.stringify({ ...msg, isReplay: true, session_id: 'fake-session-1' }) + '\\n');
   turn += 1;
   if (turn === 1) {
-    // Hang: emit nothing.
+    // Hang: say nothing.
     return;
   }
   if (turn === 2) {
@@ -101,7 +107,7 @@ rl.on('close', () => process.exit(0));
 `;
   }
 
-  it('forwards Claude SDK tool-call/tool-result/token-count into the run sidechain', async () => {
+  async function reviewAnsweredWith(answers: readonly string[]) {
     const savedClaudePath = process.env.PIGGERCODE_CLAUDE_PATH;
     const savedDebug = process.env.DEBUG;
 
@@ -111,7 +117,7 @@ rl.on('close', () => process.exit(0));
       dir = await mkdtemp(join(tmpdir(), 'happier-claude-exec-run-'));
       const cwd = dir;
       const entry = join(dir, 'fake-claude.cjs');
-      await writeFile(entry, createFakeClaudeReviewEntrypointSource(), 'utf8');
+      await writeFile(entry, createFakeClaudeReviewEntrypointSource(answers), 'utf8');
       process.env.PIGGERCODE_CLAUDE_PATH = entry;
 
       const sent: Array<{ provider: string; body: ACPMessageData; meta?: Record<string, unknown> }> = [];
@@ -143,29 +149,7 @@ rl.on('close', () => process.exit(0));
       });
 
       await manager.waitForTerminal(started.runId);
-      expect(manager.get(started.runId)?.status).toBe('succeeded');
-
-      const sidechainToolCall = sent.find(
-        (m) => m.body.type === 'tool-call' && m.body.sidechainId === started.callId && m.body.name === 'Read',
-      );
-      expect(sidechainToolCall).toBeTruthy();
-      expect((sidechainToolCall!.body as any).callId).toBe(`sc:${started.callId}:toolu_1`);
-
-      const sidechainToolResult = sent.find(
-        (m) =>
-          m.body.type === 'tool-result' &&
-          m.body.sidechainId === started.callId &&
-          m.body.callId === `sc:${started.callId}:toolu_1`,
-      );
-      expect(sidechainToolResult).toBeTruthy();
-
-      const tokenCount = sent.find((m) => m.body.type === 'token_count' && m.body.sidechainId === started.callId) as any;
-      expect(tokenCount).toBeTruthy();
-      expect(tokenCount.body.tokens?.input).toBe(11);
-      expect(tokenCount.body.tokens?.output).toBe(22);
-      expect(tokenCount.body.tokens?.cache_read).toBe(3);
-      expect(tokenCount.body.tokens?.cache_creation).toBe(4);
-      expect(tokenCount.body.cost?.total).toBe(0.123);
+      return { callId: started.callId, run: manager.get(started.runId), sent };
     } finally {
       if (savedClaudePath === undefined) delete process.env.PIGGERCODE_CLAUDE_PATH;
       else process.env.PIGGERCODE_CLAUDE_PATH = savedClaudePath;
@@ -173,7 +157,40 @@ rl.on('close', () => process.exit(0));
       else process.env.DEBUG = savedDebug;
       if (dir) await rm(dir, { recursive: true, force: true });
     }
+  }
+
+  it('forwards Claude SDK tool-call/tool-result/token-count into the run sidechain', async () => {
+    const { callId, run, sent } = await reviewAnsweredWith([REVIEW]);
+    expect(run?.status).toBe('succeeded');
+
+    const sidechainToolCall = sent.find(
+      (m) => m.body.type === 'tool-call' && m.body.sidechainId === callId && m.body.name === 'Read',
+    );
+    expect(sidechainToolCall).toBeTruthy();
+    expect((sidechainToolCall!.body as any).callId).toBe(`sc:${callId}:toolu_1`);
+
+    const sidechainToolResult = sent.find(
+      (m) =>
+        m.body.type === 'tool-result' &&
+        m.body.sidechainId === callId &&
+        m.body.callId === `sc:${callId}:toolu_1`,
+    );
+    expect(sidechainToolResult).toBeTruthy();
+
+    const tokenCount = sent.find((m) => m.body.type === 'token_count' && m.body.sidechainId === callId) as any;
+    expect(tokenCount).toBeTruthy();
+    expect(tokenCount.body.tokens?.input).toBe(11);
+    expect(tokenCount.body.tokens?.output).toBe(22);
+    expect(tokenCount.body.tokens?.cache_read).toBe(3);
+    expect(tokenCount.body.tokens?.cache_creation).toBe(4);
+    expect(tokenCount.body.cost?.total).toBe(0.123);
   }, 60_000);
+
+  it('ends a review that had to be asked for its JSON a second time', async () => {
+    const { run } = await reviewAnsweredWith(['I looked at everything and found one thing.', REVIEW]);
+
+    expect(run).toMatchObject({ status: 'succeeded', summary: 'Summary from fake Claude.' });
+  }, 20_000);
 
 	  it('supports steer_if_supported delivery for long-lived runs without failing the run', async () => {
 	    const savedClaudePath = process.env.PIGGERCODE_CLAUDE_PATH;

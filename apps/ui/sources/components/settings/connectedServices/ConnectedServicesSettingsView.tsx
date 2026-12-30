@@ -105,10 +105,15 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
     accountCount: services.find((service) => service.serviceId === serviceId)?.profiles.length ?? 0,
   })), [allServiceIds, services]);
 
-  const openService = React.useCallback((serviceId: ConnectedServiceId) => {
+  // Managing an account: a third-party one has a page of its own, the others are managed on their service's page.
+  const manageAccount = React.useCallback((serviceId: ConnectedServiceId, profileId: string) => {
     const row = serviceRows.find((candidate) => candidate.serviceId === serviceId);
-    if (row) openServiceDetail(row.serviceId, row.label, row.entry.connectCommand);
-  }, [openServiceDetail, serviceRows]);
+    if (row?.entry.tokenKind === 'endpoint') {
+      router.push({ pathname: '/settings/connected-services/profile', params: { serviceId, profileId } });
+    } else if (row) {
+      openServiceDetail(row.serviceId, row.label, row.entry.connectCommand);
+    }
+  }, [openServiceDetail, router, serviceRows]);
 
   /** On the desktop a browser sign-in finishes on its own, so one press can start it. */
   const startsBrowserSignIn = React.useCallback((row: (typeof serviceRows)[number]) => {
@@ -264,7 +269,7 @@ export const ConnectedServicesSettingsView = React.memo(function ConnectedServic
         prioritiesByKey={settings.connectedServicesProfilePriorityByKey}
         usageEnabled={usageEnabled}
         addRows={serviceRows}
-        onOpenService={openService}
+        onManageAccount={manageAccount}
         onAddAccount={addAccount}
         onReauthAccount={reauthAccount}
         onRemoveAccount={removeAccount}

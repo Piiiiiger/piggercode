@@ -421,13 +421,13 @@ describe('ClaudeSdkAgentBackend runtime bootstrap', () => {
     const secondPromptAccepted = createDeferred<void>();
 
     queryMock.mockImplementation((params: any) => {
-      const prompt = params?.prompt as AsyncIterable<unknown>;
+      const prompt = params?.prompt as AsyncIterable<object>;
       const promptIterator = prompt[Symbol.asyncIterator]();
 
       return {
         async *[Symbol.asyncIterator]() {
           yield { type: 'system', subtype: 'init', session_id: 'sess_1' };
-          await promptIterator.next();
+          yield { ...(await promptIterator.next()).value, isReplay: true };
           firstPromptAccepted.resolve();
           yield {
             type: 'system',
@@ -451,13 +451,13 @@ describe('ClaudeSdkAgentBackend runtime bootstrap', () => {
           yield {
             type: 'result',
             subtype: 'success',
-            num_turns: 1,
+            num_turns: 2,
             session_id: 'sess_1',
             result: 'Background task is still running',
             is_error: false,
           };
           resultProcessed.resolve();
-          await promptIterator.next();
+          yield { ...(await promptIterator.next()).value, isReplay: true };
           secondPromptAccepted.resolve();
           await releaseBackgroundTask.promise;
           yield {
@@ -470,7 +470,7 @@ describe('ClaudeSdkAgentBackend runtime bootstrap', () => {
           yield {
             type: 'result',
             subtype: 'success',
-            num_turns: 2,
+            num_turns: 1,
             session_id: 'sess_1',
             result: 'Follow-up done',
             is_error: false,

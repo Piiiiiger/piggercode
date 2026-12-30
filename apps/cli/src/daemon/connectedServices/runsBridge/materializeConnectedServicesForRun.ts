@@ -7,6 +7,7 @@ import {
 import { logger as defaultLogger } from '@/ui/logger';
 
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '../connectedServiceChildEnvironment';
+import { sanitizeConnectedServiceDiagnosticString } from '../diagnostics/sanitizeConnectedServiceDiagnosticString';
 import type { resolveConnectedServiceAuthForSpawn } from '../resolveConnectedServiceAuthForSpawn';
 import type { ConnectedServiceRuntimeRegistry } from '../runtimeRegistry/registry';
 import { buildRuntimeAccountIdentitySelectionFactV1 } from '../quotas/identity/runtimeAccountIdentityTypes';
@@ -86,7 +87,8 @@ export class ExecutionRunConnectedServiceMaterializeError extends Error {
   readonly cause?: unknown;
 
   constructor(params: Readonly<{ runId: string; agentId: CatalogAgentId; cause?: unknown }>) {
-    super(`Connected-service materialization failed for execution run ${params.runId} (${params.agentId})`);
+    const why = params.cause instanceof Error ? `: ${sanitizeConnectedServiceDiagnosticString(params.cause.message, { maxLength: 500 })}` : '';
+    super(`Connected-service materialization failed for execution run ${params.runId} (${params.agentId})${why}`);
     this.name = 'ExecutionRunConnectedServiceMaterializeError';
     this.runId = params.runId;
     this.agentId = params.agentId;

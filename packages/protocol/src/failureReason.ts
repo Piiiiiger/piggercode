@@ -80,6 +80,10 @@ export const FAILURE_REASON_PARAMS = {
   // Starting a session with an account.
   /** The third-party account the session is set to run on cannot be used; no other account takes its place. */
   third_party_account_unavailable: [],
+  /** Its key goes only to a Claude Code that keeps it from what a project's settings name: `version` or later. */
+  third_party_claude_outdated: ['version'],
+  /** `PIGGERCODE_CLAUDE_PATH` leads to no program, or to another one from each folder. */
+  third_party_claude_path_invalid: [],
   subscription_settings_loading: [],
   subscription_machine_not_set: [],
   subscription_other_machine: [],

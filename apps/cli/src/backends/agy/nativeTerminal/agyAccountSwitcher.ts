@@ -351,15 +351,23 @@ export function createAgySessionSwitcher(params: Readonly<{
     const previous = child;
     const state = newChild(target.accountId, target.homeDir, target.entry ?? null, epoch);
     child = state;
-    const spec = await params.buildChild({
-      accountId: target.accountId,
-      accountHomeDir: target.homeDir,
-      ...(target.entry ? { accountEntry: target.entry } : {}),
-      conversationId,
-      firstPrompt,
-      childEpoch: epoch,
-      hooks: hooksFor(state),
-    });
+    let spec: NativeTerminalCliSpec;
+    try {
+      spec = await params.buildChild({
+        accountId: target.accountId,
+        accountHomeDir: target.homeDir,
+        ...(target.entry ? { accountEntry: target.entry } : {}),
+        conversationId,
+        firstPrompt,
+        childEpoch: epoch,
+        hooks: hooksFor(state),
+      });
+    } catch (error) {
+      // The program can be gone for a moment, as during an update. Nothing was stopped: the agy that runs goes on.
+      logger.infoFile('[agy-terminal] Could not plan the start of the next agy', error instanceof Error ? error.message : String(error));
+      child = previous;
+      return { kind: 'failed' };
+    }
     const result = await cli.replace(spec);
     if (result.kind !== 'running') {
       // Nothing was stopped or started on `failed`: what ran before still does.
@@ -477,6 +485,17 @@ export function createAgySessionSwitcher(params: Readonly<{
       if (first.kind !== 'running') {
         // Stopped by the user, or the replacement could not be prepared: nothing about the target's login.
         request = null;
+        if (first.kind === 'failed' && executingAssignedAtMs > 0) {
+          // The agy that runs goes on. What the user chose is seen to with that; what the daemon chose is tried again.
+          handledAssignedAtMs = Math.max(handledAssignedAtMs, executingAssignedAtMs);
+          publish({
+            state: 'failed',
+            fromAccountId: source.accountId,
+            toAccountId: target.accountId,
+            reason: pending.request.reason,
+            failure: 'target_start_failed',
+          });
+        }
         await report('abandoned', requestId);
         return;
       }

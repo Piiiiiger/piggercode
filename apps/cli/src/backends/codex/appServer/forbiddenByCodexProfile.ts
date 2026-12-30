@@ -5,11 +5,14 @@ function readRecord(value: unknown): Record<string, unknown> | null {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-/** The rules about files of a permission profile and of those it extends. Its own count first, place by place. */
-function readFileRules(profiles: Record<string, unknown>, name: unknown, extendedBy: readonly string[] = []): Record<string, unknown> {
-    const profile = typeof name === 'string' && !extendedBy.includes(name) ? readRecord(profiles[name]) : null;
+/**
+ * The rules about files of a permission profile and of those it extends (Codex reads no settings in which one extends
+ * itself). Its own count first, place by place.
+ */
+function readFileRules(profiles: Record<string, unknown>, name: unknown): Record<string, unknown> {
+    const profile = typeof name === 'string' ? readRecord(profiles[name]) : null;
     if (!profile) return {};
-    const rules = readFileRules(profiles, profile.extends, [...extendedBy, name as string]);
+    const rules = readFileRules(profiles, profile.extends);
     for (const [place, access] of Object.entries(readRecord(profile.filesystem) ?? {})) {
         const [own, extended] = [readRecord(access), readRecord(rules[place])];
         rules[place] = own && extended ? { ...extended, ...own } : access;
@@ -20,12 +23,14 @@ function readFileRules(profiles: Record<string, unknown>, name: unknown, extende
 /** What the user's default permission profile forbids to read, as another profile's `filesystem` can take it over. */
 export function readForbiddenFiles(settings: Readonly<Record<string, unknown>>): Record<string, unknown> {
     const rules = readFileRules(readRecord(settings.permissions) ?? {}, settings.default_permissions);
-    return Object.fromEntries(Object.entries(rules).flatMap(([place, access]) => {
-        // How deep Codex looks for what a pattern means.
-        if (access === 'deny' || place === 'glob_scan_max_depth') return [[place, access]];
+    const forbidden: Record<string, unknown> = {};
+    for (const [place, access] of Object.entries(rules)) {
         const denied = Object.entries(readRecord(access) ?? {}).filter(([, inPlace]) => inPlace === 'deny');
-        return denied.length > 0 ? [[place, Object.fromEntries(denied)]] : [];
-    }));
+        if (denied.length > 0) forbidden[place] = Object.fromEntries(denied);
+        // A number says how deep Codex looks for what a pattern means (`glob_scan_max_depth`).
+        else if (access === 'deny' || typeof access === 'number') forbidden[place] = access;
+    }
+    return forbidden;
 }
 
 /**

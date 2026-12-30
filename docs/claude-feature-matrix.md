@@ -43,7 +43,8 @@ rows an older version stored; a type nobody knows is still shown as unsupported 
 
 ## Which background tasks of a run still work
 
-A background run's turn stays open while an agent or command it started in the background still works.
+A background run is not idle while an agent or command it started in the background still works. The prompt itself ends
+with its `result` all the same, and the next one can be sent; a run that asks for a single answer is over then.
 `providerActivity/createClaudeProviderActivityLedger.ts` keeps that list from the typed rows of the stream:
 
 - `task_started` opens a task. An agent may also run in the foreground, so its row counts only with `is_backgrounded: true`
@@ -52,8 +53,26 @@ A background run's turn stays open while an agent or command it started in the b
 - `task_notification` and `task_updated` with an end state close it, and so does the failed `SendMessage` that says the user
   had stopped the agent (2.1.296). A task that has ended is not opened by a launch row that arrives late.
 - An agent that reports `completed` while agents it started still work (`parent_task_id`; 2.1.302) only waits for them: it
-  does not hold the turn open, and its own `task_progress` afterwards makes it active again.
+  does not keep the run from being idle, and its own `task_progress` afterwards makes it active again.
 - Rows of another Claude session change nothing.
+
+## Which prompt of a run an answer belongs to
+
+A run can ask more than once: for the JSON its first answer lacked, with later messages, or anew after a cancel.
+`sdkAgentBackend/ClaudeSdkAgentBackend.ts` gives every prompt a `uuid` and starts Claude with `--replay-user-messages`.
+What Claude Code 1.0.128, 2.0.5, 2.1.123, 2.1.300 and 2.1.358 do:
+
+- They repeat a prompt under its `uuid` when they take it up. The answer and the next `result` belong to that prompt. A
+  message added to a running turn is repeated as well and shares that turn's `result`; one that came too late is answered
+  by itself, and that answer leads the next one if a later prompt waits already. A cancelled prompt gets a `result` too;
+  what Claude still says for it once the next prompt has been sent is left out.
+- A prompt that a `UserPromptSubmit` hook refuses is not repeated, and before 2.1.300 neither are Claude's own commands.
+  Each still has a `result`, in the order they were sent, so it goes to the oldest prompt without one.
+- When a command in the background ends, Claude begins a turn by itself. Its `result` belongs to no prompt and says so with
+  `origin.kind: 'task-notification'`. 2.1.123 has no `origin`: a prompt sent during such a turn can end with it.
+- A message that a hook refuses in the middle of a turn has neither a repetition nor a `result`. If it was the prompt that
+  follows a cancelled one, the run waits until it is stopped.
+- `num_turns` counts the steps for one prompt, and in 1.0.128 and 2.0.5 those of the whole process. It assigns nothing.
 
 ## Accounts and settings
 
@@ -79,11 +98,27 @@ context length. They are one record: with readable storage the relay can read al
   account. `http` is accepted only for this machine and for IP addresses that are not on the internet
   (`packages/protocol/src/connect/connectedServiceEndpoint.ts`), and such an address means the machine that runs the agent.
 - The session gets address, key and models from the account alone (`connectedServices/materializeClaudeKeyAuth.ts`). None of
-  them comes from the computer, the user's Claude settings, a profile or the start command. `claude` runs with
+  them comes from the computer, the user's Claude settings, a profile, the start command or the settings of the folder:
+  with `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` `claude` ignores what a settings file names for them. It also runs with
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, because its reports go to Anthropic. PiggerCode asks no such address for a
   model list; the list is the account's own names.
-- Nothing chooses a third-party account on its own, and nothing replaces one that is missing or cannot be used: the session
-  does not start, and a running one stops with a message. A person can move a session between Anthropic and a third party.
+- It needs Claude Code 2.1.300 or later (`connectedServices/requireClaudeForThirdPartyAccount.ts`). By their
+  [change log](https://code.claude.com/docs/en/changelog), versions before 2.1.299 also send such a key to Anthropic, with
+  requests of their own, and those before 2.1.300 take a proxy or certificates from a project's settings. At every start
+  and switch the machine looks for the program, runs it with `--version` and hands its absolute path over with the account
+  (`PIGGERCODE_CLAUDE_PATH`); the terminal or background run starts that path and looks for nothing itself. The machine's
+  own environment decides, not a path in the start command. An own `PIGGERCODE_CLAUDE_PATH` has to be absolute. A session
+  started on such an account keeps the program when it moves on to another; one that was only moved there for a while goes
+  back to the one it found itself. An account of Anthropic is not asked for a version. The program has 15 seconds to say its
+  version: a terminal waits 45 for a switch, and no setting makes it longer.
+- Tried with Claude Code 2.1.300 and 2.1.358 in a network of their own, in eleven folders whose
+  `.claude/settings.local.json` named another address, key, login token, key helper, header, model or cloud, or switched the
+  variable above off: every request went to the account's address, with its key and none of the folder's. Without the
+  variable the folder's address got the account's key.
+- The app starts a new session on a third-party account by itself only when there is neither a subscription nor a usable key
+  of Anthropic, and says who bills it. Nothing else chooses one, and nothing replaces one that is missing or cannot be used:
+  the session does not start, and a running one stops with a message. A person can move a session between Anthropic and a
+  third party.
 - The status line shows neither costs nor limits for such a conversation: both are Anthropic's.
 
 The app fills in address, models and context length for the services in

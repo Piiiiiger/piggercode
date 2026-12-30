@@ -529,7 +529,7 @@ describe('the conversation a switch goes on with', () => {
   /** The limit is over, and the account wants nothing typed. */
   const RECOVERED: TerminalAccountSessionResponseV1 = { ok: true, decision: { action: 'recovered' } };
   const toAccountB = (
-    reason: 'low' | 'exhausted',
+    reason: 'low' | 'exhausted' | 'manual',
     continuationPrompt?: string,
   ): TerminalAccountSessionResponseV1 => ({
     ok: true,
@@ -555,9 +555,20 @@ describe('the conversation a switch goes on with', () => {
     accountSettingsSynced?: () => Promise<void>;
     /** What else the screen shows. */
     screen?: () => Partial<TerminalScreenInspection>;
+    /** When the user chose account B. */
+    chosenAtMs?: number;
+    /** Whether the start of the next CLI, the how-manieth it is, can be planned at all. */
+    canPlan?: (nth: number) => boolean;
     now?: () => number;
   }>) {
     const server = fakeServerSession();
+    const { chosenAtMs } = options;
+    if (chosenAtMs !== undefined) {
+      void server.session.updateMetadata((metadata) => ({
+        ...metadata,
+        terminalAccountAssignmentV1: { v: 1, mode: 'profile', serviceId: 'openai-codex', profileId: 'p-b', assignedAtMs: chosenAtMs },
+      }));
+    }
     if (options.accountSettingsSynced) Object.assign(server.session, { whenAccountSettingsSynced: options.accountSettingsSynced });
     const requests: TerminalAccountSessionRequestV1[] = [];
     const plans: TerminalChildPlan[] = [];
@@ -596,6 +607,7 @@ describe('the conversation a switch goes on with', () => {
       },
       buildChild: (plan) => {
         plans.push(plan);
+        if (options.canPlan?.(plans.length) === false) throw new Error('The program is gone.');
         return {
           cli: { command: 'codex', args: [] },
           env: plan.preparedEnv,
@@ -880,6 +892,66 @@ describe('the conversation a switch goes on with', () => {
     await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'p-b' }));
     expect(plans).toHaveLength(1);
     expect(requests.filter((request) => request.kind === 'result')).toMatchObject([{ outcome: 'switched' }]);
+  });
+
+  it('says that it could not switch once the daemon gives up on the account the user chose, not while that may still work', async () => {
+    const shownBefore: unknown[] = [];
+    const { plans, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      chosenAtMs: 100,
+      daemon: (request) => {
+        if (request.kind === 'signals') return shownBefore.length < 2 ? toAccountB('manual') : NO_SWITCH;
+        if (request.kind !== 'prepare_switch') return { ok: true };
+        shownBefore.push(banner()?.state);
+        // The relay is away for a moment; then the account turns out not to work on this machine.
+        return shownBefore.length === 1
+          ? { ok: false, errorCode: 'accounts_unreadable' }
+          : { ok: false, errorCode: 'Claude Code is too old.', handledAssignedAtMs: 100 };
+      },
+    });
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({
+      state: 'failed', failure: 'target_start_failed', reason: 'manual', fromAccountId: 'p-a', toAccountId: 'p-b', handledAssignedAtMs: 100,
+    }));
+    expect(shownBefore).toHaveLength(2);
+    expect(shownBefore).not.toContain('failed');
+    expect(plans).toEqual([]);
+  });
+
+  it('says that it could not switch when no CLI can be started on the account the user chose, and does not try again', async () => {
+    const { requests, plans, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      chosenAtMs: 100,
+      canPlan: () => false,
+      // The daemon asks for what the user chose until it is told that this has been seen to.
+      daemon: (request) => {
+        if (request.kind === 'signals') return (request.handledAssignedAtMs ?? 0) < 100 ? toAccountB('manual') : NO_SWITCH;
+        return request.kind === 'prepare_switch' ? { ok: true, preparedEnv: {} } : { ok: true };
+      },
+    });
+
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ kind: 'signals', handledAssignedAtMs: 100 }));
+    expect(banner()).toMatchObject({
+      state: 'failed', failure: 'target_start_failed', reason: 'manual', fromAccountId: 'p-a', toAccountId: 'p-b', handledAssignedAtMs: 100,
+    });
+    expect(plans).toHaveLength(1);
+  });
+
+  it('keeps the CLI that runs when the next one cannot be started, and tries again', async () => {
+    let switched = false;
+    const { requests, banner } = codexOnAccountA({
+      conversationId: 'thread-1',
+      canPlan: (nth) => nth > 1,
+      daemon: (request) => {
+        if (request.kind === 'result') switched = request.outcome === 'switched';
+        if (request.kind === 'signals') return switched ? NO_SWITCH : toAccountB('low');
+        return request.kind === 'prepare_switch' ? { ok: true, preparedEnv: {} } : { ok: true };
+      },
+    });
+
+    await vi.waitFor(() => expect(banner()).toMatchObject({ state: 'switched', toAccountId: 'p-b' }));
+    expect(requests.flatMap((request) => (request.kind === 'signals' ? [] : [request.kind === 'result' ? request.outcome : request.kind])))
+      .toEqual(['prepare_switch', 'abort_switch', 'abandoned', 'prepare_switch', 'commit_switch', 'switched']);
   });
 
   it('tells a child that does not start whether the switcher is still taking care of it', async () => {

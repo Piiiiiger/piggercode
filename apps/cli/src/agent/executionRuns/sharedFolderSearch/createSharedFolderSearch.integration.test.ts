@@ -172,9 +172,10 @@ describe.skipIf(process.platform === 'win32')('the search PiggerCode offers a ru
     await withRun(async ({ home, agent }) => {
       const { call } = await agent({ folder: 'code/app/sub', limits: async () => ({ forbidden: [], onlyRunFolder: true }) });
 
-      expect(await call('find_files', {})).toEqual({ text: 'b.ts\n', failed: false });
+      const place = JSON.stringify(join(home, 'code/app/sub'));
+      expect(await call('find_files', {})).toEqual({ text: `(Paths count from ${place}.)\nb.ts\n`, failed: false });
       for (const path of ['..', join(home, 'code/app/lib')]) {
-        expect(await call('find_files', { path }), path).toEqual({ text: expect.stringContaining(JSON.stringify(join(home, 'code/app/sub'))), failed: true });
+        expect(await call('find_files', { path }), path).toEqual({ text: expect.stringContaining(place), failed: true });
       }
     });
   });

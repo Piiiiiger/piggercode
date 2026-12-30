@@ -5,7 +5,7 @@ import type { AgyAccountUsageMeterV1, ConnectedServiceId, ConnectedServiceQuotaM
 
 import { PROVIDER_LOGO_SVG_XML } from '@/agents/registry/providerLogoSvgXml';
 import { resolveConnectedServiceBrandIconXml } from '@/agents/registry/resolveConnectedServiceBrandIconXml';
-import { getConnectedServiceRegistryEntry } from '@/sync/domains/connectedServices/connectedServiceRegistry';
+import { getConnectedServiceRegistryEntry, readConnectedServiceBilling } from '@/sync/domains/connectedServices/connectedServiceRegistry';
 import { useConnectedServiceQuotaSnapshot } from '@/hooks/server/connectedServices/useConnectedServiceQuotaSnapshot';
 import { buildConnectedServiceQuotaGaugeMeterRows } from '@/sync/domains/connectedServices/connectedServiceQuotaGauge';
 import { resolveQuotaTone } from '@/sync/domains/connectedServices/resolveQuotaTone';
@@ -35,7 +35,7 @@ export type ConnectedAccountAction = (serviceId: ConnectedServiceId, profileId: 
 export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(props: Readonly<{
     entry: ConnectedAccountEntry;
     providerLabel: string;
-    onManage: (serviceId: ConnectedServiceId) => void;
+    onManage: ConnectedAccountAction;
     onReauth: ConnectedAccountAction;
     onRemove: ConnectedAccountAction;
     onEditPriority?: (entry: ConnectedAccountEntry) => void;
@@ -65,7 +65,7 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     const handleRefresh = React.useCallback(() => {
         void refresh();
     }, [refresh]);
-    const handleManage = React.useCallback(() => onManage(entry.serviceId), [entry.serviceId, onManage]);
+    const handleManage = React.useCallback(() => onManage(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onManage]);
     const handleReauth = React.useCallback(() => onReauth(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onReauth]);
     const handleRemove = React.useCallback(() => onRemove(entry.serviceId, entry.profileId), [entry.profileId, entry.serviceId, onRemove]);
     const handleEditPriority = React.useCallback(() => onEditPriority?.(entry), [entry, onEditPriority]);
@@ -73,6 +73,7 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
     // Signing in again is a browser sign-in; a pasted key or token is replaced on the account's own page.
     const canReauth = entry.credentialKind === 'oauth' && getConnectedServiceRegistryEntry(entry.serviceId)?.supportsOauth === true;
 
+    const billing = readConnectedServiceBilling(entry.serviceId);
     const planLabel = hook.snapshot?.planLabel ?? null;
     const subtitle = planLabel && entry.identityLabel
         ? t('connectedServices.account.planEmailSubtitle', { plan: planLabel, email: entry.identityLabel })
@@ -98,7 +99,10 @@ export const ConnectedAccountCard = React.memo(function ConnectedAccountCard(pro
             attentionVariant={entry.health === 'error' ? 'danger' : 'warning'}
             body={body}
             meters={meters}
-            note={needsReauth ? t('connectedServices.overview.reauthHint') : t('connectedServices.overview.noUsage')}
+            note={needsReauth ? t('connectedServices.overview.reauthHint')
+                : billing === 'byUse' ? t('connectedServices.overview.billedByUse')
+                    : billing === 'thirdParty' ? t('connectedServices.overview.billedByThirdParty')
+                        : t('connectedServices.overview.noUsage')}
             error={showsMeters ? hook.error : null}
             canRefresh={canRefresh}
             isRefreshing={hook.isRefreshing}

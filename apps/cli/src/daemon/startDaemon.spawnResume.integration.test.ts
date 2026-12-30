@@ -17,6 +17,7 @@ import { resolveSessionTransportContext } from '@/session/services/resolveSessio
 import { writeOlderChatBorrowedTerminalFile } from '@/testkit/backends/olderChatFiles';
 import { createSessionRecordFixture } from '@/testkit/backends/sessionFixtures';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
+import { FailureReasonError } from '@/utils/errors/failureReasonError';
 import {
   PIGGERCODE_SESSION_CONNECTED_SERVICES_BINDINGS_ENV_KEY,
   parseSessionConnectedServicesBindingsJson,
@@ -2931,19 +2932,20 @@ describe('startDaemon spawn resume wiring (integration)', () => {
     }
   });
 
-  it('gives the reason when the account of a launch may not be used on this machine', async () => {
+  it.each([
+    ['may not be used on this machine', new ConnectedServiceManagementDeniedError({
+      serviceId: 'openai-codex', reason: 'outdated_machines', managingMachineId: 'machine-1', outdatedMachines: ['mini', 'tower'],
+    }), { code: 'subscription_machines_outdated', params: { machines: 'mini, tower' } }],
+    ['needs another program than this machine has', new FailureReasonError('Claude Code is too old.', {
+      code: 'third_party_claude_outdated', params: { version: '2.1.300' },
+    }), { code: 'third_party_claude_outdated', params: { version: '2.1.300' } }],
+  ])('gives the reason when the account of a launch %s', async (_what, refusal, failureReason) => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     const refreshEnvOriginal = process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED;
     process.env.PIGGERCODE_CONNECTED_SERVICES_REFRESH_ENABLED = 'false';
     let run: Promise<unknown> | null = null;
     let shutdownRequested = false;
     try {
-      const refusal = new ConnectedServiceManagementDeniedError({
-        serviceId: 'openai-codex',
-        reason: 'outdated_machines',
-        managingMachineId: 'machine-1',
-        outdatedMachines: ['mini', 'tower'],
-      });
       resolveConnectedServiceAuthForSpawnMock.mockRejectedValueOnce(refusal);
       const { startDaemon } = await import('./startDaemon');
       run = startDaemon();
@@ -2966,7 +2968,7 @@ describe('startDaemon spawn resume wiring (integration)', () => {
         errorMessage: refusal.message,
         errorDetail: {
           kind: SPAWN_SESSION_ERROR_DETAIL_KINDS.FAILURE_REASON,
-          failureReason: { code: 'subscription_machines_outdated', params: { machines: 'mini, tower' } },
+          failureReason,
         },
       });
       expect(launchRunner).not.toHaveBeenCalled();

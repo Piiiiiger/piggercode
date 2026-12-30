@@ -50,7 +50,8 @@ function reportsUnknownEffortValue(output: string, value: string): boolean {
   return normalized.includes('unknown --effort value') && normalized.includes(value.toLowerCase());
 }
 
-async function probeClaudeCli(params: Readonly<{
+/** What the installed `claude` writes when it is run with `args` and ends well; null otherwise. */
+export async function probeClaudeCli(params: Readonly<{
   args: readonly string[];
   cwd: string;
   timeoutMs: number;

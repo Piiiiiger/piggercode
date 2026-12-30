@@ -159,7 +159,10 @@ export function createSharedFolderSearch(args: Readonly<{ cwd: string; deps?: De
       ...(deps.callMachine ? { callMachine: deps.callMachine } : {}),
     });
     if (refusal) return failed(`${refusal.error} ${READ_ONE_BY_ONE}`);
-    return answer.success ? { text: answer.text, failed: false } : failed(answer.error);
+    if (!answer.success) return failed(answer.error);
+    // The guide, which comes before any limits are known, names the whole project.
+    const place = limits.onlyRunFolder ? `(Paths count from ${JSON.stringify(project)}.)\n` : '';
+    return { text: `${place}${answer.text}`, failed: false };
   };
 
   const guide = async (): Promise<string> => {

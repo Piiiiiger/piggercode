@@ -39,6 +39,7 @@ import {
 } from '@/sync/domains/connectedServices/agyAccountLabel';
 import { readAgyAccountAssignment, readAgyAccountId } from '@/sync/domains/connectedServices/agyAccountSwitch';
 import {
+    isTerminalAccountChosen,
     readActiveTerminalConnectedSelection,
     readTerminalAccountAssignment,
     resolveTerminalConnectedProfileLabel,
@@ -548,7 +549,7 @@ function SessionInfoContent({ session, sessionServerId, routeScope }: Readonly<{
                 });
                 return {
                     title: t('sessionInfo.sessionAccount'),
-                    detail: termAssign?.mode === 'profile'
+                    detail: isTerminalAccountChosen(agentId, termAssign, termSelection)
                         ? label
                         : t('sessionInfo.sessionAccountAutoPrefix', { account: label }),
                 };

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
+import { providerCliOverrideEnvKey } from '@piggercode/cli-common/providers';
 import type {
   AccountSettings,
   ConnectedServiceCredentialRecordV1,
@@ -405,7 +406,9 @@ export async function materializeConnectedServicesForSpawn(params: Readonly<{
     ? rewritePathRoot(materialized.targetMaterializedRoot, attemptRoot, rootDir)
     : null;
   const serializedSelections = serializeConnectedServiceChildSelections(freshMaterial.selectionsByServiceId);
-  const serializedMaterializedEnvKeys = serializeConnectedServiceMaterializedEnvKeys(materializedEnv);
+  // An account can bring the program it was checked with. A session started on it keeps that program when it leaves it.
+  const { [providerCliOverrideEnvKey(params.agentId)]: _program, ...accountEnv } = materializedEnv;
+  const serializedMaterializedEnvKeys = serializeConnectedServiceMaterializedEnvKeys(accountEnv);
   const targetMaterializedRoot = explicitTargetMaterializedRoot ?? resolveConnectedServiceTargetMaterializedRoot({
     agentId: params.agentId,
     targetMaterializedEnv: materializedEnv,

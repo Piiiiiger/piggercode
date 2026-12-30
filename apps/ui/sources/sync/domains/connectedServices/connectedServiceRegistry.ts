@@ -66,6 +66,14 @@ export const CONNECTED_SERVICES_REGISTRY: readonly ConnectedServiceRegistryEntry
   },
 ]);
 
+/** Who sends a bill for what sessions on an account of this service use. Null for a subscription and for GitHub. */
+export type ConnectedServiceBilling = 'byUse' | 'thirdParty' | null;
+
+export function readConnectedServiceBilling(serviceId: ConnectedServiceId): ConnectedServiceBilling {
+  const { tokenKind } = getConnectedServiceRegistryEntry(serviceId);
+  return tokenKind === 'api-key' ? 'byUse' : tokenKind === 'endpoint' ? 'thirdParty' : null;
+}
+
 export function getConnectedServiceRegistryEntry(serviceId: ConnectedServiceId): ConnectedServiceRegistryEntry {
   const entry = CONNECTED_SERVICES_REGISTRY.find((s) => s.serviceId === serviceId);
   if (entry) return entry;

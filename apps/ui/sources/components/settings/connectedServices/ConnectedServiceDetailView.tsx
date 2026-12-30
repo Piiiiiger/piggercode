@@ -476,7 +476,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
           const identityDisplay = resolveConnectedServiceProfileIdentityDisplay({
             profileId,
             label,
-            providerEmail: readConnectedAccountIdentity(serviceId, record),
+            ...readConnectedAccountIdentity(serviceId, record),
           });
           const title = identityDisplay.primaryLabel;
           const poolLabels = resolveProfileGroupReferenceLabels(profileId);
@@ -499,7 +499,7 @@ export const ConnectedServiceDetailView = React.memo(function ConnectedServiceDe
               identityLabel={identityDisplay.secondaryLabel}
               status={rawStatus}
               isDefault={isDefault}
-              // Nothing picks a third-party account on its own, so none of them can come first.
+              // Machines never pick a third-party account by themselves, so none of them has to come first.
               onToggleDefault={opensOwnForm ? undefined : () => void handleToggleDefaultProfile(profileId)}
               poolLabels={poolLabels}
               actions={actions}

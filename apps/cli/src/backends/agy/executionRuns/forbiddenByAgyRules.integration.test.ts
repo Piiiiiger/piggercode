@@ -36,6 +36,12 @@ describe('what agy’s read_file rules keep out of a search', () => {
     }
   });
 
+  it('is a pattern that counts from nowhere at any depth, though agy itself takes no patterns', async () => {
+    const leftOut = await filesLeftOutOfSearch(FILES, ({ home }) => forbiddenByAgyRules(['read_file(**/.env)', 'read_file(*.key)'], home));
+
+    expect(leftOut.sort()).toEqual(['.env', 'a/.env', 'a/b/top.key', 'a/top.key']);
+  });
+
   it('is a name with special characters too, and nothing for a rule about another tool', () => {
     const [literal] = forbiddenByAgyRules(['read_file(/p/[id] {x}.txt)'], '/h');
 

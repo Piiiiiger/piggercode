@@ -7,8 +7,9 @@ import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildConnectedServiceCredentialRecord } from '@piggercode/protocol';
+import { writeExecutableShim } from '@/testkit/fs/executableShim';
 import { materializeConnectedServicesForSpawn } from './materializeConnectedServicesForSpawn';
-import { PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY } from '../connectedServiceChildEnvironment';
+import { PIGGERCODE_CONNECTED_SERVICE_MATERIALIZED_ENV_KEYS_ENV_KEY, stripInheritedConnectedServiceEnvironment } from '../connectedServiceChildEnvironment';
 import { PIGGERCODE_CONNECTED_SERVICE_SELECTIONS_ENV_KEY } from '../connectedServiceChildEnvironment';
 import { PIGGERCODE_CONNECTED_SERVICE_TARGET_MATERIALIZED_ROOT_ENV_KEY } from '../connectedServiceChildEnvironment';
 import { CLAUDE_SUBSCRIPTION_OAUTH_SCOPE } from '../descriptors/connectedAccountDescriptors';
@@ -53,6 +54,7 @@ describe('materializeConnectedServicesForSpawn', () => {
           child.emit('close', 44);
           return;
         }
+        if (args[0] === '--version') child.stdout.write('2.1.358 (Claude Code)\n');
         child.stdout.end();
         child.stderr.end();
         child.emit('close', 0);
@@ -834,6 +836,28 @@ describe('materializeConnectedServicesForSpawn', () => {
     expect(JSON.stringify(rootConfig)).not.toContain('do-not-copy');
     expect('CLAUDE_CODE_SETUP_TOKEN' in result!.env).toBe(false);
     expect('CLAUDE_CODE_OAUTH_TOKEN' in result!.env).toBe(false);
+  });
+
+  it('leaves a session nothing of a third-party account but the Claude Code it was checked with', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'piggercode-third-party-hand-over-'));
+    const program = await writeExecutableShim({ dir: root, fileName: 'claude', contents: '#!/bin/sh\n' });
+    const record = buildConnectedServiceCredentialRecord({
+      now: 10, serviceId: 'anthropic-compatible', profileId: 'work', kind: 'token',
+      token: {
+        token: 'account-key', providerAccountId: null, providerEmail: null,
+        endpoint: { baseUrl: 'https://api.example.test/anthropic', model: 'big-model' },
+      },
+    });
+
+    const { env } = (await materializeConnectedServicesForSpawn({
+      agentId: 'claude', materializationKey: 'session-7',
+      activeServerDir: join(root, 'server'), baseDir: join(root, 'base'),
+      recordsByServiceId: new Map([['anthropic-compatible', record]]),
+      processEnv: { HOME: root, PATH: root },
+    }))!;
+
+    expect(env).toMatchObject({ PIGGERCODE_CLAUDE_PATH: program, ANTHROPIC_AUTH_TOKEN: 'account-key' });
+    expect(stripInheritedConnectedServiceEnvironment({ ...env, HOME: root })).toEqual({ PIGGERCODE_CLAUDE_PATH: program, HOME: root });
   });
 
   it('materializes only explicitly accepted Claude workspace trust without copying source secrets', async () => {

@@ -13,7 +13,7 @@ import { fromSharedFolderPath } from './sharedFolderPaths';
 import { refuseSharedFolderRequest, type SharedFolderRefusal } from './sharedFolderRefusal';
 
 const REMOTE_COMMANDS_OFF_MESSAGE =
-  'Remote commands are turned off on this computer, so the server it shares this folder with can neither read its source control nor search it. Turn them on in the app (machine page).';
+  'Remote commands are turned off on the computer that shares this folder, so this server can neither read its source control nor search it. Turn them on in the app (that computer’s machine page).';
 
 export async function realpathOrNull(path: string): Promise<string | null> {
   try {
@@ -46,14 +46,14 @@ export async function admitSharedFolderRequest(request: Readonly<{ folder: strin
     return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, REMOTE_COMMANDS_OFF_MESSAGE, { code: 'shared_computer_commands_off' });
   }
   if (!((await readSettings()).sharedFolders ?? []).some((share) => share.folder === request.folder)) {
-    return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'This computer does not share that folder.');
+    return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'The computer does not share that folder with this server any more.');
   }
 
   const home = realHomeDir();
   const folderNamed = join(home, request.folder);
   const folderReal = await realpathOrNull(folderNamed);
   if (folderReal === null) {
-    return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'The shared folder is missing on this computer.');
+    return refused(SCM_OPERATION_ERROR_CODES.COMMAND_FAILED, 'The shared folder is missing on the computer that shares it.');
   }
   const placeNamed = fromSharedFolderPath(folderNamed, request.path);
   const placeReal = placeNamed === null ? null : await realpathOrNull(placeNamed);

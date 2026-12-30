@@ -21,6 +21,23 @@ import {
   normalizeClaudeProviderTaskEvent,
 } from '@/backends/claude/providerActivity/createClaudeProviderActivityLedger';
 
+type Turn = {
+  readonly resolve: () => void;
+  readonly reject: (e: Error) => void;
+  /** What Claude has said that counts as its answer. */
+  readonly text: string[];
+  isCancelled: boolean;
+};
+
+/** What was handed to Claude and has no result yet. */
+type UnansweredPrompt = {
+  readonly uuid: string;
+  readonly turn: Turn;
+  /** False for a message added to a running turn: as a rule it shares that turn's result, and one a hook drops has none at all. */
+  readonly startsTurn: boolean;
+  takenUp: boolean;
+};
+
 export class ClaudeSdkAgentBackend implements AgentBackend {
   private readonly listeners: AgentMessageHandler[] = [];
   private readonly promptStream = new PushableAsyncIterable<SDKMessage>();
@@ -34,7 +51,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
   private activeTaskId: string | null = null;
   private activeTaskSessionId: string | null = null;
 
-  private readonly localSessionId: SessionId = `voice-agent-claude-${randomUUID()}`;
+  private readonly localSessionId: SessionId = `claude-run-${randomUUID()}`;
   private readonly acceptedSessionIds = new Set<SessionId>();
   private vendorSessionId: SessionId | null = null;
   private resolveVendorSessionId: ((id: SessionId) => void) | null = null;
@@ -48,11 +65,16 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
   private fatalError: Error | null = null;
 
   private sendChain: Promise<void> = Promise.resolve();
-  private pendingTurn: { resolve: () => void; reject: (e: Error) => void; buffer: string[] } | null = null;
+  private pendingTurn: Turn | null = null;
   private pendingTurnCompletion: Promise<void> | null = null;
-  private ignoreNextNonSuccessResult = false;
-  private currentTurnOrdinal = 0;
-  private settledTurnOrdinal = 0;
+  /**
+   * In the order they were sent, which is the order Claude works in. It repeats each one (`--replay-user-messages`) when it takes
+   * it up: what it says from then on and its next result belong to that prompt. A cancelled prompt stays, for it gets a result too.
+   * `num_turns` does not tell results apart: it counts the steps of a single prompt.
+   */
+  private readonly unanswered: UnansweredPrompt[] = [];
+  /** What Claude has said since its last result, before it was known for which prompt. */
+  private readonly heldBack: string[] = [];
 
   constructor(
     private readonly opts: Readonly<{
@@ -127,6 +149,7 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     const runtimeExecutable = await ensureClaudeJsRuntimeExecutable();
     const extraArgs = [
       ...(this.opts.extraArgs ?? []),
+      '--replay-user-messages',
       ...(await isFolderTrusted(this.opts.cwd) ? [] : ['--setting-sources', 'user']),
       ...(this.opts.sharedFolderSearch ? await this.searchArgs(this.opts.sharedFolderSearch) : []),
     ];
@@ -200,15 +223,12 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
           completionReject = reject;
         });
 
-        this.pendingTurn = { resolve: completionResolve, reject: completionReject, buffer: [] };
+        const turn: Turn = { resolve: completionResolve, reject: completionReject, text: [], isCancelled: false };
+        this.pendingTurn = turn;
         this.pendingTurnCompletion = completionPromise;
-        this.currentTurnOrdinal += 1;
         this.turnChangeTracker.beginTurn();
 
-        this.promptStream.push({
-          type: 'user',
-          message: { role: 'user', content: typeof prompt === 'string' ? prompt : '' },
-        });
+        this.handOver(typeof prompt === 'string' ? prompt : '', { turn, startsTurn: true });
         startedResolve();
 
         // Hold the send chain until the turn settles (success/error/cancel) so subsequent sendPrompt calls
@@ -246,10 +266,13 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       return;
     }
 
-    this.promptStream.push({
-      type: 'user',
-      message: { role: 'user', content: prompt },
-    });
+    this.handOver(prompt, { turn: this.pendingTurn, startsTurn: false });
+  }
+
+  private handOver(prompt: string, to: Pick<UnansweredPrompt, 'turn' | 'startsTurn'>): void {
+    const uuid = randomUUID();
+    this.promptStream.push({ type: 'user', uuid, message: { role: 'user', content: prompt } });
+    this.unanswered.push({ uuid, ...to, takenUp: false });
   }
 
   async cancel(sessionId: SessionId): Promise<void> {
@@ -258,17 +281,13 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     }
     if (this.disposed) return;
 
-    // Only ignore a non-success result when we're actually cancelling an in-flight turn.
-    // Otherwise we'd swallow legitimate error results from future turns.
-    const hadPendingTurn = Boolean(this.pendingTurn);
-    if (hadPendingTurn) {
-      this.ignoreNextNonSuccessResult = true;
-      const pending = this.pendingTurn;
+    const pending = this.pendingTurn;
+    if (pending) {
       this.pendingTurn = null;
       this.pendingTurnCompletion = null;
-      this.settledTurnOrdinal = this.currentTurnOrdinal;
       this.turnChangeTracker.resetTurn();
-      pending?.reject(new Error('Turn cancelled'));
+      pending.isCancelled = true;
+      pending.reject(new Error('Turn cancelled'));
     }
 
     // Best-effort: interrupt the current execution in the Claude Code subprocess.
@@ -316,7 +335,6 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       this.pendingTurn = null;
       this.pendingTurnCompletion = null;
       this.suppressedExplicitDiffCallIds.clear();
-      this.settledTurnOrdinal = this.currentTurnOrdinal;
       pending.reject(new Error('Agent disposed'));
     }
     try {
@@ -411,7 +429,39 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
     this.emit({ type: 'status', status: 'idle' });
   }
 
-  private completeSuccessfulTurn(params: Readonly<{ settledTurnOrdinal: number | null }>): void {
+  /** Whose answer Claude is giving since its last result. Null before it repeats a prompt: it may have begun a turn by itself. */
+  private answering(): Turn | null {
+    return this.unanswered.filter(({ takenUp }) => takenUp).at(-1)?.turn ?? null;
+  }
+
+  private takeUp(prompt: UnansweredPrompt): void {
+    prompt.takenUp = true;
+    this.addToAnswer(this.heldBack.splice(0), prompt.turn);
+  }
+
+  /**
+   * What Claude says for `turn` belongs to the answer that is waited for, also when that is a later one: then a message was
+   * added too late to the turn before. Only of a cancelled turn nobody wants to hear more.
+   */
+  private addToAnswer(said: readonly string[], turn: Turn): void {
+    const pending = this.pendingTurn;
+    if (!pending || turn.isCancelled || said.length === 0) return;
+    pending.text.push(...said);
+    // AgentBackend contract: `fullText` is the full assistant text so far for the
+    // current turn. ExecutionRunManager relies on this to assemble bounded outputs.
+    this.emit({ type: 'model-output', fullText: pending.text.join('\n').trim() });
+  }
+
+  /** The turns a result ends: those of every prompt Claude took up since the last one. */
+  private takeAnswered(result: SDKResultMessage): readonly Turn[] {
+    // A prompt that a hook refuses is not repeated, nor are commands by older versions. Each gets a result all the same, in its turn.
+    const oldest = this.unanswered.find(({ startsTurn }) => startsTurn);
+    if (oldest && !this.answering() && result.origin?.kind !== 'task-notification') this.takeUp(oldest);
+    const last = this.unanswered.map(({ takenUp }) => takenUp).lastIndexOf(true);
+    return this.unanswered.splice(0, last + 1).map(({ turn }) => turn);
+  }
+
+  private completeSuccessfulTurn(): void {
     const turnChangeSet = this.turnChangeTracker.completeTurn({
       sessionId: this.vendorSessionId ?? this.localSessionId,
       status: 'completed',
@@ -442,9 +492,6 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       this.pendingTurn = null;
       this.pendingTurnCompletion = null;
       pending.resolve();
-    }
-    if (params.settledTurnOrdinal !== null) {
-      this.settledTurnOrdinal = params.settledTurnOrdinal;
     }
     this.emitIdleIfProviderBackgroundWorkComplete();
   }
@@ -499,27 +546,17 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       this.emitIdleIfProviderBackgroundWorkComplete();
 
       if (system.subtype === 'init') {
-        const previousVendorSessionId = this.vendorSessionId;
         this.noteVendorSessionId(system.session_id);
         this.activeTaskId = null;
         this.activeTaskSessionId = null;
         this.emit({ type: 'status', status: 'running' });
-        const pending = this.pendingTurn;
-        const isSessionBoundary = Boolean(
-          pending &&
-          previousVendorSessionId &&
-          typeof system.session_id === 'string' &&
-          system.session_id.trim().length > 0 &&
-          previousVendorSessionId !== system.session_id.trim(),
-        );
-        if (isSessionBoundary && pending) {
-          this.completeSuccessfulTurn({ settledTurnOrdinal: this.currentTurnOrdinal });
-        }
       }
       return;
     }
 
     if (type === 'user') {
+      const repeated = this.unanswered.find(({ uuid }) => uuid === msg.uuid);
+      if (repeated) this.takeUp(repeated);
       // Tool results are emitted as user-content blocks in the Claude SDK stream.
       const user = msg as any;
       const content = user?.message?.content;
@@ -580,40 +617,30 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
       }
       const text = this.extractAssistantText(assistant);
       if (!text) return;
-      const pending = this.pendingTurn;
-      if (pending) {
-        pending.buffer.push(text);
-        // AgentBackend contract: `fullText` is the full assistant text so far for the
-        // current turn. ExecutionRunManager relies on this to assemble bounded outputs.
-        this.emit({ type: 'model-output', fullText: pending.buffer.join('\n').trim() });
-      } else {
-        this.emit({ type: 'model-output', fullText: text });
-      }
+      const answering = this.answering();
+      if (!this.pendingTurn) this.emit({ type: 'model-output', fullText: text });
+      else if (answering) this.addToAnswer([text], answering);
+      // The next repeated prompt or result tells whether this belongs to the answer that is waited for.
+      else this.heldBack.push(text);
       return;
     }
 
     if (type === 'result') {
       const result = msg as SDKResultMessage;
-      if (result.num_turns <= this.settledTurnOrdinal) {
-        if (this.ignoreNextNonSuccessResult) {
-          this.ignoreNextNonSuccessResult = false;
-        }
-        return;
-      }
-
+      const answered = this.takeAnswered(result);
+      // Said in a turn that Claude began by itself.
+      this.heldBack.length = 0;
       this.noteVendorSessionId(result.session_id);
       this.emitTokenCountTelemetry(result);
 
+      const pending = this.pendingTurn;
+      if (pending && !answered.includes(pending)) return;
+
       if (result.subtype === 'success') {
-        this.completeSuccessfulTurn({ settledTurnOrdinal: result.num_turns });
+        this.completeSuccessfulTurn();
         return;
       }
 
-      if (this.ignoreNextNonSuccessResult) {
-        // Cancellation raced with a clean completion; clear the ignore flag so we don't swallow future errors.
-        this.ignoreNextNonSuccessResult = false;
-      }
-      const pending = this.pendingTurn;
       if (pending) {
         this.pendingTurn = null;
         this.pendingTurnCompletion = null;
@@ -621,7 +648,6 @@ export class ClaudeSdkAgentBackend implements AgentBackend {
         this.suppressedExplicitDiffCallIds.clear();
         pending.reject(new Error(`Claude SDK error: ${result.subtype}`));
       }
-      this.settledTurnOrdinal = result.num_turns;
       this.emit({ type: 'status', status: 'error', detail: String(result.subtype) });
       return;
     }

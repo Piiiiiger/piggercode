@@ -60,7 +60,7 @@ export class ExecutionRunConnectedServicesUnavailableError extends Error {
 
   constructor(params: Readonly<{ agentId: string; cause?: unknown; message?: string }>) {
     super(params.message
-      ?? `Connected services are selected for this run but could not be materialized (${params.agentId})`);
+      ?? `Connected services are selected for this run but could not be materialized (${params.agentId})${params.cause instanceof Error ? `: ${params.cause.message}` : ''}`);
     this.name = 'ExecutionRunConnectedServicesUnavailableError';
     this.agentId = params.agentId;
     this.cause = params.cause;

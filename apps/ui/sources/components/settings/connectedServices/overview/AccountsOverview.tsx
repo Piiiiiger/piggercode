@@ -307,7 +307,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
     prioritiesByKey?: Readonly<Record<string, number | undefined>>;
     usageEnabled: boolean;
     addRows: readonly AddAccountRow[];
-    onOpenService: (serviceId: ConnectedServiceId) => void;
+    onManageAccount: (serviceId: ConnectedServiceId, profileId: string) => void;
     onAddAccount: (serviceId: ConnectedServiceId) => void;
     onReauthAccount: ConnectedAccountAction;
     /** Resolves once the person answered and, when they confirmed, the account is gone or the removal failed. */
@@ -578,7 +578,7 @@ export const AccountsOverview = React.memo(function AccountsOverview(props: Read
                     providerLabel={entry.tab === 'other'
                         ? resolveConnectedServiceDisplayName(entry.serviceId, t)
                         : tabLabel(entry.tab)}
-                    onManage={props.onOpenService}
+                    onManage={props.onManageAccount}
                     onReauth={props.onReauthAccount}
                     onRemove={removeConnected}
                     onEditPriority={
