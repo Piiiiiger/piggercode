@@ -5,7 +5,6 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { configuration } from '@/configuration';
 import { resolveExistingManagedJavaScriptRuntimeCommand } from '@/runtime/js/managedJavaScriptRuntime';
-import { readRuntimeInstallableLastCheckAtMs } from '@/installables/runtime/runtimeInstallableUpdateState';
 import { downloadGitHubReleaseAsset, extractGitHubReleaseAsset } from '@piggercode/cli-common/providers';
 import { fetchGitHubLatestRelease } from '@piggercode/release-runtime/github';
 
@@ -213,7 +212,6 @@ export type CodexAcpDepData = Readonly<{
   installedVersion: string | null;
   sourceKind: 'github_release_binary';
   lastInstallLogPath: string | null;
-  lastBackgroundUpdateCheckAtMs: number | null;
   latestVersionCheck?: LatestVersionCheck;
 }>;
 
@@ -238,7 +236,6 @@ export async function getCodexAcpDepStatus(opts?: {
   const latestVersionCheck = includeLatestVersion && (!onlyIfInstalled || resolvedBinPath !== null)
     ? await detectLatestVersionCheck()
     : undefined;
-  const lastBackgroundUpdateCheckAtMs = await readRuntimeInstallableLastCheckAtMs('codex-acp');
 
   return {
     installed: resolvedBinPath !== null,
@@ -247,7 +244,6 @@ export async function getCodexAcpDepStatus(opts?: {
     installedVersion: state.installedVersion,
     sourceKind: 'github_release_binary',
     lastInstallLogPath: state.lastInstallLogPath,
-    lastBackgroundUpdateCheckAtMs,
     ...(latestVersionCheck ? { latestVersionCheck } : {}),
   };
 }

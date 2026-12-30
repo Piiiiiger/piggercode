@@ -141,7 +141,6 @@ export const RPC_METHODS = {
   RENAME_PATH: 'renamePath',
   DELETE_PATH: 'deletePath',
   RIPGREP: 'ripgrep',
-  DIFFTASTIC: 'difftastic',
   SESSION_LOG_TAIL: 'session.log.tail',
   SCM_BACKEND_DESCRIBE: 'scm.backend.describe',
   SCM_STATUS_SNAPSHOT: 'scm.status.snapshot',

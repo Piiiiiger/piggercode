@@ -450,36 +450,4 @@ describe('codexAcp release-binary installer', () => {
       }),
     );
   });
-
-  it('includes the last background auto-update check timestamp in dep status', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'happier-codex-acp-update-state-home-'));
-    tempDirs.add(home);
-    process.env.PIGGERCODE_HOME_DIR = home;
-
-    const {
-      codexAcpBinPath,
-      codexAcpInstallDir,
-      getCodexAcpDepStatus,
-    } = await import('./codexAcp');
-    const { writeRuntimeInstallableLastCheckAtMs } = await import('@/installables/runtime/runtimeInstallableUpdateState');
-
-    const lastBackgroundUpdateCheckAtMs = 1_773_164_020_808;
-    await mkdir(dirname(codexAcpBinPath()), { recursive: true });
-    await writeFile(codexAcpBinPath(), '#!/bin/sh\necho codex-acp\n', { encoding: 'utf8', mode: 0o755 });
-    if (process.platform !== 'win32') await chmod(codexAcpBinPath(), 0o755);
-    await writeFile(
-      join(codexAcpInstallDir(), 'install-state.json'),
-      JSON.stringify({ installedVersion: '0.9.5', lastInstallLogPath: '/tmp/codex-acp.log' }),
-      'utf8',
-    );
-    await writeRuntimeInstallableLastCheckAtMs('codex-acp', lastBackgroundUpdateCheckAtMs);
-
-    await expect(getCodexAcpDepStatus()).resolves.toEqual(
-      expect.objectContaining({
-        installed: true,
-        installedVersion: '0.9.5',
-        lastBackgroundUpdateCheckAtMs,
-      }),
-    );
-  });
 });

@@ -14,14 +14,6 @@ import type { InstallableDepDataLike } from '@/capabilities/installablesRegistry
 import { useUnistyles } from 'react-native-unistyles';
 import { Icon, type IconName } from '@/components/ui/icons/Icon';
 
-function formatTimestamp(ms: number): string {
-    try {
-        return new Date(ms).toLocaleString();
-    } catch {
-        return String(ms);
-    }
-}
-
 export type InstallableDepInstallerProps = {
     machineId: string;
     serverId?: string | null;
@@ -55,7 +47,6 @@ export function InstallableDepInstaller(props: InstallableDepInstallerProps) {
         if (props.capabilitiesStatus !== 'loaded') return t('deps.ui.notAvailable');
         if (!props.detectResult) return t('deps.ui.notAvailableUpdateCli');
         if (!props.detectResult.ok) return t('deps.ui.errorRefresh');
-        if (props.depStatus?.runtimeState === 'downloading') return t('deps.installable.downloading');
 
         if (props.depStatus?.installed) {
             if (updateAvailable) {
@@ -169,15 +160,6 @@ export function InstallableDepInstaller(props: InstallableDepInstallerProps) {
                     icon={<Icon name="file-text" size={20} color={theme.colors.text.secondary} />}
                     showChevron={false}
                     onPress={() => Modal.alert(t('deps.ui.installLogTitle'), props.depStatus?.lastInstallLogPath ?? '')}
-                />
-            )}
-
-            {typeof props.depStatus?.lastBackgroundUpdateCheckAtMs === 'number' && Number.isFinite(props.depStatus.lastBackgroundUpdateCheckAtMs) && (
-                <Item
-                    title={t('settingsProviders.authentication.lastCheckedTitle')}
-                    subtitle={formatTimestamp(props.depStatus.lastBackgroundUpdateCheckAtMs)}
-                    icon={<Icon name="clock" size={20} color={theme.colors.text.secondary} />}
-                    showChevron={false}
                 />
             )}
         </ItemGroup>

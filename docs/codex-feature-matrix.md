@@ -17,7 +17,7 @@ stays for chats still running from such a version is in [CLI architecture](cli-a
 | Permission mode | `utils/permissionModePolicy.ts` | One table for the terminal's `--ask-for-approval`/`--sandbox` and for the approval and sandbox policy of background runs. [Runs that only look](cli-architecture.md#runs-that-only-look) have limits of their own (`appServer/readOnlyThread.ts`). |
 | Background run | `executionRuns/executionRunBackendFactory.ts`, `executionRuns/createCodexAppServerExecutionRunBackend.ts`, `acp/backend.ts`, `executionRuns/createCodexMcpExecutionRunBackend.ts` | Over `codex app-server`; without one over `codex-acp` when it is there, and otherwise over `codex mcp-server`. `PIGGERCODE_CODEX_EXECUTION_RUN_TRANSPORT` (`appServer`, `acp`, `mcp`) or the account's Codex setting chooses another. A run that only looks uses the app server or fails. |
 | Models and options for the new-session screen | `preflight/codexPreflightSessionControlsProbeAdapter.ts`, `appServer/sessionControlsMetadata.ts` | Asked of the app server with the session's account. |
-| `codex-acp` | `acp/resolveCommand.ts`, `acp/runtimeInstallable.ts`, `daemon/spawnHooks.ts` | An optional install (Machine details → Installables). No session needs it. |
+| `codex-acp` | `acp/resolveCommand.ts`, `daemon/spawnHooks.ts` | An optional install (Machine details → Installables). No session needs it. |
 
 ## Conversations found on a computer
 

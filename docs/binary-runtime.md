@@ -9,7 +9,7 @@ sentences below that mention other channels than stable describe upstream's.
 
 - **Release key.** `DEFAULT_MINISIGN_PUBLIC_KEY` (`packages/release-runtime/src/minisign.ts`) is
   the PiggerCode release key. First-party downloads (CLI self-update, the desktop app's CLI setup,
-  relay runtimes, optional components) verify the release's signed `checksums-*.txt` against it, and
+  relay runtimes) verify the release's signed `checksums-*.txt` against it, and
   the desktop updater feed uses the same key. Its secret half is not in the repository or in CI; a
   release is signed where it is assembled: `minisign -S`, or `MINISIGN_SECRET_KEY` set for the build
   scripts below.
@@ -22,8 +22,6 @@ sentences below that mention other channels than stable describe upstream's.
   `checksums-happier-v<version>.txt` to `dist/release-assets/cli`. They are published to the rolling
   `cli-stable` release, where the root `install.sh`, `piggercode self update` and the desktop app's
   setup find them.
-  Optional runtime components (the immutable `cli-vVERSION` releases described below) are not
-  published yet.
 - **Relay.** `node scripts/pipeline/release/build-server-binaries.mjs --targets
   linux-x64,darwin-arm64,darwin-x64` writes the relay with its web pages to
   `dist/release-assets/server`, for the rolling `server-stable` release that `piggercode setup` and
@@ -295,42 +293,19 @@ immediately. Only `managed` is approved for pairing silently; an
 ownership, not verified publisher provenance — see
 [Managed-CLI install ownership](cli-architecture.md#managed-cli-install-ownership-silent-vs-attended-approval).
 
-## Optional CLI runtimes
+## Bundled programs
 
-Current development source acquires Difftastic through the existing installables policy,
-capability, and first-party release owners. Capability enumeration does not download it; it is
-acquired on its first RPC invocation. Development/npm installations can still use their existing
-tool copies. Ripgrep remains in every base CLI as the target-native `rg` executable. Zellij remains in
-macOS and Linux base CLIs; native Windows omits it because the terminal-host owner rejects zellij
-there and uses the Windows console host.
+Every base CLI carries ripgrep as the target-native `rg` executable. The macOS and Linux CLIs also carry zellij; native
+Windows omits it because the terminal-host owner rejects zellij there and uses the Windows console host. No program is
+downloaded on first use.
 
-`optionalRuntimeInstallables.ts` owns both explicit preinstallation from Machine Details →
-Installables and first-use acquisition. Both use the invoking CLI's exact version under the
-immutable `cli-vVERSION` release, verified signed checksums, target-specific archives, and the
-existing versioned installation/promotion layout. There is no system Node or package-manager
-requirement. Difftastic is spawned directly. Optional components do not expose PATH shims or
-independently auto-update.
-
-First use may wait for release lookup, download, verification and installation. Installation
-status reports pending acquisition and retains the install log; failed acquisition can be
-retried from Installables or on the next use. Difftastic retains its existing RPC error response.
-A matching installed runtime is resolved without contacting the release service, including offline.
-
-The release producer emits a separate `happier-difftastic` product alongside `happier`, with its
-own signed checksum envelope. Artifact production and consumer acquisition must land together
-before omitting the corresponding bytes from the base CLI. Historical releases without this
-optional product remain usable with their bundled copies.
-
-The development release verifier opens each component's signed checksum envelope and extracts
-all target archives through the same first-party extractor used by acquisition. Entrypoint layout
-checks run for every target, including with `--skip-smoke`. On a matching host, the optional smoke
-runs `difft --version`. `--skip-smoke` skips this optional execution; the matching base CLI still
-has to attest both binary and Node-entrypoint versions, load the native command catalog through
-`--help`, execute packaged `rg` through both its version and search paths, execute packaged zellij's
-version path on POSIX, and run its isolated Claude-SDK/MCP, Sharp, and PTY runtime smoke. The smoke
-clears `NODE_PATH`, so repository-hoisted dependencies cannot hide an incomplete archive, and also
-checks the stable target-projection invariants for unused Claude native fallbacks and Windows-only
-PTY inputs.
+The development release verifier opens the CLI's signed checksum envelope and extracts all target archives through the
+same first-party extractor used by an installation. Entrypoint layout checks run for every target, including with
+`--skip-smoke`. The CLI that matches the host still has to attest both binary and Node-entrypoint versions, load the
+native command catalog through `--help`, execute packaged `rg` through both its version and search paths, execute packaged
+zellij's version path on POSIX, and run its isolated Claude-SDK/MCP, Sharp, and PTY runtime smoke. The smoke clears
+`NODE_PATH`, so repository-hoisted dependencies cannot hide an incomplete archive, and also checks the stable
+target-projection invariants for unused Claude native fallbacks and Windows-only PTY inputs.
 
 ## PATH exposure
 

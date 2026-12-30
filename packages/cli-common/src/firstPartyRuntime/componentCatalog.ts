@@ -9,7 +9,6 @@ export const FIRST_PARTY_COMPONENT_IDS = [
   'happier-cli',
   'happier-daemon',
   'happier-server',
-  'happier-difftastic',
 ] as const;
 
 export type FirstPartyComponentId = (typeof FIRST_PARTY_COMPONENT_IDS)[number];
@@ -84,19 +83,6 @@ export const firstPartyComponentCatalog = {
     nodeEntrypointRelativePath: null,
     binaryRelativePath: 'happier-server',
     installShims: ['happier-server'],
-    prefersManagedNodeFallback: false,
-  },
-  'happier-difftastic': {
-    id: 'happier-difftastic',
-    runtimeKind: 'binary',
-    executableBaseName: 'difft',
-    releaseProductName: 'happier-difftastic',
-    rollingReleasePrefix: 'cli',
-    installRootName: 'difftastic',
-    retainVersions: SHARED_VERSION_RETENTION,
-    nodeEntrypointRelativePath: null,
-    binaryRelativePath: 'difft',
-    installShims: [],
     prefersManagedNodeFallback: false,
   },
 } as const satisfies Record<FirstPartyComponentId, FirstPartyComponentCatalogEntry>;

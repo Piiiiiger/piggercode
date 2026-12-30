@@ -17,7 +17,6 @@ const IGNORED_UNTRANSLATED_KEYS = new Set([
     'connectedServices.serviceNames.github',
     'connectedServices.thirdParty.providers.deepseek',
     // Product name, shared across locales.
-    'deps.installable.difftastic.title',
     'newSession.githubCliBanner.title',
     'files.markdown',
     // The product name of Happier's own command line (R13 (e) Updates rows).

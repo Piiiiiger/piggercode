@@ -43,7 +43,7 @@ Details: `../../docs/agents-catalog.md`.
 ## Terminal and integrations
 
 - `src/terminal/**` owns provider-agnostic terminal runtime, attachment, metadata, and terminal UX/domain behavior.
-- `src/integrations/**` owns concrete OS/tool integrations such as tmux, difftastic, proxy, tailscale, and watchers.
+- `src/integrations/**` owns concrete OS/tool integrations such as tmux, proxy, tailscale, and watchers.
 - Reuse an existing integration owner before adding a sibling. Add a new folder only for a real distinct integration domain.
 - Provider-specific terminal runtime belongs in the provider leaf; shared terminal abstractions stay in `src/terminal/**` or the concrete integration owner.
 

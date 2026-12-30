@@ -62,23 +62,24 @@ async function writeManifestChecksums(archivesDir: string, checksums: Record<str
 }
 
 describe('unpack-tools script', () => {
-  it('extracts and reuses a requested optional tool without requiring the other archives', async () => {
+  it('extracts and reuses a requested tool without requiring the other archives', async () => {
     const root = await mkdtemp(join(tmpdir(), 'happier-unpack-selected-'));
     const archives = join(root, 'archives');
     const staging = join(root, 'staging');
     await mkdir(archives);
     await mkdir(staging);
-    await writeFile(join(staging, 'difft.exe'), 'optional difft');
-    await writeFile(join(archives, 'difftastic-LICENSE'), 'license');
-    const archive = join(archives, 'difftastic-x64-win32.tar.gz');
-    await createTarGz(staging, archive, ['difft.exe']);
-    await writeManifestChecksums(archives, { 'difftastic-x64-win32.tar.gz': await sha256(archive) });
+    await writeFile(join(staging, 'rg'), 'only rg');
+    await writeFile(join(staging, 'ripgrep.node'), 'node');
+    await writeFile(join(archives, 'ripgrep-LICENSE'), 'license');
+    const archive = join(archives, 'ripgrep-x64-linux.tar.gz');
+    await createTarGz(staging, archive, ['rg', 'ripgrep.node']);
+    await writeManifestChecksums(archives, { 'ripgrep-x64-linux.tar.gz': await sha256(archive) });
     const unpacker = require('./unpack-tools.cjs') as UnpackToolsModule;
-    const options = { toolsDir: root, platformDir: 'x64-win32', tools: ['difftastic'] };
+    const options = { toolsDir: root, platformDir: 'x64-linux', tools: ['ripgrep'] };
     await expect(unpacker.unpackTools(options)).resolves.toEqual({ success: true, alreadyUnpacked: false });
-    await expect(readFile(join(root, 'unpacked', 'difft.exe'), 'utf8')).resolves.toBe('optional difft');
-    expect(unpacker.areToolsUnpacked(root, 'x64-win32', ['difftastic'])).toBe(true);
-    expect(unpacker.areToolsUnpacked(root, 'x64-win32')).toBe(false);
+    await expect(readFile(join(root, 'unpacked', 'rg'), 'utf8')).resolves.toBe('only rg');
+    expect(unpacker.areToolsUnpacked(root, 'x64-linux', ['ripgrep'])).toBe(true);
+    expect(unpacker.areToolsUnpacked(root, 'x64-linux')).toBe(false);
     await expect(unpacker.unpackTools(options)).resolves.toEqual({ success: true, alreadyUnpacked: true });
   });
 
@@ -103,13 +104,12 @@ describe('unpack-tools script', () => {
     ]));
   });
 
-  it('does not treat rg and difftastic alone as fully unpacked for zellij platforms', async () => {
+  it('does not treat rg alone as fully unpacked for zellij platforms', async () => {
     const root = await mkdtemp(join(tmpdir(), 'happier-unpack-tools-'));
     const unpacked = join(root, 'unpacked');
     await mkdir(unpacked, { recursive: true });
     await writeFile(join(unpacked, 'rg'), 'rg');
     await writeFile(join(unpacked, 'ripgrep.node'), 'node');
-    await writeFile(join(unpacked, 'difft'), 'difft');
 
     const unpackTools = require('./unpack-tools.cjs') as UnpackToolsModule;
     expect(unpackTools.areToolsUnpacked(root, 'x64-linux')).toBe(false);
@@ -119,20 +119,14 @@ describe('unpack-tools script', () => {
     const root = await mkdtemp(join(tmpdir(), 'happier-unpack-tools-'));
     const unpacked = join(root, 'unpacked');
     await mkdir(unpacked, { recursive: true });
-    await writeFile(join(unpacked, 'difft.exe'), 'difft');
     await writeFile(join(unpacked, 'rg.exe'), 'rg');
     await writeFile(join(unpacked, 'ripgrep.node'), 'node');
     await writeFile(join(unpacked, 'zellij.exe'), 'zellij');
-    await writeFile(join(unpacked, 'difftastic-LICENSE'), 'difft license');
     await writeFile(join(unpacked, 'ripgrep-LICENSE'), 'rg license');
     await writeFile(join(unpacked, 'zellij-LICENSE'), 'zellij license');
     await writeFile(join(unpacked, '.piggercode-tools-manifest.json'), `${JSON.stringify({
       platformDir: 'x64-win32',
       tools: {
-        difftastic: {
-          version: '0',
-          archiveName: 'difftastic-x64-win32.tar.gz',
-        },
         ripgrep: {
           version: '0',
           archiveName: 'ripgrep-x64-win32.tar.gz',
@@ -158,22 +152,17 @@ describe('unpack-tools script', () => {
     await mkdir(archives, { recursive: true });
     await mkdir(staging, { recursive: true });
 
-    await writeFile(join(staging, 'difft.exe'), 'difft');
     await writeFile(join(staging, 'rg.exe'), 'rg');
     await writeFile(join(staging, 'ripgrep.node'), 'node');
     await writeFile(join(staging, 'zellij.exe'), 'zellij');
-    await writeFile(join(archives, 'difftastic-LICENSE'), 'difft license');
     await writeFile(join(archives, 'ripgrep-LICENSE'), 'rg license');
     await writeFile(join(archives, 'zellij-LICENSE'), 'zellij license');
 
-    const difftArchive = join(archives, 'difftastic-x64-win32.tar.gz');
     const rgArchive = join(archives, 'ripgrep-x64-win32.tar.gz');
     const zellijArchive = join(archives, 'zellij-no-web-x86_64-pc-windows-msvc.zip');
-    await createTarGz(staging, difftArchive, ['difft.exe']);
     await createTarGz(staging, rgArchive, ['rg.exe', 'ripgrep.node']);
     await createZip(staging, zellijArchive, ['zellij.exe']);
     await writeManifestChecksums(archives, {
-      'difftastic-x64-win32.tar.gz': await sha256(difftArchive),
       'ripgrep-x64-win32.tar.gz': await sha256(rgArchive),
       'zellij-no-web-x86_64-pc-windows-msvc.zip': await sha256(zellijArchive),
     });
@@ -196,11 +185,12 @@ describe('unpack-tools script', () => {
     const staging = join(root, 'staging');
     await mkdir(archives, { recursive: true });
     await mkdir(staging, { recursive: true });
-    await writeFile(join(staging, 'difft'), 'difft');
-    await writeFile(join(archives, 'difftastic-LICENSE'), 'difft license');
-    const difftArchive = join(archives, 'difftastic-x64-linux.tar.gz');
-    await createTarGz(staging, difftArchive, ['difft']);
-    await writeManifestChecksums(archives, { 'difftastic-x64-linux.tar.gz': '0'.repeat(64) });
+    await writeFile(join(staging, 'rg'), 'rg');
+    await writeFile(join(staging, 'ripgrep.node'), 'node');
+    await writeFile(join(archives, 'ripgrep-LICENSE'), 'rg license');
+    const rgArchive = join(archives, 'ripgrep-x64-linux.tar.gz');
+    await createTarGz(staging, rgArchive, ['rg', 'ripgrep.node']);
+    await writeManifestChecksums(archives, { 'ripgrep-x64-linux.tar.gz': '0'.repeat(64) });
 
     const unpackTools = require('./unpack-tools.cjs') as UnpackToolsModule;
     await expect(unpackTools.unpackTools({ platformDir: 'x64-linux', toolsDir: root })).rejects.toThrow(/checksum/i);
@@ -212,22 +202,17 @@ describe('unpack-tools script', () => {
     const staging = join(root, 'staging');
     await mkdir(archives, { recursive: true });
     await mkdir(staging, { recursive: true });
-    await writeFile(join(staging, 'difft.exe'), 'difft');
     await writeFile(join(staging, 'rg.exe'), 'rg');
     await writeFile(join(staging, 'ripgrep.node'), 'node');
     await writeFile(join(staging, 'zellij.exe'), 'zellij');
-    await writeFile(join(archives, 'difftastic-LICENSE'), 'difft license');
     await writeFile(join(archives, 'ripgrep-LICENSE'), 'rg license');
     await writeFile(join(archives, 'zellij-LICENSE'), 'zellij license');
 
-    const difftArchive = join(archives, 'difftastic-x64-win32.tar.gz');
     const rgArchive = join(archives, 'ripgrep-x64-win32.tar.gz');
     const zellijArchive = join(archives, 'zellij-no-web-x86_64-pc-windows-msvc.zip');
-    await createTarGz(staging, difftArchive, ['difft.exe']);
     await createTarGz(staging, rgArchive, ['rg.exe', 'ripgrep.node']);
     await createZip(staging, zellijArchive, ['zellij.exe']);
     await writeManifestChecksums(archives, {
-      'difftastic-x64-win32.tar.gz': await sha256(difftArchive),
       'zellij-no-web-x86_64-pc-windows-msvc.zip': await sha256(zellijArchive),
     });
 

@@ -747,7 +747,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
                                 installedVersion: '1.0.0',
                                 sourceKind: 'github_release_binary',
                                 lastInstallLogPath: null,
-                                lastBackgroundUpdateCheckAtMs: null,
                                 latestVersionCheck: {
                                     ok: true,
                                     latestVersion: '1.0.1',
@@ -773,7 +772,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
                                 installedVersion: '1.0.0',
                                 sourceKind: 'github_release_binary',
                                 lastInstallLogPath: null,
-                                lastBackgroundUpdateCheckAtMs: null,
                             },
                         },
                     },
@@ -811,7 +809,6 @@ describe('useMachineCapabilitiesCache (hook)', () => {
                 installedVersion: '1.0.0',
                 sourceKind: 'github_release_binary',
                 lastInstallLogPath: null,
-                lastBackgroundUpdateCheckAtMs: null,
                 latestVersionCheck: {
                     ok: true,
                     latestVersion: '1.0.1',

@@ -3080,9 +3080,6 @@ export const en = {
             logPath: ({ logPath }: { logPath: string }) => `Log: ${logPath}`,
         },
         setupGuideUrlTitle: 'Setup guide URL',
-        authentication: {
-            lastCheckedTitle: 'Last checked',
-        },
         connectedServiceTitle: 'Account',
         connectedServiceSubtitle: 'Sign in and view usage under Accounts & usage',
         notFoundTitle: 'Provider not found',
@@ -3514,14 +3511,6 @@ export const en = {
         installed: 'Installed',
         installLog: ({ path }: { path: string }) => `Install log: ${path}`,
         installable: {
-            downloading: "Downloading… Tap to refresh.",
-            install: "Install",
-            update: "Update",
-            reinstall: "Reinstall",
-            difftastic: {
-                title: "Difftastic",
-                description: "Install Difftastic for syntax-aware diffs before going offline.",
-            },
             codexAcp: {
                 title: 'Codex ACP adapter',
             },

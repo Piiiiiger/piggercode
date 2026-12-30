@@ -38,7 +38,6 @@ function status(data: Partial<InstallableDepDataLike>): InstallableDepDataLike {
         installedVersion: null,
         sourceKind: 'github_release_binary',
         lastInstallLogPath: null,
-        lastBackgroundUpdateCheckAtMs: null,
         ...data,
     };
 }

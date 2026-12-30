@@ -13,11 +13,6 @@ const os = require('os');
 const crypto = require('crypto');
 
 const TOOL_ARCHIVE_MANIFEST = [
-    { tool: 'difftastic', platformDir: 'arm64-darwin', archiveName: 'difftastic-arm64-darwin.tar.gz', archiveType: 'tar.gz', binaryName: 'difft', version: '0', licenseName: 'difftastic-LICENSE' },
-    { tool: 'difftastic', platformDir: 'x64-darwin', archiveName: 'difftastic-x64-darwin.tar.gz', archiveType: 'tar.gz', binaryName: 'difft', version: '0', licenseName: 'difftastic-LICENSE' },
-    { tool: 'difftastic', platformDir: 'arm64-linux', archiveName: 'difftastic-arm64-linux.tar.gz', archiveType: 'tar.gz', binaryName: 'difft', version: '0', licenseName: 'difftastic-LICENSE' },
-    { tool: 'difftastic', platformDir: 'x64-linux', archiveName: 'difftastic-x64-linux.tar.gz', archiveType: 'tar.gz', binaryName: 'difft', version: '0', licenseName: 'difftastic-LICENSE' },
-    { tool: 'difftastic', platformDir: 'x64-win32', archiveName: 'difftastic-x64-win32.tar.gz', archiveType: 'tar.gz', binaryName: 'difft.exe', version: '0', licenseName: 'difftastic-LICENSE' },
     { tool: 'ripgrep', platformDir: 'arm64-darwin', archiveName: 'ripgrep-arm64-darwin.tar.gz', archiveType: 'tar.gz', binaryName: 'rg', version: '0', licenseName: 'ripgrep-LICENSE', extraBinaries: ['ripgrep.node'] },
     { tool: 'ripgrep', platformDir: 'x64-darwin', archiveName: 'ripgrep-x64-darwin.tar.gz', archiveType: 'tar.gz', binaryName: 'rg', version: '0', licenseName: 'ripgrep-LICENSE', extraBinaries: ['ripgrep.node'] },
     { tool: 'ripgrep', platformDir: 'arm64-linux', archiveName: 'ripgrep-arm64-linux.tar.gz', archiveType: 'tar.gz', binaryName: 'rg', version: '0', licenseName: 'ripgrep-LICENSE', extraBinaries: ['ripgrep.node'] },

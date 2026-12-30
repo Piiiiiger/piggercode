@@ -53,7 +53,6 @@ vi.mock('fs', async (importOriginal) => waitsInTheShare(await importOriginal<typ
 vi.mock('node:fs/promises', async (importOriginal) => waitsInTheShare(await importOriginal<typeof import('node:fs/promises')>()));
 vi.mock('fs/promises', async (importOriginal) => waitsInTheShare(await importOriginal<typeof import('fs/promises')>()));
 
-import { registerDifftasticHandler } from './difftastic';
 import { registerFileSystemHandlers } from './fileSystem';
 import type { FilesystemAccessPolicy } from './fileSystem/accessPolicy/filesystemAccessPolicy';
 import { registerMachineFileBrowserHandlers } from './machineFileBrowser/registerMachineFileBrowserHandlers';
@@ -102,7 +101,6 @@ describe('requests about a folder another computer shares here, while that compu
     const manager = { registerHandler: (method: string, handler: Handler) => { handlers.set(method, handler); } } as unknown as RpcHandlerManager;
     registerFileSystemHandlers(manager, defaultDirectory, { accessPolicy });
     registerRipgrepHandler(manager, defaultDirectory, { accessPolicy });
-    registerDifftasticHandler(manager, defaultDirectory, { accessPolicy });
     registerWorkspaceFaviconHandlers(manager, { defaultDirectory, accessPolicy });
     registerWorkspaceAnchorHandlers(manager, { defaultDirectory, accessPolicy });
     registerMachineFileBrowserHandlers({ rpcHandlerManager: manager, accessPolicy });
@@ -121,7 +119,6 @@ describe('requests about a folder another computer shares here, while that compu
     [RPC_METHODS.RENAME_PATH, () => ({ from: 'code/app/notes.md', to: 'plain/notes.md' })],
     [RPC_METHODS.RENAME_PATH, () => ({ from: 'plain/a.txt', to: 'code/app/a.txt' })],
     [RPC_METHODS.RIPGREP, () => ({ args: ['--files'], cwd: 'code/app' })],
-    [RPC_METHODS.DIFFTASTIC, () => ({ args: ['--version'], cwd: 'code/app' })],
     [RPC_METHODS.WORKSPACE_FAVICON_RESOLVE, () => ({ workspacePath: join(home, 'code', 'app') })],
     [RPC_METHODS.WORKSPACE_ANCHORS_RESOLVE, () => ({ workspacePath: join(home, 'code', 'app'), comments: [] })],
     [RPC_METHODS.DAEMON_FILESYSTEM_LIST_DIRECTORY, () => ({ path: join(home, 'code', 'app') })],
@@ -132,8 +129,8 @@ describe('requests about a folder another computer shares here, while that compu
     expect(share.touched).toEqual([]);
   });
 
-  it.each([RPC_METHODS.RIPGREP, RPC_METHODS.DIFFTASTIC])('%s starts nothing in it when it is the default directory', async (method) => {
-    const result = await handlersFor(join(home, 'code', 'app'))(method, { args: ['--version'] });
+  it('starts no search in it when it is the default directory', async () => {
+    const result = await handlersFor(join(home, 'code', 'app'))(RPC_METHODS.RIPGREP, { args: ['--version'] });
 
     expect(result).toMatchObject({ success: false, error: expect.stringMatching(AWAY) });
   });

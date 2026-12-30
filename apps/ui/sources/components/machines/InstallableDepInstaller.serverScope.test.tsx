@@ -118,18 +118,15 @@ describe('InstallableDepInstaller', () => {
     });
 
     it.each([
-        ['downloading', false, 'deps.installable.downloading'],
-        ['unavailable', false, 'deps.ui.notInstalled'],
-        ['ready', true, 'deps.ui.installed'],
-    ] as const)('shows externally started runtime state %s and lets users refresh it', async (runtimeState, installed, subtitle) => {
+        ['a missing program', false, 'deps.ui.notInstalled'],
+        ['an installed program', true, 'deps.ui.installed'],
+    ] as const)('shows %s and its install log, and lets users refresh it', async (_case, installed, subtitle) => {
         const refreshStatus = vi.fn();
         const depStatus = {
             installed,
-            runtimeState,
             installedVersion: null,
-            sourceKind: 'pinned_archive',
+            sourceKind: 'github_release_binary',
             lastInstallLogPath: '/runtime/install.log',
-            lastBackgroundUpdateCheckAtMs: null,
         };
         const screen = await renderInstaller({ depStatus, refreshStatus });
 
@@ -165,7 +162,6 @@ describe('InstallableDepInstaller', () => {
                 installedVersion: null,
                 sourceKind: 'github_release_binary',
                 lastInstallLogPath: null,
-                lastBackgroundUpdateCheckAtMs: null,
             },
         });
 
@@ -201,7 +197,6 @@ describe('InstallableDepInstaller', () => {
                 installedVersion: null,
                 sourceKind: 'github_release_binary',
                 lastInstallLogPath: null,
-                lastBackgroundUpdateCheckAtMs: null,
             },
         });
 
@@ -235,27 +230,6 @@ describe('InstallableDepInstaller', () => {
         await screen.unmount();
     });
 
-    it('renders the last background update check in the existing installables UI', async () => {
-        const toLocaleStringSpy = vi.spyOn(Date.prototype, 'toLocaleString').mockReturnValue('Mar 10, 2026, 6:13 PM');
-
-        const screen = await renderInstaller({
-            depStatus: {
-                installed: true,
-                installedVersion: '0.9.5',
-                sourceKind: 'github_release_binary',
-                lastInstallLogPath: null,
-                lastBackgroundUpdateCheckAtMs: 1_773_164_020_808,
-            },
-        });
-
-        const lastCheckedItem = screen.findByProps({ title: 'settingsProviders.authentication.lastCheckedTitle' });
-        expect(lastCheckedItem).toBeTruthy();
-        expect(lastCheckedItem?.props.subtitle).toBe('Mar 10, 2026, 6:13 PM');
-
-        await screen.unmount();
-        toLocaleStringSpy.mockRestore();
-    });
-
     it('disables install actions when machine capability invocation is unavailable', async () => {
         const screen = await renderInstaller({
             capabilitiesStatus: 'not-supported',
@@ -264,7 +238,6 @@ describe('InstallableDepInstaller', () => {
                 installedVersion: null,
                 sourceKind: 'github_release_binary',
                 lastInstallLogPath: null,
-                lastBackgroundUpdateCheckAtMs: null,
             },
         });
 

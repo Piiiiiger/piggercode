@@ -3101,9 +3101,6 @@ export const zhHans: TranslationStructure = {
       logPath: ({ logPath }: { logPath: string }) => `日志：${logPath}`,
     },
     setupGuideUrlTitle: "设置指南 URL",
-    authentication: {
-      lastCheckedTitle: "上次检查",
-    },
     connectedServiceTitle: "账号",
     connectedServiceSubtitle: "在“账号与额度”中登录并查看额度",
     notFoundTitle: "未找到提供商",
@@ -3540,14 +3537,6 @@ export const zhHans: TranslationStructure = {
     installed: "已安装",
     installLog: ({ path }: { path: string }) => `安装日志：${path}`,
     installable: {
-        downloading: "正在下载… 点击刷新。",
-        install: "安装",
-        update: "更新",
-        reinstall: "重新安装",
-        difftastic: {
-            title: "Difftastic",
-            description: "安装 Difftastic，以查看基于语法的代码差异。",
-        },
       codexAcp: {
         title: "Codex ACP 适配器",
       },

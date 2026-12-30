@@ -217,7 +217,7 @@ describe('helper installable rows', () => {
         const item = buildInstallableUpdateItem({
             machineId: 'm1', installableKey: 'gh', title: 'GitHub CLI', online: true, task: IDLE_TASK,
             data: {
-                installed: true, installedVersion: '2.61.0-beta.1', sourceKind: 'managed', lastInstallLogPath: null, lastBackgroundUpdateCheckAtMs: null,
+                installed: true, installedVersion: '2.61.0-beta.1', sourceKind: 'managed', lastInstallLogPath: null,
                 latestVersionCheck: { ok: true, latestVersion: '2.62.0', label: null },
             },
         });
@@ -228,7 +228,7 @@ describe('helper installable rows', () => {
         const available = buildInstallableUpdateItem({
             machineId: 'm1', installableKey: 'gh', title: 'GitHub CLI', online: true, task: IDLE_TASK,
             data: {
-                installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null, lastBackgroundUpdateCheckAtMs: null,
+                installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null,
                 latestVersionCheck: { ok: true, latestVersion: '2.62.0', label: null },
             },
         });
@@ -237,7 +237,7 @@ describe('helper installable rows', () => {
         const unknown = buildInstallableUpdateItem({
             machineId: 'm1', installableKey: 'gh', title: 'GitHub CLI', online: true, task: IDLE_TASK,
             data: {
-                installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null, lastBackgroundUpdateCheckAtMs: null,
+                installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null,
                 latestVersionCheck: { ok: false, errorMessage: 'rate limited' },
             },
         });

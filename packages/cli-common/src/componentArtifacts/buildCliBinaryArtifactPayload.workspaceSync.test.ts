@@ -93,9 +93,6 @@ async function unpackTools(options = {}) {
         const binaryName = platformDir === 'x64-win32' ? 'zellij.exe' : 'zellij';
         fs.writeFileSync(path.join(unpackedPath, binaryName), 'zellij 0.44.3 for ' + platformDir + '\\n');
     }
-    if (!options.tools || options.tools.includes('difftastic')) {
-        fs.writeFileSync(path.join(unpackedPath, 'difft'), 'difftastic optional runtime\\n');
-    }
     fs.writeFileSync(path.join(unpackedPath, '.piggercode-tools-manifest.json'), JSON.stringify({
         platformDir,
         tools: { zellij: { version: '0.44.3' } },
@@ -268,8 +265,6 @@ describe('buildCliBinaryArtifactPayload bundled workspace sync', () => {
         const requireFromPayload = createRequire(join(payloadDir, 'scripts', 'ripgrep_launcher.cjs'));
         expect(requireFromPayload('./terminal_launch_spec_runner.cjs')).toHaveProperty('runLaunchSpec', expect.any(Function));
         expect(await readdir(join(payloadDir, 'node_modules', 'node-pty', 'prebuilds'))).toEqual(['darwin-arm64']);
-        await expect(readFile(join(payloadDir, 'tools', 'unpacked', 'difft'), 'utf8'))
-            .rejects.toMatchObject({ code: 'ENOENT' });
         await expect(readFile(join(payloadDir, 'node_modules', '@piggercode', 'cli-common', 'dist', 'firstPartyRuntime', 'installVersionedPayload.js'), 'utf8'))
             .resolves.toBe(currentSourceContent);
         for (const segments of staticRuntimeScriptAssets) {

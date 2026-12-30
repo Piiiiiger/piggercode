@@ -208,7 +208,7 @@ class Configuration {
   // so server-side active=false can be published before callers continue with archive/delete flows.
   public readonly daemonStopSessionWaitForExitMs: number
   public readonly daemonStopSessionWaitForExitPollIntervalMs: number
-  // Managed runtime installable auto-update background check interval.
+  // How long a looked-up latest version of an agent's CLI is reused.
   public readonly installablesRuntimeAutoUpdateCheckIntervalMs: number
   // File system RPC limits (Files tab + transfers).
   public readonly filesReadMaxBytes: number

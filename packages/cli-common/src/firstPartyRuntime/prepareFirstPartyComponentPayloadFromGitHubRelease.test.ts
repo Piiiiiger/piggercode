@@ -107,16 +107,16 @@ describe('prepareFirstPartyComponentPayloadFromGitHubRelease', () => {
   });
 });
 
-describe('optional runtime release pinning', () => {
+describe('release pinning', () => {
   it('extracts only the exact authenticated component and rejects tampered archives and signatures', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'component-release-fixture-'));
-    const componentId = 'happier-difftastic';
+    const componentId = 'happier-server';
     const versionId = '0.2.12-preview.1';
     const archiveName = `${componentId}-v${versionId}-linux-x64.tar.gz`;
     const checksumsName = `checksums-${componentId}-v${versionId}.txt`;
     try {
       await mkdir(join(scratch, 'payload'));
-      await writeFile(join(scratch, 'payload', 'difft'), 'signed fixture executable');
+      await writeFile(join(scratch, 'payload', 'happier-server'), 'signed fixture executable');
       execFileSync('tar', ['-czf', join(scratch, archiveName), '-C', scratch, 'payload']);
       const archive = await readFile(join(scratch, archiveName));
       const checksums = `${createHash('sha256').update(archive).digest('hex')}  ${archiveName}\n`;
@@ -138,7 +138,7 @@ describe('optional runtime release pinning', () => {
       const prepared = await prepareFirstPartyComponentPayloadFromGitHubRelease(params);
       try {
         expect(prepared.versionId).toBe(versionId);
-        expect(await readFile(join(prepared.payloadRoot, 'difft'), 'utf8')).toBe('signed fixture executable');
+        expect(await readFile(join(prepared.payloadRoot, 'happier-server'), 'utf8')).toBe('signed fixture executable');
       } finally {
         await prepared.cleanup();
       }
@@ -151,8 +151,8 @@ describe('optional runtime release pinning', () => {
     }
   });
 
-  it('pins an optional component to the exact CLI tag and rejects different asset versions', async () => {
-    const componentId = 'happier-difftastic';
+  it('asks for the exact tag of the wanted version and rejects different asset versions', async () => {
+    const componentId = 'happier-server';
     const version = '0.2.12-preview.2';
     fetchGitHubReleaseByTagMock.mockResolvedValue({ assets: [
       `checksums-${componentId}-v${version}.txt`,
@@ -162,6 +162,6 @@ describe('optional runtime release pinning', () => {
     await expect(prepareFirstPartyComponentPayloadFromGitHubRelease({
       componentId, channel: 'preview', versionId: '0.2.12-preview.1', os: 'linux', arch: 'x64',
     })).rejects.toThrow(/version.*0\.2\.12-preview\.1.*0\.2\.12-preview\.2/i);
-    expect(fetchGitHubReleaseByTagMock).toHaveBeenCalledWith(expect.objectContaining({ tag: 'cli-v0.2.12-preview.1' }));
+    expect(fetchGitHubReleaseByTagMock).toHaveBeenCalledWith(expect.objectContaining({ tag: 'server-v0.2.12-preview.1' }));
   });
 });

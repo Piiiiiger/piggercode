@@ -9,7 +9,6 @@ import { resolveWindowsCommandOnPath } from '@piggercode/cli-common/process';
 import { fetchGitHubLatestRelease } from '@piggercode/release-runtime/github';
 
 import { configuration } from '@/configuration';
-import { readRuntimeInstallableLastCheckAtMs } from '@/installables/runtime/runtimeInstallableUpdateState';
 import { GH_GITHUB_REPO, resolveGhReleaseAsset } from '@/runtime/managedTools/providers/ghRelease';
 
 type GhState = Readonly<{
@@ -249,7 +248,6 @@ export type GhDepData = Readonly<{
   installedVersion: string | null;
   sourceKind: 'github_release_binary';
   lastInstallLogPath: string | null;
-  lastBackgroundUpdateCheckAtMs: number | null;
   latestVersionCheck?: LatestVersionCheck;
 }>;
 
@@ -265,7 +263,6 @@ export async function getGhDepStatus(opts?: {
   const latestVersionCheck = includeLatestVersion && (!onlyIfInstalled || resolvedBinPath !== null)
     ? await detectLatestVersionCheck()
     : undefined;
-  const lastBackgroundUpdateCheckAtMs = await readRuntimeInstallableLastCheckAtMs('gh');
 
   return {
     installed: resolvedBinPath !== null,
@@ -274,7 +271,6 @@ export async function getGhDepStatus(opts?: {
     installedVersion: state.installedVersion,
     sourceKind: 'github_release_binary',
     lastInstallLogPath: state.lastInstallLogPath,
-    lastBackgroundUpdateCheckAtMs,
     ...(latestVersionCheck ? { latestVersionCheck } : {}),
   };
 }

@@ -2397,7 +2397,7 @@ sequenceDiagram
 ```
 
 RPC is used to send commands over the Socket.IO connection:
-- Sessions register RPC handlers (e.g., `bash`, file read/write, `ripgrep`, `difftastic`).
+- Sessions register RPC handlers (e.g., `bash`, file read/write, `ripgrep`).
 - The daemon registers a spawn-session handler so the server/mobile client can ask it to start a local session.
 
 This mechanism allows the server and mobile clients to drive local actions without exposing a broad REST surface.

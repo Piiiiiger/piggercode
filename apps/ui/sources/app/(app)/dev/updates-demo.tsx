@@ -83,7 +83,7 @@ function buildDemoGroups(state: DemoState): UpdatesGroup[] {
         title: 'GitHub CLI',
         online: true,
         data: {
-            installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null, lastBackgroundUpdateCheckAtMs: null,
+            installed: true, installedVersion: '2.61.0', sourceKind: 'managed', lastInstallLogPath: null,
             latestVersionCheck: { ok: true, latestVersion: '2.62.0', label: null },
         },
         task: IDLE,

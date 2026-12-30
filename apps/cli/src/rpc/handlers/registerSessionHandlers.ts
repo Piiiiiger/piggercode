@@ -26,7 +26,6 @@ import { resolveSessionRpcTransferMaxBytes } from '@/transfers/policy/sessionRpc
 import { registerSessionTransferRpcHandlers } from '@/transfers/rpc/registerSessionTransferRpcHandlers';
 import { createTransferPathAllowanceRegistry } from '@/transfers/targets/createTransferPathAllowanceRegistry';
 import { registerRipgrepHandler } from './ripgrep';
-import { registerDifftasticHandler } from './difftastic';
 import {
     registerSessionUserMessageSendHandler,
     type ExplicitUserRecoveryDecision,
@@ -311,7 +310,6 @@ export function registerSessionHandlers(
         },
     });
     registerRipgrepHandler(rpcHandlerManager, effectiveWorkingDirectory, { accessPolicy });
-    registerDifftasticHandler(rpcHandlerManager, effectiveWorkingDirectory, { accessPolicy });
     registerSessionUserMessageSendHandler(rpcHandlerManager, {
         workingDirectory: effectiveWorkingDirectory,
         enqueueSessionUserMessage: opts?.enqueueSessionUserMessage ?? null,

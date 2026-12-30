@@ -54,7 +54,6 @@ export type CodexAcpDepData = {
     installedVersion: string | null;
     sourceKind: 'github_release_binary';
     lastInstallLogPath: string | null;
-    lastBackgroundUpdateCheckAtMs: number | null;
     latestVersionCheck?:
       | { ok: true; latestVersion: string | null; label: string | null; checkedAt?: number }
       | { ok: false; errorMessage: string; checkedAt?: number };
