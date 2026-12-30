@@ -144,7 +144,8 @@ describe('parseSessionCreateSpawnOptions', () => {
     ['--agent-runtime-descriptor-json', '{}'],
     ['--mcp-selection-json', '{}'],
   ])('refuses %s by name: the terminal of an agent takes no such choice', (flag, value) => {
-    expect(() => parseSessionCreateSpawnOptions([flag, value])).toThrow(`Invalid ${flag}`);
+    expect(() => parseSessionCreateSpawnOptions([flag, value])).toThrow(`Invalid ${flag}:`);
+    expect(() => parseSessionCreateSpawnOptions([`${flag}=${value}`])).toThrow(`Invalid ${flag}:`);
     expect(SESSION_CREATE_USAGE).not.toContain(flag);
   });
 
@@ -249,11 +250,14 @@ describe('parseSessionCreateSpawnOptions', () => {
     ])).toThrow('Choose only one connected-services auth option');
   });
 
-  it.each([['--launch-profile', 'work'], ['--profile', 'work'], ['--profile']])(
-    'refuses %s rather than starting without the variables it once stood for',
-    (...options) => {
-      expect(() => parseSessionCreateSpawnOptions(options)).toThrow(`Invalid ${options[0]}`);
-      expect(SESSION_CREATE_USAGE).not.toContain(options[0]);
-    },
-  );
+  it.each([
+    ['--launch-profile', ['--launch-profile', 'work']],
+    ['--launch-profile', ['--launch-profile=work']],
+    ['--profile', ['--profile', 'work']],
+    ['--profile', ['--profile=work']],
+    ['--profile', ['--profile']],
+  ])('refuses %s, given as %j, rather than starting without the variables it once stood for', (flag, options) => {
+    expect(() => parseSessionCreateSpawnOptions(options)).toThrow(`Invalid ${flag}:`);
+    expect(SESSION_CREATE_USAGE).not.toContain(flag);
+  });
 });

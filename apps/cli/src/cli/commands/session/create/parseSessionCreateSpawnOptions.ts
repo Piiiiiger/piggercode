@@ -138,6 +138,11 @@ function parseEnvironmentVariables(argv: readonly string[]): Record<string, stri
   return environmentVariables;
 }
 
+/** Which of the refused options were given, as `--option value` or as `--option=value`. */
+function givenFlags(argv: readonly string[], refused: readonly string[]): string[] {
+  return refused.filter((flag) => argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`)));
+}
+
 /** What a chat session could be told and an agent's own terminal cannot. */
 const CHAT_SESSION_FLAGS = [
   '--transcript-storage',
@@ -148,7 +153,7 @@ const CHAT_SESSION_FLAGS = [
 ] as const;
 
 function refuseChatSessionFlags(argv: readonly string[]): void {
-  const given = CHAT_SESSION_FLAGS.filter((flag) => hasFlag(argv, flag));
+  const given = givenFlags(argv, CHAT_SESSION_FLAGS);
   if (given.length === 0) return;
   throw new Error(
     `Invalid ${given.join(', ')}: a session is the agent's own terminal, which takes no such choice from here. `
@@ -158,7 +163,7 @@ function refuseChatSessionFlags(argv: readonly string[]): void {
 
 /** Up to CLI 0.3.89 they named variables stored in the account: a start without those would reach another service. */
 function refuseLaunchProfileFlags(argv: readonly string[]): void {
-  const given = ['--launch-profile', '--profile'].filter((flag) => hasFlag(argv, flag));
+  const given = givenFlags(argv, ['--launch-profile', '--profile']);
   if (given.length === 0) return;
   throw new Error(
     `Invalid ${given.join(', ')}: launch profiles were removed. Pass the variables with --env, `
