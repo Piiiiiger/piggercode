@@ -202,6 +202,68 @@ describe('desktop app updater (one owner for every surface)', () => {
         expect(hook.getCurrent()?.phase).toBe('ready');
     });
 
+    it('takes the version published now: a release deletes the packages of the one before it', async () => {
+        const release = { published: '1.2.0', online: true };
+        // As the Rust adapter works: a check keeps the offer with its address, a download uses the kept one.
+        let kept: string | null = null;
+        const invoke = vi.fn(async (command: string) => {
+            if (!release.online) throw new Error('error sending request for url (https://…)');
+            if (command === 'desktop_fetch_update') {
+                kept = release.published;
+                return offer(release.published);
+            }
+            if (command === 'desktop_download_update') {
+                if (kept !== release.published) throw new Error('Download request failed with status: 404 Not Found');
+                return true;
+            }
+            throw new Error(`unexpected ${command}`);
+        });
+        installDesktop(invoke);
+        store = createDesktopUpdaterStore();
+        const hook = await renderHook(() => usePackageUpdater(store));
+        await settle();
+
+        // "Update" on an offer that was replaced since the last check.
+        release.published = '1.3.0';
+        await act(async () => { await store.download(); });
+        expect(hook.getCurrent()).toMatchObject({ phase: 'ready', version: '1.3.0' });
+
+        // "Retry" after a failed download, with one more release in between.
+        store = createDesktopUpdaterStore();
+        const again = await renderHook(() => usePackageUpdater(store));
+        await settle();
+        release.online = false;
+        await act(async () => { await store.download(); });
+        expect(again.getCurrent()).toMatchObject({ phase: 'failed', failure: 'download', version: '1.3.0' });
+        release.online = true;
+        release.published = '1.4.0';
+        await act(async () => { await store.retry(); });
+        expect(again.getCurrent()).toMatchObject({ phase: 'ready', version: '1.4.0', failure: null });
+    });
+
+    it('downloads nothing without an answer about the version on offer, or once this version is the newest', async () => {
+        let answer: 'offer' | 'unreachable' | 'none' = 'offer';
+        const invoke = vi.fn(async (command: string) => {
+            if (command !== 'desktop_fetch_update') throw new Error(`unexpected ${command}`);
+            if (answer === 'unreachable') throw new Error('offline');
+            return answer === 'none' ? null : offer('1.2.0');
+        });
+        installDesktop(invoke);
+        store = createDesktopUpdaterStore();
+        const hook = await renderHook(() => usePackageUpdater(store));
+        await settle();
+
+        answer = 'unreachable';
+        await act(async () => { await store.download(); });
+        expect(hook.getCurrent()).toMatchObject({ phase: 'failed', failure: 'download', version: '1.2.0' });
+        expect(invoke).not.toHaveBeenCalledWith('desktop_download_update', undefined);
+
+        answer = 'none';
+        await act(async () => { await store.retry(); });
+        expect(hook.getCurrent()).toMatchObject({ phase: 'upToDate', failure: null });
+        expect(invoke).not.toHaveBeenCalledWith('desktop_download_update', undefined);
+    });
+
     it('re-checks on focus only once the answer is due, backing off sooner after a failed check', async () => {
         let fail = true;
         const invoke = vi.fn(async (command: string) => {

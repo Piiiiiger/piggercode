@@ -34,13 +34,14 @@ sentences below that mention other channels than stable describe upstream's.
   Windows shows SmartScreen once. The in-app update reads the release's `latest.json`: sign the
   AppImage and the macOS `.app.tar.gz` with the release key (the minisign signature, base64-encoded),
   put signatures and download addresses into `latest.json` and upload it. The matching public key is
-  `updater.pubkey` in `tauri.conf.json`.
+  `updater.pubkey` in `tauri.conf.json`. The app reads the file again before each download, so the
+  previous version's files can be deleted right after a release.
 - **Android.** `.github/workflows/android.yml` (`release_tag`: `ui-android-stable`) builds the arm64
   APK with the release keystore, uploads it once the emulator smoke test has passed, and then writes
   `latest.json` (version, address, size). The installed app reads that file on start, on return to the
-  foreground when the last check is a day old, and from Settings; it downloads a newer APK and hands
-  it to Android's installer. The same package name and signature with a higher `versionCode` keep the
-  data.
+  foreground when the last check is a day old, from Settings, and again before each download; it
+  downloads a newer APK and hands it to Android's installer. The same package name and signature with
+  a higher `versionCode` keep the data.
 - **Afterwards.** The relay's package brings its web pages along, so a new version of the app reaches
   other people's browsers only with a new relay release. After a release of the CLI or the relay start
   `.github/workflows/install.yml`: it installs both from the published packages on new Linux and macOS

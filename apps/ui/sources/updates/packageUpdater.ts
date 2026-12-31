@@ -16,6 +16,9 @@ import { isLatestVersionCheckDue } from '@/updates/latestVersionCheckFreshness';
  * restarts; Android shows its installer, and comes back to `ready` when that closes). `failed` names
  * the step (`check`, `download`, `install`); the raw platform message is never part of the snapshot.
  *
+ * A download asks which version is on offer first and takes that one: a release deletes the packages of
+ * the one before it, so the version on screen may be gone since the last check.
+ *
  * Checks run at launch and when the person comes back to the app (window focus, app in the
  * foreground) once the last answer is due, through the shared latest-version freshness policy — no
  * poll loop of its own.
@@ -75,7 +78,7 @@ export type PackageUpdateAdapter = Readonly<{
     enabled: () => boolean;
     /** The newer version on offer, or null when the running one is current; throws when it could not tell. */
     fetchUpdate: () => Promise<PackageUpdateOffer | null>;
-    /** Downloads the offered version; false when the offer is gone (the store asks again). Throws on failure. */
+    /** Downloads the version `fetchUpdate` offered last, never while one runs; false when there is none. Throws on failure. */
     download: (version: string, onProgress: (percent: number | null) => void) => Promise<boolean>;
     /**
      * Installs the downloaded version: `restarting` (the app is being replaced), `returned` (the
@@ -134,9 +137,10 @@ export function createPackageUpdaterStore(adapter: PackageUpdateAdapter): Packag
                 publish({ ...IDLE, phase: 'upToDate', checkedAt: lastAttemptAt });
                 return;
             }
-            // A running download or a ready package for the same version is not reset by a check.
+            // A download waits for this answer and takes its version; a ready package for the same version is not reset.
             const sameVersion = update.version === snapshot.version;
-            const keepPhase = sameVersion && (snapshot.phase === 'downloading' || snapshot.phase === 'ready' || snapshot.phase === 'installing');
+            const keepPhase = snapshot.phase === 'downloading'
+                || (sameVersion && (snapshot.phase === 'ready' || snapshot.phase === 'installing'));
             publish({
                 ...snapshot,
                 phase: update.downloaded === true ? 'ready' : keepPhase ? snapshot.phase : 'available',
@@ -176,21 +180,20 @@ export function createPackageUpdaterStore(adapter: PackageUpdateAdapter): Packag
 
     const download = (): Promise<void> => {
         if (!isEnabled() || !snapshot.version || actionInFlight) return actionInFlight ?? Promise.resolve();
-        const version = snapshot.version;
         patch({ phase: 'downloading', downloadPercent: null, failure: null });
+        const asked = check({ force: true });
         actionInFlight = (async () => {
             try {
+                await asked;
+                // Without an answer the version known may be gone or withdrawn: download nothing, Retry asks again.
+                if (!lastAttemptOk) throw new Error('the version on offer is unknown');
+                const { version } = snapshot;
+                if (!version || snapshot.phase === 'ready') return;
                 const downloaded = await adapter.download(version, (percent) => {
                     if (snapshot.phase !== 'downloading' || snapshot.version !== version) return;
                     if (percent !== snapshot.downloadPercent) patch({ downloadPercent: percent });
                 });
-                if (!downloaded) {
-                    // The platform no longer holds an offer (e.g. the app was reloaded): ask again.
-                    publish({ ...snapshot, phase: 'available', downloadPercent: null });
-                    actionInFlight = null;
-                    await check({ force: true });
-                    return;
-                }
+                if (!downloaded) throw new Error('no update on offer');
                 patch({ phase: 'ready', downloadPercent: null });
             } catch {
                 patch({ phase: 'failed', failure: 'download', downloadPercent: null });

@@ -40,8 +40,6 @@ function createAndroidApkUpdates(): PackageUpdateAdapter {
     const apkPath = (version: string) => `${updatesDir}piggercode-${version}.apk`;
     /** The release behind the version on offer. */
     let offered: AndroidUpdateFeed | null = null;
-    /** The file a running download writes into: a check that finishes meanwhile leaves it alone. */
-    let downloadingTo: string | null = null;
 
     const isDownloaded = async (feed: AndroidUpdateFeed) => {
         const info = await FileSystem.getInfoAsync(apkPath(feed.version));
@@ -54,7 +52,7 @@ function createAndroidApkUpdates(): PackageUpdateAdapter {
         if (!dir.exists) return;
         for (const name of await FileSystem.readDirectoryAsync(updatesDir)) {
             const path = `${updatesDir}${name}`;
-            if (path !== keep && path !== downloadingTo) await FileSystem.deleteAsync(path, { idempotent: true });
+            if (path !== keep) await FileSystem.deleteAsync(path, { idempotent: true });
         }
     };
 
@@ -82,7 +80,6 @@ function createAndroidApkUpdates(): PackageUpdateAdapter {
             if (!feed || feed.version !== version) return false;
             await FileSystem.makeDirectoryAsync(updatesDir, { intermediates: true });
             const partial = `${apkPath(version)}.part`;
-            downloadingTo = partial;
             try {
                 const task = FileSystem.createDownloadResumable(feed.url, partial, {}, (progress) => {
                     const total = progress.totalBytesExpectedToWrite > 0 ? progress.totalBytesExpectedToWrite : feed.size;
@@ -99,8 +96,6 @@ function createAndroidApkUpdates(): PackageUpdateAdapter {
                 // Nothing of a failed download is kept (up to the APK's whole size); Retry starts it again.
                 await FileSystem.deleteAsync(partial, { idempotent: true }).catch(() => {});
                 throw error;
-            } finally {
-                downloadingTo = null;
             }
         },
         install: async () => {

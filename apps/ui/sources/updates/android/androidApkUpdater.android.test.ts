@@ -20,8 +20,6 @@ const device = vi.hoisted(() => ({
     kv: new Map<string, string>(),
     /** Held open until released: a check whose answer is still on its way. */
     feedGate: null as Promise<void> | null,
-    /** Held open until released: a download still under way (its file exists, still growing). */
-    downloadGate: null as Promise<void> | null,
     /** The connection breaks off after part of the APK arrived. */
     downloadError: null as Error | null,
 }));
@@ -64,11 +62,8 @@ vi.mock('expo-file-system/legacy', () => ({
     },
     createDownloadResumable: (_url: string, fileUri: string, _options: unknown, onProgress: (progress: unknown) => void) => ({
         downloadAsync: async () => {
-            // The file exists from the first bytes on; one deleted meanwhile stays deleted.
-            device.files.set(fileUri, 0);
-            if (device.downloadGate) await device.downloadGate;
             onProgress({ totalBytesWritten: device.servedSize / 2, totalBytesExpectedToWrite: device.servedSize });
-            if (device.files.has(fileUri)) device.files.set(fileUri, device.downloadError ? device.servedSize / 2 : device.servedSize);
+            device.files.set(fileUri, device.downloadError ? device.servedSize / 2 : device.servedSize);
             if (device.downloadError) throw device.downloadError;
             return { status: 200, uri: fileUri };
         },
@@ -136,7 +131,6 @@ describe('Android app update (the APK on the Android release)', () => {
         device.foregroundListeners.length = 0;
         device.kv.clear();
         device.feedGate = null;
-        device.downloadGate = null;
         device.downloadError = null;
         vi.stubGlobal('fetch', async (url: string) => {
             device.feedRequests += 1;
@@ -210,25 +204,26 @@ describe('Android app update (the APK on the Android release)', () => {
         expect([...device.files.keys()]).toEqual([]);
     });
 
-    it('a check that finishes while the APK downloads leaves that download alone', async () => {
+    it('waits for a check already on its way, then downloads the version it finds', async () => {
         publish('0.3.40');
         const store = await newStore();
 
+        publish('0.3.41');
         let answerCheck = () => {};
         device.feedGate = new Promise<void>((resolve) => { answerCheck = resolve; });
         const checking = store.check({ force: true });
-        let finishDownload = () => {};
-        device.downloadGate = new Promise<void>((resolve) => { finishDownload = resolve; });
         const downloading = store.download();
         await settle();
+        expect(store.getSnapshot().phase).toBe('downloading');
+        expect([...device.files.keys()]).toEqual([]);
 
         answerCheck();
-        await checking;
-        finishDownload();
-        await downloading;
+        await Promise.all([checking, downloading]);
 
-        expect(store.getSnapshot().phase).toBe('ready');
-        expect(device.files.get(`${UPDATES}piggercode-0.3.40.apk`)).toBe(APK_SIZE);
+        expect(store.getSnapshot()).toMatchObject({ phase: 'ready', version: '0.3.41' });
+        expect([...device.files.entries()]).toEqual([[`${UPDATES}piggercode-0.3.41.apk`, APK_SIZE]]);
+        // Launch, and the one check the download joined.
+        expect(device.feedRequests).toBe(2);
     });
 
     it('is ready at once when that version was downloaded before, and removes downloads of other versions', async () => {
