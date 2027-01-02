@@ -150,6 +150,19 @@ process.exit(1);
   };
 }
 
+// The release runtime asks GitHub through node:https, so replacing globalThis.fetch does not keep a test off the network.
+function pnpmReleaseAnsweredHere(content) {
+  return {
+    fetchGitHubLatestRelease: async () => ({
+      tag_name: 'v10.2.1',
+      assets: [{ name: currentPnpmReleaseAssetName(), browser_download_url: 'https://example.invalid/pnpm-bin', digest: sha256Digest(content) }],
+    }),
+    downloadGitHubReleaseAsset: async ({ destinationPath }) => {
+      await writeFile(destinationPath, content, 'utf8');
+    },
+  };
+}
+
 test('resolvePlatformFromNodePlatform maps supported node platforms and rejects unsupported ones', () => {
   assert.equal(resolvePlatformFromNodePlatform('darwin'), 'darwin');
   assert.equal(resolvePlatformFromNodePlatform('linux'), 'linux');
@@ -207,7 +220,6 @@ test('ensureManagedPnpmCommand replaces a non-executable managed pnpm binary ins
   }
 
   const dir = await mkdtemp(join(tmpdir(), 'happier-managed-pnpm-fallback-'));
-  const originalFetch = globalThis.fetch;
   try {
     const homeDir = join(dir, 'home');
     const binDir = join(dir, 'bin');
@@ -223,34 +235,14 @@ test('ensureManagedPnpmCommand replaces a non-executable managed pnpm binary ins
     await writeFile(pathPnpm, '#!/bin/sh\necho real\n', 'utf8');
     await chmod(pathPnpm, 0o755);
 
-    globalThis.fetch = async (url) => {
-      if (String(url).endsWith('/releases/latest')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            tag_name: 'v10.2.1',
-            assets: [{ name: currentPnpmReleaseAssetName(), browser_download_url: 'https://example.invalid/pnpm-bin', digest: sha256Digest('managed-pnpm') }],
-          }),
-        };
-      }
-
-      return {
-        ok: true,
-        status: 200,
-        arrayBuffer: async () => new TextEncoder().encode('managed-pnpm').buffer,
-      };
-    };
-
     const command = await ensureManagedPnpmCommand({
       ...process.env,
       PIGGERCODE_HOME_DIR: homeDir,
       PATH: binDir,
-    });
+    }, pnpmReleaseAnsweredHere('managed-pnpm'));
 
     assert.equal(command, managedPnpmBinPath({ ...process.env, PIGGERCODE_HOME_DIR: homeDir }));
   } finally {
-    globalThis.fetch = originalFetch;
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -261,7 +253,6 @@ test('ensureManagedPnpmCommand bootstraps a managed pnpm binary even when PATH a
   }
 
   const dir = await mkdtemp(join(tmpdir(), 'happier-managed-pnpm-prefers-managed-'));
-  const originalFetch = globalThis.fetch;
   try {
     const homeDir = join(dir, 'home');
     const binDir = join(dir, 'bin');
@@ -272,36 +263,16 @@ test('ensureManagedPnpmCommand bootstraps a managed pnpm binary even when PATH a
     await writeFile(pathPnpm, '#!/bin/sh\necho path-pnpm\n', 'utf8');
     await chmod(pathPnpm, 0o755);
 
-    globalThis.fetch = async (url) => {
-      if (String(url).endsWith('/releases/latest')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            tag_name: 'v10.2.1',
-            assets: [{ name: currentPnpmReleaseAssetName(), browser_download_url: 'https://example.invalid/pnpm-bin', digest: sha256Digest('managed-pnpm') }],
-          }),
-        };
-      }
-
-      return {
-        ok: true,
-        status: 200,
-        arrayBuffer: async () => new TextEncoder().encode('managed-pnpm').buffer,
-      };
-    };
-
     const env = {
       ...process.env,
       PIGGERCODE_HOME_DIR: homeDir,
       PATH: binDir,
     };
 
-    const command = await ensureManagedPnpmCommand(env);
+    const command = await ensureManagedPnpmCommand(env, pnpmReleaseAnsweredHere('managed-pnpm'));
 
     assert.equal(command, managedPnpmBinPath(env));
   } finally {
-    globalThis.fetch = originalFetch;
     await rm(dir, { recursive: true, force: true });
   }
 });
