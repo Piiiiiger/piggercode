@@ -4,7 +4,12 @@ import { ApiClient } from '@/api/api';
 import type { CloudConnectTarget } from '@/cloud/connectTypes';
 import { AGENTS } from '@/backends/catalog';
 import { promptInput } from '@/terminal/prompts/promptInput';
-import { buildConnectedServiceCredentialRecord, supportsConnectedServiceOperation, type ConnectedServiceId } from '@piggercode/protocol';
+import {
+  buildConnectedServiceCredentialRecord,
+  isConnectedServiceCredentialHealthStatusUsable,
+  supportsConnectedServiceOperation,
+  type ConnectedServiceId,
+} from '@piggercode/protocol';
 
 import type { CommandContext } from '@/cli/commandRegistry';
 import { buildConnectedAccountOauthCredentialRecord } from '@/daemon/connectedServices/descriptors/buildConnectedAccountCredentialRecord';
@@ -241,7 +246,7 @@ async function handleConnectStatus(targets: ReadonlyArray<CloudConnectTarget>): 
           return profiles;
         }))).flat();
 
-        const connected = allProfiles.filter((p) => p.status === 'connected');
+        const connected = allProfiles.filter((p) => isConnectedServiceCredentialHealthStatusUsable(p.status));
         if (connected.length === 0) {
           const needsReauth = allProfiles.length > 0;
           const label = needsReauth ? 'needs re-auth' : 'not connected';

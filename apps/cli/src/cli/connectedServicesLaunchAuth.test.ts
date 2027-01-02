@@ -89,6 +89,19 @@ describe('connectedServicesLaunchAuth', () => {
     })).toThrow('"cs:missing"');
   });
 
+  it('takes an account whose last renewal failed, which the launch renews, but not one that needs a new sign-in', () => {
+    const launch = (status: string) => resolveConnectedServicesLaunchAuth({
+      intent: parseConnectedServicesLaunchAuth('cs:work'),
+      supportedServiceIds: ['openai-codex'],
+      inventory: { items: [{ serviceId: 'openai-codex', profiles: [{ profileId: 'work', status }] }] },
+    });
+
+    expect(launch('refresh_failed_retryable')?.bindingsByServiceId).toMatchObject({
+      'openai-codex': { source: 'connected', selection: 'profile', profileId: 'work' },
+    });
+    expect(() => launch('needs_reauth')).toThrow('No usable account');
+  });
+
   it('consults the canonical inventory only for an explicit connected selector', async () => {
     const listInventory = vi.fn(async () => codexInventory);
 

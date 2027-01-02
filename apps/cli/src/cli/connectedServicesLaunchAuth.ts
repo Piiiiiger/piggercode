@@ -1,6 +1,8 @@
 import {
   buildUnusedConnectedServiceBindings,
   ConnectedServiceBindingsV1Schema,
+  isConnectedServiceCredentialHealthStatusUsable,
+  normalizeConnectedServiceCredentialHealthStatus,
   type ConnectedServiceBindingSelectionV1,
   type ConnectedServiceBindingsV1,
   type ConnectedServiceId,
@@ -115,7 +117,9 @@ function collectOptions(
     const option = asRecord(raw);
     const id = readString(option?.[idKey]);
     const status = readString(option?.status);
-    if (!id || (selection === 'profile' && status && status !== 'connected')) continue;
+    if (!id) continue;
+    if (selection === 'profile' && status
+      && !isConnectedServiceCredentialHealthStatusUsable(normalizeConnectedServiceCredentialHealthStatus(status))) continue;
     candidates.push({ serviceId, selection, id });
   }
 }

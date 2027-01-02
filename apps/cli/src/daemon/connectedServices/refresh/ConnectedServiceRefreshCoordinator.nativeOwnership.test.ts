@@ -462,6 +462,29 @@ describe('ConnectedServiceRefreshCoordinator: logins a running native client own
     expect(providerFetch).toHaveBeenCalledTimes(2);
   });
 
+  it('renews an expired login for a start that arrives while a usage read is reading it back', async () => {
+    const { coordinator, relay, providerFetch } = await setup(codexLogin('access-0', 'refresh-0', NOW - 60_000));
+    let answerReadBack: () => void = () => {};
+    relay.calls.getConnectedServiceCredentialPlain.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { answerReadBack = resolve; });
+      return {
+        revisionSemantics: 'revisioned' as const,
+        credentialRevision: relay.state.revision,
+        content: { t: 'plain' as const, v: relay.state.record },
+      };
+    });
+
+    const readBack = coordinator.readBackNativeCredentialForQuota({ serviceId: 'openai-codex', profileId: 'work' });
+    const start = coordinator.refreshConnectedServiceCredentialForSpawnPreflight({ serviceId: 'openai-codex', profileId: 'work' });
+    await vi.waitFor(() => expect(relay.calls.getConnectedServiceCredentialPlain).toHaveBeenCalledTimes(1));
+    answerReadBack();
+
+    // No client rotated it: the read-back has nothing to bring, and never asks for a new token itself.
+    await expect(readBack).resolves.toEqual({ record: null, reauthRequired: false });
+    await expect(start).resolves.toMatchObject({ status: 'refreshed', credential: { oauth: { refreshToken: 'daemon-refresh' } } });
+    expect(providerFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('reads back as soon as a terminal or a run on the login exits', async () => {
     const { runtimeRegistry, relay, codexHome, registerCodexTerminal } = await setup(
       codexLogin('access-0', 'refresh-0', NOW + 3_600_000),

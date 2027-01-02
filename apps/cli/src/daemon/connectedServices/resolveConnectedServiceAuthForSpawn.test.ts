@@ -33,6 +33,7 @@ import type { ConnectedServicesMaterializationDiagnostic } from './materialize/p
 import { resolveClaudeCodeCredentialsFilePath } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
 import { resolveConnectedServiceSelectionHomeDir } from './homes/resolveConnectedServiceHomeDir';
 import { createManagingMachineConnectedServiceManagement } from './management/connectedServiceManagement.testkit';
+import { ConnectedServiceRefreshCoordinator } from './refresh/ConnectedServiceRefreshCoordinator';
 import { ConnectedServiceManagementAuthority } from './management/connectedServiceManagement';
 
 const { spawnSpy } = vi.hoisted(() => ({
@@ -4551,6 +4552,130 @@ describe('resolveConnectedServiceAuthForSpawn', () => {
     // the server-side active member even when it looks exhausted, instead of running a lease-less,
     // event-less parallel switch through the raw API (RD-SW-4).
     expect(api.updateRequest).toBeNull();
+  });
+
+  describe('on a login whose last renewal or usage read failed, with a token that has not run out', () => {
+    const NOW = 1_000_000;
+    const BINDING = { serviceId: 'claude-subscription', profileId: 'work' } as const;
+    const connectedServicesBindingsRaw = {
+      v: 1, bindingsByServiceId: { [BINDING.serviceId]: { source: 'connected', profileId: BINDING.profileId } },
+    };
+    const RENEWED = { status: 200, body: { access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 28_800 } };
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** The relay and the provider are the boundaries: the launch and the renewal run for real. */
+    async function launch(
+      provider: Readonly<{ status: number; body: object }>,
+      meanwhile?: 'a scheduled check is under way' | 'another start renews it',
+    ) {
+      const duringScheduledCheck = meanwhile === 'a scheduled check is under way';
+      let health = 'refresh_failed_retryable';
+      let credentialRevision = 'csr_0000000000000000000001';
+      let stored = buildConnectedServiceCredentialRecord({
+        now: NOW, ...BINDING, kind: 'oauth', expiresAt: NOW + 3_600_000,
+        oauth: {
+          accessToken: 'access-0', refreshToken: 'refresh-0', idToken: null, scope: CLAUDE_SUBSCRIPTION_OAUTH_SCOPE,
+          tokenType: 'Bearer', providerAccountId: 'acct', providerEmail: 'user@example.com',
+          raw: { claudeAiOauth: { organizationUuid: 'org-work' }, credentialOrigin: 'fresh_authorization' },
+        },
+      });
+      let renewals = 0;
+      let scheduledCheckWaits = false;
+      let releaseScheduledCheck = (): void => undefined;
+      const api = {
+        getAccountEncryptionMode: async () => 'plain' as const,
+        listConnectedServiceProfiles: async () => {
+          if (duringScheduledCheck && !scheduledCheckWaits) {
+            scheduledCheckWaits = true;
+            await new Promise<void>((resolve) => { releaseScheduledCheck = resolve; });
+          }
+          return { serviceId: BINDING.serviceId, profiles: [{ profileId: BINDING.profileId, status: health }] };
+        },
+        getConnectedServiceCredentialPlain: async () => ({
+          revisionSemantics: 'revisioned' as const, credentialRevision, content: { t: 'plain' as const, v: stored },
+        }),
+        getConnectedServiceCredentialSealed: async () => null,
+        acquireConnectedServiceRefreshLease: async () => (
+          { acquired: true, leaseUntil: NOW + 60_000, ownerId: 'machine-1', credentialRevision }
+        ),
+        registerConnectedServiceCredentialPlain: async (params: { content: { v: typeof stored } }) => {
+          stored = params.content.v;
+          credentialRevision = 'csr_0000000000000000000002';
+          return { success: true as const, credentialRevision };
+        },
+        updateConnectedServiceCredentialHealth: async (params: { health: { status: string } }) => {
+          health = params.health.status;
+          return { success: true as const, credentialRevision };
+        },
+      } as unknown as ApiClient;
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+        if (init?.method !== 'POST') {
+          return new Response(JSON.stringify({ account: { uuid: 'acct' }, organization: { uuid: 'org-work' } }), { status: 200 });
+        }
+        renewals += 1;
+        return new Response(JSON.stringify(provider.body), { status: provider.status });
+      }));
+      const credentials = {
+        token: 'happy-token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(7) },
+      } satisfies Credentials;
+      const shared = {
+        management: createManagingMachineConnectedServiceManagement(),
+        api,
+        credentials,
+        activeServerDir: await mkdtemp(join(tmpdir(), 'happier-connected-services-server-test-')),
+        baseDir: await mkdtemp(join(tmpdir(), 'happier-connected-services-test-')),
+      };
+      const refresh = new ConnectedServiceRefreshCoordinator({
+        ...shared, machineIdProvider: () => 'machine-1', refreshWindowMs: 600_000, refreshLeaseMs: 60_000, now: () => NOW,
+      });
+      let scheduledCheck: Promise<void> | null = null;
+      if (duringScheduledCheck) {
+        refresh.registerSpawnTarget({
+          pid: 123, agentId: 'claude', sessionId: 'session-0', materializationKey: 'session-0', connectedServicesBindingsRaw,
+        });
+        scheduledCheck = refresh.tickOnce();
+        await vi.waitFor(() => expect(scheduledCheckWaits).toBe(true));
+      }
+      const outcome = await resolveConnectedServiceAuthForSpawn({
+        ...shared,
+        agentId: 'claude',
+        connectedServicesBindingsRaw,
+        materializationKey: 'session-1',
+        nowMs: () => NOW,
+        processEnv: await createIsolatedClaudeSourceEnv(),
+        credentialRefreshService: {
+          refreshConnectedServiceCredentialForSpawnPreflight: async (request) => {
+            if (meanwhile === 'another start renews it') await refresh.refreshConnectedServiceCredentialForSpawnPreflight(request);
+            const answer = refresh.refreshConnectedServiceCredentialForSpawnPreflight(request);
+            releaseScheduledCheck();
+            return await answer;
+          },
+        },
+      }).then(
+        async (started) => (await readClaudeCodeNativeCredential(started!.env.CLAUDE_CONFIG_DIR!)).claudeAiOauth,
+        (error: unknown) => error,
+      );
+      await scheduledCheck;
+      return { outcome, renewals, health };
+    }
+
+    it.each([
+      { what: 'renews it and starts with the new token', provider: RENEWED,
+        outcome: { accessToken: 'access-1' }, health: 'connected' },
+      { what: 'renews it although a scheduled check, which sees no need, is under way', provider: RENEWED,
+        meanwhile: 'a scheduled check is under way' as const, outcome: { accessToken: 'access-1' }, health: 'connected' },
+      { what: 'takes the token another start has got by then', provider: RENEWED,
+        meanwhile: 'another start renews it' as const, outcome: { accessToken: 'access-1' }, health: 'connected' },
+      { what: 'tries that once and starts with the token it has where the renewal fails for now',
+        provider: { status: 503, body: { error: 'temporarily_unavailable' } },
+        outcome: { accessToken: 'access-0' }, health: 'refresh_failed_retryable' },
+      { what: 'does not start where the login turns out to be dead',
+        provider: { status: 400, body: { error: 'invalid_grant' } },
+        outcome: { kind: 'reconnect_required' }, health: 'needs_reauth' },
+    ])('$what', async ({ provider, meanwhile, outcome, health }) => {
+      expect(await launch(provider, meanwhile)).toMatchObject({ outcome, renewals: 1, health });
+    });
   });
 });
 

@@ -19,6 +19,7 @@ import type {
 import { randomBytes } from 'node:crypto';
 import { sealLegacyConnectedServiceQuotaSnapshotFixtureCiphertext } from '@piggercode/protocol/testing/accountScopedCipherFixtures';
 
+import type { ApiClient } from '@/api/api';
 import type { Credentials } from '@/persistence';
 import { logger } from '@/ui/logger';
 import { dispatchConnectedServiceAutomaticQuotaResetNotificationAsync } from '../notifications/dispatchConnectedServiceQuotaLifecycleNotification';
@@ -37,6 +38,7 @@ import { DEFAULT_CONNECTED_SERVICE_AUTH_GROUP_POLICY_V1 } from '../accountGroups
 import { ConnectedServiceRuntimeRegistry } from '../runtimeRegistry/registry';
 import { buildConnectedServiceAuthGroupCommittedGenerationFact } from '../sessionAuthSwitch/connectedServiceAuthSwitchOutcome';
 import { createManagingMachineConnectedServiceManagement } from '../management/connectedServiceManagement.testkit';
+import { ConnectedServiceRefreshCoordinator } from '../refresh/ConnectedServiceRefreshCoordinator';
 import { ConnectedServiceManagementAuthority } from '../management/connectedServiceManagement';
 
 type AccountExhaustionInput = Parameters<ConnectedServiceQuotasCoordinator['recordAccountExhaustionAndFanout']>[0];
@@ -2761,7 +2763,7 @@ describe('ConnectedServiceQuotasCoordinator', () => {
       serviceId: 'openai-codex',
       profileId: 'active',
       kind: 'oauth',
-      expiresAt: now + 60_000,
+      expiresAt: now + 3_600_000,
       oauth: {
         accessToken: 'access',
         refreshToken: 'refresh',
@@ -3012,7 +3014,7 @@ describe('ConnectedServiceQuotasCoordinator', () => {
       serviceId: 'openai-codex',
       profileId: 'active',
       kind: 'oauth',
-      expiresAt: now + 60_000,
+      expiresAt: now + 3_600_000,
       oauth: {
         accessToken: 'access',
         refreshToken: 'refresh',
@@ -10345,6 +10347,230 @@ describe('ConnectedServiceQuotasCoordinator', () => {
     expect(refreshConnectedServiceCredentialForQuota).not.toHaveBeenCalled();
     expect(observedAccessToken).toBe('stale-access');
     expect(observedRefreshTokenVisible).toBe(false);
+  });
+
+  describe('with a login whose token is running out', () => {
+    const START = 1_000_000_000;
+    const MINUTE = 60_000;
+    const BINDING = { serviceId: 'claude-subscription', profileId: 'work' } as const;
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** The relay and the provider are the boundaries: renewing and reading both run for real. */
+    function setUp(input: {
+      readonly expiresAt: number;
+      /** How the provider refuses a renewal; without it, renewals work. */
+      renewal?: Readonly<{ status: number; error: string }>;
+      readonly sessionRunsOnIt?: boolean;
+      /** The provider refuses the first token although it has not run out. */
+      readonly tokenRevoked?: boolean;
+      profileListFails?: boolean;
+      onCredentialRead?: () => void;
+      onUsageLease?: () => Promise<unknown>;
+      onUsageRead?: () => Promise<unknown>;
+    }) {
+      let now = START;
+      let credentialRevision = 'csr_0000000000000000000001';
+      let status = 'connected';
+      let stored = buildConnectedServiceCredentialRecord({
+        now, ...BINDING, kind: 'oauth', expiresAt: input.expiresAt,
+        oauth: {
+          accessToken: 'access-0', refreshToken: 'refresh-0', idToken: null, scope: CLAUDE_SUBSCRIPTION_OAUTH_SCOPE,
+          tokenType: 'Bearer', providerAccountId: 'acct', providerEmail: 'user@example.com',
+          raw: { claudeAiOauth: { organizationUuid: 'org-work' }, credentialOrigin: 'fresh_authorization' },
+        },
+      });
+      const seen = { renewals: 0, readWith: [] as string[], health: [] as string[], notified: [] as string[] };
+      const api = {
+        getAccountEncryptionMode: async () => 'plain' as const,
+        listConnectedServiceProfiles: async () => {
+          if (input.profileListFails) throw new Error('the relay does not answer');
+          return { serviceId: BINDING.serviceId, profiles: [{ profileId: 'work', status }] };
+        },
+        getConnectedServiceCredentialPlain: async () => {
+          input.onCredentialRead?.();
+          return { revisionSemantics: 'revisioned' as const, credentialRevision, content: { t: 'plain' as const, v: stored } };
+        },
+        getConnectedServiceCredentialSealed: async () => null,
+        acquireConnectedServiceRefreshLease: async ({ ownerId }: { ownerId?: string }) => {
+          if (ownerId === 'usage') await input.onUsageLease?.();
+          return { acquired: true, leaseUntil: now + MINUTE, ownerId: 'machine-1', credentialRevision };
+        },
+        registerConnectedServiceCredentialPlain: async (params: { content: { v: typeof stored } }) => {
+          stored = params.content.v;
+          credentialRevision = 'csr_0000000000000000000002';
+          return { success: true as const, credentialRevision };
+        },
+        updateConnectedServiceCredentialHealth: async (params: { health: { status: string } }) => {
+          status = params.health.status;
+          seen.health.push(status);
+          return { success: true as const, credentialRevision };
+        },
+        getConnectedServiceQuotaSnapshotPlain: async () => null,
+        getConnectedServiceQuotaSnapshotSealed: async () => null,
+      } as unknown as ApiClient & QuotaApi;
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+        if (init?.method !== 'POST') {
+          return new Response(JSON.stringify({ account: { uuid: 'acct' }, organization: { uuid: 'org-work' } }), { status: 200 });
+        }
+        seen.renewals += 1;
+        return input.renewal
+          ? new Response(JSON.stringify({ error: input.renewal.error }), { status: input.renewal.status })
+          : new Response(JSON.stringify({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 28_800 }), { status: 200 });
+      }));
+      const shared = {
+        api,
+        management: createManagingMachineConnectedServiceManagement(),
+        credentials: { token: 'happy-token', encryption: { type: 'legacy', secret: new Uint8Array(32).fill(9) } } satisfies Credentials,
+        now: () => now,
+      };
+      const refresh = new ConnectedServiceRefreshCoordinator({
+        ...shared,
+        machineIdProvider: () => 'machine-1',
+        ownerIdProvider: () => 'renewal',
+        activeServerDir: '/tmp/happier-active',
+        baseDir: '/tmp/happier-base',
+        refreshWindowMs: 10 * MINUTE,
+        refreshLeaseMs: MINUTE,
+        onCredentialHealthNotification: async ({ healthStatus }) => { seen.notified.push(healthStatus); },
+      });
+      if (input.sessionRunsOnIt) {
+        refresh.registerSpawnTarget({
+          pid: 123, agentId: 'claude', sessionId: 'session-1', materializationKey: 'session-1',
+          connectedServicesBindingsRaw: { v: 1, bindingsByServiceId: { [BINDING.serviceId]: { source: 'connected', profileId: 'work' } } },
+        });
+      }
+      const quotas = new ConnectedServiceQuotasCoordinator({
+        ...shared,
+        machineIdProvider: () => 'machine-1',
+        ownerIdProvider: () => 'usage',
+        randomBytes: (length: number) => randomBytes(length),
+        discoveryEnabled: true,
+        credentialRefreshWindowMs: 10 * MINUTE,
+        refreshConnectedServiceCredentialForQuota: (request) => refresh.refreshConnectedServiceCredentialForQuota(request),
+        readBackConnectedServiceCredentialForQuota: (request) => refresh.readBackNativeCredentialForQuota(request),
+        quotaFetchers: [{
+          serviceId: BINDING.serviceId,
+          fetch: async ({ record }) => {
+            const accessToken = record.kind === 'oauth' ? record.oauth.accessToken : '';
+            seen.readWith.push(accessToken);
+            await input.onUsageRead?.();
+            if (accessToken === 'access-0' && (input.tokenRevoked || now >= input.expiresAt)) {
+              throw new ConnectedServiceQuotaFetchError('token refused', { status: 401, quotaFetchErrorCode: 'auth_failure' });
+            }
+            return { v: 1, ...BINDING, fetchedAt: now, staleAfterMs: 5 * MINUTE, planLabel: null, accountLabel: null, meters: [] };
+          },
+        }],
+      });
+      return {
+        seen,
+        refresh,
+        passTime: (ms: number) => { now += ms; },
+        tickAt: async (at: number) => { now = at; await quotas.tickOnce(); },
+      };
+    }
+
+    it('renews it for the usage read though no session runs on it, and leaves the new token alone while it is good', async () => {
+      const { seen, tickAt } = setUp({ expiresAt: START - MINUTE });
+
+      await tickAt(START);
+      expect(seen).toEqual({ renewals: 1, readWith: ['access-1'], health: ['connected'], notified: [] });
+      await tickAt(START + 60 * MINUTE);
+      expect(seen).toEqual({ renewals: 1, readWith: ['access-1', 'access-1'], health: ['connected'], notified: [] });
+    });
+
+    it.each([
+      {
+        what: 'reads on with a token that still works where the renewal fails for now, and tells nobody',
+        renewal: { status: 503, error: 'temporarily_unavailable' }, sessionRunsOnIt: false,
+        expected: { readWith: ['access-0'], health: ['refresh_failed_retryable'], notified: [] },
+      },
+      {
+        what: 'tells the person of it where a session runs on the login',
+        renewal: { status: 503, error: 'temporarily_unavailable' }, sessionRunsOnIt: true,
+        expected: { readWith: ['access-0'], health: ['refresh_failed_retryable'], notified: ['refresh_failed_retryable'] },
+      },
+      {
+        what: 'asks for a new sign-in, and reads nothing, where the provider refuses the login for good',
+        renewal: { status: 400, error: 'invalid_grant' }, sessionRunsOnIt: false,
+        expected: { readWith: [], health: ['needs_reauth'], notified: ['reconnect_required'] },
+      },
+    ])('$what', async ({ renewal, sessionRunsOnIt, expected }) => {
+      const { seen, tickAt } = setUp({ expiresAt: START + MINUTE, renewal, sessionRunsOnIt });
+
+      await tickAt(START);
+      expect(seen).toEqual({ renewals: 1, ...expected });
+    });
+
+    it('reads with the token another caller got while this read waited', async () => {
+      const provider: Parameters<typeof setUp>[0] = { expiresAt: START - MINUTE };
+      const { seen, tickAt, refresh } = setUp(provider);
+      provider.onUsageLease = async () => await refresh.refreshConnectedServiceCredentialForSpawnPreflight(BINDING);
+
+      await tickAt(START);
+      expect(seen).toEqual({ renewals: 1, readWith: ['access-1'], health: ['connected'], notified: [] });
+    });
+
+    it('does not read with a token that runs out while its renewal fails', async () => {
+      const provider: Parameters<typeof setUp>[0] = {
+        expiresAt: START + 1_000, renewal: { status: 503, error: 'temporarily_unavailable' },
+      };
+      const { seen, tickAt, passTime } = setUp(provider);
+      provider.onUsageLease = async () => passTime(2_000);
+
+      await tickAt(START);
+      expect(seen).toEqual({ renewals: 1, readWith: [], health: ['refresh_failed_retryable'], notified: [] });
+    });
+
+    it('never takes a login for dead because renewals fail for a day, and never reads with its expired token', async () => {
+      const provider: Parameters<typeof setUp>[0] = {
+        expiresAt: START - MINUTE, renewal: { status: 503, error: 'temporarily_unavailable' },
+      };
+      const { seen, tickAt } = setUp(provider);
+
+      const day = 24 * 60 * MINUTE;
+      for (let passed = 0; passed < day; passed += 10 * MINUTE) await tickAt(START + passed);
+      expect(new Set(seen.health)).toEqual(new Set(['refresh_failed_retryable']));
+      expect(seen.readWith).toEqual([]);
+
+      provider.renewal = undefined;
+      await tickAt(START + day + 20 * MINUTE);
+      expect(seen).toMatchObject({ readWith: ['access-1'], notified: [] });
+      expect(seen.health.at(-1)).toBe('connected');
+    });
+
+    describe('that the provider refuses before its time', () => {
+      it('leaves it at a needed sign-in when a renewal finds that out while the read runs', async () => {
+        const provider: Parameters<typeof setUp>[0] = {
+          expiresAt: START + 60 * MINUTE, tokenRevoked: true, renewal: { status: 400, error: 'invalid_grant' },
+        };
+        const { seen, tickAt, refresh } = setUp(provider);
+        provider.onUsageRead = async () =>
+          await refresh.refreshConnectedServiceCredentialForSpawnPreflight({ ...BINDING, force: true });
+
+        await tickAt(START);
+        expect(seen).toEqual({ renewals: 1, readWith: ['access-0'], health: ['needs_reauth'], notified: ['reconnect_required'] });
+      });
+
+      it.each(['with the read', 'after the refusal'])('leaves it there too when that renewal starts %s and the relay cannot tell', async (starts) => {
+        const provider: Parameters<typeof setUp>[0] = {
+          expiresAt: START + 60 * MINUTE, tokenRevoked: true, renewal: { status: 400, error: 'invalid_grant' },
+        };
+        const { seen, tickAt, refresh } = setUp(provider);
+        const renew = (): void => {
+          provider.onCredentialRead = undefined;
+          void refresh.refreshConnectedServiceCredentialForSpawnPreflight({ ...BINDING, force: true });
+        };
+        provider.onUsageRead = async () => {
+          provider.profileListFails = true;
+          if (starts === 'with the read') renew();
+          else provider.onCredentialRead = renew;
+        };
+
+        await tickAt(START);
+        expect(seen).toEqual({ renewals: 1, readWith: ['access-0'], health: ['needs_reauth'], notified: ['reconnect_required'] });
+      });
+    });
   });
 
   it('does not refresh OAuth credentials when quota polling sees a provider auth failure', async () => {

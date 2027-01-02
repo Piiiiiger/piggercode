@@ -5,7 +5,9 @@ import {
   type ConnectedServiceQuotaSnapshotV1,
   type TerminalAccountAssignmentV1,
 } from '@piggercode/protocol';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { logger } from '@/ui/logger';
 
 import {
   createTerminalConnectedAccountBroker,
@@ -789,6 +791,113 @@ describe('createTerminalConnectedAccountBroker', () => {
       kind: 'none',
       reason: 'no_usable_account',
     });
+  });
+
+  describe('with a login whose last renewal failed', () => {
+    const P_A = { kind: 'profile', serviceId: 'claude-subscription', profileId: 'p-a' } as const;
+
+    /** `profiles` is what the relay says of the accounts; the usage read before a start may change it. */
+    function setUp(
+      profiles: TerminalConnectedProfileSummary[],
+      readUsage: () => void = () => {},
+      usage: Readonly<Record<string, ConnectedServiceQuotaSnapshotV1>> = {},
+    ) {
+      const broker = createTerminalConnectedAccountBroker({
+        listProfiles: async () => [...profiles],
+        readQuotaSnapshot: (_serviceId, profileId) => usage[profileId] ?? null,
+        probeProfileQuotas: async () => readUsage(),
+        prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+        commitTargetSwitch: async () => ({ ok: true }),
+        continuation: () => CONTINUE,
+        quotaFreshnessMs: 300_000,
+        now: () => NOW,
+      });
+      return { broker, start: async () => await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1' }) };
+    }
+
+    it.each<{ when: string; status: TerminalConnectedProfileSummary['status'] }>([
+      { when: 'before the start', status: 'refresh_failed_retryable' },
+      { when: "in the start's own usage read", status: 'connected' },
+    ])('starts on one that failed $when, because the start renews it', async ({ status }) => {
+      const profiles: TerminalConnectedProfileSummary[] = [{ profileId: 'p-a', status }];
+      const { start } = setUp(profiles, () => {
+        profiles[0] = { profileId: 'p-a', status: 'refresh_failed_retryable' };
+      });
+
+      expect(await start()).toMatchObject(P_A);
+    });
+
+    it('leaves a running session on it, and moves the session only once it needs a new sign-in', async () => {
+      const profiles: TerminalConnectedProfileSummary[] = [
+        { profileId: 'p-a', status: 'refresh_failed_retryable' },
+        { profileId: 'p-b', status: 'connected' },
+      ];
+      const { broker } = setUp(profiles);
+      const report = async () => await broker.handleSession({
+        kind: 'signals', sessionId: 's1', runnerPid: 4040, agentId: 'claude', childEpoch: 1, currentSelection: P_A,
+        conversationId: 'conv-1', transcriptExists: true, limitHit: false,
+      });
+
+      expect(await report()).toMatchObject({ ok: true, decision: { action: 'none' } });
+      profiles[0] = { profileId: 'p-a', status: 'needs_reauth' };
+      expect(await report()).toMatchObject({
+        ok: true, decision: { action: 'switch', request: { toSelection: { profileId: 'p-b' }, reason: 'removed' } },
+      });
+    });
+
+    it('starts on another account before it, even one of lower priority', async () => {
+      expect(await setUp([
+        { profileId: 'p-a', status: 'refresh_failed_retryable', priority: 10, createdAtMs: 1 },
+        { profileId: 'p-b', status: 'connected', createdAtMs: 2 },
+      ]).start()).toMatchObject({ profileId: 'p-b' });
+    });
+
+    it.each([
+      { when: 'its usage is nearly spent', used: 97, assignedAtMs: 10 },
+      { when: 'the person turns on the automatic choice', used: 20, assignedAtMs: 20 },
+    ])('does not take a running session to an account of lower priority when $when', async ({ used, assignedAtMs }) => {
+      const { broker } = setUp([
+        { profileId: 'p-a', status: 'refresh_failed_retryable', priority: 10, createdAtMs: 1 },
+        { profileId: 'p-b', status: 'connected', priority: 5, createdAtMs: 2 },
+      ], undefined, {
+        'p-a': quota('claude-subscription', 'p-a', used, NOW + H),
+        'p-b': quota('claude-subscription', 'p-b', 20, NOW + H),
+      });
+
+      expect(await broker.handleSession({
+        kind: 'signals', sessionId: 's1', runnerPid: 4040, agentId: 'claude', childEpoch: 1, currentSelection: P_A,
+        conversationId: 'conv-1', transcriptExists: true, limitHit: false,
+        assignment: { v: 1, mode: 'auto', assignedAtMs }, handledAssignedAtMs: 10,
+      })).toMatchObject({ ok: true, decision: { action: 'none' } });
+    });
+  });
+
+  it('logs why it refused a start, with what the relay said of the accounts, and nothing for a preview', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const broker = createTerminalConnectedAccountBroker({
+        listProfiles: async () => [{ profileId: 'p-a', status: 'needs_reauth', createdAtMs: 1 }],
+        readQuotaSnapshot: () => null,
+        probeProfileQuotas: async () => {},
+        prepareTargetSwitch: async () => ({ ok: false, errorCode: 'not_used' }),
+        commitTargetSwitch: async () => ({ ok: true }),
+        continuation: () => CONTINUE,
+        quotaFreshnessMs: 300_000,
+        now: () => NOW,
+      });
+
+      expect(await broker.previewLaunchSelection('claude')).toMatchObject({ kind: 'none' });
+      expect(warn).not.toHaveBeenCalled();
+      expect(await broker.chooseLaunchSelection({ agentId: 'claude', sessionKey: 's1' })).toMatchObject({ kind: 'none' });
+      expect(warn.mock.calls).toEqual([[expect.any(String), expect.objectContaining({
+        agentId: 'claude',
+        reason: 'no_usable_account',
+        serviceId: 'claude-subscription',
+        accounts: [{ profileId: 'p-a', status: 'needs_reauth' }],
+      })]]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   describe('with an account of a third-party service', () => {

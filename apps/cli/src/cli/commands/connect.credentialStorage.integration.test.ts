@@ -98,6 +98,42 @@ describe('connect credential storage', () => {
     }
   });
 
+  it.each([
+    { status: 'refresh_failed_retryable', shown: /Claude.*: connected/, notShown: /Claude.*re-auth/ },
+    { status: 'needs_reauth', shown: /Claude.*: needs re-auth/, notShown: /Claude.*: connected/ },
+  ])('shows an account that is $status as it can be used', async ({ status, shown, notShown }) => {
+    const app = fastify({ logger: false });
+    app.get('/v2/connect/:serviceId/profiles', async (request) => {
+      const { serviceId } = request.params as { serviceId: string };
+      return { serviceId, profiles: serviceId === 'claude-subscription' ? [{ profileId: 'work', status }] : [] };
+    });
+    await app.ready();
+    const restoreAxios = installAxiosFastifyAdapter({ app, origin: 'http://happier-connect.test' });
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
+
+    try {
+      envScope.patch({
+        PIGGERCODE_HOME_DIR: homeDir,
+        PIGGERCODE_SERVER_URL: 'http://happier-connect.test',
+        PIGGERCODE_LOCAL_SERVER_URL: 'http://happier-connect.test',
+        PIGGERCODE_VARIANT: 'stable',
+      });
+      vi.resetModules();
+      const { writeCredentialsLegacy } = await import('@/persistence');
+      await writeCredentialsLegacy({ secret: new Uint8Array(32).fill(7), token: 'happy-token' });
+
+      const { handleConnectCommand } = await import('./connect');
+      await handleConnectCommand(['status']);
+
+      expect(printed.join('\n')).toMatch(shown);
+      expect(printed.join('\n')).not.toMatch(notShown);
+    } finally {
+      restoreAxios();
+      await app.close();
+    }
+  });
+
   it.each(['--device', '--paste'])('records a Codex login completed with %s as a fresh authorization', async (flag) => {
     const writes: unknown[] = [];
     const app = fastify({ logger: false });

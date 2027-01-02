@@ -155,14 +155,16 @@ const EMPTY_AUTH_UPDATED_APPLICATION_RESULT: ConnectedServiceAuthUpdatedApplicat
  * A forced caller may adopt an already-in-flight refresh only when that refresh actually
  * exercised (or attempted) a rotation. A `not_needed` early-return performed no rotation, so a
  * forced caller must still run its own refresh; every other outcome is either a real rotation or a
- * terminal condition that a duplicate concurrent refresh would not improve.
+ * terminal condition that a duplicate concurrent refresh would not improve. A read-back never looks
+ * at the expiry: where it found nothing, a caller that may rotate still has to look for itself.
  */
 function inFlightResultSatisfiesCaller(
   result: ConnectedServiceCredentialRefreshResult,
-  caller: Readonly<{ force: boolean; ensureProviderContext?: boolean }>,
-  providerContextAttempted: boolean,
+  caller: Readonly<{ force: boolean; ensureProviderContext?: boolean; readBackOnly?: boolean }>,
+  inFlight: Readonly<{ ensureProviderContext: boolean; readBackOnly: boolean }>,
 ): boolean {
-  if (caller.ensureProviderContext && !providerContextAttempted
+  if (inFlight.readBackOnly && !caller.readBackOnly && result.status === 'not_needed') return false;
+  if (caller.ensureProviderContext && !inFlight.ensureProviderContext
     && (result.status === 'not_needed' || result.status === 'refreshed')
     && result.credential && !readConnectedServiceCredentialOrganizationId(result.credential)) return false;
   if (!caller.force) return true;
@@ -237,6 +239,7 @@ export class ConnectedServiceRefreshCoordinator {
     credentialReady: Promise<ConnectedServiceCredentialRefreshResult>;
     completion: Promise<ConnectedServiceCredentialRefreshResult>;
     ensureProviderContext: boolean;
+    readBackOnly: boolean;
   }>>();
   private readonly inFlightRefreshRematerializations = new Map<string, Promise<RematerializedTargetsResult>>();
   private readonly inFlightRefreshAuthUpdatedNotifications = new Map<
@@ -639,13 +642,13 @@ export class ConnectedServiceRefreshCoordinator {
         result.status === 'refresh_failed'
         && isReauthRequiredFailure(result.diagnostic.category ?? 'unknown')
       );
+    // Not forced, the caller asks for a login that is good now. One that needed no renewal is, and may be newer than
+    // the caller's own copy.
+    const isCurrent = result.status === 'refreshed' || (!input.force && result.status === 'not_needed');
     return {
-      record: result.status === 'refreshed' || (input.reason === 'provider_context' && result.status === 'not_needed')
-        ? result.credential : null,
+      record: isCurrent ? result.credential : null,
       reauthRequired,
-      ...(result.credentialRevision && (result.status === 'refreshed'
-        || (input.reason === 'provider_context' && result.status === 'not_needed'))
-        ? { credentialRevision: result.credentialRevision } : {}),
+      ...(isCurrent && result.credentialRevision ? { credentialRevision: result.credentialRevision } : {}),
       ...(result.heldByNativeClient ? { heldByNativeClient: true as const } : {}),
     };
   }
@@ -960,12 +963,15 @@ export class ConnectedServiceRefreshCoordinator {
     serviceId: ConnectedServiceId;
     profileId: string;
     force?: boolean;
+    /** The revision `force` is meant for. Another one stored by now was written since: its own expiry decides. */
+    forcedRevision?: ConnectedServiceCredentialRevisionV1 | null;
   }>): Promise<ConnectedServiceCredentialRefreshResult> {
     return await this.refreshOauthBinding(
       { serviceId: input.serviceId, profileId: input.profileId },
       this.params.now(),
       {
         force: input.force === true,
+        forcedRevision: input.forcedRevision ?? null,
         reason: 'spawn_preflight',
         adoptCredentialReadyFromInFlightRefresh: true,
       },
@@ -1252,6 +1258,7 @@ export class ConnectedServiceRefreshCoordinator {
     now: number,
     options: Readonly<{
       force: boolean;
+      forcedRevision?: ConnectedServiceCredentialRevisionV1 | null;
       reason: ConnectedServiceRefreshReason;
       adoptCredentialReadyFromInFlightRefresh?: boolean;
       ensureProviderContext?: boolean;
@@ -1293,7 +1300,7 @@ export class ConnectedServiceRefreshCoordinator {
         // A rejecting credential rotation represents an attempt that re-running concurrently would
         // not improve; every joiner adopts the same rejection rather than firing a duplicate refresh.
         const observed = await existing.credentialReady;
-        if (inFlightResultSatisfiesCaller(observed, options, existing.ensureProviderContext)) {
+        if (inFlightResultSatisfiesCaller(observed, options, existing)) {
           return options.adoptCredentialReadyFromInFlightRefresh === true && observed.status === 'refreshed'
             ? observed
             : await existing.completion;
@@ -1309,7 +1316,12 @@ export class ConnectedServiceRefreshCoordinator {
         binding,
         result,
       ));
-      const inFlight = { credentialReady, completion, ensureProviderContext: options.ensureProviderContext === true } as const;
+      const inFlight = {
+        credentialReady,
+        completion,
+        ensureProviderContext: options.ensureProviderContext === true,
+        readBackOnly: options.readBackOnly === true,
+      } as const;
       this.inFlightRefreshes.set(key, inFlight);
       try {
         return await completion;
@@ -1436,6 +1448,8 @@ export class ConnectedServiceRefreshCoordinator {
       ? 'reconnect_required'
       : 'refresh_failed_retryable';
     const affectedTargets = this.resolveNotificationTargetsForBinding(binding);
+    // No session waits for this login, and its next use renews it again: nothing for a person to do.
+    if (healthStatus === 'refresh_failed_retryable' && affectedTargets.length === 0) return;
 
     try {
       await notify({
@@ -1471,6 +1485,7 @@ export class ConnectedServiceRefreshCoordinator {
     now: number,
     options: Readonly<{
       force: boolean;
+      forcedRevision?: ConnectedServiceCredentialRevisionV1 | null;
       reason: ConnectedServiceRefreshReason;
       ensureProviderContext?: boolean;
       readBackOnly?: boolean;
@@ -1547,6 +1562,7 @@ export class ConnectedServiceRefreshCoordinator {
         }),
       };
     }
+    const force = options.force && (!options.forcedRevision || options.forcedRevision === source.credentialRevision);
     let isCredentialHealthReprobe = false;
     if (
       shouldBlockRefreshForCredentialHealth(options.reason)
@@ -1555,7 +1571,7 @@ export class ConnectedServiceRefreshCoordinator {
         binding,
       }))
     ) {
-      if (this.shouldDeferCredentialHealthReprobe(binding, now, options)) {
+      if (this.shouldDeferCredentialHealthReprobe(binding, now, { force, reason: options.reason })) {
         return {
           status: 'blocked_by_credential_health',
           credential: null,
@@ -1573,12 +1589,12 @@ export class ConnectedServiceRefreshCoordinator {
     }
     const descriptor = getConnectedAccountDescriptor(binding.serviceId);
     const providerContextOnly = options.ensureProviderContext === true
-      && !options.force && !isCredentialHealthReprobe
+      && !force && !isCredentialHealthReprobe
       && (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt - now > this.params.refreshWindowMs);
     const needsProviderContext = providerContextOnly
       && connectedServiceUsageRequiresOrganizationId(binding.serviceId) && descriptor?.oauth?.resolveRefreshCredentialEvidence
       && !readConnectedServiceCredentialOrganizationId(record);
-    if (!options.force && !isCredentialHealthReprobe && !needsProviderContext) {
+    if (!force && !isCredentialHealthReprobe && !needsProviderContext) {
       if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
         return {
           status: 'not_needed',

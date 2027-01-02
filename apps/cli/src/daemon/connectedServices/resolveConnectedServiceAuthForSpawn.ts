@@ -125,6 +125,7 @@ type ConnectedServiceSpawnCredentialRefreshService = Readonly<{
     serviceId: ConnectedServiceId;
     profileId: string;
     force?: boolean;
+    forcedRevision?: ConnectedServiceCredentialRevisionV1 | null;
   }>): Promise<ConnectedServiceCredentialRefreshResult>;
   /**
    * I2: keeps the daemon from rotating a login a launching native client will own; returns the
@@ -305,6 +306,7 @@ async function applySpawnPreflightRefresh(params: Readonly<{
   refreshService: ConnectedServiceSpawnCredentialRefreshService | null;
   nowMs: number;
   forceOauthRefresh: boolean;
+  loginsInDoubt: ReadonlySet<ConnectedServiceId>;
   launchHolds: NativeCredentialLaunchHolds;
 }>): Promise<void> {
   for (const binding of params.credentialBindings) {
@@ -336,7 +338,11 @@ async function applySpawnPreflightRefresh(params: Readonly<{
     const result = await params.refreshService.refreshConnectedServiceCredentialForSpawnPreflight({
       serviceId: binding.serviceId,
       profileId: binding.profileId,
-      ...(params.forceOauthRefresh ? { force: true } : {}),
+      ...(params.forceOauthRefresh
+        ? { force: true }
+        : params.loginsInDoubt.has(binding.serviceId)
+          ? { force: true, forcedRevision: params.credentialRevisionsByServiceId.get(binding.serviceId) ?? null }
+          : {}),
     });
     if ((result.status === 'refreshed' || result.status === 'not_needed') && result.credential) {
       // The refresh owner's current record (rotated or not) supersedes the one this launch read first.
@@ -474,12 +480,17 @@ function isRecordStillUsableForSpawn(record: ConnectedServiceCredentialRecordV1,
     || record.expiresAt > nowMs;
 }
 
+/**
+ * Refuses a launch on a dead login. Returns the services whose last renewal or usage read failed: the provider may
+ * have refused the token before its time, and only a renewal tells whether the login still lives.
+ */
 async function assertCredentialHealthAllowsSpawn(params: Readonly<{
   api: ApiClient;
   credentialBindings: ReadonlyArray<{ serviceId: ConnectedServiceId; profileId: string }>;
-}>): Promise<void> {
+}>): Promise<ReadonlySet<ConnectedServiceId>> {
+  const inDoubt = new Set<ConnectedServiceId>();
   const profilesApi = params.api as ConnectedServiceProfilesHealthApi;
-  if (typeof profilesApi.listConnectedServiceProfiles !== 'function') return;
+  if (typeof profilesApi.listConnectedServiceProfiles !== 'function') return inDoubt;
 
   const bindingsByServiceId = new Map<ConnectedServiceId, Set<string>>();
   for (const binding of params.credentialBindings) {
@@ -498,6 +509,7 @@ async function assertCredentialHealthAllowsSpawn(params: Readonly<{
     const profiles = Array.isArray(result?.profiles) ? result.profiles : [];
     for (const profile of profiles) {
       if (!profileIds.has(profile.profileId)) continue;
+      if (profile.status === 'refresh_failed_retryable') inDoubt.add(serviceId);
       if (profile.status !== 'needs_reauth') continue;
       throw new ConnectedServiceSpawnCredentialRefreshError({
         kind: 'reconnect_required',
@@ -514,6 +526,7 @@ async function assertCredentialHealthAllowsSpawn(params: Readonly<{
       });
     }
   }
+  return inDoubt;
 }
 
 function isFullAuthGroup(value: ConnectedServiceAuthGroupResponse): value is ConnectedServiceAuthGroupV1 {
@@ -1362,7 +1375,7 @@ export async function resolveConnectedServiceAuthForSpawn(params: Readonly<{
   // to after a failed attempt: health, hold + current record, then the launch rules.
   const prepareCredentialsForLaunch = async (): Promise<void> => {
     const credentialBindings = buildCurrentSpawnCredentialBindings({ selections, groupSelections });
-    await assertCredentialHealthAllowsSpawn({
+    const loginsInDoubt = await assertCredentialHealthAllowsSpawn({
       api: params.api,
       credentialBindings,
     });
@@ -1374,6 +1387,7 @@ export async function resolveConnectedServiceAuthForSpawn(params: Readonly<{
       refreshService: params.credentialRefreshService ?? null,
       nowMs,
       forceOauthRefresh: forceSpawnPreflightOauthRefresh,
+      loginsInDoubt,
       launchHolds,
     });
     assertSubscriptionLoginOriginsVerified({ recordsByServiceId, credentialBindings });

@@ -1256,6 +1256,12 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   then asks the managing machine to run its round now (`daemon.connectedServiceQuota.refresh`). The call carries no account: it only brings
   the stored request forward, and answers once the round's readings are stored. If that machine
   cannot answer, its next regular round serves the stored request and the app's reads continue.
+  The renewal round covers the logins a session or run is on. A login nobody runs on is renewed by
+  its usage read: first, when its token runs out within the refresh window or already has
+  (`near_expiry`, through the same refresh owner). An expired token is never sent: the provider
+  refuses it, and enough refusals count as a dead login. So while a renewal fails for a passing
+  reason, the usage stays as it was and the next round tries again. Such a failure is told to a
+  person only while a session is on that login; one that needs a new sign-in always is.
 - **agy usage.** agy keeps its own Google login, so it is not a connected service and PiggerCode
   never reads its token. While an agy session runs, its follower takes the account's limits from
   agy's status payload and hands them to the daemon (`POST /agy-account-usage`), at once when the
@@ -1460,7 +1466,11 @@ carry a refresh token that rotates on every use, so a second holder invalidates 
   recording bindings) and an execution run's selection (explicit or per-service default,
   `prepareExecutionRunConnectedServices`) ignore a binding for another provider's service. `chooseLaunchSelection`
   answers a profile, `none` (no usable account, or the list could not be read) or `management_denied` (the
-  `decideLaunch` refusal, decided once per launch), and the spawn fails with that reason. Execution runs (auditors, delegated runs, and the one-shot memory-hint, replay-summary and project-map
+  `decideLaunch` refusal, decided once per launch), and the spawn fails with that reason; the daemon's log has it with
+  the state of each account. An account is usable until its login needs a new sign-in
+  (`isConnectedServiceCredentialHealthStatusUsable`). One whose last renewal or usage read failed
+  (`refresh_failed_retryable`) is taken only when there is no other, and the start renews its login first whatever the
+  token's expiry, which also tells whether the login is dead. Execution runs (auditors, delegated runs, and the one-shot memory-hint, replay-summary and project-map
   prompts of `runEphemeralExecutionRunTextPromptWithRunnerConfig`, of which the agent keeps no conversation) with no connected selection ask the same broker
   through `POST /terminal-account/launch` (`ensureConnectedLaunchBindings`) and fail closed when it refuses; an
   auditor that gets no account is reported unavailable. A resumed run goes through the same owner

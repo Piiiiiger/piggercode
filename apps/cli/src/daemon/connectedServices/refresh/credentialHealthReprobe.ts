@@ -1,5 +1,4 @@
 import type { ConnectedServiceRefreshReason } from '@/daemon/connectedServices/credentials/lifecycleTypes';
-import type { ApiClient } from '@/api/api';
 import { serializeAxiosErrorForLog } from '@/api/client/serializeAxiosErrorForLog';
 import { logger } from '@/ui/logger';
 import type { BoundProfile } from './refreshTypes';
@@ -45,7 +44,11 @@ export function credentialHealthReprobeDelayMs(failureCount: number): number {
 }
 
 export async function readCredentialHealthStatusForRefresh(input: Readonly<{
-  api: ApiClient;
+  api: Readonly<{
+    listConnectedServiceProfiles?: (params: Readonly<{ serviceId: BoundProfile['serviceId'] }>) => Promise<Readonly<{
+      profiles: ReadonlyArray<Readonly<{ profileId: string; status: unknown }>>;
+    }>>;
+  }>;
   binding: BoundProfile;
 }>): Promise<unknown> {
   const listProfiles = input.api.listConnectedServiceProfiles;

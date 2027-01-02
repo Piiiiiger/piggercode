@@ -17,6 +17,7 @@ import {
   type TerminalAccountSessionResponseV1,
   type TerminalAccountSwitchReason,
   type TerminalRuntimeAccountSelectionV1,
+  isConnectedServiceCredentialHealthStatusUsable,
   THIRD_PARTY_CONNECTED_SERVICE_ID,
 } from '@piggercode/protocol';
 
@@ -534,9 +535,10 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     for (const item of listed) {
       deletedProfileKeys.delete(profileKey(input.serviceId, item.profileId));
     }
-    const usable = listed.filter((item) => (
-      item.status === 'connected' && !deletedProfileKeys.has(profileKey(input.serviceId, item.profileId))
-    ));
+    const isUsable = (item: TerminalConnectedProfileSummary): boolean =>
+      isConnectedServiceCredentialHealthStatusUsable(item.status)
+      && !deletedProfileKeys.has(profileKey(input.serviceId, item.profileId));
+    const usable = listed.filter(isUsable);
 
     if (input.probeStale && usable.length > 0) {
       const staleIds = usable
@@ -548,12 +550,11 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     }
 
     const afterListed = await readList(input.serviceId);
-    const afterSet = new Set(
-      afterListed
-        .filter((item) => item.status === 'connected' && !deletedProfileKeys.has(profileKey(input.serviceId, item.profileId)))
-        .map((item) => item.profileId),
-    );
-    const currentUsable = usable.filter((item) => afterSet.has(item.profileId));
+    const afterById = new Map(afterListed.filter(isUsable).map((item) => [item.profileId, item]));
+    const stillUsable = usable.flatMap((item) => afterById.get(item.profileId) ?? []);
+    // Where the last renewal failed, the next may fail as well: such an account only comes when there is no other.
+    const inOrder = stillUsable.filter((item) => item.status !== 'refresh_failed_retryable');
+    const currentUsable = inOrder.length > 0 ? inOrder : stillUsable;
 
     const members = currentUsable.map((item, index) => {
       const priority = item.priority ?? 0;
@@ -661,6 +662,23 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     input: Parameters<TerminalConnectedAccountBroker['chooseLaunchSelection']>[0],
     options: Readonly<{ preview: boolean }>,
   ): Promise<TerminalLaunchSelectionChoice> => {
+    /** The person only reads that no account can be used; what the accounts were at that moment is kept here. */
+    const refused = (
+      choice: Extract<TerminalLaunchSelectionChoice, { kind: 'none' | 'management_denied' }>,
+      serviceId: ConnectedServiceId,
+      profiles: readonly TerminalConnectedProfileSummary[] | null,
+    ): TerminalLaunchSelectionChoice => {
+      if (!options.preview) {
+        logger.warn('[terminal accounts] A start was refused: no account may run it', {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey,
+          serviceId,
+          reason: choice.kind === 'none' ? choice.reason : choice.decision.reason,
+          accounts: profiles?.map(({ profileId, status }) => ({ profileId, status })) ?? null,
+        });
+      }
+      return choice;
+    };
     const primaryServiceId = AGENTS_CORE[input.agentId].connectedServices.subscriptionServiceId;
     const assignment = normalizeAssignmentForAgent(input.agentId, input.assignment);
     // A start often follows right after its account was added, so it does not go by the list kept from before.
@@ -681,10 +699,12 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     if (named && named.serviceId !== primaryServiceId) {
       // An account paid by its key.
       const profiles = await listProfilesForStart(named.serviceId, { fresh: freshList });
-      if (profiles.some((p) => p.profileId === named.profileId && p.status === 'connected')) {
+      if (profiles.some((p) => p.profileId === named.profileId && isConnectedServiceCredentialHealthStatusUsable(p.status))) {
         return { ...named, bindings: buildConcreteConnectedServiceBindingsForSelection(input.agentId, named) };
       }
-      if (runsAtThirdParty(named)) return { kind: 'none', reason: 'third_party_account_unavailable' };
+      if (runsAtThirdParty(named)) {
+        return refused({ kind: 'none', reason: 'third_party_account_unavailable' }, named.serviceId, profiles);
+      }
     }
     const preferredProfileId = named?.serviceId === primaryServiceId ? named.profileId : null;
 
@@ -694,9 +714,9 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       // Without any account, that is what is missing first, whichever machine may use one. A list that cannot be
       // read does not say so.
       const accounts = await listProfiles(primaryServiceId, { fresh: freshList }).catch(() => null);
-      return accounts?.length === 0
+      return refused(accounts?.length === 0
         ? { kind: 'none', reason: 'no_usable_account' }
-        : { kind: 'management_denied', serviceId: primaryServiceId, decision };
+        : { kind: 'management_denied', serviceId: primaryServiceId, decision }, primaryServiceId, accounts);
     }
 
     const ranked = await rankProfiles({
@@ -738,7 +758,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
 
     // No connected account can run it (none added, or all need reconnecting): the launch fails rather than
     // running on the machine's own CLI login.
-    return { kind: 'none', reason: 'no_usable_account' };
+    return refused({ kind: 'none', reason: 'no_usable_account' }, primaryServiceId, ranked.allProfiles);
   };
 
   const chooseLaunchSelection: TerminalConnectedAccountBroker['chooseLaunchSelection'] = (input) =>
@@ -804,7 +824,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
     if (deletedProfileKeys.has(profileKey(selection.serviceId, selection.profileId))) return false;
     if (isCoolingDown(selection.serviceId, selection.profileId, record)) return false;
     const profiles = await listProfiles(selection.serviceId);
-    return profiles.some((p) => p.profileId === selection.profileId && p.status === 'connected');
+    return profiles.some((p) => p.profileId === selection.profileId && isConnectedServiceCredentialHealthStatusUsable(p.status));
   };
 
   const handleSignals = async (
@@ -884,7 +904,8 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       const curProfile = record.currentSelection.profileId;
       const listed = await listProfiles(curService);
       const found = listed.find((p) => p.profileId === curProfile);
-      const isGone = deletedProfileKeys.has(profileKey(curService, curProfile)) || !found || found.status !== 'connected';
+      const isGone = deletedProfileKeys.has(profileKey(curService, curProfile))
+        || !isConnectedServiceCredentialHealthStatusUsable(found?.status);
       if (isGone && runsAtThirdParty(record.currentSelection)) {
         const chosen = isFreshManual && assignment.mode === 'profile'
           ? profileSelection(assignment.serviceId, assignment.profileId)
@@ -1035,7 +1056,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
             probeStale: true,
             sessionRecord: record,
           });
-          const curPrio = ranked.usableProfiles.find((p) => p.profileId === autoCurProfileId)?.priority ?? 0;
+          const curPrio = ranked.allProfiles.find((p) => p.profileId === autoCurProfileId)?.priority ?? 0;
           const selId = ranked.selected?.profileId ?? null;
           const selPrio = selId
             ? (ranked.usableProfiles.find((p) => p.profileId === selId)?.priority ?? 0)
@@ -1078,6 +1099,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       const higherUsableIds = listed
         .filter((p) => (
           p.profileId !== curProfileId
+          // A session that runs well stays off a login whose last renewal failed.
           && p.status === 'connected'
           && !deletedProfileKeys.has(profileKey(primaryServiceId, p.profileId))
           && !isCoolingDown(primaryServiceId, p.profileId, record)
@@ -1163,7 +1185,7 @@ export function createTerminalConnectedAccountBroker(deps: Readonly<{
       probeStale: true,
       sessionRecord: record,
     });
-    const currentPriority = ranked.usableProfiles.find((p) => p.profileId === activeCurProfileId)?.priority ?? 0;
+    const currentPriority = ranked.allProfiles.find((p) => p.profileId === activeCurProfileId)?.priority ?? 0;
     const selectedPriority = ranked.selected
       ? (ranked.usableProfiles.find((p) => p.profileId === ranked.selected!.profileId)?.priority ?? 0)
       : currentPriority;

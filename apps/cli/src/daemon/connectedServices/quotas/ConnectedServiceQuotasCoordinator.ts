@@ -114,6 +114,7 @@ import {
 } from './proof/quotaProbeFreshProof';
 import type { ConnectedServiceRuntimeAuthApplyCapability } from '../credentials/lifecycleTypes';
 import type { ConnectedServiceQuotaCredentialRefreshOutcome } from '../refresh/refreshTypes';
+import { isReconnectRequiredProfileStatus, readCredentialHealthStatusForRefresh } from '../refresh/credentialHealthReprobe';
 import { computeConnectedServiceAccessTokenFingerprint } from '../refresh/credentialFreshness/tokenFingerprint';
 import {
   runtimeAuthApplyRequiresLiveIdentityProbe,
@@ -160,6 +161,7 @@ import {
   QUOTA_AUTH_FAILURE_INCONCLUSIVE_PROBE_LIMIT,
   readCredentialAccountIdentity,
   readFiniteNonNegativeMs,
+  readMsUntilCredentialExpiry,
   readQuotaRetryAfterMs,
   SAME_ACCOUNT_FANOUT_RESET_BUCKET_MS,
   shouldProbeCredentialRefreshForQuotaFailure,
@@ -297,6 +299,7 @@ export class ConnectedServiceQuotasCoordinator {
   private readonly sameAccountFanoutStrategyResolver: ConnectedServiceSameAccountFanoutStrategyResolver | null;
   private readonly refreshConnectedServiceCredentialForQuota: RefreshConnectedServiceCredentialForQuota | null;
   private readonly readBackConnectedServiceCredentialForQuota: ReadBackConnectedServiceCredentialForQuota | null;
+  private readonly credentialRefreshWindowMs: number;
   private readonly runtimeAuthApplyCapabilityResolver: ConnectedServiceRuntimeAuthApplyCapabilityResolver | null;
   private readonly readRuntimeAccountIdentity: RuntimeAccountIdentityReader | null;
   private readonly readPersistedSessionAccountIdentity: PersistedSessionAccountIdentityReader | null;
@@ -436,6 +439,7 @@ export class ConnectedServiceQuotasCoordinator {
     this.softSwitchPolicyGuard = params.softSwitchPolicyGuard ?? null;
     this.sameAccountFanoutStrategyResolver = params.sameAccountFanoutStrategyResolver ?? null;
     this.refreshConnectedServiceCredentialForQuota = params.refreshConnectedServiceCredentialForQuota ?? null;
+    this.credentialRefreshWindowMs = readFiniteNonNegativeMs(params.credentialRefreshWindowMs) ?? 0;
     this.readBackConnectedServiceCredentialForQuota = params.readBackConnectedServiceCredentialForQuota ?? null;
     this.runtimeAuthApplyCapabilityResolver = params.runtimeAuthApplyCapabilityResolver ?? null;
     this.readRuntimeAccountIdentity = params.readRuntimeAccountIdentity ?? null;
@@ -2715,6 +2719,14 @@ export class ConnectedServiceQuotasCoordinator {
       });
       return staleHealth.status;
     }
+    // A renewal that ran meanwhile may have found the login dead. A refused read does not take that back, and writes
+    // nothing where the relay cannot tell just now.
+    const storedStatus = await readCredentialHealthStatusForRefresh({
+      api: this.api,
+      binding: { serviceId: input.serviceId, profileId: input.profileId },
+    });
+    if (isReconnectRequiredProfileStatus(storedStatus)) return 'needs_reauth';
+    if (storedStatus === null && typeof this.api.listConnectedServiceProfiles === 'function') return null;
     if (shouldProbeCredentialRefreshForQuotaFailure(input.error, { consecutiveFailures })) {
       const refreshProbe = this.refreshConnectedServiceCredentialForQuota;
       let probe: ConnectedServiceQuotaCredentialRefreshOutcome | null = null;
@@ -3373,21 +3385,8 @@ export class ConnectedServiceQuotasCoordinator {
   }>): Promise<ResolvedQuotaCredential> {
     let credential = await this.readCurrentCredentialForQuota(input);
     if (!connectedServiceUsageRequiresOrganizationId(input.serviceId)) return credential;
-    if (credential.record && !readCredentialAccountIdentity(credential.record)?.providerOrganizationId
-      && this.refreshConnectedServiceCredentialForQuota) {
-      try {
-        const refreshed = await this.refreshConnectedServiceCredentialForQuota({
-          serviceId: input.serviceId, profileId: input.profileId, force: false, reason: 'provider_context',
-        });
-        if (refreshed?.record || refreshed?.reauthRequired) {
-          credential = { ...credential, record: refreshed.reauthRequired ? null : refreshed.record,
-            credentialRevision: refreshed.credentialRevision ?? null };
-        }
-      } catch {
-        logger.infoFile('[ConnectedServices] Provider quota context refresh unavailable', {
-          serviceId: input.serviceId, profileId: input.profileId,
-        });
-      }
+    if (credential.record && !readCredentialAccountIdentity(credential.record)?.providerOrganizationId) {
+      credential = await this.refreshCredentialForQuotaRead(input, credential, 'provider_context');
     }
     if (credential.record) {
       const context = readCredentialAccountIdentity(credential.record);
@@ -3397,6 +3396,24 @@ export class ConnectedServiceQuotasCoordinator {
           ? computeConnectedServiceAccessTokenFingerprint(credential.record.oauth.accessToken) : null });
     }
     return credential;
+  }
+
+  /** Asks the owner of renewals. The credential given stays in use unless a newer one or a dead login comes back. */
+  private async refreshCredentialForQuotaRead(
+    input: Readonly<{ serviceId: ConnectedServiceId; profileId: string }>,
+    credential: ResolvedQuotaCredential,
+    reason: 'near_expiry' | 'provider_context',
+  ): Promise<ResolvedQuotaCredential> {
+    const { serviceId, profileId } = input;
+    try {
+      const refreshed = await this.refreshConnectedServiceCredentialForQuota?.({ serviceId, profileId, force: false, reason });
+      if (!refreshed?.record && !refreshed?.reauthRequired) return credential;
+      return { ...credential, record: refreshed.reauthRequired ? null : refreshed.record,
+        credentialRevision: refreshed.credentialRevision ?? null };
+    } catch {
+      logger.infoFile('[ConnectedServices] Credential refresh before a quota read unavailable', { serviceId, profileId, reason });
+      return credential;
+    }
   }
 
   private async readCurrentCredentialForQuota(input: Readonly<{
@@ -3584,6 +3601,11 @@ export class ConnectedServiceQuotasCoordinator {
     | Readonly<{ type: 'timeout' }>
     | Readonly<{ type: 'result'; snapshot: TSnapshot | null }>
   > {
+    // The provider only refuses an expired token, and enough refusals count as a dead login. Whether it can be
+    // renewed is for the owner of renewals to say. Nothing was asked, so this error has no status: no refusal.
+    if (readMsUntilCredentialExpiry(input.record, this.now()) <= 0) {
+      throw new ConnectedServiceQuotaFetchError('Access token expired', { quotaFetchErrorCode: 'auth_failure' });
+    }
     const controller = new AbortController();
     const timeoutMs = this.fetchTimeoutMs;
     const abortFromCaller = (): void => controller.abort('quota-probe-deadline');
@@ -3764,8 +3786,8 @@ export class ConnectedServiceQuotasCoordinator {
     } catch (error) {
       // I2: a refusal may only mean a native client rotated the login. Read its rotation back and ask
       // once more with it; a second refusal goes to the quota-failure policy (stale while a client
-      // holds the login, never "reconnect").
-      if (!isQuotaAuthFailure(error)) throw error;
+      // holds the login, never "reconnect"). An expired token was not even sent: same question.
+      if (!isQuotaAuthFailure(error) && readMsUntilCredentialExpiry(input.record, this.now()) > 0) throw error;
       const readBack = await this.readBackConnectedServiceCredentialForQuota?.({
         serviceId: input.serviceId,
         profileId: input.profileId,
@@ -4443,11 +4465,15 @@ export class ConnectedServiceQuotasCoordinator {
             continue;
           }
 
-          const credential = existing.credential ?? await this.readCredentialForQuota({
+          let credential = existing.credential ?? await this.readCredentialForQuota({
             accountMode,
             serviceId,
             profileId,
           });
+          // No session renews the login of an account that none runs on, so its usage read does.
+          if (credential.record && readMsUntilCredentialExpiry(credential.record, now) <= this.credentialRefreshWindowMs) {
+            credential = await this.refreshCredentialForQuotaRead({ serviceId, profileId }, credential, 'near_expiry');
+          }
           expectedCredentialRevision = credential.credentialRevision;
           const record = credential.record;
           if (!record) continue;

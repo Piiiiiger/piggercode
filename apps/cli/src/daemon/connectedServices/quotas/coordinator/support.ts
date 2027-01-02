@@ -593,6 +593,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** How long its access token still works; without an end for a credential that names none. */
+export function readMsUntilCredentialExpiry(record: ConnectedServiceCredentialRecordV1, now: number): number {
+  return record.kind === 'oauth' && typeof record.expiresAt === 'number' && Number.isFinite(record.expiresAt)
+    ? record.expiresAt - now
+    : Infinity;
+}
+
 export function isQuotaAuthFailure(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const record = error as Readonly<{ quotaFetchErrorCode?: unknown; status?: unknown }>;
